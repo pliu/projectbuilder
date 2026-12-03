@@ -73,7 +73,7 @@ Sending an action twice is safe: the second request gets a 409, because the stat
 | Method and path | Returns |
 |---|---|
 | `GET /api/projects/{id}/designs/{revision}/{path...}` | A design document as Markdown |
-| `GET /api/projects/{id}/tasks/{number}` | The task, its document, and findings by iteration |
+| `GET /api/projects/{id}/tasks/{number}` | The task, its document, and findings by stage and iteration |
 | `GET /api/projects/{id}/history` | Questions and answers, design comments and responses, and review findings and responses, oldest first |
 | `GET /api/projects/{id}/runs` | Runs, newest first |
 | `GET /api/projects/{id}/events?before=` | Timeline page, newest first |
@@ -111,10 +111,10 @@ The request checks access to the repo before it returns, which can take a few se
   "run_state": "active",
   "error": "",
   "allowed_actions": ["pause", "cancel"],
-  "current_run": { "id": "...", "kind": "review", "agent": "simulated", "status": "running", "task": 2, "iteration": 1, "not_before": null },
+  "current_run": { "id": "...", "kind": "review", "agent": "simulated", "status": "running", "task": 2, "stage": "correctness", "iteration": 1, "not_before": null },
   "rounds": [],
   "revisions": [],
-  "tasks": [{ "number": 1, "title": "Storage module", "status": "done", "iteration": 1, "open_findings": 0, "usage": { "...": "same shape as below" } }],
+  "tasks": [{ "number": 1, "title": "Storage module", "status": "done", "stage": "cleanup", "iteration": 1, "open_defects": 0, "open_cleanups": 0, "usage": { "...": "same shape as below" } }],
   "usage": { "turns": 9, "duration_ms": 412000, "cost_usd": 1.84, "unknown_duration": 0, "unknown_cost": 1, "simulated": false },
   "delivery": { "kind": "dry_run", "pr_url": "", "pr_title": "", "pr_body": "" }
 }

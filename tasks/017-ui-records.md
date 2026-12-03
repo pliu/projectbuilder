@@ -23,7 +23,7 @@ Leave alone:
 
 ## Expected behavior
 
-- Tasks show status, iteration, time, cost, document, and each iteration's findings with responses
+- Tasks show status, stage, iteration, time, cost, document, and each iteration's findings with responses, separated by stage
 - History shows every question and answer, design comment and response, review finding and response, and retry, grouped by phase, with filters
 - Turns has one row per agent turn with the documented columns, including failed and interrupted ones
 - Running time counts up, and a running log follows new output without moving the page if the user has scrolled up

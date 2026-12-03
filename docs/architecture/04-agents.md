@@ -167,7 +167,7 @@ The planner is told to use Mermaid for diagrams, in fenced `mermaid` blocks, and
 
 ### Implementer
 
-**Receives:** the task document and the design. On later iterations, also the open findings with their ids.
+**Receives:** the task document and the design. On later iterations, also the findings of the last review with their ids. In the cleanup stage it is told to keep behavior and documented interfaces unchanged.
 
 **Returns:**
 
@@ -190,9 +190,9 @@ or, if it can't continue:
 
 It is told to run the verification commands, keep `.gitignore` correct, stay within the task's scope and leave committing to the server.
 
-**Checks:** every open finding has a response, and every dispute has a note.
+**Checks:** every finding it was given has a response, and every dispute has a note.
 
-### Reviewer
+### Reviewer: correctness
 
 **Receives:** the task document, the design, the commit range to inspect, the implementer's summary, and the previous findings with responses.
 
@@ -218,11 +218,27 @@ It is told to run the verification commands itself and not rely on the implement
 
 **Checks:** `findings` is present, and each has a title and a body.
 
+### Reviewer: cleanup
+
+**Receives:** the same as the correctness review, plus any correctness findings that are still open, which it should not repeat.
+
+**Returns** the same JSON, with a `kind` of `cleanup` or `defect` on each finding.
+
+It is told to:
+
+- read the code around the change, since duplication is only visible there
+- look for duplication, needless complexity or abstraction, unused code, and existing helpers that were not used
+- say for each finding what to do instead, and report it only if the result would clearly be simpler
+- leave behavior, documented interfaces and unrelated code alone
+- from the second iteration, run the verification commands and report anything the cleanup broke as a `defect`
+
+**Checks:** as above, and each `kind` is valid. A `defect` is not accepted on the first iteration, because nothing has been cleaned up yet.
+
 ## Simulated agent
 
 `agent/simulated` is the only agent in the first build. It implements the real interface, writes real files, and goes through the same checks, commits and review loop as a real agent.
 
-To know what to produce, it reads a small JSON block that `roles` puts at the top of each prompt, with the turn kind, question round, task number, iteration, attempt, whether guidance was given, the comments and finding ids that need a response, and any `[sim:...]` directives from the brief. Real agents can ignore the block, and it makes saved prompts easier to identify.
+To know what to produce, it reads a small JSON block that `roles` puts at the top of each prompt, with the turn kind, question round, task number, stage, iteration, attempt, whether guidance was given, the comments and finding ids that need a response, and any `[sim:...]` directives from the brief. Real agents can ignore the block, and it makes saved prompts easier to identify.
 
 Each turn reports made-up tokens and a cost marked `simulated`, so totals can be tried out without being mistaken for real spending.
 
@@ -234,13 +250,16 @@ Default behavior, always the same for the same project:
 | Plan after feedback | A new revision that quotes the comments and responds to each, marking the first `changed` and any second one `not_changed` |
 | Breakdown | Three tasks |
 | Implement | Writes or updates a placeholder file for the task |
-| Review | Task 1 passes on iteration 1, task 2 on iteration 2, task 3 on iteration 3 |
+| Correctness review | Task 1 passes on iteration 1, task 2 on iteration 2, task 3 on iteration 3 |
+| Cleanup review | Tasks 1 and 3 have nothing to clean up; task 2 has one finding, fixed by iteration 2 |
 
 Adding a directive to the project brief triggers the less common paths, from the UI or from a test:
 
 | Directive | Effect |
 |---|---|
-| `[sim:never-pass]` | Task 2 never passes, so it reaches five iterations |
+| `[sim:never-pass]` | Task 2 never passes its correctness review, so it reaches five iterations |
+| `[sim:never-clean]` | Task 1 keeps one cleanup finding for all three iterations |
+| `[sim:cleanup-breaks]` | The cleanup of task 2 introduces a defect that is never fixed |
 | `[sim:crash]` | The first implementer turn fails once, then recovers |
 | `[sim:invalid]` | The first breakdown returns invalid output every time until a human retries |
 | `[sim:blocked]` | Task 1 reports it is blocked until retried with guidance |

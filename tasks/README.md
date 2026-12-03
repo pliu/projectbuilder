@@ -38,4 +38,5 @@ Tasks are done in order, one at a time. Each document is written for an agent th
 2. Review the change against the task and the architecture documents, reporting only problems that should be fixed.
 3. Fix or dispute each finding, then review again, for up to five iterations.
    Record every finding and its response in `reviews/<task>.md`, and show them to the user.
-4. Make one commit for the task, and note any unresolved findings.
+4. Run a cleanup review in a new conversation. It looks for duplication, needless complexity, unused code and missed reuse, without changing behavior. Fix or dispute its findings and review again, for at most three cleanup reviews. Later ones also check that the cleanup broke nothing. Record these findings and responses in the same file.
+5. Make one commit for the task, and note any unresolved findings.

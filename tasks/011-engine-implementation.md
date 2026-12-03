@@ -28,12 +28,14 @@ Leave alone:
 - Conversations continue within a task and start fresh for the next
 - Each finished task is one commit; a task without changes adds none
 - Delivery follows the Delivery table; a dry run stores the title and body and contacts nothing
-- Unresolved findings make the pull request a draft that lists them
+- Correctness and cleanup run as two stages with separate reviewer conversations
+- Unresolved defects from either stage make the pull request a draft that lists them
 
 ## Acceptance criteria
 
-- A default simulated project completes with tasks passing on iterations 1, 2 and 3, and one commit per task
-- `[sim:never-pass]` stops at five iterations, keeps its findings and continues to task 3
+- A default simulated project completes with tasks passing correctness on iterations 1, 2 and 3, task 2 cleaned up on iteration 2, and one commit per task
+- `[sim:never-pass]` stops at five iterations, keeps its findings, still gets its cleanup review, and continues to task 3
+- `[sim:never-clean]` stops at three cleanup reviews and ends as `done`; `[sim:cleanup-breaks]` ends as `done_with_issues`
 - `[sim:crash]`, `[sim:blocked]`, `[sim:limit]` and `[sim:no-cost]` behave as documented
 - A test agent that edits files as reviewer, or changes the approved design, has those changes undone
 - With `ALLOW_SIMULATED_DELIVERY`, a local bare repo and a fake provider, the branch is pushed and one pull request is opened

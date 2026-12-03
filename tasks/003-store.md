@@ -30,7 +30,7 @@ Leave alone:
 - `RecordUsage` works whatever the project's version or state, and saves the conversation with it
 - An empty cost, duration or token count stays distinct from zero
 - Totals add known values and count unknown ones; they include failed, limited and interrupted turns
-- `History` merges rounds, revisions with comments and responses, review iterations and retries, oldest first
+- `History` merges rounds, revisions with comments and responses, review iterations of both stages and retries, oldest first
 - `InterruptOpenRuns` affects only queued and running turns
 
 ## Acceptance criteria

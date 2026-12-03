@@ -77,28 +77,50 @@ Tasks must be ordered so that each one builds on finished work. The repo should 
 
 ## Implementation
 
-For each task, in order:
+Each task goes through two stages in order. The **correctness** stage makes it work. The **cleanup** stage makes it simple.
 
 ```
- iteration = 1
+ correctness, iteration = 1
  loop:
    implementer turn      first: the task document
                          later: the findings from the last review
    save a checkpoint commit
    reviewer turn         sees the task, the design, and the diff since the task began
-   no findings?          task is done
-   iteration == 5?       task is done_with_issues; keep the findings
+   no findings, or iteration == 5?   go to cleanup, keeping any findings
    iteration += 1
+
+ cleanup, iteration = 1
+ loop:
+   cleanup review turn   sees the same diff and the code around it
+   no findings, or iteration == 3?   finish the task, keeping any findings
+   iteration += 1
+   implementer turn      the cleanup findings
+   save a checkpoint commit
+
  squash the task's checkpoints into one commit
+ any open defects?       the task is done_with_issues; otherwise done
 ```
 
-Rules:
+### Cleanup review
 
-- **The reviewer reports every open issue each time**, so each review replaces the last. An empty list is approval. There are no minor or optional findings: if something isn't worth fixing, it isn't reported.
+The cleanup review looks for duplication, code that could be simpler, unused code, needless abstraction, and existing helpers that should have been used. It covers the task's own changes, plus existing code that they duplicate. It does not propose unrelated refactoring, changes to the design or new behavior.
+
+Changes must not alter behavior. From the second cleanup review on, the reviewer also runs the verification commands and checks that the cleanup broke nothing. Its findings are therefore of two kinds:
+
+- **`cleanup`**: something could be simpler. If still open at the end, it is recorded, and the task can still be `done`.
+- **`defect`**: the cleanup broke something. If still open at the end, the task is `done_with_issues`.
+
+Findings from the correctness stage are always defects. The cleanup reviewer is told which are still open and doesn't repeat them.
+
+The cleanup review uses the project's reviewer agent in a separate conversation, so it isn't attached to what it said during the correctness review.
+
+### Rules
+
+- **Reviewers report every open issue each time**, so each review replaces the last one of its stage. An empty list is approval. There are no minor or optional findings: if something isn't worth fixing, it isn't reported.
 - **The implementer may dispute a finding** with a reason. The reviewer sees it and either drops the finding or reports it again.
 - **The reviewer cannot change code.** After its turn, the repo is reset to the checkpoint.
 - **Agents cannot change the approved design.** The design directory is restored before each checkpoint. If the design can't be implemented as written, the implementer reports that it is blocked.
-- **Conversations last for one task.** The implementer and the reviewer each keep their own conversation across iterations and start fresh on the next task.
+- **Conversations last for one task.** The implementer, the reviewer and the cleanup reviewer each keep their own conversation across iterations and start fresh on the next task.
 - **An implementer turn without changes is still reviewed**, since the task may already be satisfied or every finding disputed.
 
 ## Delivery
@@ -110,7 +132,7 @@ Rules:
 | GitHub repo, any simulated role | Dry run: store the title and body, push nothing |
 | Other git source | The work stays on its local branch |
 
-The pull request body contains the design summary, the task list and any unresolved findings. It is a draft if there are any.
+The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any. Open cleanup suggestions stay in the project history.
 
 Delivery can be repeated safely: pushing the same commits does nothing, and an open pull request for the branch is reused.
 
@@ -135,7 +157,7 @@ Nothing said during a project is overwritten or deleted, including after it comp
 
 - Every question round, with the answers given
 - Every design revision, with each comment and the planner's response to it, and who approved it
-- Every review iteration of every task, with the implementer's summary, the reviewer's summary, and each finding with the implementer's response
+- Every review iteration of every task, in both stages, with the implementer's summary, the reviewer's summary, and each finding with the implementer's response
 - Guidance given when retrying
 
 ## Failures

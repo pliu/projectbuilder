@@ -59,6 +59,7 @@ The central idea: **the next action is always computed from stored state.** The 
 | From-scratch project | Local git repo only |
 | Design feedback | Comments on individual documents and on the design as a whole; the planner responds to each |
 | History | Every question, answer, design comment, review finding and response is kept and shown in one place |
+| Cleanup review | After a task passes its review, a second review looks for duplication and needless complexity |
 | Time and cost | Recorded for every agent turn, including failed ones; calculated from tokens when the agent reports no cost |
 | Diagrams | Mermaid diagrams in documents are drawn in the UI |
 | Follow-up work | One cycle per project; start a new project from the resulting repo |
@@ -69,13 +70,14 @@ These were not specified. Please check them; each is cheap to change now.
 
 1. **What an iteration is.** One implementer turn plus the review of it. Five iterations means at most five implementer turns (the first attempt and four fixes) and five reviews. The loop always ends on a review, so the recorded issues describe the code as it stands.
 2. **Issues left after iteration five.** The task is marked `done_with_issues`, the open findings are kept and shown, and work moves on. If any task ends this way, the pull request is opened as a **draft** that lists them.
-3. **No approval of the task breakdown.** Approving the design starts breakdown and then implementation without another stop. You can pause at any time.
-4. **Order.** Tasks within a project run one at a time. Different projects run in parallel, up to a limit per agent.
-5. **Human controls.** Pause, resume, retry and cancel exist in addition to the actions you described.
-6. **Project notes** are for you. They are not sent to agents.
-7. **Commits.** The server makes the commits, not the agents, with one commit per task in the final history.
-8. **Other git sources.** A local path or a non-GitHub URL works as a starting point, but the result stays on a local branch. Only GitHub gets a push and a pull request.
-9. **Simulated work is never pushed.** If any role uses the simulated agent, delivery is a dry run that shows the pull request it would have opened. Otherwise, trying the app on a real repo would open a pull request full of placeholder files.
+3. **Cleanup limits.** A task gets at most three cleanup reviews, with up to two rounds of changes between them. Cleanup suggestions still open after that are recorded but don't count as issues, because the code already works. A defect introduced by the cleanup does count.
+4. **No approval of the task breakdown.** Approving the design starts breakdown and then implementation without another stop. You can pause at any time.
+5. **Order.** Tasks within a project run one at a time. Different projects run in parallel, up to a limit per agent.
+6. **Human controls.** Pause, resume, retry and cancel exist in addition to the actions you described.
+7. **Project notes** are for you. They are not sent to agents.
+8. **Commits.** The server makes the commits, not the agents, with one commit per task in the final history.
+9. **Other git sources.** A local path or a non-GitHub URL works as a starting point, but the result stays on a local branch. Only GitHub gets a push and a pull request.
+10. **Simulated work is never pushed.** If any role uses the simulated agent, delivery is a dry run that shows the pull request it would have opened. Otherwise, trying the app on a real repo would open a pull request full of placeholder files.
 
 ## What is built for "hosted later"
 

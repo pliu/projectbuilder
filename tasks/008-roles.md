@@ -13,7 +13,7 @@
 
 Build:
 
-- Embedded templates for plan, breakdown, implement and review
+- Embedded templates for plan, breakdown, implement, correctness review and cleanup review
 - A parser and checks for each result type
 - Pull request title and body text
 
@@ -30,7 +30,7 @@ Leave alone:
 - All problems in an output are reported together, in words an agent can act on
 - Required sections are found at any heading level, ignoring case, and not inside code fences
 - Output files are read without following links and with a size limit
-- The pull request body lists tasks and unresolved findings, and stays within GitHub's length limit
+- The pull request body lists tasks and unresolved defects, but not cleanup suggestions, and stays within GitHub's length limit
 
 ## Acceptance criteria
 

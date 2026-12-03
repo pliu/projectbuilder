@@ -96,7 +96,8 @@ Comments belong to the revision they were written about. The response is filled 
 |---|---|
 | `id`, `project_id`, `number`, `title`, `path` | `number` sets the order |
 | `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done` or `done_with_issues` |
-| `iteration` | 0 before it starts, then 1 to 5 |
+| `stage` | `correctness` or `cleanup` |
+| `iteration` | Within the stage: 0 before the task starts, then 1 to 5 for correctness and 1 to 3 for cleanup |
 | `base_sha` | Commit the task started from |
 | `checkpoint_sha` | Last saved commit; what the repo is reset to |
 | `commit_sha` | The squashed commit, once finished |
@@ -105,9 +106,9 @@ Comments belong to the revision they were written about. The response is filled 
 
 ### findings
 
-`id`, `task_id`, `iteration`, `position`, `title`, `body`, `file`, `line`, `response_action` (`fixed`, `disputed` or empty), `response_note`
+`id`, `task_id`, `stage`, `iteration`, `kind` (`defect` or `cleanup`), `position`, `title`, `body`, `file`, `line`, `response_action` (`fixed`, `disputed` or empty), `response_note`
 
-A task's open findings are those from its latest review, so findings need no status of their own. Findings from earlier reviews are kept with their responses.
+A task's open findings are those from the latest review of each stage, so findings need no status of their own. Findings from earlier reviews are kept with their responses.
 
 ### runs
 
@@ -115,7 +116,7 @@ One row per agent attempt.
 
 | Column | Notes |
 |---|---|
-| `id`, `project_id`, `task_id`, `iteration` | The last two are empty for planner runs |
+| `id`, `project_id`, `task_id`, `stage`, `iteration` | The last three are empty for planner runs |
 | `kind` | `plan`, `breakdown`, `implement` or `review` |
 | `agent` | Name of the agent used |
 | `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |
@@ -132,7 +133,7 @@ Costs are fixed when the turn ends, so later price changes don't alter history. 
 
 ### conversations
 
-`project_id`, `role`, `task_id` (empty for the planner), `agent`, `session_id`, `resume_state`
+`project_id`, `role` (`planner`, `implementer`, `reviewer` or `cleanup_reviewer`), `task_id` (empty for the planner), `agent`, `session_id`, `resume_state`
 
 Written after every turn that returns a conversation id, including failed ones, and passed back on the next. Some agents report running totals for a conversation, and `resume_state` holds the last total seen. Skipping it after a failure would count that turn twice.
 

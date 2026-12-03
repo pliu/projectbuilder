@@ -49,7 +49,7 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error)
 | `breakdown`, design committed | `RunBreakdown` |
 | `implementation`, task `pending` | `StartTask` |
 | `implementation`, task `implementing` | `RunImplementer` |
-| `implementation`, task `reviewing` | `RunReviewer` |
+| `implementation`, task `reviewing` | `RunReviewer`, for the task's current stage |
 | `implementation`, task `finalizing` | `FinalizeTask` |
 | `implementation`, no unfinished task | `StartDelivery` |
 | `delivery` | `Deliver` |
@@ -218,7 +218,7 @@ The actor is taken from the request context, where `server` puts it. That is the
 | `SIMULATED_DELAY` | `2s` | Duration of a simulated turn |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Push simulated work for real; only for testing on a throwaway repo |
 
-The five-iteration and three-attempt limits are constants in `project`.
+The limits of five correctness iterations, three cleanup iterations and three attempts are constants in `project`.
 
 ## Testing
 
