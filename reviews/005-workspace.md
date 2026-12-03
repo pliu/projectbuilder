@@ -251,3 +251,7 @@
 **Checks Codex ran:** Reviewed `git diff --cached HEAD`. `git diff --cached HEAD --check` and `go test ./internal/workspace/... -race` passed, including an uncached race test run.
 
 No findings: approved.
+
+## Decision after the review
+
+2026-12-03: the user approved adding `RunDir` to the `Workspace` interface. This closes the finding about the unapproved method.
