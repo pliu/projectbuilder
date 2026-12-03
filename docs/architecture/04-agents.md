@@ -13,7 +13,9 @@ Adding an agent therefore never touches the workflow, and changing a prompt neve
 type Agent interface {
     // Name is the stable identifier stored on projects, e.g. "claude".
     Name() string
-    // Available reports whether the agent is installed and logged in.
+    // Available reports whether the agent can be used. A CLI must be installed,
+    // and counts as logged in unless it clearly says otherwise. It must return
+    // when the context ends.
     Available(ctx context.Context) bool
     // Run performs one unattended turn. On failure it still returns a Result
     // if the conversation id is known.
@@ -61,12 +63,12 @@ The engine measures time, the same way for every agent. Cost comes from the adap
 
 | Agent | What the CLI reports | Cost |
 |---|---|---|
-| Claude Code | Cost of the turn | `reported` |
+| Claude Code | Cost and tokens, as running totals for the conversation | `reported`, as the increase since the last turn |
 | Grok | Cost of the turn | `reported` |
 | Codex | Tokens, as running totals for the conversation | `calculated` from the increase since the last turn |
 | agy | Tokens for the turn, without naming the model | `calculated` for the configured model, or the assumed default |
 
-This table reflects how codey's adapters read each CLI. Confirm it against the installed version when building each adapter.
+Claude Code (2.1.334) and Codex (0.173.0) were checked. The other two rows reflect how codey's adapters read them; confirm them against the installed version when building each adapter. Codex does not name its model, so the cost is calculated for `CODEX_MODEL`.
 
 `agent/pricing` holds list prices per million tokens for each model and is the only place costs are calculated. It starts from codey's tables. Rules:
 
@@ -236,7 +238,7 @@ It is told to:
 
 ## Simulated agent
 
-`agent/simulated` is the only agent in the first build. It implements the real interface, writes real files, and goes through the same checks, commits and review loop as a real agent.
+`agent/simulated` implements the real interface, writes real files, and goes through the same checks, commits and review loop as a real agent.
 
 To know what to produce, it reads a small JSON block that `roles` puts at the top of each prompt, with the turn kind, project name, brief (shortened if long), question round, design revision, task number, stage, iteration, attempt, whether a usage limit was hit, whether guidance was given, the comments and finding ids that need a response, and any `[sim:...]` directives from the brief. Real agents can ignore the block, and it makes saved prompts easier to identify.
 
@@ -266,20 +268,35 @@ Adding a directive to the project brief triggers the less common paths, from the
 | `[sim:no-cost]` | Review turns report no tokens or cost |
 | `[sim:limit]` | The first review hits a usage limit that resets after 30 seconds |
 
+## Running a CLI
+
+`agent/cli` starts the CLIs for all adapters. The prompt is the CLI's standard input. A readable account of its messages and commands goes to the turn's log while it works.
+
+**What a turn started is stopped after it**, with [few exceptions](README.md#known-limits). Agents run commands in process groups and sessions of their own, so stopping the CLI's group is not enough. Each turn puts a marker into the environment, `PROJECTBUILDER_TURN`, which the programs it starts inherit. During the turn, the server also notes the groups of all descendants every two seconds, for programs that drop the marker. After the turn, it kills every process that has the marker or is in one of these groups, with its descendants. On cancellation, it first interrupts the CLI and gives it five seconds. The marker starts with the project's folder, so at startup the server can also stop what a killed server left behind.
+
+**The environment** is the server's, without `GITHUB_TOKEN` and without variables that describe a Claude Code session in which the server was started.
+
+| | Claude Code | Codex |
+|---|---|---|
+| Permissions | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` |
+| Conversation id | Chosen by the server | First line of the output |
+| Usage limit | An event with the reset time, or the text of the error | Text of the error, with the reset time |
+| Turned off | Background tasks, which would keep it from ending; memory, which a reviewer would share with the implementer; connectors to the user's accounts; tools for scheduling and for other sessions | |
+
+If a conversation to resume no longer exists, the same turn starts a new one.
+
 ## Adding a real agent
 
-Each one is a single `Agent` implementation, registered in `main`. codey has working adapters for Claude Code, Codex, agy and Grok to adapt. An adapter must:
+Each one is a single `Agent` implementation, registered in `main`. Claude Code and Codex are done. codey has working adapters for agy and Grok to adapt. An adapter must:
 
 1. Run without prompts for approval, with write access to `WorkDir` and `OutputDir`.
 2. Return a conversation id, choosing it up front if the CLI allows, so that it is known even if the process is killed.
 3. Run the CLI in its own process group, and on cancellation stop the whole group, so that test servers and build tools don't linger.
 4. Remove `GITHUB_TOKEN` from the environment.
 5. Recognize the CLI's usage-limit message and return `LimitError`.
-6. Check both that the CLI is installed and that it is logged in.
+6. Implement `Available` as described above.
 7. Return the usage and cost of this turn only, also on failure, following [Time and cost](#time-and-cost).
 
-Steps 3 and 4 belong in one shared command runner, so no adapter can forget them.
-
-Suggested order: **Claude Code**, then **Codex**, which allows a different reviewer from the implementer, then **agy** and **Grok**.
+`agent/cli` takes care of steps 3 and 4.
 
 Before the first real run, read the sandboxing note under [Known limits](README.md#known-limits).

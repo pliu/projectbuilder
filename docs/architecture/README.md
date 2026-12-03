@@ -50,8 +50,7 @@ The central idea: **the next action is always computed from stored state.** The 
 |---|---|
 | Stack | Go backend, React + TypeScript UI |
 | Deployment | Local and single-user now, hosted later |
-| Agents in the first build | Simulated only, behind a real interface |
-| Real agents later | Claude Code first, then Codex, agy and Grok |
+| Agents | Claude Code, Codex, and a simulated one to try the app with; agy and Grok are planned |
 | Agent choice | Per project, separately for planner, implementer and reviewer |
 | Clarifying questions | Structured rounds, as many as the planner needs |
 | Documents | Approved architecture docs are committed to the repo; task docs stay outside it |
@@ -100,9 +99,10 @@ Two deliberate differences:
 
 ## Known limits
 
-- **Agents are not sandboxed.** Real agents will run unattended as your OS user. Removing the token from their environment prevents casual use of it, but does not stop a determined or hijacked agent from reading your files or calling this server. Container isolation should come before hosting, and is worth considering before running agents on repos you don't trust.
+- **Agents are not sandboxed.** Real agents run unattended as your OS user, with the permission checks and sandboxes of their CLIs turned off. Removing the token from their environment prevents casual use of it, but does not stop a determined or hijacked agent from reading your files or calling this server. Container isolation should come before hosting, and is worth considering before running agents on repos you don't trust.
 - **No return to planning after approval.** If implementation shows the design is wrong, the agent reports that it is blocked. You can retry with guidance, or cancel and start again.
 - **No Git LFS support.** Repos that keep files in Git LFS are not tested and may not work.
-- **Submodules are not fully guarded.** Git settings that an agent plants in a submodule inside the working copy are not removed, and can run a program when the server commits. It does not get the GitHub token. This must be settled before real agents are connected.
+- **Submodules are not fully guarded.** Git settings that an agent plants in a submodule inside the working copy are not removed, and can run a program when the server commits. It does not get the GitHub token. Without a sandbox, an agent can run such a program itself, so this matters only once agents are isolated.
+- **Some leftover processes can survive a turn.** The server starts from processes that show the turn's marker in their environment and from process groups it has seen during the turn, and follows children and groups from there. It looks every two seconds, so a program that none of these links leads to by then escapes. Programs started with a clean environment don't show the marker, and on macOS neither do system programs such as `sleep`. After the server was killed, the groups it had seen are unknown. See [04-agents.md](04-agents.md#running-a-cli).
 - **No rebase on a moving base branch.** If the base branch changes during the project, the pull request may show conflicts for you to resolve.
 - **Projects cannot be deleted** from the UI. Cancelled projects remain listed and keep their folders.

@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/claude"
+	"github.com/pliu/projectbuilder/internal/agent/cli"
+	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/config"
 	"github.com/pliu/projectbuilder/internal/control"
@@ -53,6 +56,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
+	cli.StopLeftovers(filepath.Join(cfg.DataDir, "projects"))
 
 	db, err := sqlite.Open(ctx, filepath.Join(cfg.DataDir, "projectbuilder.db"))
 	if err != nil {
@@ -62,7 +66,7 @@ func run(ctx context.Context) error {
 	defaults := project.Agents{Planner: cfg.DefaultPlanner, Implementer: cfg.DefaultImplementer, Reviewer: cfg.DefaultReviewer}
 	agents, err := agent.NewRegistry(
 		[]string{defaults.Planner, defaults.Implementer, defaults.Reviewer},
-		simulated.New(cfg.SimulatedDelay),
+		claude.New(cfg.ClaudeModel), codex.New(cfg.CodexModel), simulated.New(cfg.SimulatedDelay),
 	)
 	if err != nil {
 		return err

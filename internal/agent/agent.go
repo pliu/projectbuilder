@@ -12,8 +12,9 @@ import (
 type Agent interface {
 	// Name is the stable identifier stored on projects.
 	Name() string
-	// Available reports whether the agent is installed and logged in. It must
-	// return when the context ends.
+	// Available reports whether the agent can be used. A CLI must be installed, and
+	// counts as logged in unless it clearly says otherwise, so that a change in its
+	// status command doesn't make it unusable. It must return when the context ends.
 	Available(ctx context.Context) bool
 	// Run performs one unattended turn. On failure it still returns a Result
 	// if the conversation id is known, with whatever usage was reported. If a

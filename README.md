@@ -2,7 +2,7 @@
 
 projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents then split the design into tasks and implement each one, with two reviews: one for correctness and one for cleanup.
 
-**This version has only a simulated agent.** It goes through the whole process with real files, commits and reviews, but writes placeholders instead of code. Claude Code, Codex, agy and Grok are planned; see [Adding an agent](#adding-an-agent).
+It works with **Claude Code** and **Codex**, which must be installed and logged in. You choose one for each role; Claude Code is preselected for planning and reviewing, and Codex for implementing. There is also a **simulated** agent, which goes through the whole process with real files, commits and reviews, but writes placeholders instead of code. Choose it for every role to try the app without spending anything. agy and Grok are planned; see [Adding an agent](#adding-an-agent).
 
 ## Running it
 
@@ -61,9 +61,11 @@ Set these as environment variables:
 | `PORT` | `8090` | Where the server listens, always on `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | The database and the project folders |
 | `GITHUB_TOKEN` | none | For private clones, pushes and pull requests on GitHub. A fine-grained token needs write access to contents and pull requests |
-| `DEFAULT_PLANNER` | `simulated` | The agent that is preselected for planning |
-| `DEFAULT_IMPLEMENTER` | `simulated` | The same for implementing |
-| `DEFAULT_REVIEWER` | `simulated` | The same for both reviews |
+| `DEFAULT_PLANNER` | `claude` | The agent that is preselected for planning |
+| `DEFAULT_IMPLEMENTER` | `codex` | The same for implementing |
+| `DEFAULT_REVIEWER` | `claude` | The same for both reviews |
+| `CLAUDE_MODEL` | `opus` | The model for Claude Code. `opus` is the latest Opus |
+| `CODEX_MODEL` | `gpt-6.2-sol` | The model for Codex |
 | `AGENT_TIMEOUT` | `30m` | The limit for one agent turn |
 | `MAX_CONCURRENCY` | `2` | How many turns each agent may run at once |
 | `LIMIT_COOLDOWN` | `1h` | How long to wait after a usage limit that names no time |
@@ -86,7 +88,7 @@ The approved design is also committed to `docs/architecture/<project>/` in the r
 
 ## Security
 
-- **Agents are not isolated.** Real agents will run without asking, as you, and can reach whatever you can reach. Don't use them on repos you don't trust.
+- **Agents are not isolated.** Claude Code and Codex run without asking for permission and without a sandbox, as you, and can reach whatever you can reach. Don't use them on repos you don't trust.
 - **There is no login.** The server only listens on your own computer, and refuses changes that come from other websites. Any program on the computer can use it.
 - The GitHub token is never written to disk or given to an agent. Agents run as the same user as the server, though, so this does not stop one that goes looking for it.
 

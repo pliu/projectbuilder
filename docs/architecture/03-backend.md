@@ -16,7 +16,7 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/workspace` | Project folders, documents, run directories | `project`, `safefile` |
 | `internal/gitops` | Git commands | |
 | `internal/hosting` | GitHub: match URLs, check access, open pull requests | |
-| `internal/agent` | Agent interface, registry, limits; `agent/pricing` (token prices), `agent/simulated` | `safefile`, `markdown` |
+| `internal/agent` | Agent interface, registry, limits; `agent/pricing` (token prices), `agent/cli` (runs the CLIs), `agent/claude`, `agent/codex`, `agent/simulated` | `safefile`, `markdown` |
 | `internal/roles` | Prompts and output checks for each role | `project`, `agent`, `safefile`, `markdown` |
 | `internal/engine` | Carry out the next action for every active project | All of the above except `config`, `datadir` and `markdown` |
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent` |
@@ -225,7 +225,8 @@ The actor is taken from the request context. Nothing sets it yet, so it is alway
 | `PORT` | `8090` | Always bound to `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | Database and project folders |
 | `GITHUB_TOKEN` | none | Private clones, pushes and pull requests |
-| `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `simulated` | Preselected in the form |
+| `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `claude`, `codex`, `claude` | Preselected in the form |
+| `CLAUDE_MODEL`, `CODEX_MODEL` | `opus`, `gpt-6.2-sol` | Model for each CLI |
 | `AGENT_TIMEOUT` | `30m` | Limit for one turn |
 | `MAX_CONCURRENCY` | `2` | Simultaneous turns per agent |
 | `LIMIT_COOLDOWN` | `1h` | Hold time when a usage limit gives no reset time |
@@ -242,6 +243,8 @@ The limits of five correctness iterations, three cleanup iterations and three at
 | `store/sqlite` | Round trips, stale versions, migrations |
 | `gitops` | Real git against temporary local repos, including planted hooks |
 | `hosting` | A fake GitHub HTTP server |
+| `agent/cli` | Processes left in other groups and sessions, after the end, a cancellation and a killed server |
+| `agent/claude`, `agent/codex` | Fake programs that print what the real ones do |
 | `agent/pricing` | Each token type, unknown models, running totals across resumed and failed turns |
 | `engine` | Full projects with the simulated agent, real git and a temporary database |
 | Accounting | Failed, paused, cancelled and discarded turns keep their time and cost, and totals count each turn once |

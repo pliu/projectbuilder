@@ -22,7 +22,8 @@ func TestDefaults(t *testing.T) {
 	}
 	want := Config{
 		Port: 8090, DataDir: "/home/me/projectbuilder",
-		DefaultPlanner: "simulated", DefaultImplementer: "simulated", DefaultReviewer: "simulated",
+		DefaultPlanner: "claude", DefaultImplementer: "codex", DefaultReviewer: "claude",
+		ClaudeModel: "opus", CodexModel: "gpt-6.2-sol",
 		AgentTimeout: 30 * time.Minute, MaxConcurrency: 2, LimitCooldown: time.Hour,
 		SimulatedDelay: 2 * time.Second,
 	}
@@ -35,6 +36,7 @@ func TestAllValuesSet(t *testing.T) {
 	got, err := Load(env(map[string]string{
 		"PORT": "9000", "DATA_DIR": "/srv/pb", "GITHUB_TOKEN": " tok\n",
 		"DEFAULT_PLANNER": "claude", "DEFAULT_IMPLEMENTER": "agy", "DEFAULT_REVIEWER": "codex",
+		"CLAUDE_MODEL": "sonnet", "CODEX_MODEL": "gpt-6.2-astra",
 		"AGENT_TIMEOUT": "45m", "MAX_CONCURRENCY": "5", "LIMIT_COOLDOWN": "10m",
 		"SIMULATED_DELAY": "0s", "ALLOW_SIMULATED_DELIVERY": "true",
 	}))
@@ -44,6 +46,7 @@ func TestAllValuesSet(t *testing.T) {
 	want := Config{
 		Port: 9000, DataDir: "/srv/pb", GitHubToken: "tok",
 		DefaultPlanner: "claude", DefaultImplementer: "agy", DefaultReviewer: "codex",
+		ClaudeModel: "sonnet", CodexModel: "gpt-6.2-astra",
 		AgentTimeout: 45 * time.Minute, MaxConcurrency: 5, LimitCooldown: 10 * time.Minute,
 		AllowSimulatedDelivery: true,
 	}

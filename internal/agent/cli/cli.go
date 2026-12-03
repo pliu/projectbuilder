@@ -1,0 +1,220 @@
+// Package cli runs the command-line programs of coding agents. It keeps the server's
+// credentials from them and stops everything that a turn has started.
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+)
+
+// grace is how long a program has to end after it is interrupted, and how long its
+// output is read after it has ended. The server waits longer than this when it stops.
+const grace = 5 * time.Second
+
+// maxStderr is how much of the end of the error output is kept.
+const maxStderr = 64 << 10
+
+// Command is a program that carries out a turn.
+type Command struct {
+	Name string
+	Args []string
+	Env  []string          // in addition to the server's environment
+	Line func(line []byte) // gets each line of the output, without its end
+}
+
+// Run carries out a turn. The prompt is the program's input, where it has no size limit
+// and other users can't see it. The error output goes to the turn's log at the end, and
+// its last part is returned. When Run returns, nothing that the program started is
+// left running, as far as it can be found.
+func Run(ctx context.Context, t agent.Turn, c Command) (stderr string, err error) {
+	found := search{marker: marker(t.WorkDir) + uuid.NewString()}
+	cmd := exec.CommandContext(ctx, c.Name, c.Args...)
+	cmd.Dir = t.WorkDir
+	cmd.Env = append(append(environment(), c.Env...), found.marker)
+	cmd.Stdin = strings.NewReader(t.Prompt)
+	out, errs := &lines{each: c.Line}, &tail{}
+	cmd.Stdout, cmd.Stderr = out, errs
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.WaitDelay = grace
+	cmd.Cancel = func() error {
+		// Afterwards, it is unknown whose children the commands of the agent were.
+		found.look(processes())
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	found.add(cmd.Process.Pid)
+	watching, stopWatching := context.WithCancel(context.Background())
+	var watch sync.WaitGroup
+	watch.Go(func() { found.watch(watching) })
+	err = cmd.Wait()
+	stopWatching()
+	watch.Wait()
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // also if processes can't be listed
+	found.stop()
+	out.end()
+	stderr = strings.TrimSpace(strings.ToValidUTF8(string(errs.end), ""))
+	if stderr != "" {
+		fmt.Fprintln(t.Log, stderr)
+	}
+	if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
+		err = nil // it has finished, and only something that it left behind has not
+	}
+	return stderr, err
+}
+
+// Output runs a short command that is not part of a turn and returns everything that it
+// prints, even if it fails.
+func Output(ctx context.Context, name string, args ...string) string {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = os.TempDir() // the settings of a repo don't matter
+	cmd.Env = environment()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	out, _ := cmd.CombinedOutput()
+	return string(out)
+}
+
+// Installed reports whether a program can be found.
+func Installed(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+// session lists variables that describe the Claude Code session in which the server was
+// started, if it was. An agent must not take itself for a part of that.
+var session = []string{
+	"CLAUDECODE", "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH",
+	"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_SESSION_ID",
+	"CLAUDE_EFFORT", "CLAUDE_PID",
+}
+
+// environment is the server's own, without its GitHub token. The rest stays, because
+// the tools that a repo needs can depend on anything in it.
+func environment() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return name == "GITHUB_TOKEN" || slices.Contains(session, name)
+	})
+}
+
+// lines passes on complete lines of any length.
+type lines struct {
+	each func([]byte)
+	rest []byte
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	n := len(p)
+	for {
+		i := bytes.IndexByte(p, '\n')
+		if i < 0 {
+			l.rest = append(l.rest, p...)
+			return n, nil
+		}
+		l.each(append(l.rest, p[:i]...))
+		l.rest, p = nil, p[i+1:]
+	}
+}
+
+// end passes on a last line that is not terminated.
+func (l *lines) end() {
+	if len(l.rest) > 0 {
+		l.each(l.rest)
+	}
+}
+
+// tail keeps the end of what is written.
+type tail struct{ end []byte }
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.end = append(t.end, p...)
+	t.end = t.end[max(0, len(t.end)-maxStderr):]
+	return len(p), nil
+}
+
+// Log writes a readable account of a turn to its log. It holds back the last message,
+// because the engine adds that from the result.
+type Log struct {
+	To   io.Writer
+	last string
+}
+
+// Message adds something that the agent said.
+func (l *Log) Message(text string) {
+	if text = strings.TrimSpace(text); text != "" {
+		l.flush()
+		l.last = text
+	}
+}
+
+// Last returns the last message.
+func (l *Log) Last() string { return l.last }
+
+// Step adds something that the agent did, and its outcome if there is one.
+func (l *Log) Step(what, outcome string) {
+	l.flush()
+	fmt.Fprintf(l.To, "> %s\n", Shorten(strings.TrimSpace(what), 2000))
+	if outcome = strings.TrimSpace(outcome); outcome != "" {
+		fmt.Fprintln(l.To, Shorten(outcome, 2000))
+	}
+	fmt.Fprintln(l.To)
+}
+
+func (l *Log) flush() {
+	if l.last != "" {
+		fmt.Fprintf(l.To, "%s\n\n", l.last)
+		l.last = ""
+	}
+}
+
+// Shorten cuts the middle out of a text that has more bytes than the limit.
+func Shorten(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	head, end := limit/2, len(s)-limit/2
+	for head > 0 && !utf8.RuneStart(s[head]) {
+		head--
+	}
+	for end < len(s) && !utf8.RuneStart(s[end]) {
+		end++
+	}
+	return s[:head] + "\n[...]\n" + s[end:]
+}
+
+// NextClock returns when a clock shows a time next, in the time zone of now. A time that
+// has just passed is returned as it is, because reading it took a moment. The result is
+// zero if the text doesn't have the layout.
+func NextClock(layout, text string, now time.Time) time.Time {
+	c, err := time.Parse(layout, text)
+	if err != nil {
+		return time.Time{}
+	}
+	for day := now.Day() - 1; ; day++ {
+		at := time.Date(now.Year(), now.Month(), day, c.Hour(), c.Minute(), 0, 0, now.Location())
+		if later := at.Add(time.Hour); now.Sub(at) > 5*time.Minute && later.Hour() == at.Hour() {
+			at = later // the clocks go back, and show it twice
+		}
+		if now.Sub(at) <= 5*time.Minute {
+			return at
+		}
+	}
+}

@@ -1,11 +1,8 @@
 package pricing
 
-// The models assumed when neither the configuration nor the CLI names one. Each
-// is what the CLI offers first.
-const (
-	DefaultCodexModel = "gpt-6.2-sol"
-	DefaultAgyModel   = "gemini-4-neon-high"
-)
+// DefaultAgyModel is assumed when neither the configuration nor the CLI names a
+// model. It is what the CLI offers first.
+const DefaultAgyModel = "gemini-4-neon-high"
 
 // price is in dollars per million tokens. No model here charges separately for
 // writing to the cache, so those tokens cost the same as other input.

@@ -20,6 +20,8 @@ type Config struct {
 	DefaultPlanner     string
 	DefaultImplementer string
 	DefaultReviewer    string
+	ClaudeModel        string
+	CodexModel         string
 	AgentTimeout       time.Duration
 	MaxConcurrency     int
 	LimitCooldown      time.Duration
@@ -37,9 +39,11 @@ func Load(getenv func(string) string) (Config, error) {
 		Port:                   r.port("PORT", "8090"),
 		DataDir:                r.dir("DATA_DIR", "~/projectbuilder"),
 		GitHubToken:            r.text("GITHUB_TOKEN", ""),
-		DefaultPlanner:         r.text("DEFAULT_PLANNER", "simulated"),
-		DefaultImplementer:     r.text("DEFAULT_IMPLEMENTER", "simulated"),
-		DefaultReviewer:        r.text("DEFAULT_REVIEWER", "simulated"),
+		DefaultPlanner:         r.text("DEFAULT_PLANNER", "claude"),
+		DefaultImplementer:     r.text("DEFAULT_IMPLEMENTER", "codex"),
+		DefaultReviewer:        r.text("DEFAULT_REVIEWER", "claude"),
+		ClaudeModel:            r.text("CLAUDE_MODEL", "opus"),
+		CodexModel:             r.text("CODEX_MODEL", "gpt-6.2-sol"),
 		AgentTimeout:           r.duration("AGENT_TIMEOUT", "30m", false),
 		MaxConcurrency:         r.positive("MAX_CONCURRENCY", "2"),
 		LimitCooldown:          r.duration("LIMIT_COOLDOWN", "1h", false),

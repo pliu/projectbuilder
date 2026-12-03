@@ -178,6 +178,6 @@ Failed attempts do not use up review iterations, but their time and cost are rec
 
 ## Restart
 
-On startup, any turn recorded as queued or running is marked `interrupted`, and the engine continues every `active` project by computing its next action as usual.
+On startup, agents that a killed server left running are stopped ([as far as they can be found](README.md#known-limits)), any turn recorded as queued or running is marked `interrupted`, and the engine continues every `active` project by computing its next action as usual.
 
 Before an implementer or reviewer turn, the repo is reset to the last checkpoint, so a half-finished turn leaves nothing behind. The turn is then repeated from the beginning. If it continues a conversation, the prompt says that the repo was reset, because the agent may remember edits that no longer exist. Automatic retries work the same way. A project that a human has stopped may have no next turn, so startup also finishes a reset that failed or was cut off. Resuming an interrupted turn midway would save some agent time and can be added later, since conversation ids are already stored.
