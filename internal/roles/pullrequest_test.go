@@ -1,0 +1,130 @@
+package roles
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/pliu/projectbuilder/internal/project"
+)
+
+func finished() project.Snapshot {
+	task := func(id string, n int, status project.TaskStatus) project.Task {
+		return project.Task{ID: id, Number: n, Document: project.Document{Title: "Task " + id}, Status: status, Stage: project.StageCleanup, Iteration: 3}
+	}
+	finding := func(task, title string, stage project.Stage, iteration int, kind project.FindingKind) project.Finding {
+		return project.Finding{TaskID: task, Title: title, Body: "Body.", Stage: stage, Iteration: iteration, Kind: kind}
+	}
+	disputed := finding("b", "Broken by cleanup", project.StageCleanup, 3, project.KindDefect)
+	disputed.File, disputed.Line, disputed.ResponseAction, disputed.ResponseNote = "a.go", 7, project.ResponseDisputed, "It is fine."
+	return project.Snapshot{
+		Project:  newProject(project.PhaseDelivery),
+		Revision: &project.DesignRevision{Number: 1, Summary: "A CLI and a store."},
+		Tasks:    []project.Task{task("a", 1, project.TaskDone), task("b", 2, project.TaskDoneWithIssues)},
+		Findings: []project.Finding{
+			finding("a", "Could be shorter", project.StageCleanup, 3, project.KindCleanup),
+			finding("b", "Resolved", project.StageCorrectness, 4, project.KindDefect),
+			finding("b", "Loses data", project.StageCorrectness, 5, project.KindDefect),
+			disputed,
+		},
+	}
+}
+
+func TestPullRequest(t *testing.T) {
+	pr := DescribePullRequest(finished())
+	want := `> A CLI and a store.
+
+The design is in ` + "`docs/architecture/todo-app`" + `.
+
+## Tasks
+
+1. Task a (done)
+2. Task b (unresolved defects)
+
+## Unresolved defects
+
+The reviews ended with these problems still open.
+
+- Task 2: Loses data
+
+  > Body.
+
+- Task 2: Broken by cleanup
+
+  ` + "`a.go:7`" + `
+
+  > Body.
+
+  The implementer disagreed:
+
+  > It is fine.
+
+`
+	tricky := finished()
+	tricky.Tasks[0].Title, tricky.Findings[2].Title = "<!-- Note", "*a* [b](c) `d"
+	body := DescribePullRequest(tricky).Body
+	for _, line := range []string{"1. \\<\\!-- Note (done)\n", "- Task 2: \\*a\\* \\[b\\](c) \\`d\n"} {
+		if !strings.Contains(body, line) {
+			t.Errorf("no line %q in %s", line, body)
+		}
+	}
+	if pr.Title != "Todo app" || !pr.HasDefects || pr.Body != want {
+		t.Errorf("got %+v", pr)
+	}
+	s := finished()
+	s.Findings, s.Tasks[1].Status = s.Findings[:2], project.TaskDone
+	if pr := DescribePullRequest(s); pr.HasDefects || strings.Contains(pr.Body, "defect") || strings.Contains(pr.Body, "shorter") {
+		t.Errorf("without defects: %+v", pr)
+	}
+}
+
+func TestLongPullRequest(t *testing.T) {
+	s := finished()
+	s.Project.Name = strings.Repeat("ä", 300) + "\nx"
+	s.Revision.Summary = strings.Repeat("s\n", 100000)
+	s.Tasks[0].Title = strings.Repeat("t", 100000)
+	s.Findings[3].File = strings.Repeat("`", 60000)
+	for range 100 {
+		f := s.Findings[2]
+		f.Body = "```go\n" + strings.Repeat("ö\n", 3000)
+		s.Findings = append(s.Findings, f)
+	}
+	pr := DescribePullRequest(s)
+	if n := len([]rune(pr.Title)); n != maxTitle || strings.Contains(pr.Title, "\n") {
+		t.Errorf("title of %d characters", n)
+	}
+	if n := len([]rune(pr.Body)); n > maxBody || n < maxBody/4 {
+		t.Errorf("body of %d characters", n)
+	}
+	if n := strings.Count(pr.Body, "\n- "); n != 102 || !strings.Contains(pr.Body, "2. Task b (unresolved defects)") {
+		t.Errorf("%d defects are listed", n)
+	}
+	if found := headings([]byte(pr.Body)); !found["unresolved defects"] {
+		t.Error("a text affects what follows it")
+	}
+}
+
+func TestManyDefects(t *testing.T) {
+	s := finished()
+	for range 2000 {
+		s.Findings = append(s.Findings, s.Findings[2])
+	}
+	pr := DescribePullRequest(s)
+	if n := strings.Count(pr.Body, "\n- Task 2: Loses"); n != 2001 || len([]rune(pr.Body)) > maxBody {
+		t.Errorf("%d defects in %d characters", n, len([]rune(pr.Body)))
+	}
+}
+
+func TestManyTasks(t *testing.T) {
+	s := finished()
+	s.Tasks, s.Findings = nil, nil
+	for n := range 1000 {
+		id := strconv.Itoa(n)
+		s.Tasks = append(s.Tasks, project.Task{ID: id, Number: n + 1, Document: project.Document{Title: "A task"}, Status: project.TaskDoneWithIssues, Stage: project.StageCleanup, Iteration: 1})
+		s.Findings = append(s.Findings, project.Finding{TaskID: id, Title: "A defect", Body: "B", Stage: project.StageCorrectness, Iteration: 5, Kind: project.KindDefect})
+	}
+	body := DescribePullRequest(s).Body
+	if n := strings.Count(body, ": A defect\n"); n != 1000 || strings.Count(body, ". A task (") != 1000 || len([]rune(body)) > maxBody {
+		t.Errorf("%d defects in %d characters", n, len([]rune(body)))
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/safefile"
 )
 
 var todo = project.Project{Slug: "todo-app", DirName: "todo-app-3f9a1c2e"}
@@ -157,7 +158,7 @@ func TestUnsafeDocuments(t *testing.T) {
 		"backslash":    func(f *fixture, dir string) string { f.write(dir, map[string]string{`a\b.md`: "x"}); return `a\b.md` },
 		"other type":   func(f *fixture, dir string) string { f.write(dir, map[string]string{"x.html": "x"}); return "x.html" },
 		"too large": func(f *fixture, dir string) string {
-			f.write(dir, map[string]string{"big.md": strings.Repeat("x", MaxFileSize+1)})
+			f.write(dir, map[string]string{"big.md": strings.Repeat("x", safefile.MaxSize+1)})
 			return "big.md"
 		},
 		"md folder": func(f *fixture, dir string) string { f.write(dir, map[string]string{"d.md/x.md": "x"}); return "d.md" },
@@ -217,7 +218,7 @@ func TestUnsafeDocuments(t *testing.T) {
 
 func TestImportProblems(t *testing.T) {
 	f := setup(t)
-	f.write(f.run.Output(), map[string]string{"a.md": "a", "full.md": strings.Repeat("x", MaxFileSize)})
+	f.write(f.run.Output(), map[string]string{"a.md": "a", "full.md": strings.Repeat("x", safefile.MaxSize)})
 	for _, files := range [][]string{nil, {"a.md", "a.md"}, {"a.md", "A.md"}, {"missing.md"}, {"a.md/b.md"}, {strings.Repeat("a", 300) + ".md"}} {
 		if err := f.ImportTasks(todo, f.run, files); !errors.Is(err, ErrInvalidFile) {
 			t.Errorf("%v: %v", files, err)

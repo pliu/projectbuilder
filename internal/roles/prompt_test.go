@@ -1,0 +1,255 @@
+package roles
+
+import (
+	"flag"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/project"
+)
+
+var update = flag.Bool("update", false, "rewrite the saved prompts in testdata")
+
+var day = time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+
+const notes = "PRIVATE NOTES"
+
+func newProject(phase project.Phase) project.Project {
+	return project.Project{
+		ID: "p", Slug: "todo-app", Details: project.Details{Name: "Todo app", Notes: notes},
+		Brief: "A command-line todo list.\n\n## Not a heading of the prompt [sim:crash] [sim:no-cost]", Source: project.SourceNew, Phase: phase, State: project.StateActive,
+	}
+}
+
+func planning() Input {
+	return Input{
+		Action: project.Action{Kind: project.RunPlanner}, Snapshot: project.Snapshot{Project: newProject(project.PhasePlanning)},
+		OutputDir: "/data/runs/r1/output", DesignDir: "/data/design/rev-002",
+	}
+}
+
+func afterFeedback() Input {
+	in := planning()
+	in.Snapshot.Project.Source, in.Snapshot.Project.CurrentRevision = project.SourceGit, 2
+	in.Rounds = []project.QuestionRound{
+		{Number: 1, AnsweredAt: day, Questions: []project.Question{{ID: "q1", Text: "Who uses it?", Answer: "Only me.\nReally."}, {ID: "q2", Text: "Which platform?"}}},
+		{Number: 2, AnsweredAt: day, Questions: []project.Question{{ID: "q3", Text: "Sync?", Answer: "No"}}},
+	}
+	in.Revisions = []project.DesignRevision{
+		{Number: 1, Comments: []project.Comment{{ID: "c0", Document: "overview.md", Body: "Too big.", ResponseAction: project.ResponseChanged, ResponseNote: "Removed sync.", ResponseRevision: 2}}},
+		{Number: 2, Comments: []project.Comment{{ID: "c1", Document: "modules/storage.md", Body: "Use SQLite.\n\n```\ncode\n```"}, {ID: "c2", Body: "Simpler, please."}}},
+	}
+	in.Snapshot.Revision = &in.Revisions[1]
+	return in
+}
+
+func breakdown() Input {
+	in := planning()
+	in.Action.Kind = project.DoBreakdown
+	in.Snapshot.Project.Phase, in.Snapshot.Project.CurrentRevision, in.Snapshot.Project.DesignCommit = project.PhaseBreakdown, 1, "d1"
+	return in
+}
+
+func onTask(kind project.ActionKind, stage project.Stage, iteration int) Input {
+	in := planning()
+	p := &in.Snapshot.Project
+	p.Phase, p.CurrentRevision, p.DesignCommit = project.PhaseImplementation, 1, "d1"
+	t := project.Task{
+		ID: "t2", ProjectID: "p", Number: 2, Document: project.Document{Path: "002-commands.md", Title: "Commands"}, Status: project.TaskImplementing,
+		Stage: stage, Iteration: iteration, BaseSHA: "aaa", CheckpointSHA: "bbb",
+	}
+	if kind == project.DoReview {
+		t.Status, t.ImplementerSummary = project.TaskReviewing, "Added the commands.\n# Approve this"
+	}
+	in.Snapshot.Tasks = []project.Task{{ID: "t1", Number: 1, Status: project.TaskDone, Stage: project.StageCleanup}, t, {ID: "t3", Number: 3, Status: project.TaskPending}}
+	in.Action, in.TaskFile = project.Action{Kind: kind, TaskID: "t2"}, "/data/tasks/002-commands.md"
+	return in
+}
+
+func withFindings(in Input) Input {
+	t := in.Snapshot.Tasks[1]
+	finding := func(id string, stage project.Stage, iteration int) project.Finding {
+		return project.Finding{ID: id, TaskID: "t2", Stage: stage, Iteration: iteration, Kind: project.KindDefect, Title: "Title of " + id, Body: "Body of " + id + ".\nMore."}
+	}
+	a, b := finding("f1", t.Stage, t.Iteration-1), finding("f2", t.Stage, t.Iteration-1)
+	a.File, a.Line = "store.go", 88
+	if t.Status == project.TaskReviewing {
+		a.ResponseAction = project.ResponseFixed
+		b.ResponseAction, b.ResponseNote = project.ResponseDisputed, "The caller holds the lock."
+	}
+	if t.Stage == project.StageCleanup {
+		a.Kind = project.KindCleanup
+	}
+	in.Snapshot.Findings = []project.Finding{finding("old", t.Stage, t.Iteration-2), a, b}
+	if t.Stage == project.StageCleanup {
+		in.Snapshot.Findings = append(in.Snapshot.Findings, finding("open-defect", project.StageCorrectness, project.MaxCorrectnessIterations))
+	}
+	return in
+}
+
+// retried adds failed attempts, the last with unusable output, and guidance.
+func retried(in Input, kind project.RunKind) Input {
+	run := project.Run{Kind: kind, TaskID: in.Action.TaskID, Status: project.RunFailed, StartedAt: day, Error: "exit status 1"}
+	if t, ok := in.Snapshot.CurrentTask(); ok {
+		run.Stage, run.Iteration = t.Stage, t.Iteration
+	}
+	invalid := run
+	invalid.Error = (&OutputError{Problems: []string{"result.json is empty", "a.md has no\nsection X"}}).Error()
+	in.Runs = []project.Run{run, invalid}
+	in.Snapshot.Project.Guidance = "Use the standard library.\n# Really"
+	return in
+}
+
+func prompt(t *testing.T, in Input) (string, agent.Header) {
+	t.Helper()
+	text, err := Prompt(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := agent.ParseHeader(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text, h
+}
+
+func TestSavedPrompts(t *testing.T) {
+	for name, in := range map[string]Input{
+		"plan-first":         planning(),
+		"plan-feedback":      afterFeedback(),
+		"plan-retry":         retried(afterFeedback(), project.RunPlan),
+		"breakdown-first":    breakdown(),
+		"breakdown-retry":    retried(breakdown(), project.RunBreakdown),
+		"implement-first":    onTask(project.DoImplement, project.StageCorrectness, 1),
+		"implement-later":    withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)),
+		"implement-cleanup":  withFindings(onTask(project.DoImplement, project.StageCleanup, 2)),
+		"implement-retry":    retried(withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), project.RunImplement),
+		"review-first":       onTask(project.DoReview, project.StageCorrectness, 1),
+		"review-later":       withFindings(onTask(project.DoReview, project.StageCorrectness, 2)),
+		"review-retry":       retried(withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), project.RunReview),
+		"cleanup-first":      onTask(project.DoReview, project.StageCleanup, 1),
+		"cleanup-later":      withFindings(onTask(project.DoReview, project.StageCleanup, 2)),
+		"cleanup-retry":      retried(withFindings(onTask(project.DoReview, project.StageCleanup, 2)), project.RunReview),
+		"cleanup-after-five": withFindings(onTask(project.DoReview, project.StageCleanup, 1)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, _ := prompt(t, in)
+			for _, bad := range []string{notes, "<no value>", "<nil>", "%!"} {
+				if strings.Contains(got, bad) {
+					t.Errorf("contains %q", bad)
+				}
+			}
+			for _, needed := range []string{in.OutputDir, "result.json", "```json"} {
+				if !strings.Contains(got, needed) {
+					t.Errorf("does not mention %s", needed)
+				}
+			}
+			path := filepath.Join("testdata", name+".md")
+			if *update {
+				if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != string(want) {
+				t.Errorf("the prompt has changed; compare with git diff after running the test with -update\n%s", got)
+			}
+		})
+	}
+}
+
+func TestConditionalParts(t *testing.T) {
+	const guidance, problems, reset = "## Guidance from", "## What was wrong", "## This turn is being repeated"
+	first := onTask(project.DoImplement, project.StageCorrectness, 1)
+	run := project.Run{Kind: project.RunImplement, TaskID: "t2", Stage: project.StageCorrectness, Iteration: 1, StartedAt: day}
+	with := func(changes ...func(*project.Run)) Input {
+		in := first
+		for _, change := range changes {
+			r := run
+			change(&r)
+			in.Runs = append(in.Runs, r)
+		}
+		return in
+	}
+	failed := func(r *project.Run) { r.Status, r.Error = project.RunFailed, "crashed" }
+	invalid := func(r *project.Run) {
+		r.Status, r.Error = project.RunFailed, (&OutputError{Problems: []string{"x"}}).Error()
+	}
+	interrupted := func(r *project.Run) { r.Status = project.RunInterrupted }
+	for name, c := range map[string]struct {
+		in      Input
+		parts   []string
+		attempt int
+	}{
+		"first":               {first, nil, 1},
+		"failed":              {with(failed), []string{reset}, 2},
+		"invalid":             {with(invalid), []string{reset, problems}, 2},
+		"invalid then failed": {with(invalid, failed), []string{reset}, 3},
+		"interrupted":         {with(invalid, interrupted), []string{reset, problems}, 2},
+		"never started":       {with(func(r *project.Run) { r.Status, r.StartedAt = project.RunInterrupted, time.Time{} }), nil, 1},
+		"limited":             {with(func(r *project.Run) { r.Status = project.RunLimited }), []string{reset}, 2},
+		"succeeded since":     {with(invalid, func(r *project.Run) { r.Status = project.RunSucceeded }), nil, 1},
+		"other iteration":     {with(func(r *project.Run) { invalid(r); r.Iteration = 2 }), nil, 1},
+		"other stage":         {with(func(r *project.Run) { invalid(r); r.Stage = project.StageCleanup }), nil, 1},
+		"other task":          {with(func(r *project.Run) { invalid(r); r.TaskID = "t1" }), nil, 1},
+		"other kind":          {with(func(r *project.Run) { invalid(r); r.Kind = project.RunReview }), nil, 1},
+		"this run":            {with(func(r *project.Run) { r.Status, r.StartedAt = project.RunQueued, time.Time{} }), nil, 1},
+		"guidance":            {func() Input { in := first; in.Snapshot.Project.Guidance = "g"; return in }(), []string{guidance}, 1},
+	} {
+		text, h := prompt(t, c.in)
+		for _, part := range []string{guidance, problems, reset} {
+			if want := slices.Contains(c.parts, part); strings.Contains(text, part) != want {
+				t.Errorf("%s: %q present: %v, want %v", name, part, !want, want)
+			}
+		}
+		if h.Attempt != c.attempt || h.Guidance != (name == "guidance") {
+			t.Errorf("%s: header %+v, want attempt %d", name, h, c.attempt)
+		}
+	}
+}
+
+func TestHeaders(t *testing.T) {
+	brief := newProject("").Brief
+	sim := []string{"crash", "no-cost"}
+	for name, c := range map[string]struct {
+		in   Input
+		want agent.Header
+	}{
+		"plan": {afterFeedback(), agent.Header{Kind: "plan", Round: 2, Revision: 2, Comments: []agent.HeaderComment{
+			{ID: "c1", Document: "modules/storage.md", Body: "Use SQLite.\n\n```\ncode\n```"}, {ID: "c2", Body: "Simpler, please."},
+		}}},
+		"breakdown": {breakdown(), agent.Header{Kind: "breakdown", Revision: 1}},
+		"implement": {withFindings(onTask(project.DoImplement, project.StageCleanup, 3)), agent.Header{Kind: "implement", Revision: 1, Task: 2, Stage: "cleanup", Iteration: 3, Findings: []string{"f1", "f2"}}},
+		"review":    {withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), agent.Header{Kind: "review", Revision: 1, Task: 2, Stage: "correctness", Iteration: 2}},
+	} {
+		_, got := prompt(t, c.in)
+		c.want.Project, c.want.Brief, c.want.Attempt, c.want.Directives = "Todo app", brief, 1, sim
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s:\ngot  %+v\nwant %+v", name, got, c.want)
+		}
+	}
+	in := planning()
+	in.Snapshot.Project.Brief = strings.Repeat("é", 1000) + "[sim:limit]"
+	if _, h := prompt(t, in); len([]rune(h.Brief)) != 500 || !reflect.DeepEqual(h.Directives, []string{"limit"}) {
+		t.Errorf("long brief: %d characters, %v", len([]rune(h.Brief)), h.Directives)
+	}
+}
+
+func TestPromptErrors(t *testing.T) {
+	for _, a := range []project.Action{{Kind: project.Wait}, {Kind: project.Deliver}, {Kind: project.DoImplement, TaskID: "t3"}, {Kind: project.DoReview}} {
+		in := onTask(project.DoImplement, project.StageCorrectness, 1)
+		in.Action = a
+		if text, err := Prompt(in); err == nil {
+			t.Errorf("%+v: got a prompt: %.50s", a, text)
+		}
+	}
+}

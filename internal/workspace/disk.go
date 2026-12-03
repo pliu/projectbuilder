@@ -9,9 +9,9 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/safefile"
 )
 
 // Disk is a Workspace on the local disk.
@@ -38,7 +38,7 @@ func (d Disk) Create(p project.Project) error {
 	}
 	defer f.Close()
 	for _, dir := range []string{"design", "tasks", "runs"} {
-		if err := f.noLinks(dir); err != nil {
+		if err := safefile.NoLinks(f.Root, dir); err != nil {
 			return err
 		}
 		if err := f.MkdirAll(dir, 0o755); err != nil {
@@ -68,7 +68,7 @@ func (d Disk) NewRun(p project.Project, runID, prompt string) (RunDir, error) {
 		return run, err
 	}
 	defer f.Close()
-	if err := f.noLinks(dir); err != nil {
+	if err := safefile.NoLinks(f.Root, dir); err != nil {
 		return run, err
 	}
 	for _, dir := range []string{dir, path.Join(dir, "output")} {
@@ -209,7 +209,7 @@ func (f folder) copyDocuments(from string, files []string, to string) error {
 			return err
 		}
 	}
-	if err := f.noLinks(to); err != nil {
+	if err := safefile.NoLinks(f.Root, to); err != nil {
 		return err
 	}
 	if err := f.MkdirAll(path.Dir(to), 0o755); err != nil {
@@ -233,10 +233,6 @@ func (f folder) copyDocuments(from string, files []string, to string) error {
 func designDir(revision int) string { return fmt.Sprintf("design/rev-%03d", revision) }
 
 // folder is a project's folder. Paths are relative to it and use slashes.
-//
-// Its checks for links are separate from the operations they protect, so nothing
-// may be changing the folder meanwhile: turns end before their files are used.
-// Whatever happens, os.Root keeps operations inside the folder.
 type folder struct{ *os.Root }
 
 // open gives access to a project's folder and nothing outside it.
@@ -252,68 +248,10 @@ func open(dir string) (folder, error) {
 
 // document reads one Markdown file below dir.
 func (f folder) document(dir, name string) ([]byte, error) {
-	if !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00") || path.Ext(name) != ".md" {
-		return nil, fmt.Errorf("%w: %q is not a relative path to a .md file", ErrInvalidFile, name)
-	}
-	file, err := f.openRegular(path.Join(dir, name), os.O_RDONLY)
-	if err != nil {
+	if err := safefile.CheckDocumentName(name); err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	b, err := io.ReadAll(io.LimitReader(file, MaxFileSize+1))
-	if err == nil && len(b) > MaxFileSize {
-		return nil, fmt.Errorf("%w: %q is larger than 1 MB", ErrInvalidFile, name)
-	}
-	return b, err
-}
-
-// openRegular opens an existing file that is neither a link nor a device.
-func (f folder) openRegular(name string, flag int) (*os.File, error) {
-	if err := f.noLinks(name); err != nil {
-		return nil, err
-	}
-	// Without O_NONBLOCK, opening a named pipe would wait for its other end.
-	file, err := f.OpenFile(name, flag|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if errors.Is(err, syscall.ENOTDIR) {
-		err = fmt.Errorf("%q: %w", name, fs.ErrNotExist)
-	}
-	if err != nil {
-		return nil, err
-	}
-	info, err := file.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = fmt.Errorf("%w: %q is not a regular file", ErrInvalidFile, name)
-	}
-	if err == nil && info.Sys().(*syscall.Stat_t).Nlink > 1 {
-		err = fmt.Errorf("%w: %q is a hard link", ErrInvalidFile, name)
-	}
-	if err != nil {
-		file.Close()
-		return nil, err
-	}
-	return file, nil
-}
-
-// noLinks checks that no part of a path is a symbolic link. Links that leave the
-// folder are blocked anyway; others would change a different part of the project
-// than the path says. The end of the path need not exist.
-func (f folder) noLinks(name string) error {
-	for i := range len(name) + 1 {
-		if i < len(name) && name[i] != '/' {
-			continue
-		}
-		info, err := f.Lstat(name[:i])
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if info.Mode()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%w: %q is a link", ErrInvalidFile, name[:i])
-		}
-	}
-	return nil
+	return safefile.Read(f.Root, path.Join(dir, name))
 }
 
 // RunDir is the directory of one agent turn.
@@ -354,5 +292,5 @@ func (r RunDir) open(name string, flag int) (*os.File, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return f.openRegular(path.Join(dir, name), flag)
+	return safefile.Open(f.Root, path.Join(dir, name), flag)
 }

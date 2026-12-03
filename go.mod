@@ -8,6 +8,7 @@ ignore ./web/node_modules
 require (
 	github.com/google/go-github/v88 v88.0.0
 	github.com/google/uuid v1.6.0
+	github.com/yuin/goldmark v1.8.7
 	modernc.org/sqlite v1.52.0
 )
 

@@ -4,18 +4,15 @@
 package workspace
 
 import (
-	"errors"
 	"io"
 
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/safefile"
 )
-
-// MaxFileSize is the largest document that is imported or read.
-const MaxFileSize = 1 << 20
 
 // ErrInvalidFile means that a document's name or the file itself is not
 // acceptable. After an agent turn, the agent can correct it.
-var ErrInvalidFile = errors.New("invalid file")
+var ErrInvalidFile = safefile.ErrInvalid
 
 // Workspace gives access to project folders. Reading something that does not
 // exist returns an fs.ErrNotExist error.
