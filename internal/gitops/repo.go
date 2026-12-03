@@ -1,0 +1,308 @@
+package gitops
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+)
+
+// workRef is a symbolic ref to the work branch. It records the branch in the
+// repo, since an agent may leave HEAD anywhere.
+const workRef = "refs/projectbuilder/work"
+
+// repo is a working copy that agents can write to, after open has checked it
+// and put it in order.
+type repo struct {
+	dir string
+	ref string // the work branch, as refs/heads/...
+}
+
+func (r repo) command() command {
+	return command{gitDir: filepath.Join(r.dir, ".git"), workTree: r.dir}
+}
+
+func (r repo) git(ctx context.Context, args ...string) (string, error) {
+	return r.command().run(ctx, args...)
+}
+
+// Init creates a repo with an empty first commit on main, replacing dir if it
+// exists.
+func Init(ctx context.Context, dir string) (sha string, err error) {
+	err = replace(dir, func(tmp string) error {
+		if _, err := (command{}).run(ctx, "init", "--quiet", "--template=", "--initial-branch=main", "--", tmp); err != nil {
+			return err
+		}
+		r := repo{dir: tmp, ref: "refs/heads/main"}
+		tree, err := r.git(ctx, "write-tree")
+		if err != nil {
+			return err
+		}
+		if sha, err = r.commit(ctx, tree, "", "Initial commit"); err != nil {
+			return err
+		}
+		_, err = r.git(ctx, "symbolic-ref", workRef, r.ref)
+		return err
+	})
+	return sha, err
+}
+
+// Clone copies a source and creates the work branch at the tip of base,
+// replacing dir if it exists.
+func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseSHA string, err error) {
+	if err := src.validate(); err != nil {
+		return "", err
+	}
+	err = replace(dir, func(tmp string) error {
+		// --no-local copies the objects of a local source. Hard links would
+		// let an agent damage the original.
+		_, err := command{token: src.Token}.run(ctx, "clone", "--quiet", "--no-checkout", "--template=", "--no-local", "--single-branch",
+			"--branch="+base, "--", src.URL, tmp)
+		if err != nil {
+			return classify(err)
+		}
+		r := repo{dir: tmp, ref: "refs/heads/" + workBranch}
+		// --branch also accepts a tag.
+		if baseSHA, err = r.resolve(ctx, "refs/remotes/origin/"+base); err != nil {
+			return err
+		}
+		if err := r.moveBranch(ctx, baseSHA); err != nil {
+			return err
+		}
+		for _, ref := range []string{workRef, "HEAD"} {
+			if _, err := r.git(ctx, "symbolic-ref", ref, r.ref); err != nil {
+				return err
+			}
+		}
+		// Files are written without the token, because that can run filters
+		// from the user's config.
+		_, err = r.git(ctx, "reset", "--quiet", "--hard")
+		return err
+	})
+	return baseSHA, err
+}
+
+// replace builds a folder next to dir and swaps it in once it is complete, so a
+// failure leaves what was there.
+func replace(dir string, build func(tmp string) error) error {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+".partial-")
+	if err != nil {
+		return err
+	}
+	remove := true
+	defer func() {
+		if remove {
+			os.RemoveAll(tmp)
+		}
+	}()
+	built, old := filepath.Join(tmp, "new"), filepath.Join(tmp, "old")
+	if err := build(built); err != nil {
+		return err
+	}
+	err = os.Rename(dir, old)
+	if errors.Is(err, fs.ErrNotExist) {
+		return os.Rename(built, dir)
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(built, dir); err != nil {
+		if undo := os.Rename(old, dir); undo != nil {
+			remove = false
+			return fmt.Errorf("%w; the previous folder is now at %s", err, old)
+		}
+		return err
+	}
+	return nil
+}
+
+// The functions below work on a repo made by Init or Clone. None may be called
+// while an agent is running in it.
+
+// Checkpoint commits the working copy as it is to the work branch, including
+// changes that an agent committed itself, and returns the commit. If nothing has
+// changed, that is the current one. Commits that the agent made but then switched
+// away from are not included: the files on disk are its result.
+func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) {
+	r, err := open(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	if err := r.absorbNestedRepos(ctx); err != nil {
+		return "", err
+	}
+	if _, err := r.git(ctx, "add", "--all"); err != nil {
+		return "", err
+	}
+	tree, err := r.git(ctx, "write-tree")
+	if err != nil {
+		return "", err
+	}
+	head, err := r.resolve(ctx, r.ref)
+	if err != nil {
+		return "", err
+	}
+	if headTree, err := r.tree(ctx, head); err != nil || tree == headTree {
+		return head, err
+	}
+	return r.commit(ctx, tree, head, message)
+}
+
+// ResetTo returns the working copy to a commit on the work branch. It removes
+// untracked files but keeps ignored ones, such as installed dependencies.
+func ResetTo(ctx context.Context, dir, sha string) error {
+	r, err := open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if _, err := r.git(ctx, "reset", "--quiet", "--hard", sha, "--"); err != nil {
+		return err
+	}
+	// The second --force also removes untracked git repos.
+	if _, err := r.git(ctx, "clean", "--quiet", "-d", "--force", "--force"); err != nil {
+		return err
+	}
+	return r.emptySubmodules(ctx)
+}
+
+// RestorePath makes a path exactly what it was in a commit, without touching
+// anything else. Ignored files under the path are removed too.
+func RestorePath(ctx context.Context, dir, sha, path string) error {
+	r, err := open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	entry, err := r.git(ctx, "ls-tree", sha, "--", path)
+	if err != nil {
+		return err
+	}
+	if entry == "" {
+		_, err = r.git(ctx, "rm", "--quiet", "-r", "--cached", "--force", "--ignore-unmatch", "--", path)
+	} else {
+		_, err = r.git(ctx, "restore", "--source="+sha, "--staged", "--worktree", "--", path)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = r.git(ctx, "clean", "--quiet", "-d", "-x", "--force", "--force", "--", path)
+	return err
+}
+
+// Squash replaces the commits since base with a single one that has the same
+// content, and returns it. If the content is the same as base, the branch
+// returns to base. The only change is one atomic move of the branch, so it can
+// be interrupted and repeated at any point.
+func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err error) {
+	r, err := open(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	tree, err := r.tree(ctx, r.ref)
+	if err != nil {
+		return "", err
+	}
+	baseTree, err := r.tree(ctx, baseSHA)
+	if err != nil {
+		return "", err
+	}
+	if tree == baseTree {
+		return baseSHA, r.moveBranch(ctx, baseSHA)
+	}
+	return r.commit(ctx, tree, baseSHA, message)
+}
+
+// Push sends a branch to a source, without force. Pushing the same commit again
+// does nothing.
+func Push(ctx context.Context, dir string, dst Source, branch string) error {
+	if err := dst.validate(); err != nil {
+		return err
+	}
+	r, err := open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	ref := "refs/heads/" + branch
+	if _, err := r.resolve(ctx, ref); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp("", "projectbuilder-push-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	// The token is never used in a repo that agents can write to. A fresh copy
+	// carries over neither its config nor its hooks.
+	clean := filepath.Join(tmp, "repo.git")
+	_, err = command{}.run(ctx, "clone", "--quiet", "--bare", "--template=", "--no-local", "--single-branch",
+		"--branch="+branch, "--", r.dir, clean)
+	if err != nil {
+		return err
+	}
+	_, err = command{gitDir: clean, token: dst.Token}.run(ctx, "push", "--quiet", "--no-follow-tags", "--recurse-submodules=no",
+		"--", dst.URL, ref+":"+ref)
+	return classify(err)
+}
+
+// moveBranch points the work branch at a commit.
+func (r repo) moveBranch(ctx context.Context, sha string) error {
+	_, err := r.git(ctx, "update-ref", r.ref, sha)
+	return err
+}
+
+// tree returns the tree of a commit.
+func (r repo) tree(ctx context.Context, commit string) (string, error) {
+	return r.git(ctx, "rev-parse", "--verify", commit+"^{tree}")
+}
+
+// resolve returns the commit a ref points to, or ErrNotFound.
+func (r repo) resolve(ctx context.Context, ref string) (string, error) {
+	sha, err := r.git(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if ge, ok := errors.AsType[*gitError](err); ok && ge.detail == "" {
+		return "", fmt.Errorf("%w: %s", ErrNotFound, ref)
+	}
+	return sha, err
+}
+
+// commit creates a commit and moves the work branch to it. It uses git's
+// low-level commands because they run no hooks.
+func (r repo) commit(ctx context.Context, tree, parent, message string) (sha string, err error) {
+	ident, err := identity(ctx)
+	if err != nil {
+		return "", err
+	}
+	args := []string{"commit-tree", "--no-gpg-sign", "-m", message}
+	if parent != "" {
+		args = append(args, "-p", parent)
+	}
+	c := r.command()
+	c.env = ident
+	sha, err = c.run(ctx, append(args, tree)...)
+	if err != nil {
+		return "", err
+	}
+	return sha, r.moveBranch(ctx, sha)
+}
+
+var identFormat = regexp.MustCompile(`^(.*) <(.*)> \d+ [+-]\d+$`)
+
+// identity returns the author and committer to use: the user's own if git has
+// one. It is looked up outside the repo, where agents can't have changed it.
+func identity(ctx context.Context) ([]string, error) {
+	name, email := "projectbuilder", "projectbuilder@localhost"
+	out, err := command{}.run(ctx, "-c", "user.useConfigOnly=true", "var", "GIT_AUTHOR_IDENT")
+	if m := identFormat.FindStringSubmatch(out); m != nil {
+		name, email = m[1], m[2]
+	} else if ctx.Err() != nil {
+		return nil, err
+	}
+	return []string{
+		"GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + email, "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + email,
+	}, nil
+}
