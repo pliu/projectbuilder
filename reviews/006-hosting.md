@@ -224,3 +224,7 @@ The user decided that a repo without draft pull requests gets a regular one that
 2. **Use the fake's decoded draft field to reject draft requests.** FIXED with a switch in the fake.
 
 The fixes were tested but not reviewed again.
+
+Codex then reviewed the committed result once more, confirmed both fixes and found one test gap:
+
+1. **The draft fallback test does not verify that lookups happen only once.** FIXED. The test compares the exact requests, and was checked to fail when the lookups are repeated.

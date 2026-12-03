@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,7 @@ type fake struct {
 	created  int
 	noDrafts bool
 	refused  int // drafts
+	requests []string
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -126,7 +128,9 @@ func newFake(t *testing.T) *fake {
 		if r.Header.Get("Authorization") != "Bearer "+token && password != token {
 			t.Errorf("%s %s: wrong credentials", r.Method, r.URL)
 		}
-		h := f.handlers[r.Method+" "+r.URL.Path]
+		route := r.Method + " " + r.URL.Path
+		f.requests = append(f.requests, route)
+		h := f.handlers[route]
 		if h == nil {
 			reply(w, 404, map[string]any{"message": "Not Found"})
 			return
@@ -263,10 +267,15 @@ func TestOpenPRWithoutDraftSupport(t *testing.T) {
 	f.noDrafts = true
 	pr := pr
 	pr.Draft = true
-	for range 2 {
-		if u, err := f.OpenPR(t.Context(), repo, pr); err != nil || u != "https://github.com/me/x/pull/1" {
-			t.Errorf("got %q, %v", u, err)
-		}
+	if _, err := f.OpenPR(t.Context(), repo, pr); err != nil {
+		t.Fatal(err)
+	}
+	// Only the creation is repeated, so a failing lookup can't prevent it.
+	if want := []string{getRepo, "GET /repos/me/x/pulls", createPR, createPR}; !slices.Equal(f.requests, want) {
+		t.Errorf("sent %v, want %v", f.requests, want)
+	}
+	if u, err := f.OpenPR(t.Context(), repo, pr); err != nil || u != "https://github.com/me/x/pull/1" {
+		t.Errorf("got %q, %v", u, err)
 	}
 	if f.refused != 1 || f.created != 1 || f.prs[0]["draft"] != false {
 		t.Errorf("refused %d, created %d, %v", f.refused, f.created, f.prs)
