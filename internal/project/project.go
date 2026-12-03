@@ -319,7 +319,6 @@ const (
 	EventRetried          EventType = "retried"
 	EventCancelled        EventType = "cancelled"
 	EventRunChanged       EventType = "run_changed"
-	EventDetailsChanged   EventType = "details_changed"
 )
 
 // Snapshot is everything the workflow rules need to know about a project.

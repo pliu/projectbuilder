@@ -1,0 +1,213 @@
+package sqlite
+
+import (
+	"context"
+	"math"
+
+	"github.com/pliu/projectbuilder/internal/project"
+)
+
+func getProject(ctx context.Context, q querier, id string) (project.Project, error) {
+	return one(ctx, q, scanProject, `SELECT `+projectColumns+` FROM projects WHERE id = ?`, id)
+}
+
+func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err error) {
+	err = s.tx(ctx, func(q querier) error {
+		projects, err := list(ctx, q, scanProject, `SELECT `+projectColumns+` FROM projects ORDER BY updated_at DESC, id`)
+		if err != nil {
+			return err
+		}
+		index := map[string]*project.Summary{}
+		out = make([]project.Summary, len(projects))
+		for i, p := range projects {
+			out[i].Project = p
+			index[p.ID] = &out[i]
+		}
+		tasks, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks`)
+		if err != nil {
+			return err
+		}
+		for _, t := range tasks {
+			sum := index[t.ProjectID]
+			sum.TasksTotal++
+			if t.Finished() {
+				sum.TasksFinished++
+			}
+			sum.HasIssues = sum.HasIssues || t.Status == project.TaskDoneWithIssues
+		}
+		runs, err := list(ctx, q, scanRun, `SELECT `+allRunColumns+` FROM runs ORDER BY seq`)
+		if err != nil {
+			return err
+		}
+		for _, r := range runs {
+			sum := index[r.ProjectID]
+			sum.Usage.Add(r)
+			if !r.Ended() {
+				sum.CurrentRun = &r
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (s *Store) Snapshot(ctx context.Context, id string) (snap project.Snapshot, err error) {
+	err = s.tx(ctx, func(q querier) error {
+		if snap.Project, err = getProject(ctx, q, id); err != nil {
+			return err
+		}
+		rounds, err := roundsOf(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if n := len(rounds); n > 0 {
+			snap.Round = &rounds[n-1]
+		}
+		revisions, err := revisionsOf(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if n := len(revisions); n > 0 {
+			snap.Revision = &revisions[n-1]
+		}
+		if snap.Tasks, err = tasksOf(ctx, q, id); err != nil {
+			return err
+		}
+		snap.Findings, err = findingsOf(ctx, q, id)
+		return err
+	})
+	return snap, err
+}
+
+func (s *Store) ActiveProjectIDs(ctx context.Context) ([]string, error) {
+	return list(ctx, s.db, scanString, `SELECT id FROM projects WHERE run_state = 'active' ORDER BY created_at, id`)
+}
+
+func (s *Store) Run(ctx context.Context, id string) (project.Run, error) {
+	return getRun(ctx, s.db, id)
+}
+
+func getRun(ctx context.Context, q querier, id string) (project.Run, error) {
+	return one(ctx, q, scanRun, `SELECT `+allRunColumns+` FROM runs WHERE id = ?`, id)
+}
+
+func (s *Store) Runs(ctx context.Context, projectID string) ([]project.Run, error) {
+	return runsOf(ctx, s.db, projectID)
+}
+
+func (s *Store) Rounds(ctx context.Context, projectID string) (out []project.QuestionRound, err error) {
+	err = s.tx(ctx, func(q querier) error {
+		out, err = roundsOf(ctx, q, projectID)
+		return err
+	})
+	return out, err
+}
+
+func (s *Store) Revisions(ctx context.Context, projectID string) (out []project.DesignRevision, err error) {
+	err = s.tx(ctx, func(q querier) error {
+		out, err = revisionsOf(ctx, q, projectID)
+		return err
+	})
+	return out, err
+}
+
+func (s *Store) History(ctx context.Context, projectID string) ([]project.HistoryEntry, error) {
+	var r project.Records
+	err := s.tx(ctx, func(q querier) (err error) {
+		if r.Rounds, err = roundsOf(ctx, q, projectID); err != nil {
+			return err
+		}
+		if r.Revisions, err = revisionsOf(ctx, q, projectID); err != nil {
+			return err
+		}
+		if r.Tasks, err = tasksOf(ctx, q, projectID); err != nil {
+			return err
+		}
+		if r.Findings, err = findingsOf(ctx, q, projectID); err != nil {
+			return err
+		}
+		if r.Runs, err = runsOf(ctx, q, projectID); err != nil {
+			return err
+		}
+		r.Events, err = list(ctx, q, scanEvent, `SELECT * FROM events WHERE project_id = ? ORDER BY id`, projectID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.History(), nil
+}
+
+func (s *Store) Findings(ctx context.Context, taskID string) ([]project.Finding, error) {
+	return list(ctx, s.db, scanFinding, `SELECT `+findingColumns+` FROM findings WHERE task_id = ?`+findingOrder, taskID)
+}
+
+func (s *Store) Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error) {
+	scan := func(r scanner) (project.Conversation, error) {
+		c := project.Conversation{ConversationKey: k}
+		err := r.Scan(&c.Agent, &c.SessionID, &c.ResumeState)
+		return c, err
+	}
+	return one(ctx, s.db, scan, `SELECT agent, session_id, resume_state FROM conversations WHERE project_id = ? AND role = ? AND task_id = ?`,
+		k.ProjectID, k.Role, k.TaskID)
+}
+
+func (s *Store) EventsAfter(ctx context.Context, afterID int64, limit int) ([]project.Event, error) {
+	return list(ctx, s.db, scanEvent, `SELECT * FROM events WHERE id > ? ORDER BY id LIMIT ?`, afterID, limit)
+}
+
+func (s *Store) ProjectEvents(ctx context.Context, projectID string, beforeID int64, limit int) ([]project.Event, error) {
+	if beforeID == 0 {
+		beforeID = math.MaxInt64
+	}
+	return list(ctx, s.db, scanEvent, `SELECT * FROM events WHERE project_id = ? AND id < ? ORDER BY id DESC LIMIT ?`, projectID, beforeID, limit)
+}
+
+func roundsOf(ctx context.Context, q querier, projectID string) ([]project.QuestionRound, error) {
+	rounds, err := list(ctx, q, scanRound, `SELECT `+roundColumns+` FROM question_rounds WHERE project_id = ? ORDER BY number`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rounds {
+		rounds[i].Questions, err = list(ctx, q, scanQuestion, `SELECT `+questionColumns+` FROM questions WHERE round_id = ? ORDER BY position`, rounds[i].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return rounds, nil
+}
+
+func revisionsOf(ctx context.Context, q querier, projectID string) ([]project.DesignRevision, error) {
+	revisions, err := list(ctx, q, scanRevision, `SELECT `+revisionColumns+` FROM design_revisions WHERE project_id = ? ORDER BY number`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range revisions {
+		r := &revisions[i]
+		r.Documents, err = list(ctx, q, scanDocument, `SELECT path, title FROM design_documents WHERE project_id = ? AND revision = ? ORDER BY position`, projectID, r.Number)
+		if err != nil {
+			return nil, err
+		}
+		r.Comments, err = list(ctx, q, scanComment, `SELECT `+commentColumns+` FROM design_comments WHERE project_id = ? AND revision = ? ORDER BY position`, projectID, r.Number)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return revisions, nil
+}
+
+func tasksOf(ctx context.Context, q querier, projectID string) ([]project.Task, error) {
+	return list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks WHERE project_id = ? ORDER BY number`, projectID)
+}
+
+// findingOrder puts the correctness stage before cleanup.
+const findingOrder = ` ORDER BY task_id, stage DESC, iteration, position`
+
+func findingsOf(ctx context.Context, q querier, projectID string) ([]project.Finding, error) {
+	return list(ctx, q, scanFinding, `SELECT `+findingColumns+` FROM findings
+		WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?)`+findingOrder, projectID)
+}
+
+func runsOf(ctx context.Context, q querier, projectID string) ([]project.Run, error) {
+	return list(ctx, q, scanRun, `SELECT `+allRunColumns+` FROM runs WHERE project_id = ? ORDER BY seq`, projectID)
+}

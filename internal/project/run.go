@@ -56,6 +56,11 @@ func (r Run) Role() Role {
 	}
 }
 
+// Conversation returns the conversation that the run is part of.
+func (r Run) Conversation() ConversationKey {
+	return ConversationKey{ProjectID: r.ProjectID, Role: r.Role(), TaskID: r.TaskID}
+}
+
 // Ended reports whether the attempt is over.
 func (r Run) Ended() bool { return r.Status != RunQueued && r.Status != RunRunning }
 

@@ -1,0 +1,77 @@
+package sqlite
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/store"
+	"github.com/pliu/projectbuilder/internal/store/storetest"
+)
+
+func open(t *testing.T, path string) *Store {
+	t.Helper()
+	s, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestStore(t *testing.T) {
+	storetest.Run(t, func(t *testing.T) store.Store { return open(t, filepath.Join(t.TempDir(), "test.db")) })
+}
+
+func TestReopen(t *testing.T) {
+	// The characters are special in a URI.
+	dir := filepath.Join(t.TempDir(), "a ?b#c%20")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "test.db")
+	s := open(t, path)
+	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	p, ev, err := project.New(project.Draft{
+		Details: project.Details{Name: "n"}, Brief: "b", Source: project.SourceNew, Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"},
+	}, "me", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateProject(t.Context(), p, ev); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the database is in the wrong place: %v", err)
+	}
+	s = open(t, path)
+	if got, err := s.Snapshot(t.Context(), p.ID); err != nil || got.Project != p {
+		t.Errorf("after reopening: %+v, %v", got.Project, err)
+	}
+	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "user_version": "1"} {
+		var got string
+		if err := s.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", pragma, got, err, want)
+		}
+	}
+}
+
+func TestNewerDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA user_version = 99"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := Open(t.Context(), path); err == nil || !strings.Contains(err.Error(), "newer version") {
+		t.Errorf("got %v", err)
+	}
+}

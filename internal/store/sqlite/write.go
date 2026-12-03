@@ -1,0 +1,211 @@
+package sqlite
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/store"
+)
+
+func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project.Event) error {
+	return s.tx(ctx, func(q querier) error {
+		_, err := q.ExecContext(ctx, insertSQL("projects", projectColumns),
+			p.ID, p.Slug, p.DirName, p.Name, p.Notes, p.Brief, p.Source, p.RepoURL, p.BaseBranch, p.BaseSHA, p.WorkBranch,
+			p.Agents.Planner, p.Agents.Implementer, p.Agents.Reviewer, p.Phase, p.State, p.Error, p.Guidance, p.Attempt, p.CurrentRevision,
+			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt))
+		if err != nil {
+			return fmt.Errorf("insert project: %w", err)
+		}
+		return insertEvent(ctx, q, p.ID, ev)
+	})
+}
+
+func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
+	if err := store.CheckChange(id, c); err != nil {
+		return err
+	}
+	return s.tx(ctx, func(q querier) error {
+		if err := updateProject(ctx, q, id, c); err != nil {
+			return err
+		}
+		if c.Round != nil {
+			if err := saveRound(ctx, q, *c.Round); err != nil {
+				return fmt.Errorf("save question round: %w", err)
+			}
+		}
+		for _, r := range c.Revisions {
+			if err := saveRevision(ctx, q, r); err != nil {
+				return fmt.Errorf("save design revision: %w", err)
+			}
+		}
+		for _, t := range c.Tasks {
+			if err := tasks.save(ctx, q, taskArgs(t)...); err != nil {
+				return fmt.Errorf("save task: %w", err)
+			}
+		}
+		if err := saveFindings(ctx, q, id, c.Findings); err != nil {
+			return fmt.Errorf("save findings: %w", err)
+		}
+		if c.Run != nil {
+			if err := updateRun(ctx, q, *c.Run); err != nil {
+				return fmt.Errorf("save run: %w", err)
+			}
+		}
+		for _, e := range c.Events {
+			if err := insertEvent(ctx, q, id, e); err != nil {
+				return fmt.Errorf("save event: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+// updateProject writes the columns that the workflow changes, if the stored
+// version is the one the change is based on.
+func updateProject(ctx context.Context, q querier, id string, c project.Change) error {
+	p := c.Project
+	err := execOne(ctx, q, `UPDATE projects SET base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
+			current_revision = ?, design_commit = ?, pr_url = ?, pr_title = ?, pr_body = ?, state_version = ?, updated_at = ?, finished_at = ?
+		WHERE id = ? AND state_version = ?`,
+		p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
+		p.CurrentRevision, p.DesignCommit, p.PRURL, p.PRTitle, p.PRBody, p.Version, ts(p.UpdatedAt), ts(p.FinishedAt),
+		id, c.BaseVersion)
+	if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	// Nothing matched, so either the project or the version is wrong.
+	if _, err := getProject(ctx, q, id); err != nil {
+		return err
+	}
+	return store.ErrStale
+}
+
+func saveRound(ctx context.Context, q querier, r project.QuestionRound) error {
+	err := rounds.save(ctx, q,
+		r.ID, r.ProjectID, r.Number, ts(r.CreatedAt), ts(r.AnsweredAt), r.AnsweredBy)
+	if err != nil {
+		return err
+	}
+	for i, question := range r.Questions {
+		options, err := json.Marshal(question.Options)
+		if err != nil {
+			return err
+		}
+		err = questions.save(ctx, q,
+			r.ID, i, question.ID, question.Text, question.Why, string(options), question.Answer)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func saveRevision(ctx context.Context, q querier, r project.DesignRevision) error {
+	err := revisions.save(ctx, q,
+		r.ProjectID, r.Number, r.Summary, ts(r.CreatedAt), r.Decision, r.DecidedBy, ts(r.DecidedAt))
+	if err != nil {
+		return err
+	}
+	for i, d := range r.Documents {
+		err := documents.save(ctx, q,
+			r.ProjectID, r.Number, i, d.Path, d.Title)
+		if err != nil {
+			return err
+		}
+	}
+	for i, c := range r.Comments {
+		err := comments.save(ctx, q,
+			r.ProjectID, r.Number, i, c.ID, c.Document, c.Body, c.Author, ts(c.CreatedAt), c.ResponseAction, c.ResponseNote, c.ResponseRevision)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// saveFindings writes the findings of one review, or the responses to them. In
+// both cases all findings of the review are present and in order, so the index
+// is their position.
+func saveFindings(ctx context.Context, q querier, projectID string, fs []project.Finding) error {
+	for i, f := range fs {
+		owner, err := one(ctx, q, scanString, `SELECT project_id FROM tasks WHERE id = ?`, f.TaskID)
+		if err != nil {
+			return fmt.Errorf("task %s: %w", f.TaskID, err)
+		}
+		if owner != projectID {
+			return fmt.Errorf("task %s belongs to another project", f.TaskID)
+		}
+		err = findings.save(ctx, q,
+			i, f.ID, f.TaskID, f.Stage, f.Iteration, f.Kind, f.Title, f.Body, f.File, f.Line, f.ResponseAction, f.ResponseNote)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) UpdateDetails(ctx context.Context, id string, d project.Details) error {
+	return execOne(ctx, s.db, `UPDATE projects SET name = ?, notes = ? WHERE id = ?`, d.Name, d.Notes, id)
+}
+
+func (s *Store) CreateRun(ctx context.Context, r project.Run, ev project.Event) error {
+	return s.tx(ctx, func(q querier) error {
+		_, err := q.ExecContext(ctx, insertSQL("runs", runColumns), runArgs(r)...)
+		if err != nil {
+			return fmt.Errorf("insert run: %w", err)
+		}
+		return insertEvent(ctx, q, r.ProjectID, ev)
+	})
+}
+
+func (s *Store) UpdateRun(ctx context.Context, r project.Run, ev project.Event) error {
+	return s.tx(ctx, func(q querier) error {
+		if err := updateRun(ctx, q, r); err != nil {
+			return err
+		}
+		return insertEvent(ctx, q, r.ProjectID, ev)
+	})
+}
+
+// updateRun writes what can change during a run's life, except its usage.
+func updateRun(ctx context.Context, q querier, r project.Run) error {
+	return execOne(ctx, q, `UPDATE runs SET status = ?, not_before = ?, summary = ?, error = ?, started_at = ?, finished_at = ? WHERE id = ? AND project_id = ?`,
+		r.Status, ts(r.NotBefore), r.Summary, r.Error, ts(r.StartedAt), ts(r.FinishedAt), r.ID, r.ProjectID)
+}
+
+func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error {
+	var ms, input, cached, written, output any
+	if u.Duration != nil {
+		ms = u.Duration.Round(time.Millisecond).Milliseconds()
+	}
+	if t := u.Tokens; t != nil {
+		input, cached, written, output = t.Input, t.CachedInput, t.CacheWrite, t.Output
+	}
+	return s.tx(ctx, func(q querier) error {
+		err := execOne(ctx, q, `UPDATE runs SET (`+usageColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?) WHERE id = ?`,
+			ms, u.Model, input, cached, written, output, u.CostUSD, cmp.Or(u.CostSource, project.CostUnknown), runID)
+		if err != nil || c.SessionID == "" {
+			return err
+		}
+		r, err := getRun(ctx, q, runID)
+		if err != nil {
+			return err
+		}
+		if c.ConversationKey != r.Conversation() || c.Agent != r.Agent {
+			return fmt.Errorf("run %s is not part of the conversation %+v", runID, c.ConversationKey)
+		}
+		err = conversations.save(ctx, q,
+			c.ProjectID, c.Role, c.TaskID, c.Agent, c.SessionID, c.ResumeState)
+		return err
+	})
+}
+
+func (s *Store) InterruptOpenRuns(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE runs SET status = 'interrupted' WHERE status IN ('queued', 'running')`)
+	return err
+}
