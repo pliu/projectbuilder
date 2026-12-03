@@ -1,0 +1,221 @@
+import { once } from "node:events";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import type { Comment, Finding, HistoryEntry, Project } from "../src/api/types";
+import { type App, completed, createApprovedProject, createBlockedProject, createProject, expect, skipQuestions, test } from "./app";
+
+const commits = [
+  "Task 3: Finishing touches",
+  "Task 2: Interface",
+  "Task 1: Storage",
+  "Add the architecture of Todo app",
+];
+
+const commitSubjects = (app: App, folder: string, branch: string) =>
+  app.git(join(folder, "repo"), "log", "--format=%s", branch).split("\n");
+
+const decisions = { changed: "Changed", not_changed: "Not changed", fixed: "Fixed", disputed: "Disputed" };
+
+/** How the page shows a response to a comment or a finding. */
+const response = ({ response_action: action, response_note: note }: Comment | Finding) =>
+  action === "" ? "" : `${decisions[action]}: ${note}`;
+
+test("from an idea to finished work", async ({ page, app }) => {
+  const id = await createProject(page, app, "A todo list for my family");
+
+  // Questions
+  await expect(page.getByRole("heading", { name: "3 questions for you" })).toBeVisible();
+  const boxes = page.getByPlaceholder("Let the planner decide");
+  await boxes.nth(0).fill("My family");
+  await page.reload();
+  await expect(boxes.nth(0)).toHaveValue("My family");
+  await page.getByRole("button", { name: "Send answers" }).click();
+  await expect(page.getByRole("heading", { name: "1 question for you" })).toBeVisible();
+  await boxes.fill("A thousand tasks");
+  await page.getByRole("button", { name: "Send answers" }).click();
+
+  // The first revision: diagrams, one of them broken, links between documents, and comments
+  await expect(page.getByRole("link", { name: "Open the design" })).toBeVisible();
+  const { folder } = await app.get<Project>(`/projects/${id}`);
+  appendFileSync(join(folder, "design/rev-001/overview.md"), "\n```mermaid\nflowchart LR\n  A -->\n```\n");
+  await page.getByRole("link", { name: "Open the design" }).click();
+  await expect(page.locator(".diagram-area svg")).toHaveCount(2);
+  await expect(page.locator(".diagram-area").first()).toContainText("User");
+  await page.getByRole("button", { name: "Full screen" }).first().click();
+  await expect(page.getByRole("dialog").locator("svg")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("This diagram can't be drawn.")).toBeVisible();
+  await expect(page.locator(".diagram code")).toContainText("A -->");
+  await page.getByRole("button", { name: "Comment on this" }).click();
+  const comment = page.getByLabel("Comment on this document");
+  await expect(comment).toHaveValue(/can't be drawn/);
+  await comment.fill(`${await comment.inputValue()}\nUse a single file`);
+  await page.locator(".markdown").getByRole("link", { name: "Storage" }).click();
+  await expect(page.getByRole("navigation", { name: "Design" }).getByRole("link", { name: "Storage" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await page.getByLabel("Comment on the whole design").fill("Keep it small");
+  await expect(page.getByText("2 unsent comments")).toBeVisible();
+  await page.getByRole("button", { name: "Request changes" }).click();
+
+  // The second revision responds
+  await expect(page.getByRole("heading", { name: "Review revision 2" })).toBeVisible();
+  const responses = page.getByRole("heading", { name: "Responses to your comments on revision 1" }).locator("..");
+  await expect(responses.getByRole("listitem")).toHaveText([/can't be drawn.*Use a single file.*Changed:/s, /Keep it small.*Not changed:/s]);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await completed(page);
+
+  // The result
+  expect(commitSubjects(app, folder, "main")).toEqual([...commits, "Initial commit"]);
+
+  // Tasks
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await expect(page.locator(".tasks li")).toHaveText([/1\. Storage.*Done/, /2\. Interface.*Done/, /3\. Finishing touches.*Done/]);
+  await page.getByRole("link", { name: "3. Finishing touches" }).click();
+  await expect(page.getByText("Disputed:")).toBeVisible();
+
+  // History has every exchange
+  await page.getByRole("link", { name: "History" }).click();
+  const history = page.locator(".history");
+  for (const text of ["My family", "A thousand tasks", "Use a single file", "Keep it small", "Approved by local"]) {
+    await expect(history).toContainText(text);
+  }
+  const entries = await app.get<HistoryEntry[]>(`/projects/${id}/history`);
+  await expect(history.locator(".entry")).toHaveCount(entries.length);
+  const answered = { comments: 0, findings: 0 };
+  for (const [i, { round, revision, iteration }] of entries.entries()) {
+    const comments = revision?.comments ?? [];
+    const findings = iteration?.findings ?? [];
+    answered.comments += comments.filter((c) => c.response_note).length;
+    answered.findings += findings.filter((f) => f.response_note).length;
+    const row = history.locator(".entry").nth(i);
+    const texts = [
+      ...(round?.questions ?? []).flatMap((q) => [q.text, q.answer || "Left to the planner"]),
+      ...comments.flatMap((c) => [c.body, response(c)]),
+      ...findings.flatMap((f) => [f.title, f.body, response(f)]),
+      revision?.summary,
+      iteration?.implementer?.summary,
+      iteration?.reviewer?.summary,
+    ];
+    for (const text of texts) if (text) await expect(row).toContainText(text);
+  }
+  expect(answered.comments).toBe(2);
+  expect(answered.findings).toBeGreaterThan(3);
+
+  // The costs of the turns add up to the total, which is the same everywhere
+  await page.getByRole("link", { name: "Turns" }).click();
+  const costs = page.locator(".turns tbody tr td:last-child");
+  await expect(costs).toHaveCount((await app.runs(id)).length);
+  const sum = (await costs.allTextContents()).reduce((total, text) => total + Number(/^\$([\d.]+) \(simulated\)$/.exec(text)![1]), 0);
+  const total = `$${sum.toFixed(2)}, simulated`;
+  await expect(page.getByRole("table", { name: "Totals" }).getByRole("row", { name: /^Project/ })).toContainText(total);
+  await expect(page.locator(".page-head")).toContainText(total);
+  await page.goto(app.url);
+  await expect(page.getByRole("listitem").filter({ hasText: "Todo app" })).toContainText(total);
+});
+
+test("diagrams of every kind are drawn, and load nothing from elsewhere", async ({ page, app }) => {
+  const id = await createProject(page, app, "x");
+  await skipQuestions(page);
+  await expect(page.getByRole("link", { name: "Open the design" })).toBeVisible();
+  const { folder } = await app.get<Project>(`/projects/${id}`);
+  const diagrams = [
+    "flowchart LR\n  A[One] --> B[Two]",
+    "sequenceDiagram\n  A->>B: Hello",
+    "classDiagram\n  List --> Item",
+    "stateDiagram-v2\n  [*] --> Open\n  Open --> Done",
+    "erDiagram\n  LIST ||--o{ ITEM : contains",
+  ];
+  const received: string[] = [];
+  const elsewhere = createServer((request, response) => {
+    received.push(request.url!);
+    response.end();
+  }).listen(0, "127.0.0.1");
+  await once(elsewhere, "listening");
+  const address = `http://127.0.0.1:${(elsewhere.address() as AddressInfo).port}`;
+  await fetch(`${address}/control`);
+  const remote = `flowchart LR\n  X["<img src='${address}/a.png'>Remote"] --> Y[End]`;
+  const document = [...diagrams, remote].map((d) => `\`\`\`mermaid\n${d}\n\`\`\`\n`).join("\n");
+  writeFileSync(join(folder, "design/rev-001/overview.md"), `# Overview\n\n${document}`);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${app.url}/projects/${id}/design`);
+    await expect(page.locator(".diagram-area svg")).toHaveCount(diagrams.length + 1);
+    await expect(page.getByText("This diagram can't be drawn.")).toHaveCount(0);
+  }
+  elsewhere.close();
+  expect(received).toEqual(["/control"]);
+});
+
+test("an existing repo gets a branch and is left alone", async ({ page, app }) => {
+  const repo = join(app.dir, "theirs");
+  mkdirSync(repo);
+  writeFileSync(join(repo, "README.md"), "Theirs\n");
+  app.git(repo, "init", "-q", "-b", "trunk");
+  app.git(repo, "add", "-A");
+  app.git(repo, "commit", "-q", "-m", "Theirs");
+  const before = app.git(repo, "show-ref");
+
+  const id = await createApprovedProject(page, app, "Improve it", repo);
+  await completed(page);
+  const p = await app.get<Project>(`/projects/${id}`);
+  expect(p.source.base_branch).toBe("trunk");
+  await expect(page.getByText(p.source.work_branch)).toBeVisible();
+  expect(commitSubjects(app, p.folder, p.source.work_branch)).toEqual([...commits, "Theirs"]);
+  expect(app.git(repo, "show-ref")).toBe(before);
+});
+
+test("a project can be paused and resumed", async ({ page, app }) => {
+  const id = await createApprovedProject(page, app, "x");
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByRole("heading", { name: "Paused" })).toBeVisible();
+  const turns = async () => (await app.runs(id)).length;
+  await expect.poll(async () => (await app.runs(id)).every((r) => r.finished_at || r.status === "interrupted")).toBe(true);
+  const before = await turns();
+  await page.waitForTimeout(1000);
+  expect(await turns()).toBe(before);
+  await page.getByRole("button", { name: "Resume" }).click();
+  await completed(page);
+});
+
+test("a blocked task continues with guidance", async ({ page, app }) => {
+  await createBlockedProject(page, app);
+  await page.getByLabel("Guidance (optional)").fill("Use port 80");
+  await page.getByRole("button", { name: "Retry" }).click();
+  await completed(page);
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page.locator(".history")).toContainText("Use port 80");
+});
+
+test("work continues after the server is killed", async ({ page, app }) => {
+  // The retried turn lasts until the server is killed.
+  const id = await createBlockedProject(page, app);
+  await app.stop();
+  await app.start("1h");
+  await page.reload();
+  await page.getByLabel("Guidance (optional)").fill("Use port 80");
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect.poll(async () => (await app.runs(id))[0]).toMatchObject({ kind: "implement", status: "running" });
+
+  await app.stop("SIGKILL");
+  await expect(page.getByText(/reconnect/i)).toBeVisible();
+  await app.start();
+  await completed(page); // without reloading the page
+  const runs = await app.runs(id);
+  expect(runs.filter((r) => r.status === "interrupted").map((r) => r.kind)).toEqual(["implement"]);
+  const { folder } = await app.get<Project>(`/projects/${id}`);
+  expect(commitSubjects(app, folder, "main")).toEqual([...commits, "Initial commit"]);
+});
+
+test("unknown costs are not counted as nothing", async ({ page, app }) => {
+  await createApprovedProject(page, app, "x [sim:no-cost]");
+  await completed(page);
+  await page.getByRole("link", { name: "Turns" }).click();
+  const total = page.getByRole("table", { name: "Totals" }).getByRole("row", { name: /^Project/ });
+  await expect(total).toContainText(/at least \$[\d.]+ \(10 turns unknown\), simulated/);
+  await expect(page.getByRole("table", { name: "Totals" })).not.toContainText("$0.00");
+});

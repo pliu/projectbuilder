@@ -7,7 +7,8 @@
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc",
-    "lint": "oxlint --deny-warnings src"
+    "e2e": "playwright test",
+    "lint": "oxlint --deny-warnings src e2e"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.4",
@@ -21,6 +22,7 @@
     "remark-gfm": "4.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",

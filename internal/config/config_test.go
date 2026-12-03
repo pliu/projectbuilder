@@ -1,8 +1,10 @@
 package config
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -103,5 +105,31 @@ func TestDataDirExpansion(t *testing.T) {
 		if err != nil || c.DataDir != want {
 			t.Errorf("%q: got %q, %v; want %q", in, c.DataDir, err, want)
 		}
+	}
+}
+
+// The README lists every variable with its default.
+func TestReadme(t *testing.T) {
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]string{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `([A-Z_]+)` \\| `?([^`|]+?)`? \\|").FindAllStringSubmatch(string(readme), -1) {
+		listed[m[1]] = strings.Replace(m[2], "none", "", 1)
+	}
+	used := map[string]string{}
+	defaults, err := Load(func(name string) string {
+		used[name] = listed[name]
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(used, listed) {
+		t.Errorf("the README lists %v, but these are used: %v", listed, used)
+	}
+	if got, err := Load(env(listed)); err != nil || got != defaults {
+		t.Errorf("with the values in the README: %+v, %v\nwithout: %+v", got, err, defaults)
 	}
 }

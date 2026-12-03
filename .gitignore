@@ -3,5 +3,6 @@
 node_modules/
 /web/dist/*
 !/web/dist/.gitkeep
+/web/test-results/
 *.tsbuildinfo
 .DS_Store

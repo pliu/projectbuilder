@@ -1,4 +1,4 @@
-.PHONY: build test lint dev generate
+.PHONY: build test lint dev generate e2e
 
 build: web/node_modules
 	cd web && npm run build
@@ -12,6 +12,10 @@ lint: web/node_modules
 	@unformatted=$$(gofmt -l cmd internal web/*.go); if [ -n "$$unformatted" ]; then echo "needs gofmt: $$unformatted"; exit 1; fi
 	go vet ./...
 	cd web && npm run typecheck && npm run lint
+
+# Drives the whole application in the installed Chrome.
+e2e: build
+	cd web && npm run e2e
 
 # Writes the API's TypeScript types. Run it after changing types.go or
 # requests.go in internal/server, or an enumeration in internal/project.
