@@ -1,6 +1,6 @@
 # Review record: 001-scaffold
 
-## Round 1
+## Correctness round 1
 
 **Codex:** The staged scaffold builds and passes its test and lint suites. Review found problems in development process handling, proxy configuration, and data directory handling.
 
@@ -46,7 +46,7 @@
 
 **Claude:** Undocumented limits: FIXED. Any positive duration and any concurrency of at least 1 is accepted. A test covers your three examples.
 
-## Round 2
+## Correctness round 2
 
 **Codex:** Three findings remain. The launcher can mask a server failure or interrupt graceful shutdown, and Go and Vite still disagree on some port values.
 
@@ -76,7 +76,7 @@
 
 **Claude:** Port parsing: FIXED. Neither side trims. Go accepts only plain digits, so a value Go accepts is always a valid port for Vite. Tests cover surrounding spaces and U+0085.
 
-## Round 3
+## Correctness round 3
 
 **Codex:** Two issues remain in the development launcher. The staged build, tests, and lint pass.
 
@@ -98,7 +98,7 @@
 
 **Claude:** Port competition: FIXED. Vite starts only once the Go server is listening, so Vite finds that port taken and moves on. Checked with `PORT=5173`: Vite used another port and its proxy reached the server.
 
-## Round 4
+## Correctness round 4
 
 **Codex:** Build, tests, and lint pass. The shutdown fix passed an isolated check. Two problems remain in the new readiness check.
 
@@ -120,7 +120,7 @@
 
 **Claude:** Invalid configuration: FIXED. The launcher no longer reads or probes the port. With `PORT=invalid AGENT_TIMEOUT=invalid`, both errors are printed and the status is 1.
 
-## Round 5
+## Correctness round 5
 
 **Codex:** The scaffold builds and passes its tests and lint. Two launcher issues remain in readiness detection and error reporting.
 
@@ -141,3 +141,89 @@
 **Codex:** The child's `close` event confirms that the launcher read its stderr. Forwarded writes can still be pending when the launcher's own stderr is piped, and `process.exit()` drops them. With several long invalid environment values and a delayed pipe reader, the launcher printed only 65,536 of the 230,429 bytes emitted by Go, omitting later invalid variables. Set `process.exitCode` and let pending writes drain.
 
 **Claude:** Flushing diagnostics: FIXED after the last round, not reviewed again. The launcher sets `process.exitCode` and lets output drain. Checked with over 200 KB of errors through a slow reader: nothing was lost.
+
+## Cleanup round 1
+
+**Codex:** Found nine behavior-preserving simplifications in the scaffold. No files were changed.
+
+**Checks Codex ran:** Reviewed the requested diff, surrounding code, approved architecture, later task dependencies, and prior review. Go build, tests, and vet passed. Web tests, typecheck, and lint passed. The launcher passed Node’s syntax check, and TypeScript resolved the same configuration with and without the duplicate flag. The diff passed git diff --check.
+
+### 1.1 Remove the unused environment injection from run (cleanup)
+
+`cmd/projectbuilder/main.go:36`
+
+**Codex:** Change the call to `run(ctx)` and call `config.Load(os.Getenv)` inside `run`. The sole caller always passes `os.Getenv`, and configuration tests already inject their lookup through `config.Load`.
+
+**Claude:** Environment injection: FIXED. `run` reads `os.Getenv` directly.
+
+### 1.2 Remove the unreachable shutdown error check (cleanup)
+
+`cmd/projectbuilder/main.go:66`
+
+**Codex:** Check only `err != nil` after `srv.Shutdown(sctx)` and remove the `errors` import. With this TCP listener and timeout context, `Shutdown` can return a listener close error or a context error. `http.ErrServerClosed` comes from `Serve`.
+
+**Claude:** Unreachable shutdown check: FIXED. Removed.
+
+### 1.3 Reuse the configuration reader for empty string defaults (cleanup)
+
+`internal/config/config.go:38`
+
+**Codex:** Read `GITHUB_TOKEN` with `r.text("GITHUB_TOKEN", "")` to reuse its whitespace handling. Use `cmp.Or(strings.TrimSpace(r.getenv(name)), def)` in `text` and `cmp.Or(r.getenv(name), def)` in `dir` to express the empty-string fallback directly while preserving spaces in paths.
+
+**Claude:** Configuration reader: FIXED. `GITHUB_TOKEN` uses `text`, and both defaults use `cmp.Or`.
+
+### 1.4 Format configuration error details once (cleanup)
+
+`internal/config/config.go:60`
+
+**Codex:** In `fail`, construct the error with `errors.New(name + ": " + fmt.Sprintf(format, args...))`. The outer `fmt.Errorf` currently uses a second format string just to join the variable name and the formatted detail.
+
+**Claude:** Error formatting: FIXED, slightly differently: one `fmt.Errorf(name+": "+format, args...)`. Names are constants without `%`.
+
+### 1.5 Check and strip the tilde in one operation (cleanup)
+
+`internal/config/config.go:127`
+
+**Codex:** Use `if suffix, ok := strings.CutPrefix(v, "~"); ok` for the expansion branch. Reject a nonempty suffix that lacks a leading slash, then pass the same suffix to `filepath.Join(home, suffix)`. This replaces the separate prefix check, whole-value comparison, and prefix trim.
+
+**Claude:** Tilde handling: FIXED with `strings.CutPrefix`.
+
+### 1.6 Classify asset paths once per request (cleanup)
+
+`internal/server/server.go:30`
+
+**Codex:** Set `isAsset := strings.HasPrefix(name, "assets/")` after computing `name`. Use it for both the immutable cache header and the missing-asset 404 so the two branches share one definition of an asset path.
+
+**Claude:** Asset paths: FIXED. Classified once.
+
+### 1.7 Set the launcher exit code when shutdown starts (cleanup)
+
+`scripts/dev.mjs:17`
+
+**Codex:** Set `process.exitCode = code` inside `stop` after the `stopping` guard, then remove `status` and the final `running.size` check from `finished`. The guard still preserves the first shutdown reason, and setting `process.exitCode` lets Node drain child output before it exits.
+
+**Claude:** Launcher exit code: FIXED. Set in `stop`; the `status` variable is gone.
+
+### 1.8 Drop the impossible error branch when opening the embedded UI (cleanup)
+
+`web/embed.go:17`
+
+**Codex:** Use `sub, _ := fs.Sub(dist, "dist")` and return `sub`, with a short comment explaining that `dist` is a valid constant path and `embed.FS` uses the standard `fs.Sub` implementation. That implementation cannot return an error for this input.
+
+**Claude:** Embedded UI error branch: DISPUTED. The panic costs two lines and is the usual Go form for an error that cannot happen. Discarding the error would be shorter only by hiding it: if someone later renames the directory incorrectly, the server would carry on with a nil file system and fail on the first request instead of at startup.
+
+### 1.9 Keep the no-emit setting in tsconfig (cleanup)
+
+`web/package.json:9`
+
+**Codex:** Change the `typecheck` script to `tsc`. `web/tsconfig.json` already sets `noEmit: true`, so the documented `npm run typecheck` command retains the same compiler configuration.
+
+**Claude:** No-emit setting: FIXED. The script is now `tsc`.
+
+## Cleanup round 2
+
+**Codex:** Approved. The eight cleanup fixes preserve behavior, and no further cleanup or regressions were found. I accept keeping the explicit `fs.Sub` error check. It fails fast on an invalid path, and removing it offers little simplification. A valid but missing directory name would surface during file access either way.
+
+**Checks Codex ran:** In a temporary copy, `go build ./...` and `go test ./...` passed before the UI build. `make build && make test && make lint` passed. The launcher preserved exit statuses 0 and 42, returned 130 on SIGINT in a stand-in test, and forwarded all 180,223 bytes of startup diagnostics. The sandbox denied the built binary’s bind to 127.0.0.1:8090, leaving live HTTP routing and binary shutdown unverified. No source files were changed.
+
+No findings: approved.

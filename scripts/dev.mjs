@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const running = new Set();
 let stopping = false;
-let status;
 
 // Each child gets its own process group. Ctrl+C then reaches only this script,
 // which decides what to pass on.
@@ -17,8 +16,6 @@ function start(command, cwd, stderr = "inherit") {
   const finished = (code) => {
     if (!running.delete(child)) return;
     stop(code);
-    // Not process.exit, which would drop output that is still being written.
-    if (running.size === 0) process.exitCode = status;
   };
   child.on("error", (err) => {
     console.error(err.message);
@@ -34,7 +31,8 @@ function start(command, cwd, stderr = "inherit") {
 function stop(code) {
   if (stopping) return;
   stopping = true;
-  status = code;
+  // Not process.exit, which would drop output that is still being written.
+  process.exitCode = code;
   for (const child of running) child.kill("SIGINT");
 }
 

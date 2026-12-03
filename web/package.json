@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc",
     "lint": "oxlint --deny-warnings src"
   },
   "dependencies": {

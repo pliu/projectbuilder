@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -35,7 +36,7 @@ func Load(getenv func(string) string) (Config, error) {
 	c := Config{
 		Port:                   r.port("PORT", 8090),
 		DataDir:                r.dir("DATA_DIR", "~/projectbuilder"),
-		GitHubToken:            strings.TrimSpace(getenv("GITHUB_TOKEN")),
+		GitHubToken:            r.text("GITHUB_TOKEN", ""),
 		DefaultPlanner:         r.text("DEFAULT_PLANNER", "simulated"),
 		DefaultImplementer:     r.text("DEFAULT_IMPLEMENTER", "simulated"),
 		DefaultReviewer:        r.text("DEFAULT_REVIEWER", "simulated"),
@@ -57,14 +58,11 @@ type reader struct {
 }
 
 func (r *reader) fail(name, format string, args ...any) {
-	r.errs = append(r.errs, fmt.Errorf("%s: %s", name, fmt.Sprintf(format, args...)))
+	r.errs = append(r.errs, fmt.Errorf(name+": "+format, args...))
 }
 
 func (r *reader) text(name, def string) string {
-	if v := strings.TrimSpace(r.getenv(name)); v != "" {
-		return v
-	}
-	return def
+	return cmp.Or(strings.TrimSpace(r.getenv(name)), def)
 }
 
 // port accepts plain digits only, without surrounding spaces, because the Vite
@@ -120,12 +118,9 @@ func (r *reader) boolean(name string, def bool) bool {
 // dir returns an absolute path, expanding a leading ~ to the home directory.
 // Spaces are kept, since they can be part of a path.
 func (r *reader) dir(name, def string) string {
-	v := r.getenv(name)
-	if v == "" {
-		v = def
-	}
-	if strings.HasPrefix(v, "~") {
-		if v != "~" && !strings.HasPrefix(v, "~/") {
+	v := cmp.Or(r.getenv(name), def)
+	if rest, ok := strings.CutPrefix(v, "~"); ok {
+		if rest != "" && !strings.HasPrefix(rest, "/") {
 			r.fail(name, "only ~ and ~/... are supported, got %q", v)
 			return ""
 		}
@@ -134,7 +129,7 @@ func (r *reader) dir(name, def string) string {
 			r.fail(name, "cannot expand ~: %v", err)
 			return ""
 		}
-		v = filepath.Join(home, strings.TrimPrefix(v, "~"))
+		v = filepath.Join(home, rest)
 	}
 	abs, err := filepath.Abs(v)
 	if err != nil {

@@ -28,15 +28,16 @@ func uiHandler(ui fs.FS) http.Handler {
 			return
 		}
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		isAsset := strings.HasPrefix(name, "assets/")
 		if info, err := fs.Stat(ui, name); err == nil && !info.IsDir() && name != "index.html" {
-			if strings.HasPrefix(name, "assets/") {
+			if isAsset {
 				// Vite puts a content hash in these names.
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			}
 			files.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(name, "assets/") {
+		if isAsset {
 			// A missing script must not be answered with a page.
 			http.NotFound(w, r)
 			return

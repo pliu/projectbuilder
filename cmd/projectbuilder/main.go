@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -27,14 +26,14 @@ func main() {
 	// After the first signal, restore the default so that a second one ends
 	// the process at once.
 	context.AfterFunc(ctx, stop)
-	if err := run(ctx, os.Getenv); err != nil {
+	if err := run(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "projectbuilder: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, getenv func(string) string) error {
-	cfg, err := config.Load(getenv)
+func run(ctx context.Context) error {
+	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
@@ -63,7 +62,7 @@ func run(ctx context.Context, getenv func(string) string) error {
 	log.Print("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Shutdown(sctx); err != nil {
 		return fmt.Errorf("shut down: %w", err)
 	}
 	return nil
