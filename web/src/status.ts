@@ -1,0 +1,65 @@
+import type { Phase, Project, ProjectSummary, Run, RunState } from "./api/types";
+import { formatTime } from "./format";
+
+export interface Status {
+  /** Decides the order in the list and the look. */
+  kind: "needs-you" | "active" | "paused" | "finished";
+  text: string;
+}
+
+interface State {
+  phase: Phase;
+  run_state: RunState;
+  current_run: Run | null;
+  has_issues: boolean;
+}
+
+/** A turn that waits for a usage limit to reset. */
+export function isHeld(run: Run | null): run is Run & { not_before: string } {
+  return run?.status === "queued" && run.not_before !== null;
+}
+
+export function status(p: State): Status {
+  switch (p.run_state) {
+    case "waiting":
+      return { kind: "needs-you", text: p.phase === "planning" ? "Needs your answers" : "Needs your review" };
+    case "failed":
+      return { kind: "needs-you", text: "Needs attention" };
+    case "active":
+      if (isHeld(p.current_run)) {
+        return { kind: "active", text: `Waiting for ${p.current_run.agent} until ${formatTime(p.current_run.not_before)}` };
+      }
+      return { kind: "active", text: "Working" };
+    case "paused":
+      return { kind: "paused", text: "Paused" };
+    case "finished":
+      if (p.phase === "cancelled") return { kind: "finished", text: "Cancelled" };
+      return { kind: "finished", text: p.has_issues ? "Completed with open issues" : "Completed" };
+  }
+}
+
+export function projectStatus(p: Project): Status {
+  return status({ ...p, has_issues: p.tasks.some((t) => t.status === "done_with_issues") });
+}
+
+const order: Status["kind"][] = ["needs-you", "active", "paused", "finished"];
+
+/** Puts the projects that need the user first and otherwise keeps the order. */
+export function byUrgency(projects: ProjectSummary[]): { project: ProjectSummary; status: Status }[] {
+  return projects
+    .map((project) => ({ project, status: status(project) }))
+    .sort((a, b) => order.indexOf(a.status.kind) - order.indexOf(b.status.kind));
+}
+
+export const phases: { phase: Phase; name: string }[] = [
+  { phase: "setup", name: "Setup" },
+  { phase: "planning", name: "Planning" },
+  { phase: "approval", name: "Approval" },
+  { phase: "breakdown", name: "Breakdown" },
+  { phase: "implementation", name: "Implementation" },
+  { phase: "delivery", name: "Delivery" },
+];
+
+export function phaseName(phase: Phase): string {
+  return phases.find((p) => p.phase === phase)?.name ?? (phase === "completed" ? "Completed" : "Cancelled");
+}

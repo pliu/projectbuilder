@@ -1,0 +1,168 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { Failure, fakeServer, meta, project, renderApp } from "../testing";
+
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const submit = () => fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+
+async function open(handlers: Parameters<typeof fakeServer>[0] = {}) {
+  const server = fakeServer({
+    "GET /meta": () => meta(),
+    "POST /projects": () => project(),
+    "GET /projects/p1": () => project(),
+    ...handlers,
+  });
+  const view = renderApp("/projects/new");
+  await screen.findByLabelText("Name");
+  return { ...view, sent: () => server.requests.filter((r) => r.method === "POST").map((r) => r.body) };
+}
+
+test("creates a project from scratch and opens it", async () => {
+  const { sent } = await open();
+  expect(screen.getByText("The result stays in a local repo.")).toBeInTheDocument();
+  type("Name", "Todo app");
+  type("What should be built?", "A todo list");
+  type("Notes (optional)", "mine");
+  submit();
+  expect(await screen.findByRole("heading", { name: "Todo app" })).toBeInTheDocument();
+  expect(sent()).toEqual([
+    {
+      name: "Todo app",
+      brief: "A todo list",
+      notes: "mine",
+      source: { kind: "new", url: "", base_branch: "" },
+      agents: { planner: "simulated", implementer: "simulated", reviewer: "simulated" },
+    },
+  ]);
+  expect(localStorage).toHaveLength(0);
+});
+
+test("says what will happen as choices change", async () => {
+  const { sent } = await open();
+  expect(screen.queryByLabelText("Address")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Existing git repo"));
+  type("Address", "https://github.com/me/todo");
+  type("Base branch (optional)", "dev");
+  expect(screen.getByText("Simulated agents: nothing will be pushed.")).toBeInTheDocument();
+  for (const role of ["Planner", "Implementer", "Reviewer"]) type(role, "claude");
+  expect(screen.getByText("Opens a pull request on me/todo.")).toBeInTheDocument();
+  submit();
+  await waitFor(() =>
+    expect(sent()).toMatchObject([
+      { source: { kind: "git", url: "https://github.com/me/todo", base_branch: "dev" }, agents: { planner: "claude" } },
+    ]),
+  );
+});
+
+test("unavailable agents can't be chosen", async () => {
+  await open({ "GET /meta": () => meta({ defaults: { planner: "gone", implementer: "claude", reviewer: "claude" } }) });
+  const planner = within(screen.getByLabelText("Planner"));
+  expect(planner.getByRole("option", { name: "codex (not installed or not logged in)" })).toBeDisabled();
+  expect(planner.getByRole("option", { name: "claude" })).toBeEnabled();
+  expect(planner.getByRole("option", { name: "gone (not on this server)" })).toBeDisabled();
+  expect(screen.getByLabelText("Implementer")).toHaveValue("claude");
+});
+
+test("errors appear at their fields, and nothing is lost", async () => {
+  await open({
+    "POST /projects": () => new Failure(400, "Some of the input is not valid.", { brief: "is required", "source.url": "does not exist" }),
+  });
+  type("Name", "Todo app");
+  fireEvent.click(screen.getByLabelText("Existing git repo"));
+  submit();
+  await waitFor(() => expect(screen.getByLabelText("What should be built?")).toHaveFocus());
+  expect(screen.getByRole("alert")).toHaveTextContent("Check the marked fields");
+  expect(screen.getByLabelText("What should be built?")).toHaveAccessibleDescription(/is required$/);
+  expect(screen.getByLabelText("Address")).toBeInvalid();
+  expect(screen.getByLabelText("Address")).toHaveAccessibleDescription(/does not exist$/);
+  expect(screen.getByLabelText("Name")).toBeValid();
+  expect(screen.getByLabelText("Name")).toHaveValue("Todo app");
+});
+
+test("errors of the repo go away with it", async () => {
+  await open({ "POST /projects": () => new Failure(400, "Some of the input is not valid.", { "source.url": "is required" }) });
+  fireEvent.click(screen.getByLabelText("Existing git repo"));
+  submit();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Check the marked fields");
+  fireEvent.click(screen.getByLabelText("Scratch"));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("other failures are shown too", async () => {
+  await open();
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("failed")));
+  submit();
+  expect(await screen.findByRole("alert")).toHaveTextContent("The server can't be reached");
+  expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled();
+});
+
+test("a draft survives a reload", async () => {
+  const { unmount } = await open();
+  type("Name", "Todo app");
+  type("Planner", "claude");
+  unmount();
+  await open();
+  expect(screen.getByLabelText("Name")).toHaveValue("Todo app");
+  expect(screen.getByLabelText("Planner")).toHaveValue("claude");
+});
+
+test("can't be submitted twice", async () => {
+  let answer: (project: unknown) => void;
+  const { sent } = await open({ "POST /projects": () => new Promise((resolve) => (answer = resolve)) });
+  const form = document.querySelector("form")!;
+  act(() => {
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+  });
+  expect(await screen.findByRole("button", { name: "Creating…" })).toBeDisabled();
+  expect(screen.getByLabelText("Name")).toBeDisabled(); // an edit would be lost
+  expect(sent()).toHaveLength(1);
+  await act(async () => answer!(project()));
+  expect(await screen.findByRole("heading", { name: "Todo app" })).toBeInTheDocument();
+});
+
+test("coming back while the project is being created", async () => {
+  const reopenForm = async () => {
+    fireEvent.click(screen.getByRole("link", { name: "projectbuilder" }));
+    fireEvent.click(await screen.findByRole("link", { name: "New project" }));
+  };
+  let answer: (project: unknown) => void;
+  const { sent } = await open({
+    "GET /projects": () => [],
+    "POST /projects": () => new Promise((resolve) => (answer = resolve)),
+  });
+  type("Name", "Todo app");
+  submit();
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  await reopenForm();
+  const button = await screen.findByRole("button", { name: "Creating…" });
+  expect(button).toBeDisabled();
+  expect(screen.getByLabelText("Name")).toHaveValue("Todo app");
+  fireEvent.submit(document.querySelector("form")!);
+  expect(sent()).toHaveLength(1);
+  await act(async () => answer!(new Failure(400, "x", { brief: "is required" })));
+  await waitFor(() => expect(screen.getByLabelText("What should be built?")).toHaveAccessibleDescription(/is required$/));
+
+  submit();
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  await reopenForm();
+  await screen.findByRole("button", { name: "Creating…" });
+  await act(async () => answer!(project()));
+  expect(await screen.findByRole("heading", { name: "Todo app" })).toBeInTheDocument();
+
+  // The next form is empty and stays open.
+  await reopenForm();
+  expect(await screen.findByLabelText("Name")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled();
+});
+
+test("a newer draft from another tab is kept", async () => {
+  await open();
+  type("Name", "Todo app");
+  const other = JSON.stringify({ name: "Other" });
+  localStorage.setItem("draft:new-project", other);
+  submit();
+  expect(await screen.findByRole("heading", { name: "Todo app" })).toBeInTheDocument();
+  expect(localStorage.getItem("draft:new-project")).toBe(other);
+});

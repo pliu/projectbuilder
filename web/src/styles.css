@@ -1,0 +1,398 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f5f7f9, #12181f);
+  --surface: light-dark(#ffffff, #1a222b);
+  --line: light-dark(#d3dae1, #33404d);
+  --ink: light-dark(#17222e, #e4eaf0);
+  --quiet: light-dark(#566473, #9eacba);
+  --blue: light-dark(#1b5a9c, #7db4ec);
+  --on-blue: light-dark(#ffffff, #0e1a26);
+  /* Only for what needs the user. */
+  --signal: light-dark(#a34700, #ffb066);
+  --signal-soft: light-dark(#fff1e0, #3a2a18);
+  --error: light-dark(#b3261e, #ff9d94);
+  --error-soft: light-dark(#fdecea, #3d1f1d);
+  --radius: 4px;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 4rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.25;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--blue);
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.quiet {
+  color: var(--quiet);
+}
+
+/* Layout */
+
+.topbar {
+  padding: 0.625rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  color: inherit;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.connection {
+  margin: 0;
+  padding: 0.375rem 1rem;
+  color: var(--signal);
+  background: var(--signal-soft);
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.page-head h1 {
+  flex: 1 1 14rem;
+}
+
+.empty {
+  max-width: 36rem;
+  padding: 2rem 0;
+}
+
+/* Controls */
+
+.button {
+  display: inline-block;
+  padding: 0.4375rem 0.875rem;
+  font: inherit;
+  font-weight: 550;
+  color: var(--blue);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.button-primary {
+  color: var(--on-blue);
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.form {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 44rem;
+  margin-top: 1.25rem;
+}
+
+.field label,
+.form legend {
+  display: block;
+  padding: 0;
+  font-weight: 600;
+}
+
+.field input,
+.field textarea,
+.field select {
+  display: block;
+  width: 100%;
+  margin-top: 0.375rem;
+  padding: 0.4375rem 0.625rem;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid light-dark(#8593a1, #66788a);
+  border-radius: var(--radius);
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.field [aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.hint,
+.error {
+  margin: 0.125rem 0 0;
+  font-size: 0.875rem;
+}
+
+.hint {
+  color: var(--quiet);
+}
+
+.error {
+  color: var(--error);
+}
+
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+}
+
+.nested {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.5rem;
+  padding-left: 1rem;
+  border-left: 3px solid var(--line);
+}
+
+.agents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.outcome {
+  margin: 0 0 -0.75rem;
+}
+
+.notice {
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--radius);
+}
+
+.notice-error {
+  color: var(--error);
+  background: var(--error-soft);
+}
+
+/* Status. The text carries the meaning; color only helps to find it. */
+
+.status {
+  font-weight: 600;
+}
+
+.status-needs-you {
+  padding: 0.0625rem 0.5rem;
+  color: var(--signal);
+  background: var(--signal-soft);
+  border-radius: var(--radius);
+}
+
+.status-active {
+  color: var(--blue);
+}
+
+.status-paused,
+.status-finished {
+  color: var(--quiet);
+}
+
+.usage {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Project list */
+
+.projects {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.project {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(55%);
+  gap: 0.125rem 1rem;
+  align-items: baseline;
+  padding: 0.75rem 1rem;
+}
+
+.project + .project {
+  border-top: 1px solid var(--line);
+}
+
+.project-needs-you {
+  box-shadow: inset 3px 0 var(--signal);
+}
+
+.project:hover {
+  background: var(--page);
+}
+
+.project .status {
+  justify-self: end;
+  text-align: right;
+}
+
+.project-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Makes the whole row clickable. */
+.project-name::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.project-phase {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.project-updated {
+  justify-self: end;
+}
+
+.project > :nth-child(4) {
+  grid-column: 1;
+}
+
+@media (min-width: 60rem) {
+  .project {
+    grid-template-columns: minmax(0, 1fr) 12rem 11rem 12rem 5.5rem;
+  }
+
+  .project .status {
+    justify-self: start;
+    text-align: left;
+  }
+
+  .project > :nth-child(4) {
+    grid-column: auto;
+  }
+}
+
+/* Phase bar */
+
+.phases {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1.5fr 1fr 4fr 1fr;
+  gap: 3px;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.phase {
+  min-width: 0;
+  color: var(--quiet);
+}
+
+.phase-track {
+  display: block;
+  height: 0.5rem;
+  margin-bottom: 0.25rem;
+  background: var(--line);
+}
+
+.phase-fill {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  transition: width 0.4s;
+}
+
+.phase-current {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.phase-current .phase-track {
+  outline: 2px solid var(--blue);
+}
+
+.phase-tasks {
+  margin-left: 0.5rem;
+  font-weight: 400;
+}
+
+@media (max-width: 48rem) {
+  .phases {
+    grid-template-columns: 1fr 1fr 1fr 1fr 2fr 1fr;
+  }
+
+  .phase:not(.phase-current) .phase-name {
+    display: none;
+  }
+
+  .phase-name,
+  .phase-tasks {
+    white-space: nowrap;
+  }
+
+  .phase-tasks {
+    display: block;
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,195 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { vi } from "vitest";
+import type { LiveEvent, Meta, Project, ProjectSummary, Run, Task, Usage } from "./api/types";
+import { App } from "./App";
+
+export interface Request {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+type Handler = (request: Request) => unknown;
+
+/** What a handler returns to answer with an error. */
+export class Failure {
+  constructor(
+    readonly status: number,
+    readonly message: string,
+    readonly fields: Record<string, string> = {},
+  ) {}
+}
+
+/** Replaces the server. Handlers are named like "GET /projects" and can be changed. */
+export function fakeServer(handlers: Record<string, Handler>) {
+  const requests: Request[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const request = {
+      method: init?.method ?? "GET",
+      path: url.replace(/^\/api/, ""),
+      body: init?.body ? JSON.parse(init.body as string) : undefined,
+    };
+    requests.push(request);
+    const handler = handlers[`${request.method} ${request.path}`];
+    const aborted = new Promise<never>((_, reject) =>
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+    );
+    const answer = handler
+      ? await Promise.race([handler(request), aborted])
+      : new Failure(404, "There is nothing at this address.");
+    if (answer instanceof Failure) {
+      const { status, message, fields } = answer;
+      return new Response(JSON.stringify({ error: { code: "", message, fields } }), { status });
+    }
+    return new Response(typeof answer === "string" ? answer : JSON.stringify(answer));
+  });
+  return { handlers, requests };
+}
+
+/** The connection for live updates, controlled by the test. */
+export class FakeEventSource {
+  static readonly CLOSED = 2;
+  static latest: FakeEventSource;
+  readyState = 0;
+  onopen?: () => void;
+  onmessage?: (message: { data: string }) => void;
+  onerror?: () => void;
+
+  constructor() {
+    FakeEventSource.latest = this;
+  }
+
+  close() {
+    this.readyState = FakeEventSource.CLOSED;
+  }
+
+  open() {
+    act(() => this.onopen?.());
+  }
+
+  send(event: LiveEvent) {
+    act(() => this.onmessage?.({ data: JSON.stringify(event) }));
+  }
+
+  fail(readyState = 0) {
+    this.readyState = readyState;
+    act(() => this.onerror?.());
+  }
+}
+
+export function renderApp(path: string) {
+  vi.stubGlobal("EventSource", FakeEventSource);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+export const usage = (change: Partial<Usage> = {}): Usage => ({
+  turns: 2,
+  duration_ms: 192_000,
+  cost_usd: 1.84,
+  unknown_duration: 0,
+  unknown_cost: 0,
+  simulated: false,
+  ...change,
+});
+
+export const noUsage = usage({ turns: 0, duration_ms: 0, cost_usd: 0 });
+
+export const run = (change: Partial<Run> = {}): Run => ({
+  id: "run",
+  kind: "plan",
+  agent: "claude",
+  status: "running",
+  task: 0,
+  stage: "",
+  iteration: 0,
+  not_before: null,
+  summary: "",
+  error: "",
+  created_at: "2026-12-03T10:00:00Z",
+  started_at: "2026-12-03T10:00:00Z",
+  finished_at: null,
+  duration_ms: null,
+  model: "",
+  input_tokens: null,
+  cached_input_tokens: null,
+  cache_write_tokens: null,
+  output_tokens: null,
+  cost_usd: null,
+  cost_source: "",
+  ...change,
+});
+
+export const task = (change: Partial<Task> = {}): Task => ({
+  number: 1,
+  title: "Storage",
+  status: "pending",
+  stage: "correctness",
+  iteration: 0,
+  open_defects: 0,
+  open_cleanups: 0,
+  commit: "",
+  usage: noUsage,
+  started_at: null,
+  finished_at: null,
+  ...change,
+});
+
+const common = () => ({
+  id: "p1",
+  name: "Todo app",
+  phase: "planning" as const,
+  run_state: "active" as const,
+  error: "",
+  current_run: null,
+  usage: usage(),
+  created_at: "2026-12-03T10:00:00Z",
+  updated_at: "2026-12-03T10:00:00Z",
+});
+
+export const summary = (change: Partial<ProjectSummary> = {}): ProjectSummary => ({
+  ...common(),
+  tasks_total: 0,
+  tasks_finished: 0,
+  has_issues: false,
+  ...change,
+});
+
+const simulated = { planner: "simulated", implementer: "simulated", reviewer: "simulated" };
+
+export const project = (change: Partial<Project> = {}): Project => ({
+  ...common(),
+  brief: "A todo list",
+  notes: "",
+  folder: "/home/me/projectbuilder/projects/todo-app-1",
+  source: { kind: "new", url: "", base_branch: "", work_branch: "main" },
+  agents: simulated,
+  allowed_actions: ["pause", "cancel"],
+  rounds: [],
+  revisions: [],
+  tasks: [],
+  usage_by_role: {},
+  usage_by_agent: {},
+  delivery: { kind: "none", pr_url: "", pr_title: "", pr_body: "" },
+  finished_at: null,
+  ...change,
+});
+
+export const meta = (change: Partial<Meta> = {}): Meta => ({
+  agents: [
+    { name: "claude", available: true },
+    { name: "codex", available: false },
+    { name: "simulated", available: true },
+  ],
+  defaults: simulated,
+  has_github_token: false,
+  ...change,
+});

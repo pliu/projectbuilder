@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useNavigate } from "react-router";
+import { ApiError } from "../api/client";
+import { useCreateProject, useMeta } from "../api/queries";
+import type { Agents, Meta, SourceKind } from "../api/types";
+import { Field } from "../components/Field";
+import { ErrorNotice, Loading } from "../components/Notice";
+import { useDraft } from "../draft";
+import { outcome } from "../outcome";
+
+const roles: { role: keyof Agents; label: string }[] = [
+  { role: "planner", label: "Planner" },
+  { role: "implementer", label: "Implementer" },
+  { role: "reviewer", label: "Reviewer" },
+];
+
+interface Draft {
+  name: string;
+  brief: string;
+  notes: string;
+  kind: SourceKind;
+  url: string;
+  branch: string;
+  agents: Partial<Agents>; // only those that were chosen; the others are defaults
+}
+
+const empty: Draft = { name: "", brief: "", notes: "", kind: "new", url: "", branch: "", agents: {} };
+
+export function NewProject() {
+  const { data: meta, error } = useMeta();
+  return (
+    <>
+      <h1>New project</h1>
+      {meta ? <Form meta={meta} /> : <Loading error={error} />}
+    </>
+  );
+}
+
+function Form({ meta }: { meta: Meta }) {
+  const [draft, setDraft, clearDraft] = useDraft("draft:new-project", empty);
+  const { create, isPending, error, project } = useCreateProject(clearDraft);
+  const navigate = useNavigate();
+  const form = useRef<HTMLFormElement>(null);
+  const [earlier] = useState(project?.id); // created before this form was opened
+
+  const set = (change: Partial<Draft>) => setDraft({ ...draft, ...change });
+  const agents: Agents = { ...meta.defaults, ...draft.agents };
+  const isGit = draft.kind === "git";
+  const marked = error instanceof ApiError ? Object.entries(error.fields) : [];
+  // Without a repo, its fields and what was wrong with them are gone.
+  const fields = Object.fromEntries(marked.filter(([name]) => isGit || !name.startsWith("source.")));
+  const problem =
+    marked.length === 0
+      ? error?.message
+      : Object.keys(fields).length > 0 && "The project was not created. Check the marked fields.";
+
+  useEffect(() => {
+    if (error) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [error]);
+
+  useEffect(() => {
+    if (project && project.id !== earlier) void navigate(`/projects/${project.id}`);
+  }, [project, earlier, navigate]);
+
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    create({
+      name: draft.name,
+      brief: draft.brief,
+      notes: draft.notes,
+      source: { kind: draft.kind, url: isGit ? draft.url : "", base_branch: isGit ? draft.branch : "" },
+      agents,
+    });
+  };
+
+  return (
+    <form ref={form} onSubmit={submit} noValidate>
+      {/* Edits made while it is being sent would be lost. */}
+      <fieldset className="form" disabled={isPending}>
+        {problem && <ErrorNotice>{problem}</ErrorNotice>}
+        <Field label="Name" error={fields["name"]}>
+          {(control) => <input {...control} value={draft.name} onChange={(e) => set({ name: e.target.value })} />}
+        </Field>
+        <Field
+          label="What should be built?"
+          hint="Say what it is for, what it must do, and what you already know about how. The planner asks about the rest."
+          error={fields["brief"]}
+        >
+          {(control) => (
+            <textarea {...control} rows={10} value={draft.brief} onChange={(e) => set({ brief: e.target.value })} />
+          )}
+        </Field>
+
+        <fieldset>
+          <legend>Start from</legend>
+          <label className="choice">
+            <input type="radio" name="source" checked={!isGit} onChange={() => set({ kind: "new" })} />
+            Scratch
+          </label>
+          <label className="choice">
+            <input type="radio" name="source" checked={isGit} onChange={() => set({ kind: "git" })} />
+            Existing git repo
+          </label>
+          {isGit && (
+            <div className="nested">
+              <Field label="Address" hint="An https or ssh URL, or a folder on this computer" error={fields["source.url"]}>
+                {(control) => (
+                  <input {...control} inputMode="url" value={draft.url} onChange={(e) => set({ url: e.target.value })} />
+                )}
+              </Field>
+              <Field label="Base branch (optional)" hint="Empty means the default branch" error={fields["source.base_branch"]}>
+                {(control) => (
+                  <input {...control} value={draft.branch} onChange={(e) => set({ branch: e.target.value })} />
+                )}
+              </Field>
+            </div>
+          )}
+        </fieldset>
+
+        <fieldset>
+          <legend>Agents</legend>
+          <div className="agents">
+            {roles.map(({ role, label }) => (
+              <Field key={role} label={label} error={fields[`agents.${role}`]}>
+                {(control) => (
+                  <select
+                    {...control}
+                    value={agents[role]}
+                    onChange={(e) => set({ agents: { ...draft.agents, [role]: e.target.value } })}
+                  >
+                    {!meta.agents.some((a) => a.name === agents[role]) && (
+                      <option value={agents[role]} disabled>
+                        {agents[role]} (not on this server)
+                      </option>
+                    )}
+                    {meta.agents.map((a) => (
+                      <option key={a.name} value={a.name} disabled={!a.available}>
+                        {a.name}
+                        {!a.available && " (not installed or not logged in)"}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            ))}
+          </div>
+        </fieldset>
+
+        <Field label="Notes (optional)" hint="For you. Agents don't see them.">
+          {(control) => (
+            <textarea {...control} rows={3} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
+          )}
+        </Field>
+
+        <p className="outcome" aria-live="polite">
+          {outcome(draft.kind, draft.url, agents)}
+        </p>
+        <div>
+          <button className="button button-primary" type="submit">
+            {isPending ? (isGit ? "Checking the repo…" : "Creating…") : "Create project"}
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
