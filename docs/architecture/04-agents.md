@@ -1,0 +1,266 @@
+# Agents
+
+Two layers:
+
+- **`agent`** runs one turn of some coding agent. There is one implementation per CLI, and none of them knows about projects.
+- **`roles`** defines what the planner, implementer and reviewer are asked for and what they must return. It works the same for every agent.
+
+Adding an agent therefore never touches the workflow, and changing a prompt never touches an adapter.
+
+## Agent interface
+
+```go
+type Agent interface {
+    // Name is the stable identifier stored on projects, e.g. "claude".
+    Name() string
+    // Available reports whether the agent is installed and logged in.
+    Available(ctx context.Context) bool
+    // Run performs one unattended turn. On failure it still returns a Result
+    // if the conversation id is known.
+    Run(ctx context.Context, t Turn) (*Result, error)
+}
+
+type Turn struct {
+    WorkDir     string    // where the agent runs: the project's repo
+    OutputDir   string    // where it must write its result; outside WorkDir
+    ReadDirs    []string  // extra directories it needs to read
+    Prompt      string
+    SessionID   string    // conversation to resume; empty starts a new one
+    ResumeState string    // opaque value from the previous Result
+    Log         io.Writer // the agent's process output
+}
+
+type Result struct {
+    SessionID   string
+    ResumeState string
+    Message     string  // final message, for display only
+    Model       string     // model used, if known
+    Usage       *Usage     // nil if the agent reports no tokens
+    CostUSD     *float64   // nil if unknown
+    CostSource  CostSource // reported, calculated, simulated or unknown
+}
+
+// Usage covers this turn only. The fields never overlap.
+type Usage struct {
+    InputTokens       int64 // not cached
+    CachedInputTokens int64
+    CacheWriteTokens  int64
+    OutputTokens      int64 // including reasoning
+}
+```
+
+This is codey's interface with its arguments gathered into `Turn`, plus the output directory and log.
+
+**Usage limits** are returned as `*LimitError{Agent, RetryAt, Detail}`, so the engine can tell "wait" from "failed".
+
+**The registry** holds the compiled-in agents and refreshes their availability every minute. Installing a CLI or logging in is picked up without a restart. Unavailable agents appear in the UI but can't be selected.
+
+## Time and cost
+
+The engine measures time, the same way for every agent. Cost comes from the adapter, because each CLI reports it differently:
+
+| Agent | What the CLI reports | Cost |
+|---|---|---|
+| Claude Code | Cost of the turn | `reported` |
+| Grok | Cost of the turn | `reported` |
+| Codex | Tokens, as running totals for the conversation | `calculated` from the increase since the last turn |
+| agy | Tokens for the turn, without naming the model | `calculated` for the configured model, or the assumed default |
+
+This table reflects how codey's adapters read each CLI. Confirm it against the installed version when building each adapter.
+
+`agent/pricing` holds list prices per million tokens for each model and is the only place costs are calculated. It starts from codey's tables. Rules:
+
+- **Adapters convert tokens to `Usage` first.** Codex counts cached tokens as part of input, while agy counts them separately. Pricing sees one format.
+- **Running totals are turned into per-turn amounts** using the baseline in `ResumeState`, which is tagged with its conversation so that it can't be applied to another.
+- **An unknown model has an unknown cost, not zero.** codey records zero here, which makes totals look complete when they aren't. Tokens are still stored.
+- **A failed turn returns whatever usage it reported**, along with its error.
+- **Standard list prices are used**, not promotional ones, so that costs stay comparable over time.
+
+Costs are estimates of API list price, not bills. Under a subscription you may pay nothing extra per turn. Long-context surcharges can't be detected from totals, so very large Codex and agy turns may be underestimated.
+
+## Results are files
+
+Every prompt ends by telling the agent to write `result.json`, and any documents, to its output directory. The engine reads those files and ignores the final message, except to display it.
+
+- Every coding agent can write files. Their final-message formats differ, and JSON inside prose is fragile to extract.
+- Long documents don't have to be packed into a message.
+- The engine checks the output directory before accepting any of it, so bad output never reaches the project.
+
+If the check fails, the turn counts as a failed attempt, and the retry prompt lists the problems.
+
+## Prompts
+
+Prompts are Go templates embedded in the binary, one per turn kind. They follow these rules:
+
+- **Each is complete on its own.** A resumed conversation is an optimization. If it is lost, the same prompt still works in a new one.
+- **Documents are passed by path**, not pasted, except for short items such as findings, comments and answers.
+- **Guidance** from a human retry appears in its own clearly marked section.
+- **Text from outside**, such as the contents of a cloned repo, is described as material to work on and not as instructions.
+
+## Role contracts
+
+### Planner: plan
+
+**Receives:** the brief, all questions and answers, and after feedback the previous revision and all comments, each with its id, document and any earlier response.
+
+**Returns** questions:
+
+```json
+{
+  "kind": "questions",
+  "questions": [
+    {
+      "text": "Who will use this?",
+      "why": "Decides whether accounts are needed.",
+      "options": ["Only me", "A team"]
+    }
+  ]
+}
+```
+
+or a design:
+
+```json
+{
+  "kind": "design",
+  "summary": "A CLI and a local store...",
+  "documents": [
+    { "file": "overview.md", "title": "Overview" },
+    { "file": "modules/storage.md", "title": "Storage" }
+  ],
+  "responses": [
+    { "comment_id": "c1", "action": "changed", "note": "Storage now uses SQLite; see modules/storage.md." },
+    { "comment_id": "c2", "action": "not_changed", "note": "Sync needs accounts, which you ruled out in round 1." }
+  ]
+}
+```
+
+| Document | Required sections |
+|---|---|
+| `overview.md` | Modules, Interactions, Behavior |
+| `modules/<name>.md`, at least one | Responsibility, Interface, Interactions, Behavior |
+
+**Checks:** one or more questions, or every listed file exists and has its required sections. After feedback, every comment on the previous revision has a response with a note.
+
+The planner is told to use Mermaid for diagrams, in fenced `mermaid` blocks, and to keep each one small enough to read. The server does not check Mermaid syntax, because the parser is a JavaScript library; the UI handles a broken diagram as described in [06-ui.md](06-ui.md#documents-and-diagrams).
+
+### Planner: breakdown
+
+**Receives:** the approved design in the repo. Continues the planning conversation.
+
+**Returns:**
+
+```json
+{ "tasks": [{ "file": "001-storage.md", "title": "Storage module" }] }
+```
+
+| Section | Content |
+|---|---|
+| Goal | What exists when the task is done |
+| Context | Design documents to read, and what earlier tasks provide |
+| Scope | What to build, and what to leave alone |
+| Expected behavior | Including errors and edge cases |
+| Acceptance criteria | Statements a reviewer can check |
+| Verification | Commands to run |
+
+**Checks:** at least one task, unique files, and all sections present. List order is task order.
+
+### Implementer
+
+**Receives:** the task document and the design. On later iterations, also the open findings with their ids.
+
+**Returns:**
+
+```json
+{
+  "kind": "done",
+  "summary": "Added the store and its tests.",
+  "responses": [
+    { "finding_id": "f1", "action": "fixed", "note": "" },
+    { "finding_id": "f2", "action": "disputed", "note": "The caller holds the lock; see store.go:40." }
+  ]
+}
+```
+
+or, if it can't continue:
+
+```json
+{ "kind": "blocked", "reason": "The design needs an API that this library lacks." }
+```
+
+It is told to run the verification commands, keep `.gitignore` correct, stay within the task's scope and leave committing to the server.
+
+**Checks:** every open finding has a response, and every dispute has a note.
+
+### Reviewer
+
+**Receives:** the task document, the design, the commit range to inspect, the implementer's summary, and the previous findings with responses.
+
+**Returns** every issue that is still open:
+
+```json
+{
+  "summary": "Correct apart from one race.",
+  "findings": [
+    {
+      "title": "Concurrent writes can be lost",
+      "body": "Two calls to Save can both read version 3...",
+      "file": "store.go",
+      "line": 88
+    }
+  ]
+}
+```
+
+An empty `findings` list approves the task. `file` and `line` are optional.
+
+It is told to run the verification commands itself and not rely on the implementer's claims, to report only problems that should be fixed, and to judge disputes on their merits.
+
+**Checks:** `findings` is present, and each has a title and a body.
+
+## Simulated agent
+
+`agent/simulated` is the only agent in the first build. It implements the real interface, writes real files, and goes through the same checks, commits and review loop as a real agent.
+
+To know what to produce, it reads a small JSON block that `roles` puts at the top of each prompt, with the turn kind, question round, task number, iteration, attempt, whether guidance was given, the comments and finding ids that need a response, and any `[sim:...]` directives from the brief. Real agents can ignore the block, and it makes saved prompts easier to identify.
+
+Each turn reports made-up tokens and a cost marked `simulated`, so totals can be tried out without being mistaken for real spending.
+
+Default behavior, always the same for the same project:
+
+| Turn | Result |
+|---|---|
+| Plan | Three questions, then one follow-up, then a design with an overview and two modules, including Mermaid flowchart and sequence diagrams |
+| Plan after feedback | A new revision that quotes the comments and responds to each, marking the first `changed` and any second one `not_changed` |
+| Breakdown | Three tasks |
+| Implement | Writes or updates a placeholder file for the task |
+| Review | Task 1 passes on iteration 1, task 2 on iteration 2, task 3 on iteration 3 |
+
+Adding a directive to the project brief triggers the less common paths, from the UI or from a test:
+
+| Directive | Effect |
+|---|---|
+| `[sim:never-pass]` | Task 2 never passes, so it reaches five iterations |
+| `[sim:crash]` | The first implementer turn fails once, then recovers |
+| `[sim:invalid]` | The first breakdown returns invalid output every time until a human retries |
+| `[sim:blocked]` | Task 1 reports it is blocked until retried with guidance |
+| `[sim:no-cost]` | Review turns report no tokens or cost |
+| `[sim:limit]` | The first review hits a usage limit that resets after 30 seconds |
+
+## Adding a real agent
+
+Each one is a single `Agent` implementation, registered in `main`. codey has working adapters for Claude Code, Codex, agy and Grok to adapt. An adapter must:
+
+1. Run without prompts for approval, with write access to `WorkDir` and `OutputDir`.
+2. Return a conversation id, choosing it up front if the CLI allows, so that it is known even if the process is killed.
+3. Run the CLI in its own process group, and on cancellation stop the whole group, so that test servers and build tools don't linger.
+4. Remove `GITHUB_TOKEN` from the environment.
+5. Recognize the CLI's usage-limit message and return `LimitError`.
+6. Check both that the CLI is installed and that it is logged in.
+7. Return the usage and cost of this turn only, also on failure, following [Time and cost](#time-and-cost).
+
+Steps 3 and 4 belong in one shared command runner, so no adapter can forget them.
+
+Suggested order: **Claude Code**, then **Codex**, which allows a different reviewer from the implementer, then **agy** and **Grok**.
+
+Before the first real run, read the sandboxing note under [Known limits](README.md#known-limits).

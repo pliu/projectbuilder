@@ -1,0 +1,147 @@
+# HTTP API
+
+JSON over HTTP under `/api`. Everything else serves the UI.
+
+## Conventions
+
+Errors have one shape:
+
+```json
+{ "error": { "code": "conflict", "message": "Revision 1 is no longer current.", "fields": {} } }
+```
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid` | Bad input; `fields` maps field names to messages |
+| 403 | `forbidden` | Wrong `Host` or `Origin` |
+| 404 | `not_found` | |
+| 409 | `conflict` | The action isn't allowed in the current state |
+| 500 | `internal` | Details are logged, not returned |
+
+Request and response types are Go structs in `internal/server`. TypeScript types are generated from them with `tygo` and checked in, and a test fails if they are out of date.
+
+## Endpoints
+
+### General
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/meta` | Agents with availability, role defaults, and whether a GitHub token is set |
+| `GET /api/events` | Live updates |
+
+### Projects
+
+| Method and path | Body | Purpose |
+|---|---|---|
+| `GET /api/projects` | | List, most recently updated first |
+| `POST /api/projects` | See below | Create and start |
+| `GET /api/projects/{id}` | | Everything the project page needs except document text |
+| `PATCH /api/projects/{id}` | `name`, `notes` | Edit details; omitted fields are unchanged |
+
+### Actions
+
+Each returns the updated project. [01-workflow.md](01-workflow.md#human-actions) says when each is allowed.
+
+| Method and path | Body |
+|---|---|
+| `POST /api/projects/{id}/answers` | `round`, `answers` (question id to text) |
+| `POST /api/projects/{id}/approve` | `revision` |
+| `POST /api/projects/{id}/feedback` | `revision`, `comments` (at least one; see below) |
+| `POST /api/projects/{id}/pause` | `{}` |
+| `POST /api/projects/{id}/resume` | `{}` |
+| `POST /api/projects/{id}/retry` | `guidance` (optional) |
+| `POST /api/projects/{id}/cancel` | `{}` |
+
+Feedback is sent as one batch:
+
+```json
+{
+  "revision": 1,
+  "comments": [
+    { "document": "modules/storage.md", "body": "Use SQLite instead of JSON files." },
+    { "document": "", "body": "Overall this is more than I need. Drop sync." }
+  ]
+}
+```
+
+An empty `document` means the whole design. Any other value must name a document in that revision, and `body` can't be blank.
+
+Sending an action twice is safe: the second request gets a 409, because the state has moved on.
+
+### Documents and history
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/projects/{id}/designs/{revision}/{path...}` | A design document as Markdown |
+| `GET /api/projects/{id}/tasks/{number}` | The task, its document, and findings by iteration |
+| `GET /api/projects/{id}/history` | Questions and answers, design comments and responses, and review findings and responses, oldest first |
+| `GET /api/projects/{id}/runs` | Runs, newest first |
+| `GET /api/projects/{id}/events?before=` | Timeline page, newest first |
+| `GET /api/runs/{id}` | One run with its prompt |
+| `GET /api/runs/{id}/log?offset=` | Log text from an offset, plus the next offset |
+
+## Creating a project
+
+```json
+{
+  "name": "Todo app",
+  "brief": "A command-line todo list that...",
+  "notes": "",
+  "source": { "kind": "git", "url": "https://github.com/me/todo", "base_branch": "" },
+  "agents": { "planner": "simulated", "implementer": "simulated", "reviewer": "simulated" }
+}
+```
+
+For a from-scratch project, `source` is `{ "kind": "new" }`. An empty `base_branch` means the repo's default.
+
+The request checks access to the repo before it returns, which can take a few seconds. Cloning happens afterwards, in `setup`. The response is `201` with the project.
+
+## Project response
+
+```json
+{
+  "id": "0193...",
+  "name": "Todo app",
+  "brief": "...",
+  "notes": "",
+  "folder": "/Users/me/projectbuilder/projects/todo-app-3f9a1c2e",
+  "source": { "kind": "git", "url": "...", "base_branch": "main", "work_branch": "projectbuilder/todo-app-3f9a1c2e" },
+  "agents": { "planner": "simulated", "implementer": "simulated", "reviewer": "simulated" },
+  "phase": "implementation",
+  "run_state": "active",
+  "error": "",
+  "allowed_actions": ["pause", "cancel"],
+  "current_run": { "id": "...", "kind": "review", "agent": "simulated", "status": "running", "task": 2, "iteration": 1, "not_before": null },
+  "rounds": [],
+  "revisions": [],
+  "tasks": [{ "number": 1, "title": "Storage module", "status": "done", "iteration": 1, "open_findings": 0, "usage": { "...": "same shape as below" } }],
+  "usage": { "turns": 9, "duration_ms": 412000, "cost_usd": 1.84, "unknown_duration": 0, "unknown_cost": 1, "simulated": false },
+  "delivery": { "kind": "dry_run", "pr_url": "", "pr_title": "", "pr_body": "" }
+}
+```
+
+`usage` totals every turn, including failed and interrupted ones. `unknown_duration` and `unknown_cost` count the turns missing from each sum, and `simulated` is true if any cost is simulated. The project list includes the same totals. Each run has its own `started_at`, `finished_at`, `duration_ms`, `model`, token counts, `cost_usd` and `cost_source`.
+
+`allowed_actions` comes from the same rules that check commands, so the UI never reimplements the workflow.
+
+## Live updates
+
+`GET /api/events` is a server-sent event stream covering all projects:
+
+```
+id: 412
+data: {"project_id":"0193...","type":"task_reviewed"}
+```
+
+Messages say that something changed, not what the new value is, and the UI refetches what it is showing. This avoids a second way of delivering state that could disagree with the first.
+
+After a disconnect, the browser sends the last id it saw, and the server replays newer events from the `events` table. Run status changes also create events. Logs are not streamed; the UI polls the log endpoint while a running log is open.
+
+## Local security
+
+The server has no login and starts processes on your machine, so other websites open in your browser must not be able to reach it:
+
+- Listen on `127.0.0.1` only.
+- Reject requests whose `Host` is not `localhost` or `127.0.0.1` with the right port. This blocks DNS rebinding.
+- Reject changes with a foreign `Origin` or a content type other than `application/json`.
+- Send no CORS headers.

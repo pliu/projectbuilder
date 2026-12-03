@@ -1,0 +1,3 @@
+# Review records
+
+Claude implements each task and Codex reviews it. Each file here holds every review round for one task: Codex's findings as written, and Claude's response to each (fixed, or disputed with a reason).

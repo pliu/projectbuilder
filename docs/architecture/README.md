@@ -1,0 +1,104 @@
+# projectbuilder: architecture
+
+Status: **approved 2026-12-03**
+
+projectbuilder takes a project from an idea to working code by orchestrating coding agents. A human answers the planner's questions and approves the design. Agents do everything else.
+
+## Documents
+
+| Document | Covers |
+|---|---|
+| This file | Goals, decisions, assumptions, system overview, limits |
+| [01-workflow.md](01-workflow.md) | Phases, human actions, the review loop, failure and restart behavior |
+| [02-data-model.md](02-data-model.md) | Project folder layout, database schema, what is authoritative where |
+| [03-backend.md](03-backend.md) | Go packages, their interfaces, and how they interact |
+| [04-agents.md](04-agents.md) | Agent interface, the contract for each role, the simulated agent, adding real agents |
+| [05-api.md](05-api.md) | HTTP API and live updates |
+| [06-ui.md](06-ui.md) | Screens and behavior |
+
+## System overview
+
+```
+ Browser (React)
+    |  JSON commands and queries        ^  live updates (SSE)
+    v                                   |
++---------------------------------------------------------------+
+| Go server (one process, localhost)                            |
+|                                                               |
+|  server ----> control ----> store (SQLite)                    |
+|  (HTTP)       (commands,      ^                               |
+|                queries)       |                               |
+|                  | wake       |                               |
+|                  v            |                               |
+|               engine ---------+----> roles ----> agent        |
+|               (runs the next  |      (prompts,   (registry,   |
+|                action per     |       output      simulated)  |
+|                project)       |       checks)                 |
+|                  |                                            |
+|                  +----> workspace, gitops, hosting (GitHub)   |
++---------------------------------------------------------------+
+                          |
+                          v
+        <data dir>/projects/<project>/   one folder per project
+```
+
+The central idea: **the next action is always computed from stored state.** The engine loads a project, works out the one thing to do next, does it, and saves the result together with the state change. No progress lives only in memory, so recovering from a restart uses the same path as normal operation.
+
+## Decisions you made
+
+| Topic | Decision |
+|---|---|
+| Stack | Go backend, React + TypeScript UI |
+| Deployment | Local and single-user now, hosted later |
+| Agents in the first build | Simulated only, behind a real interface |
+| Real agents later | Claude Code first, then Codex, agy and Grok |
+| Agent choice | Per project, separately for planner, implementer and reviewer |
+| Clarifying questions | Structured rounds, as many as the planner needs |
+| Documents | Approved architecture docs are committed to the repo; task docs stay outside it |
+| Existing GitHub repo | Work on a branch, then push it and open a pull request |
+| From-scratch project | Local git repo only |
+| Design feedback | Comments on individual documents and on the design as a whole; the planner responds to each |
+| History | Every question, answer, design comment, review finding and response is kept and shown in one place |
+| Time and cost | Recorded for every agent turn, including failed ones; calculated from tokens when the agent reports no cost |
+| Diagrams | Mermaid diagrams in documents are drawn in the UI |
+| Follow-up work | One cycle per project; start a new project from the resulting repo |
+
+## Assumptions I made
+
+These were not specified. Please check them; each is cheap to change now.
+
+1. **What an iteration is.** One implementer turn plus the review of it. Five iterations means at most five implementer turns (the first attempt and four fixes) and five reviews. The loop always ends on a review, so the recorded issues describe the code as it stands.
+2. **Issues left after iteration five.** The task is marked `done_with_issues`, the open findings are kept and shown, and work moves on. If any task ends this way, the pull request is opened as a **draft** that lists them.
+3. **No approval of the task breakdown.** Approving the design starts breakdown and then implementation without another stop. You can pause at any time.
+4. **Order.** Tasks within a project run one at a time. Different projects run in parallel, up to a limit per agent.
+5. **Human controls.** Pause, resume, retry and cancel exist in addition to the actions you described.
+6. **Project notes** are for you. They are not sent to agents.
+7. **Commits.** The server makes the commits, not the agents, with one commit per task in the final history.
+8. **Other git sources.** A local path or a non-GitHub URL works as a starting point, but the result stays on a local branch. Only GitHub gets a push and a pull request.
+9. **Simulated work is never pushed.** If any role uses the simulated agent, delivery is a dry run that shows the pull request it would have opened. Otherwise, trying the app on a real repo would open a pull request full of placeholder files.
+
+## What is built for "hosted later"
+
+Three boundaries exist now because adding them afterwards would touch everything:
+
+- **Store**: an interface with a SQLite implementation. Postgres can be added beside it.
+- **Workspace**: all project-folder access goes through one package, so it can move to another disk or host.
+- **Identity**: every human action records an actor. Locally this is always `local`.
+
+Login, permissions, multiple server processes and per-user credentials are not designed here.
+
+## Relationship to codey
+
+The agent layer follows `pliu/codey`, which already drives these CLIs. Reused ideas: the small `Agent` interface with resumable conversations, a registry that probes availability, a per-agent concurrency gate, a distinct usage-limit error, and removing credentials from agent environments. codey's packages are `internal`, so code is copied and adapted rather than imported. If a third project keeps needing it, extracting a shared module would make sense.
+
+Two deliberate differences:
+
+- Agents return structured results in **files**, not in their final message (see [04-agents.md](04-agents.md)).
+- The GitHub token is never written into a git remote URL (see [03-backend.md](03-backend.md#gitops)).
+
+## Known limits
+
+- **Agents are not sandboxed.** Real agents will run unattended as your OS user. Removing the token from their environment prevents casual use of it, but does not stop a determined or hijacked agent from reading your files or calling this server. Container isolation should come before hosting, and is worth considering before running agents on repos you don't trust.
+- **No return to planning after approval.** If implementation shows the design is wrong, the agent reports that it is blocked. You can retry with guidance, or cancel and start again.
+- **No rebase on a moving base branch.** If the base branch changes during the project, the pull request may show conflicts for you to resolve.
+- **Projects cannot be deleted** from the UI. Cancelled projects remain listed and keep their folders.

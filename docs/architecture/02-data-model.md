@@ -1,0 +1,171 @@
+# Data model
+
+## What is stored where
+
+| Data | Authoritative copy |
+|---|---|
+| Workflow state, questions, answers, design comments, findings, responses, run history | Database |
+| Design and task documents | Files in the project folder; the database stores their names and order |
+| Code and the approved design | The project's git repo |
+
+Documents are files because agents read them directly and you may want to open or edit them yourself. An edit to a task document takes effect the next time a turn uses it.
+
+## Project folder
+
+```
+~/projectbuilder/                       DATA_DIR
+  projectbuilder.db
+  lock                                  prevents two servers using one data dir
+  projects/
+    todo-app-3f9a1c2e/                  <slug>-<suffix>
+      repo/                             the git working copy
+        docs/architecture/todo-app/     approved design, committed
+      design/
+        rev-001/                        every revision, including rejected ones
+          overview.md
+          modules/storage.md
+        rev-002/
+      tasks/
+        001-storage.md
+        002-http-api.md
+      runs/
+        <run id>/
+          prompt.md                     exactly what the agent was sent
+          output/                       where the agent writes its result
+            result.json
+          log.txt                       the agent's process output
+```
+
+The default data directory is outside the projectbuilder source tree on purpose. Agent CLIs read instruction files from parent directories, so nesting project folders here would feed projectbuilder's own instructions to them.
+
+The slug is derived from the name at creation. Renaming a project does not move its folder or change its branch.
+
+## Entities
+
+```
+project 1--* question_round 1--* question
+        1--* design_revision 1--* design_document
+                             1--* design_comment
+        1--* task 1--* finding
+        1--* run
+        1--* conversation
+        1--* event
+```
+
+## Schema
+
+Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are checked in Go and by `CHECK` constraints.
+
+### projects
+
+| Column | Notes |
+|---|---|
+| `id`, `slug`, `dir_name` | Fixed at creation |
+| `name`, `notes` | Editable at any time |
+| `brief` | What to build; the planner's starting point |
+| `source_kind` | `new` or `git` |
+| `repo_url`, `base_branch`, `base_sha`, `work_branch` | `repo_url` is empty for `new` |
+| `planner_agent`, `implementer_agent`, `reviewer_agent` | Agent names, fixed at creation |
+| `phase`, `run_state` | See [01-workflow.md](01-workflow.md#state) |
+| `error` | Why it is `failed`; empty otherwise |
+| `guidance` | From the last retry; cleared when the next turn succeeds |
+| `attempt` | Failed attempts at the current action; reset on success and on retry |
+| `current_revision` | 0 until a design exists |
+| `design_commit` | Set when the approved design is committed |
+| `delivery_kind` | `none`, `local_branch`, `dry_run` or `pull_request` |
+| `pr_url`, `pr_title`, `pr_body` | Title and body are also filled in by a dry run |
+| `state_version` | Increases with every workflow change; see below |
+| `created_by`, `created_at`, `updated_at`, `finished_at` | |
+
+### question_rounds and questions
+
+- `question_rounds`: `id`, `project_id`, `number`, `created_at`, `answered_at`, `answered_by`
+- `questions`: `id`, `round_id`, `position`, `text`, `why`, `options` (JSON list, may be empty), `answer` (empty means "use your judgment")
+
+### design_revisions, design_documents and design_comments
+
+- `design_revisions`: `project_id`, `number`, `summary`, `created_at`, `decision` (`pending`, `approved` or `changes_requested`), `decided_by`, `decided_at`
+- `design_documents`: `project_id`, `revision`, `position`, `path`, `title`
+- `design_comments`: `id`, `project_id`, `revision`, `position`, `document_path` (empty means the whole design), `body`, `author`, `created_at`, `response_action` (`changed`, `not_changed` or empty), `response_note`, `response_revision`
+
+Comments belong to the revision they were written about. The response is filled in when the next revision is accepted, and `response_revision` says which one that was.
+
+### tasks
+
+| Column | Notes |
+|---|---|
+| `id`, `project_id`, `number`, `title`, `path` | `number` sets the order |
+| `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done` or `done_with_issues` |
+| `iteration` | 0 before it starts, then 1 to 5 |
+| `base_sha` | Commit the task started from |
+| `checkpoint_sha` | Last saved commit; what the repo is reset to |
+| `commit_sha` | The squashed commit, once finished |
+| `implementer_summary` | From the latest implementer turn, for the reviewer. Earlier ones are kept in `runs.summary` |
+| `started_at`, `finished_at` | |
+
+### findings
+
+`id`, `task_id`, `iteration`, `position`, `title`, `body`, `file`, `line`, `response_action` (`fixed`, `disputed` or empty), `response_note`
+
+A task's open findings are those from its latest review, so findings need no status of their own. Findings from earlier reviews are kept with their responses.
+
+### runs
+
+One row per agent attempt.
+
+| Column | Notes |
+|---|---|
+| `id`, `project_id`, `task_id`, `iteration` | The last two are empty for planner runs |
+| `kind` | `plan`, `breakdown`, `implement` or `review` |
+| `agent` | Name of the agent used |
+| `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |
+| `not_before` | Set while the agent is held by a usage limit |
+| `summary`, `error` | |
+| `created_at`, `started_at`, `finished_at` | `started_at` is when the agent started, so time spent queued is not counted |
+| `duration_ms` | Time the agent ran; empty if unknown |
+| `model` | Model that ran, or the one assumed for pricing |
+| `input_tokens`, `cached_input_tokens`, `cache_write_tokens`, `output_tokens` | No token is counted in two columns; empty if not reported |
+| `cost_usd` | Empty if unknown, which is different from zero |
+| `cost_source` | `reported`, `calculated`, `simulated` or `unknown` |
+
+Costs are fixed when the turn ends, so later price changes don't alter history. Task and project totals are summed from runs when read and are not stored. A total also says how many turns have an unknown time or cost.
+
+### conversations
+
+`project_id`, `role`, `task_id` (empty for the planner), `agent`, `session_id`, `resume_state`
+
+Written after every turn that returns a conversation id, including failed ones, and passed back on the next. Some agents report running totals for a conversation, and `resume_state` holds the last total seen. Skipping it after a failure would count that turn twice.
+
+### events
+
+`id` (increasing integer), `project_id`, `type`, `message`, `actor` (`system` or a user), `created_at`
+
+An append-only timeline, written in the same transaction as the change it describes. It drives the activity view and live updates. The event for a retry contains the full guidance text, since `projects.guidance` is cleared after use. State is never rebuilt from it.
+
+## History view
+
+The history shown in the UI is assembled from `question_rounds`, `design_revisions`, `design_comments`, `findings`, `runs` and retry events, ordered by time. It is not stored separately, so it can't disagree with the records it describes.
+
+## Concurrent changes
+
+A human can pause or cancel while a turn is finishing. Every workflow change therefore states the `state_version` it was based on, and fails if the stored one differs. When the engine loses that race, it discards the turn's result and reloads the project.
+
+Edits to the name and notes do not touch `state_version`, so typing a note can never discard an agent's work.
+
+## Crash safety
+
+When an agent turn returns, successfully or not, its time, tokens, cost and conversation are saved at once, in their own transaction and without a `state_version` check. They are kept even if the output is invalid or the result is discarded.
+
+Then, if it succeeded:
+
+1. Validate its output.
+2. Write files or commits to fixed, predictable locations.
+3. In one transaction: save the results, update the state, mark the run `succeeded` and add an event.
+
+If the server itself dies during a turn, that turn's time and cost are unknown and are shown that way.
+
+A crash before step 3 leaves the old state, and repeating the action overwrites whatever step 2 left. Squashing a task is also repeatable, because it always starts from `base_sha`.
+
+## Migrations
+
+Numbered SQL files are embedded in the binary and applied at startup. SQLite runs in WAL mode with foreign keys on.

@@ -1,0 +1,158 @@
+# Workflow
+
+## State
+
+A project's state has two parts:
+
+- **Phase**: where it is in the process.
+- **Run state**: whether anything is happening.
+
+| Run state | Meaning |
+|---|---|
+| `active` | The engine has work to do |
+| `waiting` | A human must answer questions or review the design |
+| `paused` | A human paused it |
+| `failed` | It stopped on a problem and needs a human to retry or cancel |
+| `finished` | Terminal |
+
+Keeping these separate avoids a status for every combination, such as "paused during planning".
+
+## Phases
+
+```
+ setup --> planning --> approval --> breakdown --> implementation --> delivery --> completed
+              ^            |
+              +-- feedback-+
+
+ any phase before completed --> cancelled
+```
+
+| Phase | What happens | Ends when |
+|---|---|---|
+| `setup` | Create the project folder, then initialize or clone the repo | The repo is ready |
+| `planning` | The planner asks questions or writes the design | A valid design revision exists |
+| `approval` | A human reviews the design | Approved, or feedback returns it to `planning` |
+| `breakdown` | Commit the approved design, then the planner writes the task documents | Valid task documents exist |
+| `implementation` | Implement and review each task in order | Every task is finished |
+| `delivery` | Push and open a pull request, if applicable | The outcome is recorded |
+| `completed`, `cancelled` | Nothing | Terminal |
+
+## Setup
+
+**From scratch:** run `git init` with branch `main` and make an empty first commit. Work happens on `main`.
+
+**From an existing repo:** clone it, record the base commit, and create the branch `projectbuilder/<slug>-<suffix>`. The base branch is the repo's default unless the user names another.
+
+These are checked when the project is created, so mistakes surface in the form and not at the end:
+
+- The repo is reachable, has at least one commit, and contains the named base branch.
+- If delivery will open a real pull request, a GitHub token is configured and can push to the repo.
+
+## Planning
+
+Each planner turn receives the brief, every question and answer so far, and, after feedback, the previous design and all comments with their earlier responses. For an existing repo the planner is told to study the code first.
+
+The turn ends in one of two ways:
+
+1. **Questions.** They are stored as a round, and the project becomes `waiting`. The user submits the whole round at once. A question can be left blank, which tells the planner to use its judgment and state the assumption it made. The next planner turn then starts.
+2. **A design.** It is stored as a new numbered revision, and the project moves to `approval`. After feedback, it must include a response to every comment on the previous revision: what changed, or why nothing did.
+
+There is no limit on rounds. The planner is told to ask only questions whose answers would change the design.
+
+## Approval
+
+The user reads the documents, then does one of the following:
+
+- **Approve.** The project moves to `breakdown`.
+- **Request changes.** The user sends one or more comments together, each about a single document or the design as a whole. They are stored against that revision, and the project returns to `planning`. The planner may ask more questions or produce the next revision. Earlier revisions are kept.
+
+Both actions name the revision being reviewed. If that is no longer the current one, for example because of a stale browser tab, the request is rejected.
+
+## Breakdown
+
+1. Copy the approved documents to `docs/architecture/<slug>/` in the repo and commit them. Rejected revisions never enter git history.
+2. The planner splits the design into ordered tasks, each in its own document, written for an agent that has seen nothing else.
+
+Tasks must be ordered so that each one builds on finished work. The repo should build and pass its tests after every task.
+
+## Implementation
+
+For each task, in order:
+
+```
+ iteration = 1
+ loop:
+   implementer turn      first: the task document
+                         later: the findings from the last review
+   save a checkpoint commit
+   reviewer turn         sees the task, the design, and the diff since the task began
+   no findings?          task is done
+   iteration == 5?       task is done_with_issues; keep the findings
+   iteration += 1
+ squash the task's checkpoints into one commit
+```
+
+Rules:
+
+- **The reviewer reports every open issue each time**, so each review replaces the last. An empty list is approval. There are no minor or optional findings: if something isn't worth fixing, it isn't reported.
+- **The implementer may dispute a finding** with a reason. The reviewer sees it and either drops the finding or reports it again.
+- **The reviewer cannot change code.** After its turn, the repo is reset to the checkpoint.
+- **Agents cannot change the approved design.** The design directory is restored before each checkpoint. If the design can't be implemented as written, the implementer reports that it is blocked.
+- **Conversations last for one task.** The implementer and the reviewer each keep their own conversation across iterations and start fresh on the next task.
+- **An implementer turn without changes is still reviewed**, since the task may already be satisfied or every finding disputed.
+
+## Delivery
+
+| Project | Outcome |
+|---|---|
+| From scratch | Nothing to do; the work is on `main` in the project folder |
+| GitHub repo, real agents | Push the branch and open a pull request |
+| GitHub repo, any simulated role | Dry run: store the title and body, push nothing |
+| Other git source | The work stays on its local branch |
+
+The pull request body contains the design summary, the task list and any unresolved findings. It is a draft if there are any.
+
+Delivery can be repeated safely: pushing the same commits does nothing, and an open pull request for the branch is reused.
+
+## Human actions
+
+| Action | Allowed when | Effect |
+|---|---|---|
+| Submit answers | `planning`, `waiting` | `active` |
+| Approve | `approval`, `waiting` | Phase `breakdown`, `active` |
+| Request changes | `approval`, `waiting` | Phase `planning`, `active` |
+| Pause | `active` | Stops the current turn now; `paused` |
+| Resume | `paused` | `active` |
+| Retry, with optional guidance | `failed` | `active`; guidance is added to the next prompt |
+| Cancel | Any phase before the terminal ones | Stops the current turn; `cancelled`, folder kept |
+| Edit name or notes | Always | No effect on the workflow |
+
+Pausing discards the turn in progress. It costs at most one turn and makes the result predictable. Any other combination is rejected with a conflict error.
+
+## History
+
+Nothing said during a project is overwritten or deleted, including after it completes or is cancelled. The history contains:
+
+- Every question round, with the answers given
+- Every design revision, with each comment and the planner's response to it, and who approved it
+- Every review iteration of every task, with the implementer's summary, the reviewer's summary, and each finding with the implementer's response
+- Guidance given when retrying
+
+## Failures
+
+| Problem | Response |
+|---|---|
+| Agent crashes, times out or returns invalid output | Retry the turn automatically, up to three attempts in total, then `failed`. After invalid output, the retry prompt includes what was wrong |
+| Agent hits a usage limit | Hold all turns for that agent until the limit resets, or for one hour if no time is given. Not counted as an attempt; the project stays `active` and shows when it will continue |
+| Agent is unavailable (not installed or logged out) | `failed` straight away, naming the agent |
+| Implementer reports it is blocked | `failed` straight away, with its reason. Retry with guidance is the expected response |
+| Network error in clone, push or pull request | Same three attempts, then `failed` |
+| Rejected credentials or missing permission | `failed` straight away |
+
+Failed attempts do not use up review iterations, but their time and cost are recorded and included in totals. The same goes for turns stopped by a pause or cancel. A failure affects only its own project.
+
+## Restart
+
+On startup, any turn recorded as queued or running is marked `interrupted`, and the engine continues every `active` project by computing its next action as usual.
+
+Before an implementer or reviewer turn, the repo is reset to the last checkpoint, so a half-finished turn leaves nothing behind. The turn is then repeated from the beginning. If it continues a conversation, the prompt says that the repo was reset, because the agent may remember edits that no longer exist. Automatic retries work the same way. Resuming an interrupted turn midway would save some agent time and can be added later, since conversation ids are already stored.

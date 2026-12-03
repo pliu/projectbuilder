@@ -1,0 +1,238 @@
+# Backend
+
+One Go process that serves the API and the UI and runs the engine.
+
+## Packages
+
+| Package | Responsibility | Depends on |
+|---|---|---|
+| `cmd/projectbuilder` | Read config, wire everything, start, shut down | All |
+| `internal/config` | Parse and check environment variables | |
+| `internal/project` | Domain types and workflow rules; no I/O | |
+| `internal/store` | Persistence interface; `store/sqlite` implements it | `project` |
+| `internal/workspace` | Project folders, documents, run directories | `project` |
+| `internal/gitops` | Git commands | |
+| `internal/hosting` | GitHub: match URLs, check access, open pull requests | |
+| `internal/agent` | Agent interface, registry, limits; `agent/pricing` (token prices), `agent/simulated` | |
+| `internal/roles` | Prompts and output checks for each role | `project`, `agent` |
+| `internal/engine` | Carry out the next action for every active project | All of the above |
+| `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent` |
+| `internal/server` | HTTP, live updates, embedded UI | `control` |
+
+`control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine.
+
+## project
+
+Domain types plus the three functions that define the workflow.
+
+```go
+// Next returns the single action to perform for a project in this state.
+func Next(s Snapshot) Action
+
+// Apply checks a human command against the current state and returns the change.
+// It returns ErrConflict if the command is not allowed now.
+func Apply(s Snapshot, c Command) (Change, error)
+
+// Advance returns the change that follows from an action's outcome, such as
+// questions asked, findings reported, or a failed attempt.
+func Advance(s Snapshot, a Action, o Outcome) (Change, error)
+```
+
+`Snapshot` holds the project, its current question round, its current design revision with comments, and its tasks with their open findings.
+
+| State | Action from `Next` |
+|---|---|
+| Run state is not `active` | `Wait` |
+| `setup` | `PrepareRepo` |
+| `planning` | `RunPlanner` |
+| `breakdown`, design not committed | `PublishDesign` |
+| `breakdown`, design committed | `RunBreakdown` |
+| `implementation`, task `pending` | `StartTask` |
+| `implementation`, task `implementing` | `RunImplementer` |
+| `implementation`, task `reviewing` | `RunReviewer` |
+| `implementation`, task `finalizing` | `FinalizeTask` |
+| `implementation`, no unfinished task | `StartDelivery` |
+| `delivery` | `Deliver` |
+
+All three functions are pure, so the whole workflow can be tested with tables and without agents, git or a database.
+
+## store
+
+```go
+type Store interface {
+    CreateProject(ctx context.Context, p project.Project, ev project.Event) error
+    ListProjects(ctx context.Context) ([]project.Summary, error)
+    Snapshot(ctx context.Context, id string) (project.Snapshot, error)
+    ActiveProjectIDs(ctx context.Context) ([]string, error)
+
+    // Commit applies a workflow change and its events in one transaction.
+    // It returns ErrStale if the project's state_version is not c.BaseVersion.
+    Commit(ctx context.Context, id string, c project.Change) error
+
+    // UpdateDetails changes the name and notes without affecting the workflow.
+    UpdateDetails(ctx context.Context, id string, d project.Details) error
+
+    // Run changes also record an event, so the UI sees them live.
+    CreateRun(ctx context.Context, r project.Run, ev project.Event) error
+    UpdateRun(ctx context.Context, r project.Run, ev project.Event) error
+    // RecordUsage saves a turn's time, tokens, cost and conversation. It does not
+    // depend on state_version, so a discarded result is still accounted for.
+    RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error
+    InterruptOpenRuns(ctx context.Context) error // called once at startup
+
+    // Read-only queries for the UI.
+    Run(ctx context.Context, id string) (project.Run, error)
+    Runs(ctx context.Context, projectID string) ([]project.Run, error)
+    Rounds(ctx context.Context, projectID string) ([]project.QuestionRound, error)
+    Revisions(ctx context.Context, projectID string) ([]project.DesignRevision, error) // with comments
+    History(ctx context.Context, projectID string) ([]project.HistoryEntry, error)     // oldest first
+    Findings(ctx context.Context, taskID string) ([]project.Finding, error)
+    Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
+    EventsAfter(ctx context.Context, afterID int64, limit int) ([]project.Event, error)
+    ProjectEvents(ctx context.Context, projectID string, beforeID int64, limit int) ([]project.Event, error)
+}
+```
+
+`Change` carries everything a transition can write: new project state, a question round, a revision, design comments and their responses, tasks, findings, a conversation and the finished run. One method for all transitions keeps the atomic step in a single place.
+
+## workspace
+
+```go
+type Workspace interface {
+    Create(p project.Project) error
+    RepoDir(p project.Project) string
+
+    // NewRun creates a run directory and saves the prompt.
+    NewRun(p project.Project, runID, prompt string) (RunDir, error)
+
+    // Import functions check the agent's files and copy them into place.
+    ImportDesign(p project.Project, run RunDir, revision int, files []string) error
+    ImportTasks(p project.Project, run RunDir, files []string) error
+    PublishDesign(p project.Project, revision int) error // copies into the repo
+
+    ReadDesign(p project.Project, revision int, path string) ([]byte, error)
+    ReadTask(p project.Project, path string) ([]byte, error)
+    OpenLog(p project.Project, runID string) (io.ReadSeekCloser, error)
+}
+```
+
+File names come from agents and URLs, so they are untrusted. Access goes through `os.Root`, which blocks paths and links that leave the folder. Only regular `.md` files up to 1 MB are imported.
+
+## gitops
+
+Wraps the `git` command.
+
+```go
+func Probe(ctx context.Context, src Source) (RemoteInfo, error)  // reachable? empty? branches?
+func Init(ctx context.Context, dir string) (sha string, err error)
+func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseSHA string, err error)
+func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
+func ResetTo(ctx context.Context, dir, sha string) error         // keeps ignored files
+func RestorePath(ctx context.Context, dir, sha, path string) error
+func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err error)
+func Push(ctx context.Context, dir string, dst Source, branch string) error
+```
+
+`Source` is a URL plus an optional token. Safety rules:
+
+- **The token never touches disk or a command line.** It is passed as an HTTP header through git's environment-based config, limited to `https://github.com/`.
+- **Commands using the token never run in a repo that agents can write to**, since an agent could plant hooks or config there. Cloning happens before any agent runs. `Push` first makes a temporary bare clone, which carries over neither hooks nor config, and pushes from that.
+- **Every other git command** runs with hooks disabled and without the token in its environment.
+- **Only** `https`, `ssh` and local paths are accepted as sources.
+
+`Checkpoint` stages everything, including changes the agent committed itself. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn.
+
+## hosting
+
+```go
+type Provider interface {
+    Name() string
+    Match(repoURL string) (Repo, bool)
+    CheckPush(ctx context.Context, r Repo) error
+    // OpenPR returns the existing pull request if one is open for the branch.
+    OpenPR(ctx context.Context, r Repo, pr PullRequest) (url string, err error)
+}
+```
+
+GitHub is the only implementation, using `go-github` and `GITHUB_TOKEN`.
+
+## agent and roles
+
+See [04-agents.md](04-agents.md). `agent` knows how to run a turn and nothing about projects. `roles` turns project state into a prompt, and an output directory into a checked result.
+
+## engine
+
+```go
+func New(d Deps) *Engine
+func (e *Engine) Start(ctx context.Context) error // recover, then run active projects
+func (e *Engine) Wake(projectID string)           // state changed; look again
+func (e *Engine) Interrupt(projectID string)      // stop the current turn
+func (e *Engine) Stop(ctx context.Context) error
+```
+
+At most one worker goroutine runs per project:
+
+```
+loop:
+  load the snapshot
+  action = Next(snapshot)
+  if Wait: exit the worker
+  result = perform(action)
+  commit the result, or record the failure
+  if ErrStale: discard the result
+```
+
+For an agent turn, `perform` does the following:
+
+1. Reset the repo to the checkpoint (implementer and reviewer only).
+2. Build the prompt and create the run as `queued`.
+3. Wait for a slot from that agent's gate, then mark the run `running`.
+4. Call the agent with a timeout, measuring how long it runs.
+5. Save time, tokens, cost and conversation, whatever the outcome.
+6. Check the output with `roles` and import files.
+7. Commit the results, the new state and the finished run together.
+
+A wake that arrives while a worker is exiting must start it again, so worker registration and the wake flag share one lock.
+
+**Gate.** Each agent has its own gate that limits concurrent turns and can be held until a given time after a usage limit. Agents have separate quotas, so one being held doesn't affect the others.
+
+**Shutdown.** Stop accepting requests, cancel running turns, wait briefly, then exit. Those turns are marked `interrupted` and repeated on the next start.
+
+## control
+
+Holds one method for each human action and query. Commands follow one pattern: load the snapshot, call `project.Apply`, commit, then wake or interrupt the engine. It also performs the creation checks listed under [Setup](01-workflow.md#setup).
+
+The actor is taken from the request context, where `server` puts it. That is the only place to change when real login is added.
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8090` | Always bound to `127.0.0.1` |
+| `DATA_DIR` | `~/projectbuilder` | Database and project folders |
+| `GITHUB_TOKEN` | none | Private clones, pushes and pull requests |
+| `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `simulated` | Preselected in the form |
+| `AGENT_TIMEOUT` | `30m` | Limit for one turn |
+| `MAX_CONCURRENCY` | `2` | Simultaneous turns per agent |
+| `LIMIT_COOLDOWN` | `1h` | Hold time when a usage limit gives no reset time |
+| `SIMULATED_DELAY` | `2s` | Duration of a simulated turn |
+| `ALLOW_SIMULATED_DELIVERY` | `false` | Push simulated work for real; only for testing on a throwaway repo |
+
+The five-iteration and three-attempt limits are constants in `project`.
+
+## Testing
+
+| Level | What it covers |
+|---|---|
+| `project` | Tables for `Next`, `Apply` and `Advance`, including every disallowed command |
+| `store/sqlite` | Round trips, stale versions, migrations |
+| `gitops` | Real git against temporary local repos, including planted hooks |
+| `hosting` | A fake GitHub HTTP server |
+| `agent/pricing` | Each token type, unknown models, running totals across resumed and failed turns |
+| `engine` | Full projects with the simulated agent, real git and a temporary database |
+| Accounting | Failed, paused, cancelled and discarded turns keep their time and cost, and totals count each turn once |
+| Recovery | Stop the engine before and after each commit point, restart, and check that the project finishes correctly |
+
+## Main dependencies
+
+Standard library `net/http` for routing, `modernc.org/sqlite` (no C compiler needed), `google/go-github` and `google/uuid`. The last three are already used in codey.
