@@ -1,6 +1,6 @@
-import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getJSON, sendJSON } from "./client";
-import type { CreateProjectRequest, Meta, Project, ProjectSummary } from "./types";
+import type { ActionName, CreateProjectRequest, EditRequest, Meta, Project, ProjectSummary, TaskDetails } from "./types";
 
 // Everything about one project starts with its key, so a live update can refetch
 // all of it at once.
@@ -10,6 +10,8 @@ export const keys = {
   project: (id: string) => ["project", id],
   create: ["create"],
 };
+
+const projectPath = (id: string) => `/projects/${encodeURIComponent(id)}`;
 
 /** The agents and defaults, checked again whenever they are shown. */
 export function useMeta() {
@@ -23,8 +25,35 @@ export function useProjects() {
 export function useProject(id: string) {
   return useQuery({
     queryKey: keys.project(id),
-    queryFn: ({ signal }) => getJSON<Project>(`/projects/${encodeURIComponent(id)}`, signal),
+    queryFn: ({ signal }) => getJSON<Project>(projectPath(id), signal),
   });
+}
+
+const part = (id: string, ...rest: (string | number)[]) => [...keys.project(id), ...rest];
+
+export function useTask(id: string, number: string) {
+  return useQuery({
+    queryKey: part(id, "tasks", number),
+    queryFn: ({ signal }) => getJSON<TaskDetails>(`${projectPath(id)}/tasks/${encodeURIComponent(number)}`, signal),
+  });
+}
+
+/** The state of the last mutation with a key, whichever component started it. */
+function useLast(mutationKey: string[]) {
+  return useMutationState({ filters: { mutationKey } }).at(-1);
+}
+
+// Times are in UTC, with as many decimals as they need. Dates would lose some of them.
+const changedAt = (project: Project) => project.updated_at.replace("Z", "");
+
+/** Shows the project that a change returned, unless a live update has brought a newer one
+ * since. Fetches it again in any case, because it may have changed after the answer. */
+function showChanged(client: QueryClient, project: Project) {
+  client.setQueryData<Project>(keys.project(project.id), (shown) =>
+    shown && changedAt(shown) >= changedAt(project) ? shown : project,
+  );
+  void client.invalidateQueries({ queryKey: keys.projects }); // has the name too
+  return client.invalidateQueries({ queryKey: keys.project(project.id) });
 }
 
 /** Creates one project at a time. The state is that of the last one, whichever form it
@@ -36,20 +65,61 @@ export function useCreateProject(onCreated: () => void) {
     mutationKey: keys.create,
     mutationFn: (body: CreateProjectRequest) => sendJSON<Project>("POST", "/projects", body),
     onSuccess: (project) => {
-      client.setQueryData(keys.project(project.id), project);
+      void showChanged(client, project);
       onCreated();
     },
   });
-  const last = useMutationState({
-    filters: { mutationKey: keys.create },
-    select: ({ state }) => ({
-      isPending: state.status === "pending",
-      error: state.error,
-      project: state.data as Project | undefined,
-    }),
-  }).at(-1);
+  const last = useLast(keys.create);
   const create = (body: CreateProjectRequest) => {
     if (client.isMutating({ mutationKey: keys.create }) === 0) mutate(body);
   };
-  return { create, isPending: last?.isPending ?? false, error: last?.error ?? null, project: last?.project };
+  return { create, isPending: last?.status === "pending", error: last?.error ?? null, project: last?.data as Project | undefined };
+}
+
+/** Changes a project. Only one change of a kind can be under way, because the order in
+ * which the server gets two is not certain. The state is that of the last one, even if it
+ * was sent before the user left the page and came back. */
+function useChange<T>(id: string, kind: "act" | "edit", send: (change: T) => Promise<Project>) {
+  const client = useQueryClient();
+  const mutationKey = [kind, id];
+  const { mutateAsync } = useMutation({
+    mutationKey,
+    mutationFn: send,
+    onSuccess: (project) => showChanged(client, project),
+    // The project has usually changed in the meantime.
+    onError: () => client.invalidateQueries({ queryKey: keys.project(id) }),
+  });
+  const last = useLast(mutationKey);
+  return {
+    pending: last?.status === "pending",
+    done: last?.status === "success",
+    error: last?.error ?? null,
+    dismiss: () => {
+      const cache = client.getMutationCache();
+      for (const mutation of cache.findAll({ mutationKey })) cache.remove(mutation);
+    },
+    /** Returns whether it worked. Otherwise, error says why. */
+    run: async (change: T): Promise<boolean> => {
+      if (client.isMutating({ mutationKey }) > 0) return false;
+      return mutateAsync(change).then(
+        () => true,
+        () => false,
+      );
+    },
+  };
+}
+
+/** Sends human actions such as "approve". */
+export function useProjectActions(id: string) {
+  const { pending, error, dismiss, run } = useChange(id, "act", ({ name, body }: { name: ActionName; body: unknown }) =>
+    sendJSON<Project>("POST", `${projectPath(id)}/${name}`, body),
+  );
+  return { pending, error, dismiss, run: (name: ActionName, body: unknown = {}) => run({ name, body }) };
+}
+
+export type ProjectActions = ReturnType<typeof useProjectActions>;
+
+/** Saves the name and notes. */
+export function useUpdateDetails(id: string) {
+  return useChange(id, "edit", (body: EditRequest) => sendJSON<Project>("PATCH", projectPath(id), body));
 }

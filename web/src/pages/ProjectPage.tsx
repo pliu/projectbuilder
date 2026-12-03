@@ -1,23 +1,85 @@
-import { useParams } from "react-router";
-import { useProject } from "../api/queries";
-import { Loading } from "../components/Notice";
+import { NavLink, Route, Routes, useParams } from "react-router";
+import { useProject, useProjectActions, type ProjectActions } from "../api/queries";
+import type { Project } from "../api/types";
+import { ConfirmButton } from "../components/Confirm";
+import { ErrorNotice, Loading } from "../components/Notice";
 import { PhaseBar } from "../components/PhaseBar";
 import { StatusLabel } from "../components/Status";
 import { UsageTotal } from "../components/UsageTotal";
+import { ActionPanel } from "../project/ActionPanel";
+import { Overview } from "../project/Overview";
+import { useDropAnswered } from "../project/QuestionForm";
 import { projectStatus } from "../status";
+import { NotFound } from "./NotFound";
 
 export function ProjectPage() {
   const { id = "" } = useParams();
-  const { data: p, error } = useProject(id);
-  if (!p) return <Loading error={error} />;
+  const { data, error } = useProject(id);
+  return data ? <Loaded key={id} project={data} outdated={error !== null} /> : <Loading error={error} />;
+}
+
+function Loaded({ project: p, outdated }: { project: Project; outdated: boolean }) {
+  const actions = useProjectActions(p.id);
+  const status = projectStatus(p);
+  useDropAnswered(p);
   return (
     <>
       <div className="page-head">
         <h1>{p.name}</h1>
-        <StatusLabel status={projectStatus(p)} />
+        <StatusLabel status={status} />
         <UsageTotal usage={p.usage} />
+        <Controls project={p} actions={actions} />
       </div>
       <PhaseBar phase={p.phase} tasksFinished={p.tasks.filter((t) => t.finished_at).length} tasksTotal={p.tasks.length} />
+      {actions.error && (
+        <ErrorNotice>
+          {actions.error.message}{" "}
+          {!outdated && `The project is now shown as it is: ${status.text.toLowerCase()}.`}{" "}
+          <button type="button" className="link" onClick={actions.dismiss}>
+            Dismiss
+          </button>
+        </ErrorNotice>
+      )}
+      {outdated && <ErrorNotice>The project could not be loaded again, so it may have changed.</ErrorNotice>}
+      <ActionPanel project={p} actions={actions} />
+      <nav className="tabs" aria-label="Project">
+        <NavLink to={`/projects/${p.id}`} end>
+          Overview
+        </NavLink>
+        <NavLink to={`/projects/${p.id}/design`}>Design</NavLink>
+      </nav>
+      <Routes>
+        <Route index element={<Overview project={p} />} />
+        <Route path="design" element={<p>{p.revisions.at(-1)?.summary ?? "There is no design yet."}</p>} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
     </>
+  );
+}
+
+function Controls({ project: p, actions }: { project: Project; actions: ProjectActions }) {
+  return (
+    <div className="buttons">
+      {p.allowed_actions.includes("pause") && (
+        <button type="button" className="button" disabled={actions.pending} onClick={() => actions.run("pause")}>
+          Pause
+        </button>
+      )}
+      {p.allowed_actions.includes("resume") && (
+        <button type="button" className="button button-primary" disabled={actions.pending} onClick={() => actions.run("resume")}>
+          Resume
+        </button>
+      )}
+      {p.allowed_actions.includes("cancel") && (
+        <ConfirmButton
+          label="Cancel"
+          disabled={actions.pending}
+          question="Cancel this project for good? The current turn stops. The folder is kept."
+          confirm="Cancel the project"
+          refuse="Keep it"
+          onConfirm={() => void actions.run("cancel")}
+        />
+      )}
+    </div>
   );
 }

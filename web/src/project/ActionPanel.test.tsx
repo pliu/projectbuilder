@@ -1,0 +1,188 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { expect, test, vi } from "vitest";
+import type { Finding, Iteration, Project, Revision, Run, Stage, TaskDetails } from "../api/types";
+import { formatTime } from "../format";
+import { fakeServer, project, run, task } from "../testing";
+import { ActionPanel } from "./ActionPanel";
+
+function show(change: Partial<Project>, ok = true) {
+  const actions = { pending: false, error: null, dismiss: vi.fn(), run: vi.fn(async () => ok) };
+  const view = render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <ActionPanel project={project(change)} actions={actions} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { ...view, actions };
+}
+
+const title = () => screen.getAllByRole("heading")[0]!.textContent;
+
+const turn = (change: Partial<Run>): Partial<Project> => ({ phase: "implementation", current_run: run({ task: 2, ...change }) });
+
+test.each<[string, Partial<Project>]>([
+  ["Preparing the repo", { phase: "setup" }],
+  ["Planner is working on the design", { current_run: run() }],
+  ["Adding the approved design to the repo", { phase: "breakdown" }],
+  ["Planner is splitting the design into tasks", { phase: "breakdown", current_run: run({ kind: "breakdown" }) }],
+  ["Starting the next step", { phase: "implementation" }],
+  ["Implementer is working on task 2, iteration 1 of 5", turn({ kind: "implement", stage: "correctness", iteration: 1 })],
+  ["Reviewer is checking task 2, iteration 3 of 5", turn({ kind: "review", stage: "correctness", iteration: 3 })],
+  ["Implementer is cleaning up task 2, iteration 2 of 3", turn({ kind: "implement", stage: "cleanup", iteration: 2 })],
+  ["Cleanup review of task 2, iteration 1 of 3", turn({ kind: "review", stage: "cleanup", iteration: 1 })],
+  ["Waiting until claude is free: cleanup review, task 2, iteration 1", turn({ kind: "review", stage: "cleanup", iteration: 1, status: "queued" })],
+  ["Delivering the result", { phase: "delivery" }],
+])("an active project: %s", (text, change) => {
+  show(change);
+  expect(title()).toBe(text);
+});
+
+test("counts the time of a running turn", () => {
+  vi.useFakeTimers({ now: new Date("2026-12-03T10:03:12Z") });
+  show({ current_run: run() });
+  expect(screen.getByRole("link", { name: "Log" })).toHaveAttribute("href", "/api/runs/run/log");
+  expect(screen.getByText("3m 12s")).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(2000));
+  expect(screen.getByText("3m 14s")).toBeInTheDocument();
+});
+
+test("held by a limit", () => {
+  const until = "2026-12-03T14:02:00Z";
+  show({ current_run: run({ status: "queued", not_before: until }) });
+  expect(title()).toBe("claude has reached its usage limit");
+  expect(screen.getByText(`Work continues at ${formatTime(until)}.`)).toBeInTheDocument();
+});
+
+test("paused and cancelled", () => {
+  show({ run_state: "paused" }).unmount();
+  show({ phase: "cancelled", run_state: "finished" });
+  expect(title()).toBe("Cancelled");
+  expect(screen.getByText("/home/me/projectbuilder/projects/todo-app-1")).toBeInTheDocument();
+});
+
+test("waiting for review", () => {
+  const revision: Revision = { number: 2, summary: "", documents: [], comments: [], created_at: "", decision: "pending", decided_at: null, decided_by: "" };
+  show({ phase: "approval", run_state: "waiting", allowed_actions: ["approve"], revisions: [{ ...revision, number: 1 }, revision] });
+  expect(title()).toBe("Review revision 2");
+  expect(screen.getByRole("link", { name: "Open the design" })).toHaveAttribute("href", "/projects/p1/design");
+});
+
+test("failed, with guidance for the retry", () => {
+  const { actions } = show({ run_state: "failed", error: "The repo is gone.", allowed_actions: ["retry", "cancel"] });
+  expect(screen.getByText("The repo is gone.")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Guidance (optional)"), { target: { value: "Look again" } });
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(actions.run).toHaveBeenCalledWith("retry", { guidance: "Look again" });
+});
+
+test("failed, without a retry if that isn't allowed", () => {
+  show({ run_state: "failed", allowed_actions: ["cancel"] });
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+});
+
+const finished = { phase: "completed", run_state: "finished", allowed_actions: [] } satisfies Partial<Project>;
+
+test("completed in a local repo", () => {
+  show({ ...finished, tasks: [task({ status: "done" })] });
+  expect(title()).toBe("Completed");
+  expect(screen.getByText("main")).toBeInTheDocument();
+  expect(screen.getByText("/home/me/projectbuilder/projects/todo-app-1/repo")).toBeInTheDocument();
+});
+
+const finding = (change: Partial<Finding>): Finding => ({
+  id: change.title ?? "",
+  kind: "defect",
+  title: "",
+  body: "",
+  file: "",
+  line: 0,
+  response_action: "",
+  response_note: "",
+  ...change,
+});
+
+test("completed with a pull request and open issues", async () => {
+  const review = (stage: Stage, iteration: number, ...findings: Finding[]): Iteration => ({
+    task: 2, task_title: "Search", stage, iteration, implementer: null, reviewer: run(), findings,
+  });
+  const search = task({ number: 2, title: "Search", status: "done_with_issues", open_defects: 2 });
+  const details: TaskDetails = {
+    ...search,
+    document: "",
+    iterations: [
+      review("correctness", 4, finding({ title: "Fixed long ago", response_action: "fixed" })),
+      review("correctness", 5, finding({ title: "Finds nothing", file: "search.go", line: 7 })),
+      review("cleanup", 1, finding({ title: "Too long", kind: "cleanup" }), finding({ title: "Broke sorting" })),
+    ],
+  };
+  fakeServer({ "GET /projects/p1/tasks/2": () => details });
+  const url = "https://github.com/me/todo/pull/1";
+  show({
+    ...finished,
+    delivery: { kind: "pull_request", pr_url: url, pr_title: "", pr_body: "" },
+    tasks: [task({ status: "done" }), search],
+  });
+  expect(title()).toBe("Completed with open issues");
+  expect(screen.getByRole("link", { name: "Open the pull request" })).toHaveAttribute("href", url);
+  expect(screen.getByText(/Task 2, Search: 2 open defects/)).toBeInTheDocument();
+  expect(await screen.findByText(/Finds nothing/)).toHaveTextContent("Finds nothing in search.go:7");
+  const issues = within(screen.getByRole("list", { name: "Task 2" })).getAllByRole("listitem");
+  expect(issues.map((i) => i.textContent)).toEqual(["Finds nothing in search.go:7", "Broke sorting"]);
+});
+
+test("completed as a dry run", () => {
+  show({ ...finished, delivery: { kind: "dry_run", pr_url: "", pr_title: "Todo app", pr_body: "The body" } });
+  expect(screen.getByText(/Nothing was pushed/)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Todo app", hidden: true })).toBeInTheDocument();
+  expect(screen.getByText("The body")).toBeInTheDocument();
+});
+
+const questions: Partial<Project> = {
+  run_state: "waiting",
+  allowed_actions: ["answers", "cancel"],
+  rounds: [
+    { number: 1, questions: [], created_at: "", answered_at: "", answered_by: "local" },
+    {
+      number: 2,
+      created_at: "",
+      answered_at: null,
+      answered_by: "",
+      questions: [
+        { id: "a", text: "Who uses it?", why: "It decides about accounts.", options: ["Me", "My team"], answer: "" },
+        { id: "b", text: "Where does it run?", why: "", options: [], answer: "" },
+      ],
+    },
+  ],
+};
+const send = () => fireEvent.click(screen.getByRole("button", { name: "Send answers" }));
+
+test("answers questions with options, text and blanks", async () => {
+  const { actions } = show(questions);
+  expect(title()).toBe("2 questions for you");
+  expect(screen.getByText("2 questions left to the planner")).toBeInTheDocument();
+  const who = screen.getByLabelText("Who uses it?");
+  expect(who).toHaveAccessibleDescription("It decides about accounts.");
+  expect(who).toHaveAttribute("placeholder", "Let the planner decide");
+  fireEvent.click(screen.getByRole("button", { name: "My team" }));
+  expect(who).toHaveValue("My team");
+  expect(screen.getByRole("button", { name: "My team" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.change(who, { target: { value: "My team of five" } });
+  expect(screen.getByRole("button", { name: "My team" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByText("1 question left to the planner")).toBeInTheDocument();
+  send();
+  expect(actions.run).toHaveBeenCalledWith("answers", { round: 2, answers: { a: "My team of five" } });
+  await waitFor(() => expect(localStorage).toHaveLength(0));
+});
+
+test("answers survive a reload and a failure", async () => {
+  const { unmount } = show(questions, false);
+  fireEvent.change(screen.getByLabelText("Where does it run?"), { target: { value: "At home" } });
+  send();
+  await act(async () => {});
+  unmount();
+  show(questions);
+  expect(screen.getByLabelText("Where does it run?")).toHaveValue("At home");
+});

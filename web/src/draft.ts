@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 function read<T>(key: string): T | undefined {
   try {
@@ -18,7 +18,14 @@ function write(key: string, value: unknown) {
   }
 }
 
-/** State that survives a reload until it is cleared. Use a new key for new content. */
+const cleared = new EventTarget();
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Removes a draft that can't be sent anymore. */
+export const dropDraft = (key: string) => write(key, undefined);
+
+/** State that survives a reload until it is cleared. Use a new key for new content. Clear
+ * a draft with the function from when it was sent. */
 export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, () => void] {
   const [state, setState] = useState<{ key: string; value: T | undefined }>(() => ({ key, value: read<T>(key) }));
   let value = state.value;
@@ -26,10 +33,6 @@ export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, ()
     value = read<T>(key);
     setState({ key, value });
   }
-  const latest = useRef(value);
-  useEffect(() => {
-    latest.current = value;
-  });
   const set = useCallback(
     (next: T) => {
       write(key, next);
@@ -37,10 +40,19 @@ export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, ()
     },
     [key],
   );
-  const clear = useCallback(() => {
+  const clear = () => {
     // Another tab may have a newer draft.
-    if (JSON.stringify(read(key)) === JSON.stringify(latest.current)) write(key, undefined);
-    setState({ key, value: undefined });
+    if (same(read(key), value)) dropDraft(key);
+    cleared.dispatchEvent(new CustomEvent(key, { detail: value }));
+  };
+  // The component that sent the draft may have been replaced by another since.
+  useEffect(() => {
+    const forget = (event: Event) => {
+      const sent = (event as CustomEvent<unknown>).detail;
+      setState((now) => (now.key === key && same(now.value, sent) ? { key, value: undefined } : now));
+    };
+    cleared.addEventListener(key, forget);
+    return () => cleared.removeEventListener(key, forget);
   }, [key]);
   return [value ?? initial, set, clear];
 }
