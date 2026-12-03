@@ -238,7 +238,7 @@ It is told to:
 
 `agent/simulated` is the only agent in the first build. It implements the real interface, writes real files, and goes through the same checks, commits and review loop as a real agent.
 
-To know what to produce, it reads a small JSON block that `roles` puts at the top of each prompt, with the turn kind, question round, task number, stage, iteration, attempt, whether guidance was given, the comments and finding ids that need a response, and any `[sim:...]` directives from the brief. Real agents can ignore the block, and it makes saved prompts easier to identify.
+To know what to produce, it reads a small JSON block that `roles` puts at the top of each prompt, with the turn kind, question round, task number, stage, iteration, attempt, whether a usage limit was hit, whether guidance was given, the comments and finding ids that need a response, and any `[sim:...]` directives from the brief. Real agents can ignore the block, and it makes saved prompts easier to identify.
 
 Each turn reports made-up tokens and a cost marked `simulated`, so totals can be tried out without being mistaken for real spending.
 

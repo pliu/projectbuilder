@@ -103,7 +103,7 @@ func (r *Registry) Refresh(ctx context.Context) {
 		wg.Go(func() {
 			checkCtx, cancel := context.WithTimeout(ctx, checkTimeout)
 			defer cancel()
-			ok := a.Available(checkCtx)
+			ok := safelyAvailable(checkCtx, a)
 			if ctx.Err() != nil {
 				return // the check was cut short and says nothing
 			}
@@ -113,6 +113,16 @@ func (r *Registry) Refresh(ctx context.Context) {
 		})
 	}
 	wg.Wait()
+}
+
+// safelyAvailable counts an agent whose check panics as unavailable.
+func safelyAvailable(ctx context.Context, a Agent) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return a.Available(ctx)
 }
 
 // KeepFresh repeats Refresh every minute until the context ends, so that

@@ -5,6 +5,7 @@ package workspace
 
 import (
 	"io"
+	"path/filepath"
 
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/safefile"
@@ -40,4 +41,17 @@ type Workspace interface {
 	ReadDesign(p project.Project, revision int, path string) ([]byte, error)
 	ReadTask(p project.Project, path string) ([]byte, error)
 	OpenLog(p project.Project, runID string) (io.ReadSeekCloser, error)
+}
+
+// tasksDir holds the task documents, within the project folder.
+const tasksDir = "tasks"
+
+// DesignDir is where agents find a design revision.
+func DesignDir(w Workspace, p project.Project, revision int) string {
+	return filepath.Join(filepath.Dir(w.RepoDir(p)), designDir(revision))
+}
+
+// TaskFile is where agents find a task's document.
+func TaskFile(w Workspace, p project.Project, path string) string {
+	return filepath.Join(filepath.Dir(w.RepoDir(p)), tasksDir, path)
 }

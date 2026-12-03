@@ -1,0 +1,272 @@
+// Package engine carries out the next action of every active project. What that
+// is always comes from stored state, so a restart needs no special handling.
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"runtime/debug"
+	"sync"
+	"time"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/store"
+	"github.com/pliu/projectbuilder/internal/workspace"
+)
+
+// Deps is what the engine works with.
+type Deps struct {
+	Store     store.Store
+	Workspace workspace.Workspace
+	Agents    *agent.Registry
+	Log       *slog.Logger
+
+	GitHubToken    string        // for cloning; may be empty
+	AgentTimeout   time.Duration // for one turn
+	MaxConcurrency int           // turns at once, for each agent
+	LimitCooldown  time.Duration // after a usage limit without a time
+}
+
+// Engine runs at most one worker for each project.
+type Engine struct {
+	Deps
+	// retryDelay is the wait before the second attempt at an action. The wait
+	// before the third is four times as long.
+	retryDelay time.Duration
+	// storeDelay is the wait before using the store again after it failed. Usage
+	// is also saved during a shutdown, so it must be short.
+	storeDelay time.Duration
+
+	ctx    context.Context // ends when the engine stops
+	stop   context.CancelFunc
+	wg     sync.WaitGroup
+	gates  map[string]*gate // by agent
+	mu     sync.Mutex
+	closed bool // no worker may start: before Start and after Stop
+	// workers has an entry for each project with a running worker. A worker
+	// removes its own, under mu and only if there is no wake.
+	workers map[string]*worker
+}
+
+type worker struct {
+	wake      bool               // something changed since the worker last looked
+	interrupt context.CancelFunc // ends the current step
+}
+
+// storeAttempts is how often a write is tried.
+const storeAttempts = 3
+
+// New returns an engine that does nothing until Start.
+func New(d Deps) *Engine {
+	e := &Engine{
+		Deps: d, retryDelay: 5 * time.Second, storeDelay: time.Second,
+		gates: map[string]*gate{}, workers: map[string]*worker{}, closed: true,
+	}
+	e.ctx, e.stop = context.WithCancel(context.Background())
+	for _, a := range d.Agents.List() {
+		e.gates[a.Name] = newGate(d.MaxConcurrency)
+	}
+	return e
+}
+
+// Start recovers from the last shutdown or crash and continues all active
+// projects. The context only applies to this call.
+func (e *Engine) Start(ctx context.Context) error {
+	if err := e.Store.InterruptOpenRuns(ctx); err != nil {
+		return err
+	}
+	if err := e.restoreHolds(ctx); err != nil {
+		return err
+	}
+	// Projects that are woken from here on are not missed.
+	e.mu.Lock()
+	e.closed = e.ctx.Err() != nil
+	e.mu.Unlock()
+	ids, err := e.Store.ActiveProjectIDs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		e.Wake(id)
+	}
+	return nil
+}
+
+// restoreHolds holds the agents whose usage limits have not reset yet. Every run
+// that met a limit has its time, whatever became of the run.
+func (e *Engine) restoreHolds(ctx context.Context) error {
+	projects, err := e.Store.ListProjects(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range projects {
+		runs, err := e.Store.Runs(ctx, p.Project.ID)
+		if err != nil {
+			return err
+		}
+		for _, r := range runs {
+			if g := e.gates[r.Agent]; g != nil {
+				g.hold(r.NotBefore)
+			}
+		}
+	}
+	return nil
+}
+
+// Wake makes the engine look at a project again after its state has changed.
+func (e *Engine) Wake(projectID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return
+	}
+	if w := e.workers[projectID]; w != nil {
+		w.wake = true
+		return
+	}
+	w := &worker{interrupt: func() {}}
+	e.workers[projectID] = w
+	e.wg.Go(func() { e.work(projectID, w) })
+}
+
+// Interrupt ends whatever the engine is doing for a project and makes it look
+// again. Call it after changing the state, or the same work starts over.
+func (e *Engine) Interrupt(projectID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if w := e.workers[projectID]; w != nil {
+		w.wake = true
+		w.interrupt()
+	}
+}
+
+// Stop interrupts all work and waits until it has ended or the context does.
+func (e *Engine) Stop(ctx context.Context) error {
+	e.mu.Lock()
+	e.closed = true
+	e.mu.Unlock()
+	e.stop()
+	done := make(chan struct{})
+	go func() {
+		e.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("the engine did not stop in time: %w", ctx.Err())
+	}
+}
+
+// work performs a project's actions until there is nothing to do.
+func (e *Engine) work(id string, w *worker) {
+	for {
+		// An interrupt concerns the state before it. The context is therefore
+		// created before the state is read.
+		ctx, cancel := context.WithCancel(e.ctx)
+		e.mu.Lock()
+		w.wake, w.interrupt = false, cancel
+		e.mu.Unlock()
+		more := e.step(ctx, id)
+		cancel()
+
+		e.mu.Lock()
+		if e.ctx.Err() != nil || !more && !w.wake {
+			delete(e.workers, id)
+			e.mu.Unlock()
+			return
+		}
+		e.mu.Unlock()
+	}
+}
+
+// step performs one action and saves what came of it. It returns whether there
+// may be more to do.
+func (e *Engine) step(ctx context.Context, id string) (more bool) {
+	log := e.Log.With("project", id)
+	defer func() {
+		// A panic in an action is handled in perform. This one comes from the
+		// code below, which would fail in the same way again.
+		if r := recover(); r != nil {
+			log.Error("stopped working on the project", "panic", r, "stack", string(debug.Stack()))
+			more = false
+		}
+	}()
+	s, err := e.Store.Snapshot(ctx, id)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Error("cannot read the project", "error", err)
+		}
+		return !errors.Is(err, store.ErrNotFound) && sleep(ctx, e.storeDelay)
+	}
+	a := project.Next(s)
+	if a.Kind == project.Wait {
+		return false
+	}
+	if n := s.Project.Attempt; n > 0 && !sleep(ctx, e.retryDelay<<(2*(n-1))) {
+		return true
+	}
+
+	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s}
+	result := act.perform(ctx)
+	if result == nil {
+		return false
+	}
+	saveCtx := context.WithoutCancel(ctx)
+	if ctx.Err() != nil {
+		// The result may be incomplete, even if it looks like a success.
+		act.endRun(saveCtx, project.RunInterrupted, "")
+		return true
+	}
+	if failed, ok := result.(project.Failed); ok {
+		act.log.Warn("action failed", "kind", failed.Kind, "error", failed.Message)
+	}
+	err = act.save(ctx, result)
+	if err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {
+		// Repeating the action could fail in the same way and cost another
+		// turn each time, so a human decides.
+		act.log.Error("cannot save the result", "error", err)
+		err = act.save(ctx, project.Failed{Kind: project.FailureFatal, Message: "The result could not be saved: " + err.Error()})
+	}
+	if errors.Is(err, store.ErrStale) || err != nil && ctx.Err() != nil {
+		// A human changed the project meanwhile, or the engine is stopping.
+		act.endRun(saveCtx, project.RunInterrupted, "")
+		return true
+	}
+	if err != nil {
+		act.log.Error("stopped working on the project", "error", err)
+		act.endRun(saveCtx, project.RunFailed, err.Error())
+		return false
+	}
+	return true
+}
+
+// persist repeats a write that fails for another reason than a change by a human,
+// since the work it records has been done and paid for. It starts no write after
+// the context has ended.
+func (e *Engine) persist(ctx context.Context, write func() error) error {
+	for try := 1; ; try++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := write()
+		if err == nil || errors.Is(err, store.ErrStale) || try == storeAttempts {
+			return err
+		}
+		sleep(ctx, e.storeDelay)
+	}
+}
+
+// sleep returns false if the context ended first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}

@@ -84,11 +84,11 @@ func (a *Agent) work(ctx context.Context, t agent.Turn, h agent.Header) error {
 
 // failure returns the error that a directive asks for in this turn.
 func failure(h agent.Header) error {
-	firstTry := h.Task == 1 && h.Stage == "correctness" && h.Iteration == 1 && h.Attempt == 1
+	first := h.Task == 1 && h.Stage == "correctness" && h.Iteration == 1
 	switch {
-	case firstTry && h.Kind == "implement" && directed(h, "crash"):
+	case first && h.Kind == "implement" && h.Attempt == 1 && directed(h, "crash"):
 		return errors.New("the simulated agent crashed, as [sim:crash] asks")
-	case firstTry && h.Kind == "review" && directed(h, "limit"):
+	case first && h.Kind == "review" && !h.Limited && directed(h, "limit"):
 		return &agent.LimitError{Agent: Name, RetryAt: time.Now().Add(limitWait), Detail: "simulated by [sim:limit]"}
 	}
 	return nil

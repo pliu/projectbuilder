@@ -155,6 +155,16 @@ func Checkpoint(ctx context.Context, dir, message string) (sha string, err error
 	return r.commit(ctx, tree, head, message)
 }
 
+// Stage makes the next Checkpoint include a path even if the repo ignores it.
+func Stage(ctx context.Context, dir, path string) error {
+	r, err := open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	_, err = r.git(ctx, "add", "--all", "--force", "--", path)
+	return err
+}
+
 // ResetTo returns the working copy to a commit on the work branch. It removes
 // untracked files but keeps ignored ones, such as installed dependencies.
 func ResetTo(ctx context.Context, dir, sha string) error {

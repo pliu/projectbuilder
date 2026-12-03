@@ -1,0 +1,957 @@
+package engine
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/simulated"
+	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/store"
+	"github.com/pliu/projectbuilder/internal/store/sqlite"
+	"github.com/pliu/projectbuilder/internal/workspace"
+)
+
+// testAgent is the simulated agent with an optional replacement for its turns.
+type testAgent struct {
+	*simulated.Agent
+	// hook runs the turn if it is set. It can call run for the normal behavior.
+	hook        func(ctx context.Context, t agent.Turn, h agent.Header, run runFunc) (*agent.Result, error)
+	unavailable atomic.Bool
+	turns       atomic.Int32
+}
+
+type runFunc func(context.Context, agent.Turn) (*agent.Result, error)
+
+func (a *testAgent) Available(context.Context) bool { return !a.unavailable.Load() }
+
+func (a *testAgent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
+	a.turns.Add(1)
+	if a.hook == nil {
+		return a.Agent.Run(ctx, t)
+	}
+	h, err := agent.ParseHeader(t.Prompt)
+	if err != nil {
+		return nil, err
+	}
+	return a.hook(ctx, t, h, a.Agent.Run)
+}
+
+// bench is an engine with a real store, workspace and git.
+type bench struct {
+	*testing.T
+	store     store.Store
+	workspace *workspace.Disk
+	agent     *testAgent
+	engine    *Engine
+	slots     int // of the agent
+}
+
+func newBench(t *testing.T, change ...func(*Engine)) *bench {
+	t.Helper()
+	t.Parallel()
+	dir := t.TempDir()
+	db, err := sqlite.Open(t.Context(), filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := workspace.NewDisk(dir)
+	b := &bench{T: t, store: db, workspace: &disk, agent: &testAgent{Agent: simulated.New(0)}, slots: 2}
+	b.restart(change...)
+	t.Cleanup(func() {
+		b.stop()
+		db.Close()
+	})
+	return b
+}
+
+// restart replaces the engine with a new one, which the caller starts.
+func (b *bench) restart(change ...func(*Engine)) {
+	b.Helper()
+	agents, err := agent.NewRegistry(nil, b.agent)
+	if err != nil {
+		b.Fatal(err)
+	}
+	agents.Refresh(b.Context())
+	b.engine = New(Deps{
+		Store: b.store, Workspace: b.workspace, Agents: agents, Log: slog.New(slog.NewTextHandler(b.Output(), nil)),
+		AgentTimeout: time.Minute, MaxConcurrency: b.slots, LimitCooldown: time.Hour,
+	})
+	b.engine.retryDelay, b.engine.storeDelay = time.Millisecond, time.Millisecond
+	for _, c := range change {
+		c(b.engine)
+	}
+}
+
+func (b *bench) start() {
+	b.Helper()
+	if err := b.engine.Start(b.Context()); err != nil {
+		b.Fatal(err)
+	}
+}
+
+func (b *bench) stop() {
+	b.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := b.engine.Stop(ctx); err != nil {
+		b.Error(err)
+	}
+}
+
+func (b *bench) create(brief string) string {
+	b.Helper()
+	return b.createFrom(project.Draft{Source: project.SourceNew}, brief)
+}
+
+func (b *bench) createFrom(d project.Draft, brief string) string {
+	b.Helper()
+	d.Details, d.Brief = project.Details{Name: "Todo app"}, brief
+	d.Agents = project.Agents{Planner: simulated.Name, Implementer: simulated.Name, Reviewer: simulated.Name}
+	p, ev, err := project.New(d, "local", time.Now())
+	if err == nil {
+		err = b.store.CreateProject(b.Context(), p, ev)
+	}
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.engine.Wake(p.ID)
+	return p.ID
+}
+
+// command does what the control package will do for a human's request.
+func (b *bench) command(id string, r project.Request) {
+	b.Helper()
+	for {
+		err := b.commitCommand(b.Context(), id, r)
+		if errors.Is(err, store.ErrStale) {
+			continue
+		}
+		if err != nil {
+			b.Fatal(err)
+		}
+		break
+	}
+	b.engine.Interrupt(id)
+	b.engine.Wake(id)
+}
+
+// commitCommand tries once and doesn't tell the engine.
+func (b *bench) commitCommand(ctx context.Context, id string, r project.Request) error {
+	c, err := project.Apply(b.snapshot(id), project.Command{Actor: "local", Now: time.Now(), Request: r})
+	if err != nil {
+		return err
+	}
+	return b.store.Commit(ctx, id, c)
+}
+
+func (b *bench) snapshot(id string) project.Snapshot {
+	b.Helper()
+	s, err := b.store.Snapshot(b.Context(), id)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return s
+}
+
+func (b *bench) runs(id string) []project.Run {
+	b.Helper()
+	runs, err := b.store.Runs(b.Context(), id)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return runs
+}
+
+func (b *bench) eventually(what string, done func() bool) {
+	b.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !done(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			b.Fatalf("timed out waiting until %s", what)
+		}
+	}
+}
+
+// settle waits until the project needs a human.
+func (b *bench) settle(id string) project.Snapshot {
+	b.Helper()
+	b.eventually("the project needs a human", func() bool { return b.snapshot(id).Project.State != project.StateActive })
+	return b.snapshot(id)
+}
+
+func (b *bench) expect(id string, phase project.Phase, state project.RunState) project.Snapshot {
+	b.Helper()
+	s := b.settle(id)
+	if p := s.Project; p.Phase != phase || p.State != state {
+		b.Fatalf("the project is %s in %s, want %s in %s: %s", p.State, p.Phase, state, phase, p.Error)
+	}
+	return s
+}
+
+// untilDesign answers all questions.
+func (b *bench) untilDesign(id string) project.Snapshot {
+	b.Helper()
+	s := b.settle(id)
+	for s.Project.Phase == project.PhasePlanning && s.Project.State == project.StateWaiting {
+		b.command(id, project.SubmitAnswers{Round: s.Round.Number})
+		s = b.settle(id)
+	}
+	return b.expect(id, project.PhaseApproval, project.StateWaiting)
+}
+
+func (b *bench) git(id string, args ...string) string {
+	b.Helper()
+	return runGit(b.T, b.workspace.RepoDir(b.snapshot(id).Project), args...)
+}
+
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// makeRepo turns a folder into a repo with one commit on trunk.
+func makeRepo(t *testing.T, dir string) {
+	t.Helper()
+	runGit(t, dir, "init", "-q", "-b", "trunk")
+	runGit(t, dir, "add", "--force", "--", ".")
+	runGit(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "Theirs")
+}
+
+// statuses returns how the turns of a kind ended, oldest first.
+func (b *bench) statuses(id string, kind project.RunKind) []project.RunStatus {
+	var out []project.RunStatus
+	for _, r := range b.runs(id) {
+		if r.Kind == kind {
+			out = append(out, r.Status)
+		}
+	}
+	return out
+}
+
+func (b *bench) equal(what string, got, want []project.RunStatus) {
+	b.Helper()
+	if !slices.Equal(got, want) {
+		b.Errorf("%s: got %v, want %v", what, got, want)
+	}
+}
+
+const (
+	succeeded   = project.RunSucceeded
+	failed      = project.RunFailed
+	limited     = project.RunLimited
+	interrupted = project.RunInterrupted
+)
+
+func TestUntilBreakdown(t *testing.T) {
+	b := newBench(t)
+	var sessions sync.Map
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		sessions.Store(turn.SessionID, true)
+		// This planner doesn't keep to its instructions.
+		err := os.WriteFile(filepath.Join(turn.WorkDir, "stray.txt"), []byte("x"), 0o644)
+		for _, dir := range turn.ReadDirs {
+			if info, statErr := os.Stat(dir); statErr != nil || !info.IsDir() {
+				err = cmp.Or(err, fmt.Errorf("cannot read %s: %v", dir, statErr))
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	id := b.create("A todo list")
+	b.untilDesign(id)
+	b.command(id, project.RequestChanges{Revision: 1, Comments: []project.NewComment{{Document: "overview.md", Body: "REJECTED WORDING"}}})
+	s := b.expect(id, project.PhaseApproval, project.StateWaiting)
+	if s.Project.CurrentRevision != 2 {
+		t.Errorf("revision %d", s.Project.CurrentRevision)
+	}
+	b.command(id, project.Approve{Revision: 2})
+	b.eventually("there are tasks", func() bool { return len(b.snapshot(id).Tasks) == 3 })
+
+	s = b.snapshot(id)
+	for _, task := range s.Tasks {
+		if text, err := b.workspace.ReadTask(s.Project, task.Path); err != nil || !strings.Contains(string(text), "## Goal") {
+			t.Errorf("task %d: %v", task.Number, err)
+		}
+	}
+	if got := b.git(id, "log", "--format=%s", s.Project.DesignCommit); got != "Add the architecture of Todo app\nInitial commit" {
+		t.Errorf("commits: %s", got)
+	}
+	want := "docs/architecture/todo-app/modules/interface.md\ndocs/architecture/todo-app/modules/storage.md\ndocs/architecture/todo-app/overview.md"
+	if got := b.git(id, "ls-tree", "-r", "--name-only", s.Project.DesignCommit); got != want {
+		t.Errorf("committed files: %s", got)
+	}
+	if got := b.git(id, "show", s.Project.DesignCommit+":docs/architecture/todo-app/overview.md"); !strings.Contains(got, "REJECTED WORDING") {
+		t.Error("the commit does not contain revision 2, which quotes the comment")
+	}
+	for _, r := range b.runs(id) {
+		if r.Status != succeeded || r.Duration == nil || r.CostUSD == nil || r.Tokens == nil || r.Summary == "" || r.StartedAt.Before(r.CreatedAt) || r.FinishedAt.IsZero() {
+			t.Errorf("run %+v", r)
+		}
+	}
+	n := 0
+	sessions.Range(func(any, any) bool { n++; return true })
+	if n != 2 { // none at first, then always the same
+		t.Errorf("%d conversations", n)
+	}
+}
+
+func TestExistingRepo(t *testing.T) {
+	b := newBench(t)
+	src := t.TempDir()
+	makeRepo(t, src)
+	b.start()
+	id := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: src, BaseBranch: "trunk"}, "Improve it")
+	s := b.untilDesign(id)
+	if got := b.git(id, "log", "--format=%s", s.Project.WorkBranch); got != "Theirs" {
+		t.Errorf("commits: %s", got)
+	}
+	gone := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: filepath.Join(src, "gone"), BaseBranch: "trunk"}, "Improve it")
+	s = b.expect(gone, project.PhaseSetup, project.StateFailed)
+	if s.Project.Attempt != 1 {
+		t.Errorf("a missing repo was tried %d times", s.Project.Attempt)
+	}
+}
+
+func TestInvalidOutput(t *testing.T) {
+	b := newBench(t)
+	b.start()
+	id := b.create("[sim:invalid]")
+	b.untilDesign(id)
+	b.command(id, project.Approve{Revision: 1})
+	s := b.expect(id, project.PhaseBreakdown, project.StateFailed)
+	if !strings.Contains(s.Project.Error, "002-missing.md") {
+		t.Errorf("error: %s", s.Project.Error)
+	}
+	n := 0
+	for _, r := range b.runs(id) {
+		if r.Kind != project.RunBreakdown {
+			continue
+		}
+		prompt, err := b.workspace.RunDir(s.Project, r.ID).Prompt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if told := strings.Contains(string(prompt), `lists "002-missing.md"`); told != (n > 0) {
+			t.Errorf("attempt %d: told about the problems: %v", n+1, told)
+		}
+		if r.CostUSD == nil || !strings.Contains(r.Error, "002-missing.md") {
+			t.Errorf("attempt %d: %+v", n+1, r)
+		}
+		n++
+	}
+	b.command(id, project.Retry{})
+	b.eventually("there are tasks", func() bool { return len(b.snapshot(id).Tasks) == 3 })
+	b.equal("breakdown", b.statuses(id, project.RunBreakdown), []project.RunStatus{failed, failed, failed, succeeded})
+}
+
+// blockOnce makes the first turn wait until it is cancelled. The channel is
+// closed when the turn has begun.
+func (b *bench) blockOnce() <-chan struct{} {
+	begun := make(chan struct{})
+	var once atomic.Bool
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		if once.CompareAndSwap(false, true) {
+			close(begun)
+			<-ctx.Done()
+			// It completes its work nevertheless.
+			return run(context.WithoutCancel(ctx), turn)
+		}
+		return run(ctx, turn)
+	}
+	return begun
+}
+
+func TestPause(t *testing.T) {
+	b := newBench(t)
+	begun := b.blockOnce()
+	b.start()
+	id := b.create("x")
+	<-begun
+	b.command(id, project.Pause{})
+	b.eventually("the turn has ended", func() bool { return b.runs(id)[0].Ended() })
+	r := b.runs(id)[0]
+	if r.Status != interrupted || r.CostUSD == nil || r.Duration == nil || r.FinishedAt.IsZero() {
+		t.Errorf("run %+v", r)
+	}
+	if s := b.snapshot(id); s.Project.State != project.StatePaused || s.Project.Attempt != 0 || s.Round != nil {
+		t.Errorf("project %+v", s.Project)
+	}
+	b.command(id, project.Resume{})
+	b.expect(id, project.PhasePlanning, project.StateWaiting)
+	b.equal("planning", b.statuses(id, project.RunPlan), []project.RunStatus{interrupted, succeeded})
+}
+
+// A turn that ends in the moment a human pauses is discarded, but paid for.
+func TestDiscardedResult(t *testing.T) {
+	b := newBench(t)
+	var id string
+	created := make(chan struct{})
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ agent.Header, run runFunc) (*agent.Result, error) {
+		<-created
+		if err := b.commitCommand(ctx, id, project.Cancel{}); err != nil {
+			return nil, err
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	id = b.create("x")
+	close(created)
+	b.expect(id, project.PhaseCancelled, project.StateFinished)
+	b.eventually("the turn has ended", func() bool { return b.runs(id)[0].Ended() })
+	if r := b.runs(id)[0]; r.Status != interrupted || r.CostUSD == nil || b.snapshot(id).Round != nil {
+		t.Errorf("run %+v", r)
+	}
+}
+
+func TestConcurrency(t *testing.T) {
+	b := newBench(t)
+	b.slots = 1
+	b.restart()
+	var running, most atomic.Int32
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ agent.Header, run runFunc) (*agent.Result, error) {
+		most.Store(max(most.Load(), running.Add(1)))
+		defer running.Add(-1)
+		time.Sleep(5 * time.Millisecond)
+		return run(ctx, turn)
+	}
+	b.start()
+	ids := []string{b.create("a"), b.create("b"), b.create("c")}
+	for _, id := range ids {
+		b.expect(id, project.PhasePlanning, project.StateWaiting)
+	}
+	if most.Load() != 1 {
+		t.Errorf("%d turns at once", most.Load())
+	}
+}
+
+func TestLimit(t *testing.T) {
+	b := newBench(t)
+	var first atomic.Bool
+	const wait = 700 * time.Millisecond
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ agent.Header, run runFunc) (*agent.Result, error) {
+		if first.CompareAndSwap(false, true) {
+			r, _ := run(ctx, turn)
+			return r, fmt.Errorf("wrapped: %w", &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(wait)})
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	one := b.create("one")
+	b.eventually("the limit is hit", func() bool { r := b.runs(one); return len(r) > 0 && r[0].Status == limited })
+	until := b.runs(one)[0].NotBefore
+	two := b.create("two")
+	for _, id := range []string{one, two} {
+		b.eventually("the next turn is held", func() bool {
+			r := b.runs(id)
+			return len(r) > 0 && r[len(r)-1].Status == project.RunQueued && r[len(r)-1].NotBefore.Equal(until)
+		})
+	}
+	// The limit also holds after a restart.
+	b.stop()
+	b.restart()
+	b.start()
+	for _, id := range []string{one, two} {
+		s := b.expect(id, project.PhasePlanning, project.StateWaiting)
+		if s.Project.Attempt != 0 {
+			t.Error("the limit counted as an attempt")
+		}
+		runs := b.runs(id)
+		if last := runs[len(runs)-1]; last.StartedAt.Before(until) || !last.NotBefore.IsZero() {
+			t.Errorf("run %+v started before %v", last, until)
+		}
+	}
+	b.equal("one", b.statuses(one, project.RunPlan), []project.RunStatus{limited, interrupted, succeeded})
+	b.equal("two", b.statuses(two, project.RunPlan), []project.RunStatus{interrupted, succeeded})
+}
+
+func TestLimitWithoutTime(t *testing.T) {
+	b := newBench(t)
+	b.agent.hook = func(context.Context, agent.Turn, agent.Header, runFunc) (*agent.Result, error) {
+		return nil, &agent.LimitError{Agent: simulated.Name}
+	}
+	b.start()
+	id := b.create("x")
+	b.eventually("the limit is hit", func() bool { r := b.runs(id); return len(r) > 1 && !r[1].NotBefore.IsZero() })
+	r := b.runs(id)[0]
+	if wait := time.Until(r.NotBefore); wait < 59*time.Minute || wait > time.Hour {
+		t.Errorf("held for %v", wait)
+	}
+	if r.Duration == nil || r.CostUSD != nil || r.CostSource != project.CostUnknown {
+		t.Errorf("run %+v", r)
+	}
+}
+
+func TestPanicFailsOneProject(t *testing.T) {
+	b := newBench(t)
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		if h.Brief == "bad" {
+			panic("boom")
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	bad, good := b.create("bad"), b.create("good")
+	if s := b.expect(bad, project.PhasePlanning, project.StateFailed); !strings.Contains(s.Project.Error, "boom") {
+		t.Errorf("error: %s", s.Project.Error)
+	}
+	b.expect(good, project.PhasePlanning, project.StateWaiting)
+	b.equal("bad", b.statuses(bad, project.RunPlan), []project.RunStatus{failed})
+	if r := b.runs(bad)[0]; r.Duration == nil || *r.Duration > time.Second {
+		t.Errorf("duration %v", r.Duration)
+	}
+	// The slot has been released.
+	b.expect(b.create("good"), project.PhasePlanning, project.StateWaiting)
+	b.expect(b.create("good"), project.PhasePlanning, project.StateWaiting)
+}
+
+func TestRetryDelay(t *testing.T) {
+	const delay = 100 * time.Millisecond
+	b := newBench(t, func(e *Engine) { e.retryDelay = delay })
+	b.agent.hook = func(context.Context, agent.Turn, agent.Header, runFunc) (*agent.Result, error) {
+		return nil, errors.New("crashed")
+	}
+	b.start()
+	id := b.create("x")
+	b.expect(id, project.PhasePlanning, project.StateFailed)
+	runs := b.runs(id)
+	if len(runs) != 3 {
+		t.Fatalf("%d attempts", len(runs))
+	}
+	if first, second := runs[1].CreatedAt.Sub(runs[0].FinishedAt), runs[2].CreatedAt.Sub(runs[1].FinishedAt); first < delay || second < 4*delay {
+		t.Errorf("waited %v and %v", first, second)
+	}
+
+	b.engine.retryDelay = time.Hour
+	id = b.create("x")
+	b.eventually("an attempt has failed", func() bool { return b.snapshot(id).Project.Attempt == 1 })
+	b.command(id, project.Pause{})
+	b.eventually("the worker has ended", func() bool {
+		b.engine.mu.Lock()
+		defer b.engine.mu.Unlock()
+		return b.engine.workers[id] == nil
+	})
+}
+
+func TestUnavailable(t *testing.T) {
+	b := newBench(t)
+	b.agent.unavailable.Store(true)
+	b.engine.Agents.Refresh(t.Context())
+	b.start()
+	id := b.create("x")
+	s := b.expect(id, project.PhasePlanning, project.StateFailed)
+	if !strings.Contains(s.Project.Error, simulated.Name) || s.Project.Attempt != 1 || b.agent.turns.Load() != 0 {
+		t.Errorf("after %d attempts: %s", s.Project.Attempt, s.Project.Error)
+	}
+	if r := b.runs(id)[0]; r.Status != failed || !r.StartedAt.IsZero() {
+		t.Errorf("run %+v", r)
+	}
+	// Being logged out is noticed when a turn fails, whatever the last check said.
+	b.agent.unavailable.Store(false)
+	b.engine.Agents.Refresh(t.Context())
+	b.agent.hook = func(context.Context, agent.Turn, agent.Header, runFunc) (*agent.Result, error) {
+		b.agent.unavailable.Store(true)
+		return nil, errors.New("please log in")
+	}
+	b.command(id, project.Retry{})
+	s = b.expect(id, project.PhasePlanning, project.StateFailed)
+	if !strings.Contains(s.Project.Error, "is not available") || !strings.Contains(s.Project.Error, "please log in") || b.agent.turns.Load() != 1 {
+		t.Errorf("after %d turns: %s", b.agent.turns.Load(), s.Project.Error)
+	}
+	// It works at once when the problem is fixed.
+	b.agent.hook = nil
+	b.agent.unavailable.Store(false)
+	b.command(id, project.Retry{})
+	b.expect(id, project.PhasePlanning, project.StateWaiting)
+}
+
+func TestTimeout(t *testing.T) {
+	b := newBench(t, func(e *Engine) { e.AgentTimeout = 20 * time.Millisecond })
+	b.blockOnce()
+	b.start()
+	id := b.create("x")
+	b.expect(id, project.PhasePlanning, project.StateWaiting)
+	r := b.runs(id)[0]
+	if r.Status != failed || !strings.Contains(r.Error, "did not finish within 20ms") || r.CostUSD == nil {
+		t.Errorf("run %+v", r)
+	}
+}
+
+func TestStopAndRestart(t *testing.T) {
+	b := newBench(t)
+	begun := b.blockOnce()
+	b.start()
+	id := b.create("x")
+	<-begun
+	b.stop()
+	b.equal("planning", b.statuses(id, project.RunPlan), []project.RunStatus{interrupted})
+	if s := b.snapshot(id); s.Round != nil || b.runs(id)[0].CostUSD == nil {
+		t.Error("the interrupted turn's result was used, or its usage was not")
+	}
+	b.engine.Wake(id) // does nothing
+	if len(b.runs(id)) != 1 {
+		t.Error("a stopped engine started a turn")
+	}
+	b.restart()
+	b.start()
+	b.expect(id, project.PhasePlanning, project.StateWaiting)
+}
+
+func TestStopDeadline(t *testing.T) {
+	b := newBench(t)
+	begun, end := make(chan struct{}), make(chan struct{})
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ agent.Header, run runFunc) (*agent.Result, error) {
+		close(begun)
+		<-end // ignores the context
+		return run(ctx, turn)
+	}
+	b.start()
+	b.create("x")
+	<-begun
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	if err := b.engine.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
+	}
+	close(end)
+}
+
+// A human's change must not make other projects run into the same limit.
+func TestLimitOfDiscardedTurn(t *testing.T) {
+	b := newBench(t)
+	begun := make(chan struct{})
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ agent.Header, run runFunc) (*agent.Result, error) {
+		close(begun)
+		<-ctx.Done()
+		return nil, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Hour)}
+	}
+	b.start()
+	id := b.create("x")
+	<-begun
+	b.command(id, project.Pause{})
+	b.eventually("the turn has ended", func() bool { return b.runs(id)[0].Ended() })
+	b.stop()
+	b.restart()
+	b.start()
+	other := b.create("y")
+	b.eventually("the other project is held", func() bool { r := b.runs(other); return len(r) == 1 && !r[0].NotBefore.IsZero() })
+	if n := b.agent.turns.Load(); n != 1 {
+		t.Errorf("%d turns", n)
+	}
+}
+
+func TestAccounting(t *testing.T) {
+	b := newBench(t)
+	inner := b.store
+	failures := 0
+	const slow = 300 * time.Millisecond
+	b.engine.Store = failingStore{Store: inner, usage: func() error {
+		if failures++; failures <= 2 {
+			return errors.New("busy")
+		}
+		return nil
+	}, update: func(project.Run) { time.Sleep(slow) }}
+	var called time.Time
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ agent.Header, run runFunc) (*agent.Result, error) {
+		called = time.Now()
+		return run(ctx, turn)
+	}
+	b.start()
+	id := b.create("x")
+	b.expect(id, project.PhasePlanning, project.StateWaiting)
+	b.stop()
+	b.equal("planning", b.statuses(id, project.RunPlan), []project.RunStatus{succeeded})
+	if r := b.runs(id)[0]; r.CostUSD == nil || r.Duration == nil || *r.Duration >= slow || called.Sub(r.StartedAt) >= slow {
+		t.Errorf("called at %v, run %+v", called, r)
+	}
+
+	// If it can't be saved at all, the agent must not be called again, not even
+	// after a limit.
+	b.agent.hook = func(context.Context, agent.Turn, agent.Header, runFunc) (*agent.Result, error) {
+		return nil, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now()}
+	}
+	b.agent.turns.Store(0)
+	b.restart(func(e *Engine) {
+		e.Store = failingStore{Store: inner, usage: func() error { return errors.New("disk full") }}
+	})
+	b.start()
+	b.command(id, project.SubmitAnswers{Round: 1})
+	s := b.expect(id, project.PhasePlanning, project.StateFailed)
+	if b.agent.turns.Load() != 1 || !strings.Contains(s.Project.Error, "disk full") {
+		t.Errorf("after %d turns: %s", b.agent.turns.Load(), s.Project.Error)
+	}
+}
+
+// Things that happen while a turn is being recorded as running must still keep the
+// agent from starting.
+func TestLastMoment(t *testing.T) {
+	for name, hold := range map[string]bool{"limit": true, "pause": false} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			writing, proceed := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			b.engine.Store = failingStore{Store: b.store, updated: func(r project.Run) {
+				if r.Status == project.RunRunning {
+					once.Do(func() {
+						close(writing)
+						<-proceed
+					})
+				}
+			}}
+			b.start()
+			id := b.create("x")
+			<-writing
+			if hold {
+				b.engine.gates[simulated.Name].hold(time.Now().Add(time.Hour))
+			} else {
+				b.command(id, project.Pause{})
+			}
+			close(proceed)
+			want := interrupted
+			if hold {
+				want = project.RunQueued
+			}
+			b.eventually("the turn is "+string(want), func() bool { return b.runs(id)[0].Status == want })
+			if r := b.runs(id)[0]; b.agent.turns.Load() != 0 || !r.StartedAt.IsZero() || r.NotBefore.IsZero() == hold {
+				t.Errorf("%d turns, run %+v", b.agent.turns.Load(), r)
+			}
+		})
+	}
+}
+
+// A crash before the result is saved must not lose the time until which to wait.
+func TestLimitIsSavedWithUsage(t *testing.T) {
+	b := newBench(t)
+	until := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	b.agent.hook = func(context.Context, agent.Turn, agent.Header, runFunc) (*agent.Result, error) {
+		return nil, &agent.LimitError{Agent: simulated.Name, RetryAt: until}
+	}
+	b.engine.Store = failingStore{Store: b.store, fail: func(c project.Change) error {
+		if c.Run != nil {
+			return errors.New("disk full")
+		}
+		return nil
+	}, update: func(r project.Run) {
+		if r.Ended() {
+			panic("crash")
+		}
+	}}
+	b.start()
+	id := b.create("x")
+	b.eventually("the usage is saved", func() bool { r := b.runs(id); return len(r) == 1 && r[0].Duration != nil })
+	if r := b.runs(id)[0]; !r.NotBefore.Equal(until) {
+		t.Errorf("run %+v, want %v", r, until)
+	}
+}
+
+func TestPanicWhileStarting(t *testing.T) {
+	b := newBench(t)
+	b.slots = 1
+	var once sync.Once
+	b.restart(func(e *Engine) {
+		e.Store = failingStore{Store: b.store, update: func(r project.Run) {
+			if r.Status == project.RunRunning {
+				once.Do(func() { panic("boom") })
+			}
+		}}
+	})
+	b.start()
+	b.expect(b.create("x"), project.PhasePlanning, project.StateFailed)
+	b.expect(b.create("y"), project.PhasePlanning, project.StateWaiting) // with the same slot
+}
+
+func TestPastLimit(t *testing.T) {
+	b := newBench(t)
+	var limits atomic.Int32
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ agent.Header, run runFunc) (*agent.Result, error) {
+		if limits.Add(1) == 1 {
+			return nil, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(-time.Second)}
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	b.expect(b.create("x"), project.PhasePlanning, project.StateWaiting)
+}
+
+// cancelOnWarn is a log handler that stops the engine when an action has failed,
+// which is after the check whether it was interrupted.
+type cancelOnWarn struct {
+	slog.Handler
+	engine *Engine
+}
+
+func (c cancelOnWarn) Enabled(context.Context, slog.Level) bool { return true }
+func (c cancelOnWarn) WithAttrs([]slog.Attr) slog.Handler       { return c }
+func (c cancelOnWarn) Handle(_ context.Context, r slog.Record) error {
+	if r.Level == slog.LevelWarn {
+		c.engine.stop()
+	}
+	return nil
+}
+
+func TestStopBeforeSaving(t *testing.T) {
+	b := newBench(t)
+	b.agent.hook = func(context.Context, agent.Turn, agent.Header, runFunc) (*agent.Result, error) {
+		return nil, errors.New("boom")
+	}
+	b.engine.Log = slog.New(cancelOnWarn{engine: b.engine})
+	b.start()
+	id := b.create("x")
+	b.eventually("the turn has ended", func() bool { r := b.runs(id); return len(r) == 1 && r[0].Ended() })
+	b.equal("planning", b.statuses(id, project.RunPlan), []project.RunStatus{interrupted})
+	if n := b.snapshot(id).Project.Attempt; n != 0 {
+		t.Errorf("%d attempts", n)
+	}
+}
+
+func TestStopWhileSaving(t *testing.T) {
+	b := newBench(t)
+	inner, failing := b.store, make(chan struct{})
+	b.engine.storeDelay = time.Minute
+	b.engine.Store = failingStore{Store: inner, fail: func(c project.Change) error {
+		if c.Round == nil {
+			return nil
+		}
+		select {
+		case <-failing:
+			return nil
+		default:
+			close(failing)
+			return errors.New("busy")
+		}
+	}}
+	b.start()
+	id := b.create("x")
+	<-failing
+	b.stop()
+	b.equal("planning", b.statuses(id, project.RunPlan), []project.RunStatus{interrupted})
+	if b.snapshot(id).Round != nil {
+		t.Error("the result was published")
+	}
+}
+
+// The design is committed even if the repo ignores its folder.
+func TestIgnoredDesign(t *testing.T) {
+	b := newBench(t)
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, ".gitignore"), []byte("/docs/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	makeRepo(t, src)
+	b.start()
+	id := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: src, BaseBranch: "trunk"}, "x")
+	b.untilDesign(id)
+	b.command(id, project.Approve{Revision: 1})
+	b.eventually("the design is published", func() bool { return b.snapshot(id).Project.DesignCommit != "" })
+	if got := b.git(id, "show", "--format=", "--name-only", b.snapshot(id).Project.DesignCommit); strings.Count(got, "docs/architecture/todo-app/") != 3 {
+		t.Errorf("committed files: %s", got)
+	}
+}
+
+// failingStore fails or slows down writes. Each function is optional.
+type failingStore struct {
+	store.Store
+	fail    func(project.Change) error
+	usage   func() error
+	update  func(project.Run) // before the write
+	updated func(project.Run) // after it
+}
+
+func (f failingStore) UpdateRun(ctx context.Context, r project.Run, ev project.Event) error {
+	if f.update != nil {
+		f.update(r)
+	}
+	err := f.Store.UpdateRun(ctx, r, ev)
+	if f.updated != nil {
+		f.updated(r)
+	}
+	return err
+}
+
+func (f failingStore) RecordUsage(ctx context.Context, id string, u project.RunUsage, c project.Conversation) error {
+	if f.usage != nil {
+		if err := f.usage(); err != nil {
+			return err
+		}
+	}
+	return f.Store.RecordUsage(ctx, id, u, c)
+}
+
+func (f failingStore) Commit(ctx context.Context, id string, c project.Change) error {
+	if f.fail != nil {
+		if err := f.fail(c); err != nil {
+			return err
+		}
+	}
+	return f.Store.Commit(ctx, id, c)
+}
+
+func TestUnsavableResult(t *testing.T) {
+	b := newBench(t)
+	inner := b.store
+	b.engine.Store = failingStore{Store: inner, fail: func(c project.Change) error {
+		if c.Round != nil {
+			return errors.New("disk full")
+		}
+		return nil
+	}}
+	b.start()
+	id := b.create("x")
+	s := b.expect(id, project.PhasePlanning, project.StateFailed)
+	if !strings.Contains(s.Project.Error, "disk full") || b.agent.turns.Load() != 1 {
+		t.Errorf("after %d turns: %s", b.agent.turns.Load(), s.Project.Error)
+	}
+	b.equal("planning", b.statuses(id, project.RunPlan), []project.RunStatus{failed})
+
+	// If not even the failure can be saved, the engine must not keep trying.
+	b.restart(func(e *Engine) {
+		e.Store = failingStore{Store: inner, fail: func(project.Change) error { return errors.New("disk full") }}
+	})
+	b.command(id, project.Retry{})
+	b.start()
+	b.eventually("the turn has ended", func() bool { r := b.runs(id); return len(r) == 2 && r[1].Ended() })
+	time.Sleep(20 * time.Millisecond)
+	if n := b.agent.turns.Load(); n != 2 {
+		t.Errorf("%d turns", n)
+	}
+}
+
+// Every change must be noticed, also while a worker is exiting.
+func TestNoWakeIsLost(t *testing.T) {
+	b := newBench(t)
+	b.start()
+	id := b.create("x")
+	b.expect(id, project.PhasePlanning, project.StateWaiting)
+	b.agent.hook = func(context.Context, agent.Turn, agent.Header, runFunc) (*agent.Result, error) {
+		return nil, fmt.Errorf("wrapped: %w", errUnavailable) // fails at once
+	}
+	b.command(id, project.SubmitAnswers{Round: 1})
+	for range 100 {
+		b.expect(id, project.PhasePlanning, project.StateFailed)
+		if err := b.commitCommand(t.Context(), id, project.Retry{}); err != nil {
+			t.Fatal(err)
+		}
+		b.engine.Wake(id)
+	}
+	b.expect(id, project.PhasePlanning, project.StateFailed)
+}

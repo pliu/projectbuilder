@@ -187,8 +187,8 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 		input, cached, written, output = t.Input, t.CachedInput, t.CacheWrite, t.Output
 	}
 	return s.tx(ctx, func(q querier) error {
-		err := execOne(ctx, q, `UPDATE runs SET (`+usageColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?) WHERE id = ?`,
-			ms, u.Model, input, cached, written, output, u.CostUSD, cmp.Or(u.CostSource, project.CostUnknown), runID)
+		err := execOne(ctx, q, `UPDATE runs SET (`+usageColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?), not_before = coalesce(?, not_before) WHERE id = ?`,
+			ms, u.Model, input, cached, written, output, u.CostUSD, cmp.Or(u.CostSource, project.CostUnknown), ts(u.LimitedUntil), runID)
 		if err != nil || c.SessionID == "" {
 			return err
 		}

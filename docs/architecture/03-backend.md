@@ -77,8 +77,9 @@ type Store interface {
     // Run changes also record an event, so the UI sees them live.
     CreateRun(ctx context.Context, r project.Run, ev project.Event) error
     UpdateRun(ctx context.Context, r project.Run, ev project.Event) error
-    // RecordUsage saves a turn's time, tokens, cost and conversation. It does not
-    // depend on state_version, so a discarded result is still accounted for.
+    // RecordUsage saves a turn's time, tokens, cost and conversation, and until
+    // when the agent is held if the turn met a usage limit. It does not depend
+    // on state_version, so a discarded result is still accounted for.
     RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error
     InterruptOpenRuns(ctx context.Context) error // called once at startup
 
@@ -132,6 +133,7 @@ func Probe(ctx context.Context, src Source) (RemoteInfo, error)  // reachable? e
 func Init(ctx context.Context, dir string) (sha string, err error)
 func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseSHA string, err error)
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
+func Stage(ctx context.Context, dir, path string) error          // checkpoint it even if it is ignored
 func ResetTo(ctx context.Context, dir, sha string) error         // keeps ignored files
 func RestorePath(ctx context.Context, dir, sha, path string) error
 func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err error)

@@ -191,9 +191,11 @@ func testRoundTrip(t *testing.T, s store.Store) {
 			Tokens: &project.Tokens{Input: 1, CachedInput: 2, CacheWrite: 3, Output: 4},
 		},
 	}
+	r.LimitedUntil = r.NotBefore
 	complete(t, r)
 	ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
 	ok(t, s.RecordUsage(ctx, "run", r.RunUsage, project.Conversation{}))
+	r.LimitedUntil = time.Time{} // only returned as NotBefore
 	equal(t, "run", get[project.Run](t)(s.Run(ctx, "run")), r)
 	equal(t, "runs", get[[]project.Run](t)(s.Runs(ctx, "p")), []project.Run{r})
 }
@@ -410,7 +412,16 @@ func testUsage(t *testing.T, s store.Store) {
 	c.Project.Phase, c.Project.State = project.PhaseCancelled, project.StateFinished
 	ok(t, s.Commit(ctx, "p", c))
 	u := project.RunUsage{Duration: new(time.Minute), CostUSD: new(0.5), CostSource: project.CostReported}
-	ok(t, s.RecordUsage(ctx, "run", u, project.Conversation{}))
+
+	// The end of a usage limit is saved with the rest, and otherwise left alone.
+	limited := u
+	limited.LimitedUntil = at(5)
+	for _, u := range []project.RunUsage{limited, u} {
+		ok(t, s.RecordUsage(ctx, "run", u, project.Conversation{}))
+		if got := get[project.Run](t)(s.Run(ctx, "run")); !got.NotBefore.Equal(at(5)) {
+			t.Errorf("held until %v", got.NotBefore)
+		}
+	}
 
 	// r still has no usage, as in an engine that keeps its own copy.
 	r.Status, r.FinishedAt = project.RunInterrupted, at(2)

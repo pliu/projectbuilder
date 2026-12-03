@@ -20,6 +20,7 @@ type Header struct {
 	Stage      string          `json:"stage,omitempty"`
 	Iteration  int             `json:"iteration,omitempty"`
 	Attempt    int             `json:"attempt"`            // 1 for the first
+	Limited    bool            `json:"limited,omitempty"`  // an earlier try at this turn hit a usage limit
 	Guidance   bool            `json:"guidance,omitempty"` // a human retried and gave advice
 	Comments   []HeaderComment `json:"comments,omitempty"` // that need a response
 	Findings   []string        `json:"findings,omitempty"` // ids that need a response

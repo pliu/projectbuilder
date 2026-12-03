@@ -104,14 +104,15 @@ func Prompt(in Input) (string, error) {
 		if r.Kind != in.Action.RunKind() || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
 			continue
 		}
-		if r.Status == project.RunSucceeded {
-			h.Attempt, d.Repeated, d.Problems = 1, false, ""
-			continue
-		}
 		d.Repeated = d.Repeated || !r.StartedAt.IsZero()
-		if r.Status != project.RunInterrupted {
+		switch r.Status {
+		case project.RunSucceeded:
+			h.Attempt, h.Limited, d.Repeated, d.Problems = 1, false, false, ""
+		case project.RunFailed:
 			h.Attempt++
 			d.Problems = outputProblems(r.Error)
+		case project.RunLimited:
+			h.Limited = true
 		}
 	}
 	d.Header = h.String()

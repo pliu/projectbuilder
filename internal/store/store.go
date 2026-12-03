@@ -67,7 +67,8 @@ type Store interface {
 	// change. They do not write the run's usage.
 	CreateRun(ctx context.Context, r project.Run, ev project.Event) error
 	UpdateRun(ctx context.Context, r project.Run, ev project.Event) error
-	// RecordUsage saves what a turn took, together with its conversation. It
+	// RecordUsage saves what a turn took, including the end of a usage limit it
+	// met, together with its conversation. It
 	// does not depend on the project's version, so a discarded result is still
 	// accounted for. A conversation without a session id is not saved. Any other
 	// must be the one that the run is part of.

@@ -201,3 +201,10 @@ func TestKeepFresh(t *testing.T) {
 		}
 	})
 }
+
+func TestPanickingCheck(t *testing.T) {
+	r := registry(t, fake{"bad", func(context.Context) bool { panic("boom") }})
+	if r.Refresh(t.Context()); r.Available("bad") {
+		t.Error("an agent whose check panics is available")
+	}
+}

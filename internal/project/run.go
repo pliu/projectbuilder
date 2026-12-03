@@ -97,6 +97,9 @@ type RunUsage struct {
 	Tokens     *Tokens
 	CostUSD    *float64
 	CostSource CostSource
+	// LimitedUntil is set if the turn met a usage limit. The store saves it as
+	// the run's NotBefore, together with the rest, and doesn't return it here.
+	LimitedUntil time.Time
 }
 
 // Tokens counts a turn's tokens. No token is counted in two fields.

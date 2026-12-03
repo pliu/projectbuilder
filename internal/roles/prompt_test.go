@@ -196,7 +196,7 @@ func TestConditionalParts(t *testing.T) {
 		"invalid then failed": {with(invalid, failed), []string{reset}, 3},
 		"interrupted":         {with(invalid, interrupted), []string{reset, problems}, 2},
 		"never started":       {with(func(r *project.Run) { r.Status, r.StartedAt = project.RunInterrupted, time.Time{} }), nil, 1},
-		"limited":             {with(func(r *project.Run) { r.Status = project.RunLimited }), []string{reset}, 2},
+		"limited":             {with(invalid, func(r *project.Run) { r.Status = project.RunLimited }), []string{reset, problems}, 2},
 		"succeeded since":     {with(invalid, func(r *project.Run) { r.Status = project.RunSucceeded }), nil, 1},
 		"other iteration":     {with(func(r *project.Run) { invalid(r); r.Iteration = 2 }), nil, 1},
 		"other stage":         {with(func(r *project.Run) { invalid(r); r.Stage = project.StageCleanup }), nil, 1},
@@ -211,7 +211,7 @@ func TestConditionalParts(t *testing.T) {
 				t.Errorf("%s: %q present: %v, want %v", name, part, !want, want)
 			}
 		}
-		if h.Attempt != c.attempt || h.Guidance != (name == "guidance") {
+		if h.Attempt != c.attempt || h.Guidance != (name == "guidance") || h.Limited != (name == "limited") {
 			t.Errorf("%s: header %+v, want attempt %d", name, h, c.attempt)
 		}
 	}

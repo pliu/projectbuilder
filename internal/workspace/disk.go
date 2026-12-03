@@ -37,7 +37,7 @@ func (d Disk) Create(p project.Project) error {
 		return err
 	}
 	defer f.Close()
-	for _, dir := range []string{"design", "tasks", "runs"} {
+	for _, dir := range []string{"design", tasksDir, "runs"} {
 		if err := safefile.NoLinks(f.Root, dir); err != nil {
 			return err
 		}
@@ -94,7 +94,7 @@ func (d Disk) ImportDesign(p project.Project, run RunDir, revision int, files []
 
 // ImportTasks implements Workspace.
 func (d Disk) ImportTasks(p project.Project, run RunDir, files []string) error {
-	return d.importFrom(p, run, files, "tasks")
+	return d.importFrom(p, run, files, tasksDir)
 }
 
 func (d Disk) importFrom(p project.Project, run RunDir, files []string, to string) error {
@@ -141,7 +141,7 @@ func (d Disk) ReadDesign(p project.Project, revision int, name string) ([]byte, 
 
 // ReadTask implements Workspace.
 func (d Disk) ReadTask(p project.Project, name string) ([]byte, error) {
-	return d.read(p, "tasks", name)
+	return d.read(p, tasksDir, name)
 }
 
 func (d Disk) read(p project.Project, dir, name string) ([]byte, error) {

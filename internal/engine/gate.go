@@ -1,0 +1,80 @@
+package engine
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+// gate limits how many turns an agent runs at once, and can be held until a usage
+// limit resets.
+type gate struct {
+	mu      sync.Mutex
+	free    int
+	until   time.Time
+	changed chan struct{} // closed and replaced when something above changes
+}
+
+func newGate(slots int) *gate { return &gate{free: slots, changed: make(chan struct{})} }
+
+// acquire waits for a slot, which the caller must release. While it waits for a
+// limit, it calls held with the time each time that becomes known or changes.
+func (g *gate) acquire(ctx context.Context, held func(until time.Time)) error {
+	var reported time.Time
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		g.mu.Lock()
+		wait := time.Until(g.until)
+		if wait <= 0 && g.free > 0 {
+			g.free--
+			g.mu.Unlock()
+			return nil
+		}
+		until, changed := g.until, g.changed
+		g.mu.Unlock()
+
+		var reset <-chan time.Time
+		if wait > 0 {
+			reset = time.After(wait)
+			if !until.Equal(reported) {
+				held(until)
+				reported = until
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-changed:
+		case <-reset:
+		}
+	}
+}
+
+func (g *gate) release() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.free++
+	g.notify()
+}
+
+// hold stops new turns until a time. A hold is never shortened.
+func (g *gate) hold(until time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if until.After(g.until) {
+		g.until = until
+		g.notify()
+	}
+}
+
+func (g *gate) held() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return time.Now().Before(g.until)
+}
+
+func (g *gate) notify() {
+	close(g.changed)
+	g.changed = make(chan struct{})
+}
