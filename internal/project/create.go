@@ -71,10 +71,13 @@ func New(d Draft, actor string, now time.Time) (Project, Event, error) {
 	}
 	if d.Source == SourceGit {
 		p.RepoURL, p.BaseBranch = strings.TrimSpace(d.RepoURL), d.BaseBranch
-		p.WorkBranch = "projectbuilder/" + p.DirName
+		p.WorkBranch = BranchFolder + "/" + p.DirName
 	}
 	return p, Event{ProjectID: id, Type: EventCreated, Message: "Project created", Actor: actor, CreatedAt: now}, nil
 }
+
+// BranchFolder is what the names of work branches in existing repos start with.
+const BranchFolder = "projectbuilder"
 
 // DocsDir is where the approved design goes, relative to the repo.
 func (p Project) DocsDir() string { return "docs/architecture/" + p.Slug }

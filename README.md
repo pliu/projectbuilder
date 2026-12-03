@@ -6,7 +6,7 @@ projectbuilder takes a project from an idea to working code by directing coding 
 
 ## Running it
 
-You need macOS or Linux, Git 2.39 or later, Make, Go 1.26 or later, and Node.js 24 or later with npm.
+You need macOS or Linux, Git 2.39 or later, Make, Go 1.26 or later, and Node.js 24.15 or a later 24.x, or 26 or later, with npm.
 
 ```sh
 make build
@@ -20,7 +20,7 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 1. Choose **New project**, and enter a name and what should be built. Start from scratch, or from an existing git repo by URL or folder.
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
-4. Watch the tasks being implemented, or leave. You can pause, resume or cancel at any time. If the project stops on a problem, you can retry it with guidance.
+4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. If the project stops on a problem, you can retry it with guidance.
 
 The other tabs keep everything that was said and done:
 
@@ -60,7 +60,7 @@ Set these as environment variables:
 |---|---|---|
 | `PORT` | `8090` | Where the server listens, always on `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | The database and the project folders |
-| `GITHUB_TOKEN` | none | For private clones, pushes and pull requests on GitHub |
+| `GITHUB_TOKEN` | none | For private clones, pushes and pull requests on GitHub. A fine-grained token needs write access to contents and pull requests |
 | `DEFAULT_PLANNER` | `simulated` | The agent that is preselected for planning |
 | `DEFAULT_IMPLEMENTER` | `simulated` | The same for implementing |
 | `DEFAULT_REVIEWER` | `simulated` | The same for both reviews |

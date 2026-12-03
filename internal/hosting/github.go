@@ -65,6 +65,8 @@ func (g *GitHub) Match(repoURL string) (Repo, bool) {
 			return Repo{}, false
 		}
 		switch {
+		case u.Scheme == "ssh" && u.Port() == "443" && strings.EqualFold(u.Hostname(), "ssh.github.com"):
+			host, path = "github.com", u.Path // for networks that block the usual port
 		case u.Scheme == "https" && (u.Port() == "" || u.Port() == "443"), u.Scheme == "ssh" && (u.Port() == "" || u.Port() == "22"):
 			host, path = u.Hostname(), u.Path
 		}

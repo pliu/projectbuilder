@@ -90,10 +90,19 @@ func (s *Service) checkRepo(ctx context.Context, d *project.Draft, fields map[st
 	} else if !slices.Contains(info.Branches, d.BaseBranch) { // a server can hide even its default
 		fields[branch] = fmt.Sprintf("the repository has no branch named %q", d.BaseBranch)
 	}
+	// Git can't have both a branch and branches below its name.
+	isFolder := func(name string) bool { return strings.EqualFold(name, project.BranchFolder) }
+	if isFolder(d.BaseBranch) {
+		fields[branch] = fmt.Sprintf("can't be %q, because new branches start with this name", d.BaseBranch)
+	}
 
 	repo, ok := s.Hosting.Match(d.RepoURL)
 	d.GitHub = ok
 	if d.Delivery() != project.DeliveryPullRequest {
+		return
+	}
+	if fields[branch] == "" && slices.ContainsFunc(info.Branches, isFolder) {
+		fields[url] = fmt.Sprintf("the repository has a branch named %q, so the result can't be pushed to a branch that starts with this name", project.BranchFolder)
 		return
 	}
 	if err := s.Hosting.CheckPush(ctx, repo); err != nil {
@@ -105,7 +114,7 @@ func (s *Service) checkRepo(ctx context.Context, d *project.Draft, fields map[st
 func (s *Service) explain(err error) string {
 	switch {
 	case errors.Is(err, gitops.ErrInvalidSource):
-		return "must be an https or ssh URL, or the path of a local repository"
+		return strings.TrimPrefix(err.Error(), gitops.ErrInvalidSource.Error()+": ")
 	case errors.Is(err, gitops.ErrEmpty):
 		return "the repository has no commits; start from scratch instead, or add a first commit"
 	case errors.Is(err, hosting.ErrNoToken):

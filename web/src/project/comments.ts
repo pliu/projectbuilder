@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { CommentRequest, Revision } from "../api/types";
-import { useDraft } from "../draft";
+import { readDraft, useDraft } from "../draft";
 
 /** Comments that have not been sent. An empty document means the whole design. */
 interface Draft {
@@ -45,7 +45,8 @@ function current(draft: Draft, revisions: Revision[]): CommentRequest[] {
 
 /** The unsent comments, changed to fit the latest revision. */
 export function useComments(projectId: string, revisions: Revision[], latest: Revision) {
-  const [draft, setDraft, clear] = useDraft<Draft | null>(`draft:comments:${projectId}`, null);
+  const key = `draft:comments:${projectId}`;
+  const [draft, setDraft, clear] = useDraft<Draft | null>(key, null);
   const all = draft ? current(draft, revisions) : [];
   const unsent = all.filter(hasText);
   const set = (comments: CommentRequest[]) => setDraft({ revision: latest.number, comments });
@@ -59,6 +60,11 @@ export function useComments(projectId: string, revisions: Revision[], latest: Re
     all,
     unsent,
     clear,
+    /** Counts the unsent comments, including those that another tab has saved since. */
+    countNow: () => {
+      const stored = readDraft<Draft | null>(key);
+      return Math.max(unsent.length, stored ? current(stored, revisions).filter(hasText).length : 0);
+    },
     /** The comments on one document, with a blank one if there are none. */
     of: (document: string): CommentRequest[] => {
       const own = all.filter((c) => c.document === document);

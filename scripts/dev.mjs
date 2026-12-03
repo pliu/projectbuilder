@@ -37,7 +37,7 @@ function stop(code) {
 }
 
 let interrupts = 0;
-for (const signal of ["SIGINT", "SIGTERM"]) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => {
     interrupts++;
     stop(130);

@@ -251,6 +251,7 @@ func TestCreateProblems(t *testing.T) {
 		change   func(*NewProject)
 		probeErr error
 		pushErr  error
+		branches []string
 		want     map[string]string
 	}{
 		"nothing given": {change: func(n *NewProject) { *n = NewProject{} }, want: map[string]string{
@@ -263,25 +264,29 @@ func TestCreateProblems(t *testing.T) {
 			"name": "required", "agents.planner": `no agent named "nobody"`, "agents.implementer": "broken is not available",
 			"source.base_branch": `no branch named "gone"`, "source.url": "no write access",
 		}},
-		"no URL":        {change: git("", ""), want: map[string]string{"source.url": "required"}},
-		"bad URL":       {change: git("ftp://x", ""), want: map[string]string{"source.url": "must be an https or ssh URL"}},
-		"missing path":  {change: git(path+"/gone", ""), want: map[string]string{"source.url": "does not exist"}},
-		"empty repo":    {change: git(empty, ""), want: map[string]string{"source.url": "no commits"}},
-		"missing base":  {change: git(path, "gone"), want: map[string]string{"source.base_branch": `no branch named "gone"`}},
-		"private repo":  {change: git(github, ""), probeErr: gitops.ErrAccess, want: map[string]string{"source.url": "need GITHUB_TOKEN"}},
-		"network":       {change: git(github, ""), probeErr: errors.New("no route to host"), want: map[string]string{"source.url": "can't be reached: no route to host"}},
-		"slow":          {change: git(github, ""), probeErr: fmt.Errorf("x: %w", context.DeadlineExceeded), want: map[string]string{"source.url": "in time"}},
-		"no token":      {change: git(github, ""), pushErr: hosting.ErrNoToken, want: map[string]string{"source.url": "GITHUB_TOKEN is not set"}},
-		"bad token":     {change: git(github, ""), pushErr: hosting.ErrBadToken, want: map[string]string{"source.url": "rejected"}},
-		"read-only":     {change: git(github, ""), pushErr: hosting.ErrReadOnly, want: map[string]string{"source.url": "no write access"}},
-		"unknown agent": {change: func(n *NewProject) { n.Agents.Reviewer = "Real" }, want: map[string]string{"agents.reviewer": `no agent named "Real"`}},
+		"no URL":               {change: git("", ""), want: map[string]string{"source.url": "required"}},
+		"bad URL":              {change: git("ftp://x", ""), want: map[string]string{"source.url": "only https, ssh and local paths are supported"}},
+		"missing path":         {change: git(path+"/gone", ""), want: map[string]string{"source.url": "does not exist"}},
+		"empty repo":           {change: git(empty, ""), want: map[string]string{"source.url": "no commits"}},
+		"missing base":         {change: git(path, "gone"), want: map[string]string{"source.base_branch": `no branch named "gone"`}},
+		"base is the folder":   {change: git(path, "ProjectBuilder"), branches: []string{"ProjectBuilder"}, want: map[string]string{"source.base_branch": "new branches start with"}},
+		"branch is the folder": {change: git(github, "main"), branches: []string{"main", "projectbuilder"}, want: map[string]string{"source.url": "can't be pushed"}},
+		"home folder":          {change: git("~/code/x", ""), want: map[string]string{"source.url": "which starts with /"}},
+		"user in the URL":      {change: git("https://me@bitbucket.org/t/r.git", ""), probeErr: fmt.Errorf("%w: the URL must not contain credentials", gitops.ErrInvalidSource), want: map[string]string{"source.url": "must not contain credentials"}},
+		"private repo":         {change: git(github, ""), probeErr: gitops.ErrAccess, want: map[string]string{"source.url": "need GITHUB_TOKEN"}},
+		"network":              {change: git(github, ""), probeErr: errors.New("no route to host"), want: map[string]string{"source.url": "can't be reached: no route to host"}},
+		"slow":                 {change: git(github, ""), probeErr: fmt.Errorf("x: %w", context.DeadlineExceeded), want: map[string]string{"source.url": "in time"}},
+		"no token":             {change: git(github, ""), pushErr: hosting.ErrNoToken, want: map[string]string{"source.url": "GITHUB_TOKEN is not set"}},
+		"bad token":            {change: git(github, ""), pushErr: hosting.ErrBadToken, want: map[string]string{"source.url": "rejected"}},
+		"read-only":            {change: git(github, ""), pushErr: hosting.ErrReadOnly, want: map[string]string{"source.url": "no write access"}},
+		"unknown agent":        {change: func(n *NewProject) { n.Agents.Reviewer = "Real" }, want: map[string]string{"agents.reviewer": `no agent named "Real"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
 			b.hosting.checkErr = c.pushErr
-			if c.probeErr != nil {
+			if c.probeErr != nil || c.branches != nil {
 				b.probe = func(context.Context, gitops.Source) (gitops.RemoteInfo, error) {
-					return gitops.RemoteInfo{}, c.probeErr
+					return gitops.RemoteInfo{Branches: c.branches}, c.probeErr
 				}
 			}
 			n := valid()

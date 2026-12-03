@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -948,16 +949,150 @@ func TestUnsavableResult(t *testing.T) {
 	}
 	b.equal("planning", b.statuses(id, project.RunPlan), []project.RunStatus{failed})
 
-	// If not even the failure can be saved, the engine must not keep trying.
+	// If not even the failure can be saved, that is tried until it works, without
+	// another turn.
+	var tries atomic.Int32
 	b.restart(func(e *Engine) {
-		e.Store = failingStore{Store: inner, fail: func(project.Change) error { return errors.New("disk full") }}
+		e.Store = failingStore{Store: inner, fail: func(project.Change) error {
+			if tries.Add(1) > 4*storeAttempts {
+				return nil
+			}
+			return errors.New("disk full")
+		}}
 	})
 	b.command(id, project.Retry{})
 	b.start()
-	b.eventually("the turn has ended", func() bool { r := b.runs(id); return len(r) == 2 && r[1].Ended() })
-	time.Sleep(20 * time.Millisecond)
+	b.expect(id, project.PhasePlanning, project.StateFailed)
+	b.equal("planning", b.statuses(id, project.RunPlan), []project.RunStatus{failed, failed})
 	if n := b.agent.turns.Load(); n != 2 {
 		t.Errorf("%d turns", n)
+	}
+}
+
+// A repo in which the design has no place is refused before any agent works on it.
+func TestNoRoomForDesign(t *testing.T) {
+	for name, want := range map[string]string{
+		"docs":                                  "docs in the repository is not a folder",
+		"docs/architecture/todo-app/adr/one.md": "already has docs/architecture/todo-app",
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			_, d := remote(t)
+			addFile(t, d, name, "mine")
+			b.start()
+			id := b.createFrom(d, "x")
+			s := b.expect(id, project.PhaseSetup, project.StateFailed)
+			if !strings.Contains(s.Project.Error, want) || s.Project.Attempt != 1 || b.agent.turns.Load() != 0 {
+				t.Errorf("after %d turns and %d attempts: %s", b.agent.turns.Load(), s.Project.Attempt, s.Project.Error)
+			}
+		})
+	}
+}
+
+// What the human's tools or the human leave in the design folder is not part of it.
+func TestOnlyApprovedDocumentsArePublished(t *testing.T) {
+	b := newBench(t)
+	b.start()
+	id := b.create("x")
+	p := b.untilDesign(id).Project
+	dir := workspace.DesignDir(b.workspace, p, 1)
+	for name, text := range map[string]string{
+		".DS_Store": "x", ".overview.md.swp": "x", "overview.md~": "x", "draft.md": "x", "draft-2.md": strings.Repeat("x", 2<<20),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("overview.md", filepath.Join(dir, "draft-3.md")); err != nil {
+		t.Fatal(err)
+	}
+	b.command(id, project.Approve{Revision: 1})
+	b.eventually("the design is published", func() bool { return b.snapshot(id).Project.DesignCommit != "" })
+	got := b.git(id, "show", "--format=", "--name-only", b.snapshot(id).Project.DesignCommit)
+	if strings.Count(got, "\n") != 2 || strings.Contains(got, "draft") {
+		t.Errorf("committed files: %s", got)
+	}
+}
+
+func TestRenamedDocumentIsNotLeftOut(t *testing.T) {
+	b := newBench(t)
+	b.start()
+	id := b.create("x")
+	dir := workspace.DesignDir(b.workspace, b.untilDesign(id).Project, 1)
+	if err := os.Rename(filepath.Join(dir, "overview.md"), filepath.Join(dir, "Overview.md")); err != nil {
+		t.Fatal(err)
+	}
+	b.command(id, project.Approve{Revision: 1})
+	b.expect(id, project.PhaseBreakdown, project.StateFailed)
+}
+
+func TestMissingDocumentIsNamed(t *testing.T) {
+	b := newBench(t)
+	b.start()
+	id := b.create("x")
+	p := b.untilDesign(id).Project
+	file := filepath.Join(workspace.DesignDir(b.workspace, p, 1), "overview.md")
+	text, err := os.ReadFile(file)
+	if err := cmp.Or(err, os.Remove(file)); err != nil {
+		t.Fatal(err)
+	}
+	b.command(id, project.Approve{Revision: 1})
+	if s := b.expect(id, project.PhaseBreakdown, project.StateFailed); !strings.Contains(s.Project.Error, "an approved document can't be used") {
+		t.Errorf("the error is %s", s.Project.Error)
+	}
+	if err := os.WriteFile(file, text, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.command(id, project.Retry{})
+	b.untilTasks(id)
+}
+
+func TestSubmoduleInPlaceOfDesign(t *testing.T) {
+	for _, dir := range []string{"docs", "docs/architecture"} {
+		t.Run(dir, func(t *testing.T) {
+			b := newBench(t)
+			src := t.TempDir()
+			makeRepo(t, src)
+			head := strings.TrimSpace(runGit(t, src, "rev-parse", "HEAD"))
+			runGit(t, src, "update-index", "--add", "--cacheinfo", "160000,"+head+","+dir)
+			runGit(t, src, "commit", "-qm", "submodule")
+			b.start()
+			id := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: src, BaseBranch: "trunk"}, "x")
+			if s := b.expect(id, project.PhaseSetup, project.StateFailed); !strings.Contains(s.Project.Error, dir+" in the repository is a submodule") {
+				t.Errorf("%s: %s", dir, s.Project.Error)
+			}
+		})
+	}
+}
+
+// A time with a monotonic part would be late after the computer has slept.
+func TestHoldFollowsTheClock(t *testing.T) {
+	g := newGate(1)
+	g.hold(time.Now().Add(time.Hour))
+	if g.until != g.until.Round(0) {
+		t.Errorf("held until %v", g.until)
+	}
+}
+
+func TestFinalMessageIsInTheLog(t *testing.T) {
+	b := newBench(t)
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		r, err := run(ctx, turn)
+		if r != nil {
+			r.Message = "That was all."
+		}
+		return r, err
+	}
+	b.start()
+	id := b.create("x")
+	s := b.settle(id)
+	log, err := b.workspace.OpenLog(s.Project, b.lastRun(id).ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	if text, err := io.ReadAll(log); err != nil || !strings.HasSuffix(string(text), "That was all.\n") {
+		t.Errorf("the log is %q, %v", text, err)
 	}
 }
 

@@ -5,7 +5,7 @@ interface Props {
   label: string;
   className?: string;
   disabled?: boolean;
-  needed?: boolean;
+  needed?: () => boolean;
   question: ReactNode;
   confirm: string;
   refuse: string;
@@ -13,7 +13,7 @@ interface Props {
 }
 
 /** A button that asks within the page before it does something. */
-export function ConfirmButton({ label, className = "button", disabled, needed = true, question, confirm, refuse, onConfirm }: Props) {
+export function ConfirmButton({ label, className = "button", disabled, needed = () => true, question, confirm, refuse, onConfirm }: Props) {
   const [asking, setAsking] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const safe = useRef<HTMLButtonElement>(null);
@@ -33,7 +33,7 @@ export function ConfirmButton({ label, className = "button", disabled, needed = 
         className={className}
         ref={button}
         disabled={disabled}
-        onClick={() => (needed ? setAsking(true) : onConfirm())}
+        onClick={() => (needed() ? setAsking(true) : onConfirm())}
       >
         {label}
       </button>

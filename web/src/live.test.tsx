@@ -108,3 +108,23 @@ test("a connection that the browser gave up is opened again", async () => {
   unmount();
   expect(FakeEventSource.latest.readyState).toBe(FakeEventSource.CLOSED);
 });
+
+test("a hidden tab has no connection, and catches up when it is shown", async () => {
+  let hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  const show = (shown: boolean) => {
+    hidden = !shown;
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  };
+  const server = fakeServer({ "GET /projects": () => [summary()] });
+  renderApp("/");
+  await screen.findByText("Working");
+  const first = FakeEventSource.latest;
+  show(false);
+  expect(first.readyState).toBe(FakeEventSource.CLOSED);
+  server.handlers["GET /projects"] = () => [summary({ run_state: "waiting" })];
+  show(true);
+  expect(FakeEventSource.latest).not.toBe(first);
+  FakeEventSource.latest.open();
+  expect(await screen.findByText("Needs your answers")).toBeInTheDocument();
+});

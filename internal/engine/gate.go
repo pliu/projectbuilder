@@ -37,7 +37,8 @@ func (g *gate) acquire(ctx context.Context, held func(until time.Time)) error {
 
 		var reset <-chan time.Time
 		if wait > 0 {
-			reset = time.After(wait)
+			// Timers stand still while the computer sleeps, so look again often.
+			reset = time.After(min(wait, 30*time.Second))
 			if !until.Equal(reported) {
 				held(until)
 				reported = until
@@ -60,6 +61,7 @@ func (g *gate) release() {
 
 // hold stops new turns until a time. A hold is never shortened.
 func (g *gate) hold(until time.Time) {
+	until = until.Round(0) // compare by the clock on the wall, which goes on during sleep
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if until.After(g.until) {

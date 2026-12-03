@@ -112,7 +112,7 @@ function Entry({ project: p, item: { entry, planner }, all, iterations }: EntryP
       </p>
       {planner && <TurnLink projectId={p.id} run={planner} />}
       {round && <RoundView round={round} />}
-      {revision && <RevisionView projectId={p.id} revision={revision} all={all} />}
+      {revision && <RevisionView project={p} revision={revision} all={all} />}
       {iteration && <IterationView projectId={p.id} iteration={iteration} all={iterations} finished={Boolean(finished)} />}
       {event && <p className="text">{event.message}</p>}
     </section>
@@ -139,27 +139,30 @@ function RoundView({ round }: { round: Round }) {
   );
 }
 
-function RevisionView({ projectId, revision: r, all }: { projectId: string; revision: Revision; all: Item[] }) {
+function RevisionView({ project: p, revision: r, all }: { project: Project; revision: Revision; all: Item[] }) {
+  // A link to the latest revision leads to the next one once there is one.
+  const path = (revision: number, document = "") =>
+    designPath(p.id, document, revision === p.revisions.at(-1)?.number ? undefined : revision);
   const answer = r.comments.find((c) => c.response_revision > 0)?.response_revision;
   const planner = all.find(({ entry }) => entry.revision?.number === answer)?.planner;
   return (
     <>
       <p className="text">{r.summary}</p>
       <p>
-        <Link to={designPath(projectId, "", r.number)}>Read revision {r.number}</Link>
+        <Link to={path(r.number)}>Read revision {r.number}</Link>
       </p>
       {r.comments.length > 0 && (
         <CommentList
           comments={r.comments}
-          subject={(c) => (c.document ? <Link to={designPath(projectId, c.document, r.number)}>{c.document}</Link> : "The design as a whole")}
+          subject={(c) => (c.document ? <Link to={path(r.number, c.document)}>{c.document}</Link> : "The design as a whole")}
         />
       )}
       {answer && (
         <p>
-          Responses in <Link to={designPath(projectId, "", answer)}>revision {answer}</Link>
+          Responses in <Link to={path(answer)}>revision {answer}</Link>
           {planner && (
             <>
-              : <TurnLink projectId={projectId} run={planner} />
+              : <TurnLink projectId={p.id} run={planner} />
             </>
           )}
         </p>

@@ -47,6 +47,11 @@ function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
 
   return (
     <div className="design">
+      {revision !== latest && p.allowed_actions.includes("approve") && (
+        <div className="notice" role="status">
+          This is an older revision. <Link to={designPath(p.id, "")}>Revision {latest.number}</Link> is waiting for your review.
+        </div>
+      )}
       {revision === latest && seen > 0 && latest.number > seen && (
         <div className="notice" role="status">
           Revision {latest.number} has replaced revision {seen}.{" "}
@@ -115,7 +120,7 @@ function RevisionPicker({ project: p, revision, latest }: { project: Project; re
       >
         {[...p.revisions].reverse().map((r) => (
           <option key={r.number} value={r.number}>
-            {r.number}, {decisions[r.decision]}
+            {r.number}, {r.decision === "pending" && p.phase === "cancelled" ? "not decided" : decisions[r.decision]}
           </option>
         ))}
       </select>

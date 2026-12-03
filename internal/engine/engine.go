@@ -233,18 +233,18 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	if err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {
 		// Repeating the action could fail in the same way and cost another
 		// turn each time, so a human decides.
-		act.log.Error("cannot save the result", "error", err)
-		err = act.save(ctx, project.Failed{Kind: project.FailureFatal, Message: "The result could not be saved: " + err.Error()})
-	}
-	if errors.Is(err, store.ErrStale) || err != nil && ctx.Err() != nil {
-		// A human changed the project meanwhile, or the engine is stopping.
-		act.endRun(saveCtx, project.RunInterrupted, "")
-		return true
+		failed := project.Failed{Kind: project.FailureFatal, Message: "The result could not be saved: " + err.Error()}
+		for err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {
+			act.log.Error("cannot save the result", "error", err)
+			// Without this, the project would stay active with nobody working on it.
+			if err = act.save(ctx, failed); err != nil {
+				sleep(ctx, 10*e.storeDelay)
+			}
+		}
 	}
 	if err != nil {
-		act.log.Error("stopped working on the project", "error", err)
-		act.endRun(saveCtx, project.RunFailed, err.Error())
-		return false
+		// A human changed the project meanwhile, or the engine is stopping.
+		act.endRun(saveCtx, project.RunInterrupted, "")
 	}
 	return true
 }

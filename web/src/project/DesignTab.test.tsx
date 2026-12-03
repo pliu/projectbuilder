@@ -306,3 +306,43 @@ test("without a design", async () => {
   await open({});
   expect(screen.getByText("There is no design yet.")).toBeInTheDocument();
 });
+
+test("an older revision says that another one is waiting", async () => {
+  const { change } = await open(reviewing(revision()), "/projects/p1/design?revision=1");
+  await screen.findByRole("heading", { name: "Text 1" });
+  expect(screen.queryByText(/older revision/)).not.toBeInTheDocument();
+  change(reviewing(revision({ decision: "changes_requested" }), revision({ number: 2 })));
+  expect(await screen.findByText(/older revision/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("link", { name: "Revision 2" }));
+  expect(await screen.findByRole("heading", { name: "Text 2" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+});
+
+test("a document that was edited on disk is read again", async () => {
+  const { handlers } = await open(reviewing(revision()));
+  await screen.findByRole("heading", { name: "Text 1" });
+  fireEvent.click(screen.getByRole("link", { name: "storage" }));
+  await screen.findByRole("heading", { name: "Storage 1" });
+  let answer: (text: string) => void;
+  handlers["GET /projects/p1/designs/1/overview.md"] = () => new Promise((resolve) => (answer = resolve));
+  fireEvent.click(screen.getByRole("link", { name: "back" }));
+  await waitFor(() => expect(answer).toBeDefined());
+  expect(screen.queryByRole("heading", { name: "Text 1" })).not.toBeInTheDocument();
+  await act(async () => answer("# Edited"));
+  expect(await screen.findByRole("heading", { name: "Edited" })).toBeInTheDocument();
+});
+
+test("approving asks about comments from another tab", async () => {
+  const { sent } = await open(reviewing(revision()));
+  await screen.findByRole("heading", { name: "Text 1" });
+  const key = "draft:comments:p1";
+  localStorage.setItem(key, JSON.stringify({ revision: 1, comments: [{ document: "", body: "Wait" }] }));
+  click("Approve");
+  expect(screen.getByText(/Approve without sending 1 comment/)).toBeInTheDocument();
+  expect(sent()).toEqual([]);
+});
+
+test("a cancelled project's design is not waiting for review", async () => {
+  await open({ ...reviewing(revision()), phase: "cancelled", run_state: "finished", allowed_actions: [] });
+  expect(await screen.findByRole("option", { name: "1, not decided" })).toBeInTheDocument();
+});

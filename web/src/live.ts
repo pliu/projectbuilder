@@ -33,21 +33,22 @@ export function useLiveUpdates(): boolean {
   const [lost, setLost] = useState(false);
 
   useEffect(() => {
-    let source: EventSource;
+    let source: EventSource | undefined;
     let retry: number | undefined;
     let flush: number | undefined;
     const changed = new Set<string>();
     const refetch = refetcher(client);
 
     const connect = () => {
-      source = new EventSource("/api/events");
-      source.onopen = () => {
+      const opened = new EventSource("/api/events");
+      source = opened;
+      opened.onopen = () => {
         setLost(false);
         // Whatever was fetched before may have changed in the meantime, and requests
         // under way may never be answered.
         void client.cancelQueries().then(() => refetch([]));
       };
-      source.onmessage = (message: MessageEvent<string>) => {
+      opened.onmessage = (message: MessageEvent<string>) => {
         changed.add((JSON.parse(message.data) as LiveEvent).project_id);
         flush ??= window.setTimeout(() => {
           flush = undefined;
@@ -56,16 +57,28 @@ export function useLiveUpdates(): boolean {
           changed.clear();
         }, batch);
       };
-      source.onerror = () => {
+      opened.onerror = () => {
         setLost(true);
         // Usually the browser reconnects by itself.
-        if (source.readyState === EventSource.CLOSED) retry = window.setTimeout(connect, reopen);
+        if (opened.readyState === EventSource.CLOSED) retry = window.setTimeout(connect, reopen);
       };
     };
-    connect();
-    return () => {
-      source.close();
+    const disconnect = () => {
+      source?.close();
+      source = undefined;
       window.clearTimeout(retry);
+    };
+    // Browsers allow only about six connections to a server, for all tabs together. Hidden
+    // ones do without, and everything is refetched when they are shown again.
+    const follow = () => {
+      if (document.hidden) disconnect();
+      else if (!source) connect();
+    };
+    follow();
+    document.addEventListener("visibilitychange", follow);
+    return () => {
+      document.removeEventListener("visibilitychange", follow);
+      disconnect();
       window.clearTimeout(flush);
     };
   }, [client]);

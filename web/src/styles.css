@@ -169,6 +169,13 @@ fieldset {
   border-color: var(--error);
 }
 
+.field label,
+.hint,
+.error,
+.answers dt {
+  overflow-wrap: anywhere;
+}
+
 .hint,
 .error {
   margin: 0.125rem 0 0;

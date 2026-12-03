@@ -2,7 +2,7 @@ import type { Agents, SourceKind } from "./api/types";
 
 // The same addresses as hosting.GitHub.Match accepts.
 const github =
-  /^(?:https:\/\/(?:[^/@]*@)?github\.com(?::(?:443)?)?\/|ssh:\/\/(?:[^/@]*@)?github\.com(?::(?:22)?)?\/|(?:[^/@:\s]+@)?github\.com:\/?)([\w-]+)\/(?!\.{1,2}\/?$|\.git\/?$)([\w.-]+?)(?:\.git)?\/?$/i;
+  /^(?:https:\/\/(?:[^/@]*@)?github\.com(?::(?:443)?)?\/|ssh:\/\/(?:[^/@]*@)?(?:github\.com(?::(?:22)?)?|ssh\.github\.com:443)\/|(?:[^/@:\s]+@)?github\.com:\/?)([\w-]+)\/(?!\.{1,2}\/?$|\.git\/?$)([\w.-]+?)(?:\.git)?\/?$/i;
 
 /** Resolves escapes like %2E, which are part of URLs but not of other addresses. */
 function unescape(address: string): string {

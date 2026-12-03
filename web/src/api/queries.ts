@@ -48,12 +48,14 @@ export function useProject(id: string) {
   });
 }
 
-/** A design document, which never changes. */
+/** A design document. The user can edit its file, so it is read again when it is opened. */
 export function useDesign(id: string, revision: number, path: string) {
   const document = path.split("/").map(encodeURIComponent).join("/");
   return useQuery({
     queryKey: ["design", id, revision, path],
     queryFn: ({ signal }) => getText(`${projectPath(id)}/designs/${revision}/${document}`, signal),
+    staleTime: 0,
+    gcTime: 0, // no old text, which could be approved, while the new one loads
   });
 }
 

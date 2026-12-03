@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"time"
@@ -61,6 +65,7 @@ var (
 	errUnavailable = errors.New("is not available")
 	errInternal    = errors.New("internal error")
 	errNotSaved    = errors.New("the turn's usage could not be saved")
+	errNoRoom      = errors.New("the design can't be added")
 )
 
 func (a *action) panicked(value any) error {
@@ -72,7 +77,7 @@ func (a *action) panicked(value any) error {
 var permanent = []error{
 	gitops.ErrInvalidSource, gitops.ErrAccess, gitops.ErrNotFound, gitops.ErrEmpty, gitops.ErrRejected,
 	hosting.ErrNoToken, hosting.ErrBadToken, hosting.ErrNotFound, hosting.ErrReadOnly, hosting.ErrRejected,
-	errUnavailable, errInternal, errNotSaved,
+	errUnavailable, errInternal, errNotSaved, errNoRoom,
 }
 
 func failureKind(err error) project.FailureKind {
@@ -107,7 +112,59 @@ func (a *action) prepareRepo(ctx context.Context) (project.Result, error) {
 		src := gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}
 		sha, err = gitops.Clone(ctx, src, a.repo(), p.BaseBranch, p.WorkBranch)
 	}
+	if err == nil {
+		err = roomForDesign(a.repo(), p.DocsDir())
+	}
 	return project.RepoPrepared{BaseSHA: sha}, err
+}
+
+// roomForDesign makes sure that the design can be added without replacing anything of
+// the user's. It is better to know before any agent has worked.
+func roomForDesign(repo, docsDir string) error {
+	root, err := os.OpenRoot(repo)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for dir := path.Dir(docsDir); dir != "."; dir = path.Dir(dir) {
+		if info, err := root.Lstat(dir); err == nil && !info.IsDir() {
+			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is not a folder", errNoRoom, docsDir, dir)
+		}
+		// Git has no empty folders, except in place of submodules.
+		if files, err := fs.ReadDir(root.FS(), dir); err == nil && len(files) == 0 {
+			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is a submodule", errNoRoom, docsDir, dir)
+		}
+	}
+	if _, err := root.Lstat(docsDir); err == nil {
+		return fmt.Errorf("%w: the repository already has %s; cancel this project and create it under another name", errNoRoom, docsDir)
+	}
+	return nil
+}
+
+// onlyApproved removes documents that were not part of the design when the human
+// approved it, and makes sure that the others are there. Reading them doesn't show that
+// if the disk ignores upper and lower case.
+func onlyApproved(docsDir string, approved []project.Document) error {
+	root, err := os.OpenRoot(docsDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	found := 0
+	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if slices.ContainsFunc(approved, func(a project.Document) bool { return a.Path == name }) {
+			found++
+			return nil
+		}
+		return root.Remove(name)
+	})
+	if err == nil && found < len(approved) {
+		err = errors.New("the approved design is incomplete: the name of a document has changed")
+	}
+	return err
 }
 
 // publishDesign commits the approved design as the only change since the start.
@@ -118,9 +175,17 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	if err := a.reset(ctx, p, p.BaseSHA); err != nil {
 		return nil, err
 	}
+	for _, d := range a.snapshot.Revision.Documents {
+		if _, err := a.Workspace.ReadDesign(p, p.CurrentRevision, d.Path); err != nil {
+			return nil, fmt.Errorf("an approved document can't be used: %w", err)
+		}
+	}
 	var done project.DesignPublished
 	err := a.whole(ctx, p, p.BaseSHA, func(ctx context.Context, dir string) (err error) {
 		if err := a.Workspace.PublishDesign(p, p.CurrentRevision); err != nil {
+			return err
+		}
+		if err := onlyApproved(filepath.Join(dir, p.DocsDir()), a.snapshot.Revision.Documents); err != nil {
 			return err
 		}
 		if err := gitops.Stage(ctx, dir, p.DocsDir()); err != nil {

@@ -60,12 +60,18 @@ func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseS
 	err = replace(dir, func(tmp string) error {
 		// --no-local copies the objects of a local source. Hard links would
 		// let an agent damage the original.
-		_, err := command{token: src.Token}.run(ctx, "clone", "--quiet", "--no-checkout", "--template=", "--no-local", "--single-branch",
-			"--branch="+base, "--", src.URL, tmp)
+		_, err := src.run(ctx, command{}, func(url string) []string {
+			return []string{"clone", "--quiet", "--no-checkout", "--template=", "--no-local", "--single-branch", "--origin=origin",
+				"--branch=" + base, "--", url, tmp}
+		})
 		if err != nil {
-			return classify(err)
+			return err
 		}
 		r := repo{dir: tmp, ref: "refs/heads/" + workBranch}
+		// Git may have been given another name for it.
+		if _, err := r.git(ctx, "config", "remote.origin.url", src.URL); err != nil {
+			return err
+		}
 		// --branch also accepts a tag.
 		if baseSHA, err = r.resolve(ctx, "refs/remotes/origin/"+base); err != nil {
 			return err
@@ -295,9 +301,10 @@ func Push(ctx context.Context, dir string, dst Source, branch string) error {
 	if dst.Token != "" {
 		dst.URL = githubSSH.ReplaceAllLiteralString(dst.URL, tokenScope)
 	}
-	_, err = command{gitDir: clean, token: dst.Token}.run(ctx, "push", "--quiet", "--no-follow-tags", "--recurse-submodules=no",
-		"--", dst.URL, ref+":"+ref)
-	return classify(err)
+	_, err = dst.run(ctx, command{gitDir: clean}, func(url string) []string {
+		return []string{"push", "--quiet", "--no-follow-tags", "--no-signed", "--recurse-submodules=no", "--", url, ref + ":" + ref}
+	})
+	return err
 }
 
 func (r repo) removeFromIndex(ctx context.Context, path string) error {

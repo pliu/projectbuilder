@@ -34,7 +34,7 @@ const killDelay = 5 * time.Second
 var tokenScope = "https://github.com/"
 
 // githubSSH matches the part of a GitHub URL for ssh that comes before the repo.
-var githubSSH = regexp.MustCompile(`(?i)^(ssh://([^@/]+@)?github\.com(:22)?/|([^@/:]+@)?github\.com:/?)`)
+var githubSSH = regexp.MustCompile(`(?i)^(ssh://([^@/]+@)?(github\.com(:22)?|ssh\.github\.com:443)/|([^@/:]+@)?github\.com:/?)`)
 
 // command is one git invocation.
 type command struct {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ProjectActions } from "../api/queries";
 import type { Revision } from "../api/types";
 import { ConfirmButton } from "../components/Confirm";
@@ -14,6 +15,7 @@ interface Props {
  * question about one isn't answered for the next. */
 export function Decision({ revision, comments, actions }: Props) {
   const { unsent } = comments;
+  const [discarding, setDiscarding] = useState(0);
   const send = async (name: "approve" | "feedback", body: object) => {
     if (await actions.run(name, { revision: revision.number, ...body })) comments.clear();
   };
@@ -33,8 +35,12 @@ export function Decision({ revision, comments, actions }: Props) {
           label="Approve"
           className="button button-primary"
           disabled={actions.pending}
-          needed={unsent.length > 0}
-          question={`Approve without sending ${count(unsent.length, "comment")}? They will be discarded.`}
+          needed={() => {
+            const n = comments.countNow();
+            setDiscarding(n);
+            return n > 0;
+          }}
+          question={`Approve without sending ${count(Math.max(discarding, unsent.length), "comment")}? They will be discarded.`}
           confirm="Approve and discard"
           refuse="Keep reviewing"
           onConfirm={() => void send("approve", {})}

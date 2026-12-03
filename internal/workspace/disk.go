@@ -123,10 +123,17 @@ func (d Disk) PublishDesign(p project.Project, revision int) error {
 	from := designDir(revision)
 	var files []string
 	err = fs.WalkDir(f.FS(), from, func(name string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() {
-			files = append(files, strings.TrimPrefix(name, from+"/"))
+		if err != nil || e.IsDir() {
+			return err
 		}
-		return err
+		// The user and their tools can leave other files there, such as .DS_Store.
+		name = strings.TrimPrefix(name, from+"/")
+		if _, err := f.document(from, name); err == nil {
+			files = append(files, name)
+		} else if !errors.Is(err, ErrInvalidFile) {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return err

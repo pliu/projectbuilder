@@ -35,7 +35,7 @@ type Workspace interface {
 	ImportDesign(p project.Project, run RunDir, revision int, files []string) error
 	ImportTasks(p project.Project, run RunDir, files []string) error
 	// PublishDesign copies a revision into the repo, replacing the project's
-	// design directory there.
+	// design directory there. Files that can't be documents are left out.
 	PublishDesign(p project.Project, revision int) error
 
 	ReadDesign(p project.Project, revision int, path string) ([]byte, error)

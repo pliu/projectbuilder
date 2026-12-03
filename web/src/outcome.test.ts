@@ -18,6 +18,7 @@ test.each([
   "ssh://git@github.com:22/me/my.repo",
   "ssh://github.com/me/my.repo",
   "ssh://git@github.com:/me/my.repo",
+  "ssh://git@ssh.github.com:443/me/my.repo.git",
 ])("%s gets a pull request", (url) => {
   expect(outcome("git", url, real)).toBe("Opens a pull request on me/my.repo.");
   expect(outcome("git", url, { ...real, reviewer: "simulated" })).toBe("Simulated agents: nothing will be pushed.");
@@ -40,6 +41,8 @@ test.each([
   "https://github.com/me/.git",
   "git@example.org:github.com/me/x",
   "ssh://git@github.com:2222/me/x",
+  "ssh://git@ssh.github.com/me/x",
+  "https://ssh.github.com/me/x",
   "http://github.com/me/x",
 ])("%s stays local", (url) => expect(outcome("git", url, real)).toMatch(/stays on a new branch/));
 

@@ -62,7 +62,6 @@ func (a *Agent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 		return result, err
 	}
 	result.Message = w.message
-	fmt.Fprintln(t.Log, w.message)
 	return result, nil
 }
 

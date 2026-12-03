@@ -26,6 +26,7 @@ func TestMatch(t *testing.T) {
 		"https://github.com:443/me/my.repo",
 		"git@github.com:me/my.repo.git", "git@github.com:me/my.repo", "github.com:me/my.repo", "git@github.com:/me/my.repo",
 		"ssh://git@github.com/me/my.repo.git", "ssh://git@github.com:22/me/my.repo", "ssh://github.com/me/my.repo",
+		"ssh://git@ssh.github.com:443/me/my.repo.git",
 	} {
 		if r, ok := g.Match(u); !ok || r != (Repo{"me", "my.repo"}) {
 			t.Errorf("%s: got %v, %v", u, r, ok)
@@ -37,7 +38,7 @@ func TestMatch(t *testing.T) {
 		"https://notgithub.com/me/x", "https://gist.github.com/me/x", "https://github.com:8443/me/x", "https://github.com/me/x?y=1",
 		"https://github.com/me/..", "https://github.com/../x", "https://github.com/me/.git",
 		"git@github.com.example.org:me/x", "git@example.org:github.com/me/x", "github.com@example.org:me/x", "ssh://git@github.com.example.org/me/x",
-		"ssh://git@github.com:2222/me/x", "http://github.com/me/x", "git://github.com/me/x", "https://gitlab.com/me/x",
+		"ssh://git@github.com:2222/me/x", "ssh://git@ssh.github.com/me/x", "https://ssh.github.com/me/x", "http://github.com/me/x", "git://github.com/me/x", "https://gitlab.com/me/x",
 	} {
 		if r, ok := g.Match(u); ok {
 			t.Errorf("%s: matched %v", u, r)

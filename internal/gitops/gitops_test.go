@@ -3,6 +3,7 @@ package gitops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/cgi"
@@ -796,6 +797,107 @@ func newGitServer(t *testing.T, root string) *gitServer {
 	return s
 }
 
+// A repo that was renamed redirects to its new address.
+func TestMovedRepo(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "clone", "-q", "--bare", origin(t), "new.git")
+	s := newGitServer(t, root)
+	front := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rest, ok := strings.CutPrefix(r.URL.RequestURI(), "/old.git"); ok {
+			http.Redirect(w, r, "/new.git"+rest, http.StatusMovedPermanently)
+			return
+		}
+		s.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer front.Close()
+	t.Setenv("GIT_SSL_NO_VERIFY", "1")
+	defer func(scope string, transport http.RoundTripper) { tokenScope, http.DefaultTransport = scope, transport }(tokenScope, http.DefaultTransport)
+	tokenScope, http.DefaultTransport = front.URL+"/", front.Client().Transport
+
+	src := Source{URL: front.URL + "/old.git", Token: "secret-token"}
+	_, err := Probe(t.Context(), src)
+	ok(t, err)
+	r := testRepo{Dir: filepath.Join(t.TempDir(), "repo"), Branch: "work"}
+	_, err = Clone(t.Context(), src, r.Dir, "main", r.Branch)
+	ok(t, err)
+	write(t, r.Dir, map[string]string{"new": "n"})
+	sha := checkpoint(t, r)
+	ok(t, Push(t.Context(), r.Dir, src, r.Branch))
+	if git(t, filepath.Join(root, "new.git"), "rev-parse", "work") != sha {
+		t.Error("the push did not arrive")
+	}
+}
+
+// The user's own settings must not get in the way.
+func TestUsersGitConfig(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "clone", "-q", "--bare", origin(t), "x.git")
+	s := newGitServer(t, root)
+	t.Setenv("GIT_SSL_NO_VERIFY", "1")
+	defer func(old string) { tokenScope = old }(tokenScope)
+	tokenScope = s.URL + "/"
+	config := filepath.Join(t.TempDir(), "config")
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	for i, rule := range []string{"insteadOf = " + s.URL + "/", "pushInsteadOf = " + s.URL + "/", "insteadOf = " + s.URL + "/x.git", "pushInsteadOf = " + s.URL + "/x.git"} {
+		key := fmt.Sprint("work-", i)
+		ok(t, os.WriteFile(config, []byte("[url \"/nowhere/\"]\n"+rule+"\n[clone]\ndefaultRemoteName = upstream\n[push]\ngpgSign = true\n"), 0o600))
+		src := Source{URL: s.URL + "/x.git", Token: "secret-token"}
+		_, err := Probe(t.Context(), src)
+		ok(t, err)
+		r := testRepo{Dir: filepath.Join(t.TempDir(), "repo"), Branch: key}
+		_, err = Clone(t.Context(), src, r.Dir, "main", r.Branch)
+		ok(t, err)
+		ok(t, Push(t.Context(), r.Dir, src, r.Branch))
+		git(t, filepath.Join(root, "x.git"), "rev-parse", "--verify", key)
+		if got := git(t, r.Dir, "config", "remote.origin.url"); got != src.URL {
+			t.Errorf("the repo's origin is %s", got)
+		}
+	}
+}
+
+func TestUsesToken(t *testing.T) {
+	for address, want := range map[string]bool{
+		"https://github.com/o/r": true, "https://GitHub.com/o/r": true, "https://github.com:443/o/r": true,
+		"http://github.com/o/r": false, "https://github.com:8443/o/r": false, "https://x@github.com/o/r": false,
+		"https://github.com@example.org/o/r": false, "https://github.com.example.org/o/r": false, "https://github.com443/o/r": false, "/github.com/o/r": false,
+	} {
+		if (Source{Token: "x"}).usesToken(address) != want || (Source{}).usesToken(address) {
+			t.Errorf("%s: want %v", address, want)
+		}
+	}
+}
+
+func TestBranchesNamedLikeGitFiles(t *testing.T) {
+	r, _ := clone(t)
+	names := []string{"topic/HEAD", "topic/config", "topic/hooks"}
+	for _, name := range names {
+		git(t, r.Dir, "branch", name)
+	}
+	write(t, r.Dir, map[string]string{"new": "n"})
+	checkpoint(t, r)
+	for _, name := range names {
+		git(t, r.Dir, "rev-parse", "--verify", name)
+	}
+}
+
+// Setup scripts often link hooks to files in the project.
+func TestLinkedHooks(t *testing.T) {
+	for _, name := range []string{"hooks/pre-commit", "hooks", "modules/lib/hooks"} {
+		r, base := clone(t)
+		write(t, r.Dir, map[string]string{"work": "w", "scripts/pre-commit": "x", ".git/modules/lib/HEAD": "ref: refs/heads/main",
+			".git/modules/lib/objects/x": "", ".git/modules/lib/refs/x": ""})
+		link := filepath.Join(r.Dir, ".git", name)
+		ok(t, os.MkdirAll(filepath.Dir(link), 0o755))
+		ok(t, os.Symlink(filepath.Join(r.Dir, "scripts"), link))
+		if checkpoint(t, r) == base {
+			t.Errorf("%s: nothing was committed", name)
+		}
+		if exists(link) || !exists(filepath.Join(r.Dir, "scripts/pre-commit")) {
+			t.Errorf("%s: only the link must be removed", name)
+		}
+	}
+}
+
 func TestTokenIsSentOnlyToItsHost(t *testing.T) {
 	root := t.TempDir()
 	source := origin(t)
@@ -834,7 +936,7 @@ func TestTokenIsSentOnlyToItsHost(t *testing.T) {
 	}
 	for i, prefix := range []string{
 		"git@github.com:", "git@GitHub.COM:", "git@github.com:/", "github.com:",
-		"ssh://git@github.com/", "ssh://git@GitHub.com:22/", "ssh://github.com/",
+		"ssh://git@github.com/", "ssh://git@GitHub.com:22/", "ssh://github.com/", "ssh://git@ssh.github.com:443/",
 	} {
 		write(t, r.Dir, map[string]string{"new": prefix})
 		sha := checkpoint(t, r)

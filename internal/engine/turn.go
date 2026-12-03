@@ -178,6 +178,9 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	if result == nil {
 		result = &agent.Result{}
 	}
+	if result.Message != "" {
+		fmt.Fprintf(turn.Log, "%s\n", result.Message)
+	}
 	a.run.RunUsage = usage(result, duration)
 	if limited {
 		a.run.LimitedUntil = a.run.NotBefore

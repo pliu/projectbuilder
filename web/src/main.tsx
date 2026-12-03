@@ -14,7 +14,7 @@ const client = new QueryClient({
     queries: {
       staleTime: Infinity, // live updates say when something has changed
       networkMode: "always", // the server is on this computer
-      retry: (failures, error) => failures < 2 && !(error instanceof ApiError && error.status > 0),
+      retry: (failures, error) => failures < 2 && !(error instanceof ApiError && error.status > 0 && error.status < 500),
     },
     mutations: { networkMode: "always" },
   },

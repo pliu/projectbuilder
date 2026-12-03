@@ -5,11 +5,14 @@ package gitops
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -35,7 +38,7 @@ func (s Source) validate() error {
 		if scpLike.MatchString(s.URL) {
 			return nil
 		}
-		return invalid("use an https or ssh URL, or an absolute path")
+		return invalid("use an https or ssh URL, or an absolute path, which starts with /")
 	}
 	u, err := url.Parse(s.URL)
 	if err != nil || u.Hostname() == "" || strings.HasPrefix(u.Hostname(), "-") {
@@ -54,6 +57,70 @@ func (s Source) validate() error {
 	return nil
 }
 
+// run executes a git command on the source, with its token. If a repo on GitHub has
+// moved, it goes on at the new address.
+func (s Source) run(ctx context.Context, c command, args func(url string) []string) (string, error) {
+	c.token = s.Token
+	address, name := s.URL, s.URL
+	for moves := 0; ; moves++ {
+		if s.usesToken(address) {
+			// The user's settings can replace addresses, for example to use ssh. Git
+			// replaces only once, so they don't apply to what this name stands for.
+			name = "projectbuilder-source:"
+			c.settings = []setting{{"url." + address + ".insteadOf", name}}
+		}
+		out, err := c.run(ctx, args(name)...)
+		if ge, ok := errors.AsType[*gitError](err); ok && s.usesToken(address) && movedAway.MatchString(ge.detail) && moves < 5 {
+			if next := s.movedTo(ctx, address); next != "" {
+				address = next
+				continue
+			}
+		}
+		return out, classify(err)
+	}
+}
+
+func (s Source) usesToken(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || s.Token == "" || u.User != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(u.Host), ":443"), ":")
+	return u.Scheme+"://"+host+"/" == tokenScope
+}
+
+var movedAway = regexp.MustCompile(`returned error: 30[1278]\b`)
+
+// movedTo returns where a repo on GitHub is now. Git must not follow the redirect
+// itself, because it would send the token wherever that leads. An address elsewhere is
+// not returned.
+func (s Source) movedTo(ctx context.Context, address string) string {
+	const refs = "/info/refs?service=git-upload-pack"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(address, "/")+refs, nil)
+	if err != nil {
+		return ""
+	}
+	req.SetBasicAuth("x-access-token", s.Token)
+	client := http.Client{
+		Timeout:       30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	location, err := resp.Location()
+	if err != nil {
+		return ""
+	}
+	next, ok := strings.CutSuffix(location.String(), refs)
+	if !ok || !s.usesToken(next) {
+		return ""
+	}
+	return next
+}
+
 // RemoteInfo describes a repository that has at least one commit.
 type RemoteInfo struct {
 	DefaultBranch string   // empty if the remote does not name an existing one
@@ -66,9 +133,11 @@ func Probe(ctx context.Context, src Source) (RemoteInfo, error) {
 	if err := src.validate(); err != nil {
 		return info, err
 	}
-	out, err := command{token: src.Token}.run(ctx, "ls-remote", "--symref", "--", src.URL, "HEAD", "refs/heads/*", "refs/tags/*")
+	out, err := src.run(ctx, command{}, func(url string) []string {
+		return []string{"ls-remote", "--symref", "--", url, "HEAD", "refs/heads/*", "refs/tags/*"}
+	})
 	if err != nil {
-		return info, classify(err)
+		return info, err
 	}
 	if out == "" {
 		return info, ErrEmpty

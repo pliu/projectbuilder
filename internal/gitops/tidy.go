@@ -43,7 +43,7 @@ func open(ctx context.Context, dir string) (r repo, err error) {
 		}
 	}
 	for _, path := range remove {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.RemoveAll(path); err != nil {
 			return r, fmt.Errorf("clean up the repository: %w", err)
 		}
 	}
@@ -82,24 +82,35 @@ func open(ctx context.Context, dir string) (r repo, err error) {
 	return r, r.unhide(ctx)
 }
 
-// inspect finds the config files in a repo's data, and the files to remove: leftover
-// locks, and pipes and the like, which would block whatever reads them. It
+// inspect finds the config files in a repo's data, and what to remove: leftover locks,
+// pipes and the like, which would block whatever reads them, and hooks. These never run
+// and are often links, which a project's own setup script can have made. It
 // fails if an agent has made any of the data live somewhere else, because git
 // would then change another repo.
 func inspect(gitDir string) (remove, configs []string, err error) {
 	err = filepath.WalkDir(gitDir, func(path string, d fs.DirEntry, err error) error {
+		// Submodules have these too. A branch can have the same name, but git only
+		// takes a folder for a repo if it has all of these.
+		isPartOfRepo := func() bool {
+			return !slices.ContainsFunc([]string{"HEAD", "objects", "refs"}, func(name string) bool {
+				_, err := os.Lstat(filepath.Join(filepath.Dir(path), name))
+				return err != nil
+			})
+		}
 		switch {
 		case err != nil:
 			return err
+		case d.Name() == "hooks" && isPartOfRepo():
+			remove = append(remove, path)
+			if d.IsDir() {
+				return fs.SkipDir
+			}
 		case path == gitDir && !d.IsDir(), d.Type()&fs.ModeSymlink != 0, path == filepath.Join(gitDir, "commondir"):
 			return fmt.Errorf("%s points outside the repository", path)
 		case !d.IsDir() && (strings.HasSuffix(path, ".lock") || !d.Type().IsRegular()):
 			remove = append(remove, path)
-		case !d.IsDir() && d.Name() == "config":
-			// Submodules have one too. A branch can have this name as well.
-			if _, err := os.Lstat(filepath.Join(filepath.Dir(path), "HEAD")); err == nil {
-				configs = append(configs, path)
-			}
+		case !d.IsDir() && d.Name() == "config" && isPartOfRepo():
+			configs = append(configs, path)
 		}
 		return nil
 	})
