@@ -230,7 +230,7 @@ func TestForbiddenChanges(t *testing.T) {
 		case "implement":
 			write(overview, "changed")
 			write("docs/architecture/todo-app/new.md", "added")
-			write(".gitignore", "ignored.txt\n")
+			write(".gitignore", "ignored.txt\nignored.md\n")
 			write("ignored.txt", "kept")
 		case "review":
 			if _, statErr := os.Stat(filepath.Join(turn.WorkDir, "ignored.txt")); statErr != nil {
@@ -239,6 +239,11 @@ func TestForbiddenChanges(t *testing.T) {
 			if b, readErr := os.ReadFile(filepath.Join(turn.WorkDir, overview)); readErr != nil || string(b) == "changed" {
 				err = fmt.Errorf("the reviewer sees a changed design: %v", readErr)
 			}
+			const extra = "docs/architecture/todo-app/ignored.md"
+			if _, statErr := os.Stat(filepath.Join(turn.WorkDir, extra)); statErr == nil {
+				t.Errorf("the %s review of task %d sees what an earlier one added to the design", h.Stage, h.Task)
+			}
+			write(extra, "x")
 			write("review.txt", "x")
 			write(fmt.Sprintf("simulated/task-%d.md", h.Task), "rewritten by the reviewer")
 		}

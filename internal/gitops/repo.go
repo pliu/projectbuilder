@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // workRef is a symbolic ref to the work branch. It records the branch in the
@@ -161,7 +162,11 @@ func Stage(ctx context.Context, dir, path string) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.git(ctx, "add", "--all", "--force", "--", path)
+	c := r.command()
+	// On a disk that ignores case, git would otherwise take over the spelling of a
+	// folder that is already in the repo, and the path could not be found in the commit.
+	c.settings = []setting{{"core.ignorecase", "false"}}
+	_, err = c.run(ctx, "add", "--all", "--force", "--", path)
 	return err
 }
 
@@ -188,25 +193,33 @@ func KeepExact(ctx context.Context, dir, path string) error {
 }
 
 // ResetTo returns the working copy to a commit on the work branch. It removes
-// untracked files but keeps ignored ones, such as installed dependencies.
+// untracked files but keeps those that the commit ignores, such as installed
+// dependencies.
 func ResetTo(ctx context.Context, dir, sha string) error {
 	r, err := open(ctx, dir)
 	if err != nil {
 		return err
 	}
-	if _, err := r.git(ctx, "reset", "--quiet", "--hard", sha, "--"); err != nil {
-		return err
-	}
-	// The second --force also removes untracked git repos.
-	if _, err := r.git(ctx, "clean", "--quiet", "-d", "--force", "--force"); err != nil {
-		return err
-	}
-	return r.emptySubmodules(ctx)
+	return r.unlocking(".", func() error {
+		if _, err := r.git(ctx, "reset", "--quiet", "--hard", sha, "--"); err != nil {
+			return err
+		}
+		if err := r.removeUntrackedRules(ctx); err != nil {
+			return err
+		}
+		if _, err := r.git(ctx, "clean", "--quiet", "-d", "--force", "--force"); err != nil {
+			return err
+		}
+		return r.emptySubmodules(ctx)
+	})
 }
 
 // RestorePath makes a path exactly what it was in a commit, without touching
 // anything else. Ignored files under the path are removed too.
 func RestorePath(ctx context.Context, dir, sha, path string) error {
+	if top, _, _ := strings.Cut(path, "/"); !fs.ValidPath(path) || path == "." || strings.EqualFold(top, ".git") {
+		return fmt.Errorf("unsupported path %q", path)
+	}
 	r, err := open(ctx, dir)
 	if err != nil {
 		return err
@@ -215,16 +228,17 @@ func RestorePath(ctx context.Context, dir, sha, path string) error {
 	if err != nil {
 		return err
 	}
-	if entry == "" {
-		err = r.removeFromIndex(ctx, path)
-	} else {
-		_, err = r.git(ctx, "restore", "--source="+sha, "--staged", "--worktree", "--", path)
-	}
-	if err != nil {
+	return r.unlocking(path, func() error {
+		// Git's own clean skips what is inside a nested repo.
+		if err := r.removeFiles(ctx, path); err != nil {
+			return err
+		}
+		if entry == "" {
+			return r.removeFromIndex(ctx, path)
+		}
+		_, err := r.git(ctx, "restore", "--source="+sha, "--staged", "--worktree", "--", path)
 		return err
-	}
-	_, err = r.git(ctx, "clean", "--quiet", "-d", "-x", "--force", "--force", "--", path)
-	return err
+	})
 }
 
 // Squash replaces the commits since base with a single one that has the same

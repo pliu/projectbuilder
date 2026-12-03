@@ -428,6 +428,122 @@ func TestGitDirOutsideTheRepo(t *testing.T) {
 	}
 }
 
+// What a discarded turn ignored must not turn into untracked files.
+func TestResetRemovesWhatOnlyTheTurnIgnored(t *testing.T) {
+	r, base := clone(t)
+	write(t, r.Dir, map[string]string{
+		"web/.gitignore": ".env\nsub\n", "web/.env": "secret", "web/sub/.gitignore": "deep\n", "web/sub/deep": "x",
+		".gitignore": "ignored/\nmore\n", "more/x": "x", "ignored/dependency": "d", "ignored/.gitignore": "*",
+		"self/.gitignore": "*", "self/x": "x", "upper/.GITIGNORE": "*", "upper/x": "x", "nested/.gitignore": "*", "nested/x": "x",
+	})
+	git(t, filepath.Join(r.Dir, "nested"), "init", "-q")
+	ok(t, ResetTo(t.Context(), r.Dir, base))
+	if got := git(t, r.Dir, "status", "--porcelain", "--ignored"); got != "!! ignored/" || checkpoint(t, r) != base {
+		t.Errorf("left behind: %s", got)
+	}
+	for _, name := range []string{"ignored/dependency", "ignored/.gitignore"} {
+		if !exists(filepath.Join(r.Dir, name)) {
+			t.Errorf("%s is gone, which the commit ignores", name)
+		}
+	}
+
+	// In a repo without a .gitignore, as "python3 -m venv ." does.
+	ok(t, os.Remove(filepath.Join(r.Dir, ".gitignore")))
+	base = checkpoint(t, r)
+	write(t, r.Dir, map[string]string{".gitignore": "*", "x": "x"})
+	ok(t, ResetTo(t.Context(), r.Dir, base))
+	if got := git(t, r.Dir, "status", "--porcelain", "--ignored"); got != "" {
+		t.Errorf("left behind: %s", got)
+	}
+
+	// An exception that a turn added must not cost a file that the commit ignores.
+	write(t, r.Dir, map[string]string{".gitignore": "/cache/*.bin\n"})
+	base = checkpoint(t, r)
+	write(t, r.Dir, map[string]string{"cache/.gitignore": "!keep.bin", "cache/keep.bin": "x"})
+	ok(t, ResetTo(t.Context(), r.Dir, base))
+	if !exists(filepath.Join(r.Dir, "cache/keep.bin")) || exists(filepath.Join(r.Dir, "cache/.gitignore")) {
+		t.Error("the turn's rules were used")
+	}
+}
+
+func TestReadOnlyFolders(t *testing.T) {
+	r, base := clone(t)
+	lock := func(names ...string) {
+		for _, name := range names {
+			write(t, r.Dir, map[string]string{name + "/inner/x": "x"})
+			ok(t, os.Chmod(filepath.Join(r.Dir, name, "inner"), 0o555))
+			ok(t, os.Chmod(filepath.Join(r.Dir, name), 0o555))
+		}
+	}
+	lock("cache", "docs/d")
+	ok(t, RestorePath(t.Context(), r.Dir, base, "docs/d"))
+	info, err := os.Stat(filepath.Join(r.Dir, "cache/inner"))
+	if exists(filepath.Join(r.Dir, "docs/d")) || err != nil || info.Mode().Perm() != 0o555 {
+		t.Errorf("the path must be gone, and nothing else changed: %v, %v", info, err)
+	}
+	lock("other")
+	ok(t, ResetTo(t.Context(), r.Dir, base))
+	if status := git(t, r.Dir, "status", "--porcelain"); status != "" {
+		t.Errorf("left behind: %s", status)
+	}
+}
+
+// Git's clean leaves the files of a nested repo alone.
+func TestRestorePathInNestedRepo(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{".gitignore": "/docs/\n"})
+	base := checkpoint(t, r)
+	write(t, r.Dir, map[string]string{"docs/d/x.md": "x"})
+	git(t, filepath.Join(r.Dir, "docs"), "init", "-q")
+	ok(t, RestorePath(t.Context(), r.Dir, base, "docs/d"))
+	if exists(filepath.Join(r.Dir, "docs/d")) {
+		t.Error("the path is still there")
+	}
+}
+
+func TestRestorePathBelowLink(t *testing.T) {
+	outside := t.TempDir()
+	write(t, outside, map[string]string{"d/x.md": "x"})
+	for _, tracked := range []bool{false, true} {
+		r, base := clone(t)
+		link := filepath.Join(r.Dir, "docs")
+		ok(t, os.Symlink(outside, link))
+		if tracked {
+			base = checkpoint(t, r)
+		}
+		ok(t, RestorePath(t.Context(), r.Dir, base, "docs/d"))
+		if exists(link) != tracked || !exists(filepath.Join(outside, "d/x.md")) {
+			t.Errorf("tracked %v: the link exists: %v", tracked, exists(link))
+		}
+	}
+}
+
+func TestRestorePathRefusesOtherPaths(t *testing.T) {
+	r, base := clone(t)
+	write(t, r.Dir, map[string]string{"docs/API Notes.md": "x"})
+	ok(t, RestorePath(t.Context(), r.Dir, base, "docs/API Notes.md"))
+	for _, path := range []string{".git", ".GIT/refs", "x/../.git", ".", "", r.Dir + "/a.txt"} {
+		if err := RestorePath(t.Context(), r.Dir, base, path); err == nil {
+			t.Errorf("%q: accepted", path)
+		}
+	}
+	git(t, r.Dir, "rev-parse", "HEAD")
+}
+
+func TestRepoReplacedByLink(t *testing.T) {
+	r, base := clone(t)
+	other, _ := clone(t)
+	write(t, other.Dir, map[string]string{".git/info/exclude": "mine"})
+	ok(t, os.RemoveAll(r.Dir))
+	ok(t, os.Symlink(other.Dir, r.Dir))
+	if err := ResetTo(t.Context(), r.Dir, base); err == nil {
+		t.Error("accepted")
+	}
+	if !exists(filepath.Join(other.Dir, ".git/info/exclude")) {
+		t.Error("the other repo was changed")
+	}
+}
+
 func TestRestorePathThatDidNotExist(t *testing.T) {
 	for _, staged := range []bool{false, true} {
 		r, base := clone(t)

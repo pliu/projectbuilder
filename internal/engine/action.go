@@ -118,15 +118,16 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	if err := a.reset(ctx, p, p.BaseSHA); err != nil {
 		return nil, err
 	}
-	err := a.whole(ctx, p, p.BaseSHA, func(ctx context.Context, dir string) error {
+	var done project.DesignPublished
+	err := a.whole(ctx, p, p.BaseSHA, func(ctx context.Context, dir string) (err error) {
 		if err := a.Workspace.PublishDesign(p, p.CurrentRevision); err != nil {
 			return err
 		}
-		return gitops.Stage(ctx, dir, p.DocsDir())
+		if err := gitops.Stage(ctx, dir, p.DocsDir()); err != nil {
+			return err
+		}
+		done.Commit, err = gitops.Checkpoint(ctx, dir, "Add the architecture of "+p.Name)
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	sha, err := gitops.Checkpoint(ctx, a.repo(), "Add the architecture of "+p.Name)
-	return project.DesignPublished{Commit: sha}, err
+	return done, err
 }

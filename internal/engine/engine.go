@@ -88,10 +88,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		return err
 	}
 	for _, p := range projects {
-		if err := e.finishReset(ctx, p.Project); err != nil {
-			// The next start tries again.
-			e.Log.Error("cannot reset the repo", "project", p.Project.ID, "error", err)
-		}
+		e.tryReset(ctx, p.Project)
 	}
 	// Projects that are woken from here on are not missed.
 	e.mu.Lock()
@@ -213,6 +210,7 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	}
 	a := project.Next(s)
 	if a.Kind == project.Wait {
+		e.tryReset(ctx, s.Project) // a human may have stopped the project
 		return false
 	}
 	if n := s.Project.Attempt; n > 0 && !sleep(ctx, e.retryDelay<<(2*(n-1))) {
@@ -229,6 +227,7 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	}
 	if failed, ok := result.(project.Failed); ok {
 		act.log.Warn("action failed", "kind", failed.Kind, "error", failed.Message)
+		e.tryReset(ctx, s.Project) // before the human is told and can work in the repo
 	}
 	err = act.save(ctx, result)
 	if err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {

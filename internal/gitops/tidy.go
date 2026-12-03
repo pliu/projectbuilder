@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -24,6 +26,11 @@ var unfinished = []string{
 func open(ctx context.Context, dir string) (r repo, err error) {
 	if r.dir, err = filepath.Abs(dir); err != nil {
 		return r, err
+	}
+	if info, err := os.Lstat(r.dir); err != nil {
+		return r, err
+	} else if !info.IsDir() {
+		return r, fmt.Errorf("%s is not a folder", r.dir)
 	}
 	gitDir := filepath.Join(r.dir, ".git")
 	remove, configs, err := inspect(gitDir)
@@ -125,6 +132,159 @@ func cleanConfig(ctx context.Context, path string) error {
 		removed[key] = true
 	}
 	return nil
+}
+
+// unlocking repeats a change to a path in the working copy if it failed, after making
+// the folders there writable. Some tools protect theirs, such as Go's module cache.
+func (r repo) unlocking(path string, change func() error) error {
+	err := change()
+	if err == nil {
+		return nil
+	}
+	root, openErr := os.OpenRoot(r.dir)
+	if openErr != nil {
+		return err
+	}
+	defer root.Close()
+	unlocked := false
+	unlock := func(name string) {
+		info, err := root.Lstat(name)
+		if err == nil && info.IsDir() && info.Mode().Perm()&0o700 != 0o700 {
+			unlocked = root.Chmod(name, info.Mode().Perm()|0o700) == nil || unlocked
+		}
+	}
+	for _, parent := range parents(path) {
+		unlock(parent)
+	}
+	fs.WalkDir(root.FS(), path, func(name string, d fs.DirEntry, walkErr error) error {
+		if name == ".git" {
+			return fs.SkipDir
+		}
+		if walkErr == nil && d.IsDir() {
+			unlock(name)
+		}
+		return nil
+	})
+	if !unlocked {
+		return err
+	}
+	return change()
+}
+
+// parents returns the folders above a path, starting at the top.
+func parents(path string) []string {
+	var out []string
+	for i, c := range path {
+		if c == '/' {
+			out = append(out, path[:i])
+		}
+	}
+	return out
+}
+
+// removeFiles removes a path from the working copy, and an untracked link or file that
+// takes the place of a folder above it.
+func (r repo) removeFiles(ctx context.Context, path string) error {
+	root, err := os.OpenRoot(r.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, parent := range parents(path) {
+		info, err := root.Lstat(parent)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			continue
+		}
+		tracked, err := r.git(ctx, "ls-files", "--", parent)
+		if err != nil || tracked != "" {
+			return err
+		}
+		return root.Remove(parent)
+	}
+	return root.RemoveAll(path)
+}
+
+// removeUntrackedRules removes the .gitignore files that are not in the commit, so that
+// only the commit decides what is ignored. Those inside an ignored folder, such as
+// node_modules, belong to its content and stay. It also removes untracked nested repos,
+// since git doesn't look into them.
+func (r repo) removeUntrackedRules(ctx context.Context) error {
+	out, err := r.git(ctx, "ls-files", "-z", "--others")
+	if err != nil {
+		return err
+	}
+	// What to remove unless a folder is ignored, by how deep the folder is. Rules
+	// further up must be gone before those below are judged.
+	var levels []map[string]string
+	for name := range strings.SplitSeq(out, "\x00") {
+		folder, nested := strings.CutSuffix(name, "/")
+		if !nested {
+			// Git opens it by this name, which finds any spelling if the disk ignores case.
+			if !strings.EqualFold(filepath.Base(name), ".gitignore") {
+				continue
+			}
+			folder = filepath.Dir(name)
+		}
+		depth := 0
+		if folder != "." {
+			depth = 1 + strings.Count(folder, "/")
+		}
+		for len(levels) <= depth {
+			levels = append(levels, map[string]string{})
+		}
+		levels[depth][folder] = strings.TrimSuffix(name, "/")
+	}
+	if len(levels) == 0 {
+		return nil
+	}
+	root, err := os.OpenRoot(r.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, level := range levels {
+		ignored, err := r.ignored(ctx, slices.Collect(maps.Keys(level)))
+		if err != nil {
+			return err
+		}
+		for folder, name := range level {
+			if !ignored[folder] {
+				if err := root.RemoveAll(name); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// ignored returns which of the folders git ignores.
+func (r repo) ignored(ctx context.Context, folders []string) (map[string]bool, error) {
+	ignored := map[string]bool{}
+	folders = slices.DeleteFunc(folders, func(f string) bool { return f == "." })
+	if len(folders) == 0 {
+		return ignored, nil
+	}
+	c := r.command()
+	// This command refuses to take names literally. The prefix has the same effect.
+	c.env = []string{"GIT_LITERAL_PATHSPECS=0"}
+	for _, f := range folders {
+		c.stdin += "./" + f + "\x00"
+	}
+	out, err := c.run(ctx, "check-ignore", "--no-index", "-z", "--stdin")
+	if ge, ok := errors.AsType[*gitError](err); ok && ge.detail == "" {
+		return ignored, nil // none
+	}
+	for name := range strings.SplitSeq(out, "\x00") {
+		ignored[strings.TrimPrefix(name, "./")] = true
+	}
+	return ignored, err
 }
 
 // exactFile is in the repo's data and names the path that git must not convert.

@@ -44,5 +44,5 @@ Leave alone:
 ## Verification
 
 ```sh
-go test ./internal/engine/... -race -count=3
+go test ./internal/engine/... -race -count=3 -timeout=30m
 ```

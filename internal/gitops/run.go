@@ -43,6 +43,7 @@ type command struct {
 	env      []string
 	token    string // sent to tokenScope only
 	stdin    string
+	settings []setting // besides those for every command
 }
 
 type setting struct{ key, value string }
@@ -60,6 +61,7 @@ func (c command) run(ctx context.Context, args ...string) (string, error) {
 		{"http.lowSpeedLimit", "1000"},      // give up on a stalled connection
 		{"http.lowSpeedTime", "60"},
 	}
+	settings = append(settings, c.settings...)
 	var secrets []string
 	if c.token != "" {
 		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + c.token))

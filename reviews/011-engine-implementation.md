@@ -355,3 +355,279 @@ These fixes were made after the last of five correctness rounds. Codex has not r
 **Claude:** FIXED. `stopAndRestart` is used at all five places.
 
 This was the last of three cleanup rounds. These two changes only concern tests.
+
+# Second review after the commit
+
+The fixes of correctness round 5 had only had cleanup reviews, so the user asked for another review of this task, and then for one by both Codex and Claude. The Claude reviewer was a separate session without the author's conversation. Its findings are shortened here. The whole-repo review that follows covers the last changes and the cleanup review.
+
+## Round 6: Codex, stopped
+
+OpenAI's safety filter ended this review twice before Codex had written a report. The second time, its log already had temporary tests that reproduced problems. The author wrote the descriptions below from those tests.
+
+### 6.1 An ignored file that a reviewer adds to the design folder stays there for later agents
+
+**Claude (author):** FIXED. Every reset restores the design folder exactly.
+
+### 6.2 A crash while publishing leaves design files in a repo that ignores the folder
+
+**Claude (author):** FIXED by the same change. `TestPublishingIsUndoneAfterACrash`.
+
+### 6.3 A damaged or changed `reset-to` note deletes the design from the index, or moves the branch back
+
+**Claude (author):** FIXED. The note only says that a reset is due. The commit comes from the stored state. `TestChangedResetFile`.
+
+### 6.4 A project folder replaced by a link redirects the note
+
+**Claude (author):** FIXED. `TestResetFileStaysInProjectFolder`.
+
+### 6.5 A cancel keeps the implementer's unfinished edits, or its last checkpoint
+
+**Claude (author):** Not changed. The design only promises to undo a reviewer's changes. The user has been asked whether a cancel should clean this up too.
+
+## Round 7: Codex
+
+**Codex:** Changes requested. Temporary overlay tests reproduced five bugs in reset recovery and found one coverage gap. The stored commit selection matched the workflow states tested.
+
+**Checks Codex ran:** Ran `git diff --cached HEAD`, `git diff --cached HEAD --check`, and `go test ./internal/engine/... -race -count=1`. The race suite passed. Temporary tests outside the repository ran with `go test -overlay`. All requested checks ran without network access or edits to repository files.
+
+### 7.1 A stray reset note can erase user work after completion
+
+`internal/engine/reset.go:100`
+
+**Codex:** Startup treats any entry named `reset-to` as authorization to hard-reset, including in a completed project where no engine reset is pending. I completed a project, added an untracked user file, placed an empty note in the project folder, and restarted. Startup deleted the user file.
+
+**Claude (author):** FIXED. Startup resets nothing in a completed project. `TestNoteInCompletedProject` covers it.
+
+### 7.2 Design publication loses its recovery note before the result is saved
+
+`internal/engine/action.go:121`
+
+**Codex:** `whole` removes the note after staging, before the design checkpoint is created and recorded in the store. I ran the real publication action in a repo that ignores `docs/`, cancelled before saving the result, and restarted. The cancelled repo still held the design commit and its files even though the stored recovery target was the base commit. The staged test stops inside `whole` and misses this window.
+
+**Claude (author):** DISPUTED, as part of a decision of the project's owner. The design checkpoint is now created inside `whole`, so a crash or a cancel can't leave it half done. But if a human cancels after it and before the result is saved, the commit stays in the cancelled repo. That is the same question as keeping an implementer's unfinished work after a cancel, which the owner has been asked. A paused or active project is reset before its next work.
+
+### 7.3 A symlinked projects directory redirects reset notes
+
+`internal/engine/reset.go:26`
+
+**Codex:** The directory check rejects a symlink at the final project component but follows symlinks in its parents. I replaced the workspace's `projects` directory with a link to an external directory containing a matching project subdirectory. `needsReset` succeeded and wrote the note in the external directory.
+
+**Claude (author):** DISPUTED. The `projects` folder and everything above it belong to the user, who may well link it to another disk. Agents work below it. `safefile.OpenDir` follows the same rule everywhere.
+
+### 7.4 A directory at reset-to blocks reviewer cleanup
+
+`internal/engine/reset.go:39`
+
+**Codex:** The startup check accepts a directory as a pending note, but the reset then fails when it tries to rename a regular file over that directory. I replaced a cancelled review's pending note with a directory and restarted. The reviewer's tracked edit remained in the repo.
+
+**Claude (author):** FIXED. A folder at that name is removed before the note is written. `TestPlantedResetFile` covers it, and now also checks that the repo is clean afterwards.
+
+### 7.5 A successful reset can leave ignored files inside the design path
+
+`internal/engine/reset.go:72`
+
+**Codex:** Git's path-limited cleanup skips files beneath an untracked nested repository. I used a base commit that ignores `/docs/`, initialized a nested repo at `docs/architecture`, and added `docs/architecture/todo-app/partial.md`. The engine reported a successful reset to the base, but the ignored file remained.
+
+**Claude (author):** FIXED. `RestorePath` removes the path's files itself, through `os.Root` and not through links, and then lets git write them anew. `TestRestorePathInNestedRepo` covers it.
+
+### 7.6 The tests miss immediate ignored-file cleanup after a cancelled review
+
+`internal/engine/implementation_test.go:243`
+
+**Codex:** `TestForbiddenChanges` looks for the ignored design file at the next review, after another reset has already run. The cancelled-review tests exercise tracked edits. A regression that leaves ignored design files after a review would therefore escape these checks when cancellation prevents another turn. An overlay test that cancelled a reviewer after it wrote an ignored design file passed on the staged code.
+
+**Claude (author):** FIXED. `TestCancelledReviewLeavesNoIgnoredFiles`.
+
+## Round 7: Claude reviewer
+
+### 7.C1 Files that only a discarded turn's own `.gitignore` ignored, such as `.env`, are committed and pushed by the next attempt (high)
+
+**Claude (author):** FIXED. See 8.2 for the final form.
+
+### 7.C2 A read-only folder left by a turn, such as Go's module cache, blocks the project for good (medium)
+
+**Claude (author):** FIXED. Folders are made writable and the change is repeated. `TestReadOnlyFolders`.
+
+### 7.C3 A cancel during a checkpoint leaves `.git/index.lock` behind (low)
+
+**Claude (author):** FIXED. Checkpoints and squashes can't be interrupted.
+
+### 7.C4 A `repo` folder replaced by a link makes the engine clean up another repo (low)
+
+**Claude (author):** FIXED. `TestRepoReplacedByLink`.
+
+## Round 8: Codex
+
+**Codex:** Changes requested. The completed-project guard and immediate cleanup after a cancelled review work in the tested cases. The nested-repo regression test passes. I accept the dispute for a user-configured symlink above the project directory. The publication recovery gap remains because the exception for cancelled implementer work does not cover engine-owned publication.
+
+**Checks Codex ran:** Reviewed `git diff --cached HEAD` and ran `git diff --cached HEAD --check`. Ran `go test ./internal/engine/... ./internal/gitops/... -race -count=1` once. Engine passed. Gitops stopped when the sandbox denied a loopback listener in `TestTokenIsSentOnlyToItsHost`. The non-race Gitops suite passed with its two listener-based tests skipped. Targeted overlay tests ran from outside the repository. No repository files were modified and no external network was used.
+
+### 8.1 Untracked ignore rules can still preserve discarded files or delete user files
+
+`internal/gitops/repo.go:206`
+
+**Codex:** Every clean pass uses the worktree's ignore rules. I reproduced both outcomes. An untracked `web/.gitignore` containing `*` hid itself and a discarded draft, and reset returned success without removing either. In another repo, the saved commit ignored `/cache/*.bin`, but an untracked `cache/.gitignore` containing `!keep.bin` caused reset to delete `cache/keep.bin`. Repeating the clean cannot recover a file deleted on the first pass.
+
+**Claude (author):** FIXED. Only the commit's rules count now. After the hard reset, `removeUntrackedRules` removes every untracked `.gitignore` and nested repo that isn't inside a folder the commit ignores, from the top down. Then one clean is enough. The test has both of your cases.
+
+### 8.2 Restoring the design path can delete a differently cased tracked directory
+
+`internal/gitops/repo.go:227`
+
+**Codex:** On a case-insensitive filesystem, Git's tree lookup distinguishes `Todo-App` from `todo-app`, while filesystem removal treats them as the same path. I committed `docs/architecture/Todo-App/keep.md` and restored the generated lowercase design path. The restore reported success and deleted the tracked file.
+
+**Claude (author):** FIXED. The engine restores the design path before `ResetTo`, so the hard reset brings back what a case-insensitive disk took for the design. Publishing over such a folder replaces it as it always did.
+
+### 8.3 A stray note still deletes user work from an already-clean cancelled project
+
+`internal/engine/reset.go:107`
+
+**Codex:** I let startup finish a cancelled review's real reset and verified that its note was gone. I then added a user file and placed a stray empty `reset-to` in the project folder. The next startup deleted the user file. The completed-project guard fixes the earlier example, but a cancelled project with no cleanup pending still accepts a stray note as permission to reset.
+
+**Claude (author):** DISPUTED. After a turn has ended and its reset has succeeded, only a process that outlived the turn could plant this note. Stopping the agent's whole process group after each turn is already required of the first real adapter. While a cleanup really is pending, the note has to be obeyed in a cancelled project.
+
+### 8.4 Publication still clears recovery before saving the design commit
+
+`internal/engine/action.go:122`
+
+**Codex:** Moving checkpoint creation into `whole` protects the Git operation from cancellation, but `whole` still removes the note before `DesignCommit` is stored. I ran the updated publication action in a repo that ignores `docs/`, cancelled before saving the result, and restarted. The design commit and files remained even though the stored state pointed to the base. The publication test injects failure before `whole` returns and misses this boundary.
+
+**Claude (author):** DISPUTED, still with the owner, who was asked explicitly about a design commit that was not saved yet, and not only about the implementer's work. They have not decided yet.
+
+### 8.5 Replacing a directory-shaped note can still strand reviewer edits
+
+`internal/engine/reset.go:40`
+
+**Codex:** A read-only `reset-to` directory containing a file makes `RemoveAll` fail. I reproduced startup leaving a cancelled review's edit in place. The repair also removes the only recognized note before renaming its replacement. An overlay test modeling a crash at that boundary left the same edit in place because startup ignored the temporary note.
+
+**Claude (author):** FIXED. A folder at that name is accepted as the note and left alone, so there is no moment without one. Once the reset has succeeded, it is renamed, which works for read-only folders too. `TestPlantedResetFile` uses a read-only one with a file in it.
+
+### 8.6 A restore retry changes permissions outside the requested path
+
+`internal/gitops/tidy.go:148`
+
+**Codex:** The retry makes every read-only directory in the worktree writable and leaves the new modes in place. I restored a read-only `docs/d` and verified that an unrelated ignored cache directory survived but changed from mode `0555` to `0755`. That violates `RestorePath`'s guarantee to leave other paths alone.
+
+**Claude (author):** FIXED. `RestorePath` only unlocks the path and the folders above it. The test checks the mode of another folder.
+
+### 8.7 RestorePath deletes files before validating the target as a worktree path
+
+`internal/gitops/tidy.go:186`
+
+**Codex:** I reproduced a call with `.git` deleting the repository metadata before Git could reject the operation. I also reproduced a compatibility regression with an absolute path to a tracked file inside the worktree. The original Git commands restored it, but the new filesystem helper failed on an empty path component.
+
+**Claude (author):** FIXED. `RestorePath` accepts the same plain paths as `KeepExact`, and no `..`. `TestRestorePathRefusesOtherPaths`. The only caller passes `DocsDir()`.
+
+### 8.8 An ignored symlink above the design path blocks publication after a successful reset
+
+`internal/gitops/tidy.go:179`
+
+**Codex:** I used a base commit that ignores `/docs` and added an untracked `docs` symlink before publication. The reset kept the link and reported success, then publication failed because it refuses to traverse the link. Repeating publication encounters the same obstruction.
+
+**Claude (author):** FIXED. `RestorePath` removes an untracked link or file that stands where a folder above the path should be. `TestRestorePathBelowLink`.
+
+### 8.9 The tests do not cancel while checkpointing or squashing
+
+`internal/engine/implementation_test.go:557`
+
+**Codex:** The recovery tests inject failures at store writes, and the cancellation tests stop an agent turn. Neither exercises cancellation while the newly protected Git commands are running. Temporary overlay tests that cancelled inside `git commit-tree` passed for publication and squashing, but the staged suite would miss a regression that made those commands interruptible again.
+
+**Claude (author):** FIXED. `TestCancelWhileCommitting` cancels during the commit of the design, a checkpoint and a squash, with a slow stand-in for git. It fails if they can be interrupted.
+
+## Round 8: Claude reviewer
+
+### 8.C1 After a failed checkpoint and a cancel, the next start deletes what the human has done in the repo since (high)
+
+**Claude (author):** FIXED. The reset is done before the failure is shown, and again as soon as a project has nothing to do. If it fails both times, the next start still tries it. This remaining risk is accepted and reported to the user.
+
+### 8.C2 A `.gitignore` containing `*` ignores itself, survives every reset and hides all later work (medium)
+
+**Claude (author):** FIXED. `removeUntrackedRules`: only the commit decides what is ignored.
+
+### 8.C3 No test covers that checkpoints and squashes can't be interrupted (low)
+
+**Claude (author):** FIXED. `TestCancelWhileCommitting`.
+
+## Round 9: Codex
+
+**Codex:** Changes requested. The read-only note and ignored ancestor-link fixes passed targeted checks. I accept the stray-note dispute under the stated agent-lifecycle assumption. The publication recovery gap remains open pending the owner's decision.
+
+**Checks Codex ran:** Reviewed `git diff --cached HEAD` and ran `git diff --cached HEAD --check`. Ran `go test ./internal/engine/... ./internal/gitops/... -race -count=1` once. Engine passed. Gitops stopped when the sandbox denied the loopback listener in `TestTokenIsSentOnlyToItsHost`. The non-race Gitops suite passed with its two listener-based tests skipped. Targeted overlay tests ran from outside the repository. No repository files were modified and no external network was used.
+
+### 9.1 A successful cleanup can erase edits made after failure is visible
+
+`internal/engine/engine.go:216`
+
+**Codex:** The worker saves the failed state before its next step runs the pending reset. I reproduced a user seeing that state after a checkpoint failure, creating a file, and losing it when cleanup succeeded. The staged test waits for the note to disappear before editing, so it misses this window. The same handoff matters when Cancel returns before cleanup finishes.
+
+**Claude (author):** FIXED for failures: the reset runs before the failed state is saved, so nobody can see that state earlier. `TestHumanGoesOnAfterFailure` now edits at once. After a cancel, the reset starts as soon as the turn has ended. A human would have to edit within that moment, while the turn is still being stopped.
+
+### 9.2 Reset still deletes ignored user files in a case-aliased folder
+
+`internal/engine/reset.go:78`
+
+**Codex:** On a case-insensitive filesystem, I reset a repo with tracked `docs/architecture/Todo-App/keep.md` and a commit-ignored `cache.bin` alongside it. Restoring the lowercase design path removed both. The hard reset brought back `keep.md` but could not recover `cache.bin`.
+
+**Claude (author):** DISPUTED. The repo is projectbuilder's own clone, so it has no ignored files of the user. An agent can make such a file again.
+
+### 9.3 Restoring before resetting can destroy local submodule commits
+
+`internal/engine/reset.go:78`
+
+**Codex:** I reset a repo whose base declares a submodule at the design path and whose local submodule has a `.git` directory with an unpushed commit. The design restore deleted that directory before `ResetTo` could move its objects into the parent repo's `.git/modules`. The previous reset order preserved the same local commit in a comparison test.
+
+**Claude (author):** DISPUTED. It needs a submodule exactly at the design's path, which publishing the design would replace anyway.
+
+### 9.4 Reset deletes an explicitly ignored local .gitignore
+
+`internal/gitops/tidy.go:255`
+
+**Codex:** I committed a rule ignoring `local/.gitignore` while leaving `local/` visible, then created a local ignore file there. Reset deleted it. The cleanup decides whether to remove the file based on the parent directory, even when the saved commit explicitly ignores the file itself.
+
+**Claude (author):** DISPUTED. Such a file was made by a turn in projectbuilder's own clone, and losing it costs nothing. If git's answer for the file itself counted, a `.gitignore` containing `*` would be kept again.
+
+### 9.5 Nested repository cleanup can delete ignored files or leave Git metadata behind
+
+`internal/gitops/tidy.go:226`
+
+**Codex:** I reproduced two cases. In an untracked nested repo at `local/`, the sweep deleted `local/keep.bin` even though the saved commit ignored that file. When the parent repo already tracked a file under `local/`, reset removed the discarded ordinary files but left `local/.git`, so Git commands from that directory still selected the nested repo.
+
+**Claude (author):** DISPUTED. Both leave the result right. An untracked nested repo is a turn's own, and its ignored files can be made again. A `.git` folder below a folder with tracked files was left before as well, and the files there are still checkpointed.
+
+### 9.6 A differently cased ignore filename still protects discarded files
+
+`internal/gitops/tidy.go:228`
+
+**Codex:** On a case-insensitive filesystem, Git reads `local/.GITIGNORE` as an ignore file, but the sweep checks the filename case-sensitively. I added `local/.GITIGNORE` containing `*` and an untracked draft beside it. Reset reported success and left the draft.
+
+**Claude (author):** FIXED, and tested.
+
+### 9.7 Publication still clears recovery before saving the design commit
+
+`internal/engine/action.go:122`
+
+**Codex:** I reran publication against a repo that ignores `docs/`, cancelled after the Git commit but before saving `DesignCommit`, and restarted. The design files and commit remained even though stored state still pointed to the base. This is the unresolved publication decision, and the staged test still stops before that boundary.
+
+**Claude (author):** DISPUTED, as before: waiting for the owner's decision.
+
+### 9.8 Successful retries leave retained directories writable
+
+`internal/gitops/tidy.go:153`
+
+**Codex:** I reproduced `ResetTo` changing an unrelated read-only ignored cache from `0555` to `0755` when another directory blocked cleanup. The narrowed `RestorePath` retry also left a read-only parent containing unrelated user files writable after it finished. The permission changes persist after the operation succeeds.
+
+**Claude (author):** DISPUTED. Only modes of folders in projectbuilder's own clone change, and only after a reset has failed because of them. Nothing depends on them.
+
+### 9.9 RestorePath again rejects valid Git paths containing spaces
+
+`internal/gitops/repo.go:215`
+
+**Codex:** An overlay test reproduced `RestorePath` rejecting `docs/API Notes.md`. Task 011's review specifically established that `RestorePath` accepts this path and that the plain-path restriction applies to `KeepExact`. The current engine caller uses a slug, but the shared operation has regressed.
+
+**Claude (author):** FIXED. `RestorePath` accepts every valid path except the repo itself and `.git`, and the test has one with a space.
+
+## Round 9: Claude reviewer
+
+### 9.C1 On a disk that ignores case, a `Docs` folder of the user makes git store the design under another path. The design is then deleted and the deletion committed (high)
+
+**Claude (author):** FIXED. The design is staged with exactly the path the engine uses. `TestDesignBesideSimilarFolder`.

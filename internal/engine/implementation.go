@@ -16,12 +16,7 @@ import (
 
 // startTask starts from the last finished task, or the design.
 func (a *action) startTask(ctx context.Context) (project.Result, error) {
-	base := a.snapshot.Project.DesignCommit
-	for _, t := range a.snapshot.Tasks {
-		if t.Finished() {
-			base = t.CommitSHA
-		}
-	}
+	base := savedCommit(a.snapshot)
 	return project.TaskStarted{BaseSHA: base}, a.reset(ctx, a.snapshot.Project, base)
 }
 
@@ -40,12 +35,13 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 		if err := gitops.KeepExact(ctx, dir, p.DocsDir()); err != nil {
 			return err
 		}
-		return gitops.RestorePath(ctx, dir, p.DesignCommit, p.DocsDir())
+		if err := gitops.RestorePath(ctx, dir, p.DesignCommit, p.DocsDir()); err != nil {
+			return err
+		}
+		var err error
+		done.CheckpointSHA, err = gitops.Checkpoint(ctx, dir, fmt.Sprintf("Task %d: %s iteration %d", t.Number, t.Stage, t.Iteration))
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	done.CheckpointSHA, err = gitops.Checkpoint(ctx, a.repo(), fmt.Sprintf("Task %d: %s iteration %d", t.Number, t.Stage, t.Iteration))
 	return done, err
 }
 
@@ -63,12 +59,16 @@ func (a *action) review(ctx context.Context) (_ project.Result, err error) {
 }
 
 func (a *action) finalizeTask(ctx context.Context) (project.Result, error) {
-	t := a.task()
-	if err := a.reset(ctx, a.snapshot.Project, t.CheckpointSHA); err != nil {
+	p, t := a.snapshot.Project, a.task()
+	if err := a.reset(ctx, p, t.CheckpointSHA); err != nil {
 		return nil, err
 	}
-	sha, err := gitops.Squash(ctx, a.repo(), t.BaseSHA, fmt.Sprintf("Task %d: %s", t.Number, t.Title))
-	return project.TaskFinalized{Commit: sha}, err
+	var done project.TaskFinalized
+	err := a.whole(ctx, p, t.CheckpointSHA, func(ctx context.Context, dir string) (err error) {
+		done.Commit, err = gitops.Squash(ctx, dir, t.BaseSHA, fmt.Sprintf("Task %d: %s", t.Number, t.Title))
+		return err
+	})
+	return done, err
 }
 
 func (a *action) deliver(ctx context.Context) (project.Result, error) {
