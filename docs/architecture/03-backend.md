@@ -134,6 +134,7 @@ func Init(ctx context.Context, dir string) (sha string, err error)
 func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseSHA string, err error)
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
 func Stage(ctx context.Context, dir, path string) error          // checkpoint it even if it is ignored
+func KeepExact(ctx context.Context, dir, path string) error      // no conversion by attributes; repeat after each turn
 func ResetTo(ctx context.Context, dir, sha string) error         // keeps ignored files
 func RestorePath(ctx context.Context, dir, sha, path string) error
 func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err error)
@@ -142,12 +143,12 @@ func Push(ctx context.Context, dir string, dst Source, branch string) error
 
 `Source` is a URL plus an optional token. Safety rules:
 
-- **The token never touches disk or a command line.** It is passed as an HTTP header through git's environment-based config, limited to `https://github.com/`.
+- **The token never touches disk or a command line.** It is passed as an HTTP header through git's environment-based config, limited to `https://github.com/`. A push with a token uses https even if the repo was given with an ssh URL, so it has the access that was checked when the project was created.
 - **Commands using the token never run in a repo that agents can write to**, since an agent could plant hooks or config there. Cloning happens before any agent runs. `Push` first makes a temporary bare clone, which carries over neither hooks nor config, and pushes from that.
 - **Every other git command** runs with hooks disabled and without the token in its environment.
 - **Only** `https`, `ssh` and local paths are accepted as sources.
 
-`Checkpoint` stages everything, including changes the agent committed itself. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn.
+`Checkpoint` stages everything, including changes the agent committed itself. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn. The engine uses `KeepExact` for the approved design, so that an agent can't change it by adding attributes that convert files.
 
 ## hosting
 

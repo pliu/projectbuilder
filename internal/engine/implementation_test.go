@@ -1,0 +1,666 @@
+package engine
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/simulated"
+	"github.com/pliu/projectbuilder/internal/hosting"
+	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/store"
+)
+
+// fakeHosting keeps pull requests in memory, one for each branch.
+type fakeHosting struct {
+	mu      sync.Mutex
+	open    []hosting.PullRequest
+	nextErr error // returned once
+}
+
+func (*fakeHosting) Name() string { return "fake" }
+func (*fakeHosting) Match(url string) (hosting.Repo, bool) {
+	return hosting.Repo{Owner: "o", Name: "r"}, true
+}
+func (*fakeHosting) CheckPush(context.Context, hosting.Repo) error { return nil }
+
+func (h *fakeHosting) OpenPR(_ context.Context, _ hosting.Repo, pr hosting.PullRequest) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.nextErr; err != nil {
+		h.nextErr = nil
+		return "", err
+	}
+	i := slices.IndexFunc(h.open, func(o hosting.PullRequest) bool { return o.Head == pr.Head })
+	if i < 0 {
+		i = len(h.open)
+		h.open = append(h.open, pr)
+	}
+	return fmt.Sprintf("https://example.com/pr/%d", i+1), nil
+}
+
+// approved starts the engine and a project, and approves its first design.
+func (b *bench) approved(d project.Draft, brief string) (id string) {
+	b.Helper()
+	b.start()
+	id = b.createFrom(d, brief)
+	b.untilDesign(id)
+	b.command(id, project.Approve{Revision: 1})
+	return id
+}
+
+// build runs a project from a brief until it needs a human after approval.
+func (b *bench) build(d project.Draft, brief string) (string, project.Snapshot) {
+	b.Helper()
+	id := b.approved(d, brief)
+	return id, b.settle(id)
+}
+
+var scratch = project.Draft{Source: project.SourceNew}
+
+func (b *bench) completed(s project.Snapshot, statuses ...project.TaskStatus) {
+	b.Helper()
+	if s.Project.Phase != project.PhaseCompleted {
+		b.Fatalf("the project is %s in %s: %s", s.Project.State, s.Project.Phase, s.Project.Error)
+	}
+	var got []project.TaskStatus
+	for _, t := range s.Tasks {
+		got = append(got, t.Status)
+	}
+	if !slices.Equal(got, statuses) {
+		b.Errorf("tasks are %v, want %v", got, statuses)
+	}
+}
+
+// expectReviews checks the numbers of successful reviews of a task, and their order.
+func (b *bench) expectReviews(task project.Task, correctness, cleanup int) {
+	b.Helper()
+	var want []string
+	for i := range correctness {
+		want = append(want, fmt.Sprintf("correctness %d", i+1))
+	}
+	for i := range cleanup {
+		want = append(want, fmt.Sprintf("cleanup %d", i+1))
+	}
+	var got []string
+	for _, r := range b.runs(task.ProjectID) {
+		if r.Kind == project.RunReview && r.Status == succeeded && r.TaskID == task.ID {
+			got = append(got, fmt.Sprintf("%s %d", r.Stage, r.Iteration))
+		}
+	}
+	if !slices.Equal(got, want) {
+		b.Errorf("task %d: reviews %v, want %v", task.Number, got, want)
+	}
+}
+
+const done, issues = project.TaskDone, project.TaskDoneWithIssues
+
+const allCommits = "Task 3: Finishing touches\nTask 2: Interface\nTask 1: Storage\nAdd the architecture of Todo app\nInitial commit"
+
+func TestWholeProject(t *testing.T) {
+	b := newBench(t)
+	conversations := map[string][]string{} // the ids that each role and task resumed
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		if h.Task > 0 {
+			k := fmt.Sprintf("%s %d", h.Kind, h.Task)
+			if h.Kind == "review" {
+				k += " " + h.Stage
+			}
+			conversations[k] = append(conversations[k], turn.SessionID)
+		}
+		return run(ctx, turn)
+	}
+	id, s := b.build(scratch, "A todo list")
+	b.completed(s, done, done, done)
+	b.expectReviews(s.Tasks[0], 1, 1)
+	b.expectReviews(s.Tasks[1], 2, 2)
+	b.expectReviews(s.Tasks[2], 3, 1)
+	b.expectCommitSubjects(id, "main", allCommits)
+	b.expectCleanRepo(id)
+	for _, task := range s.Tasks {
+		if got := b.git(id, "show", "--format=", "--name-only", task.CommitSHA); got != fmt.Sprintf("simulated/task-%d.md", task.Number) {
+			t.Errorf("task %d changed %s", task.Number, got)
+		}
+	}
+	// Each conversation starts fresh and is then resumed.
+	seen := map[string]bool{}
+	for k, ids := range conversations {
+		for i, session := range ids {
+			if (session == "") != (i == 0) || i > 1 && session != ids[1] || i == 1 && seen[session] {
+				t.Errorf("%s resumed %q", k, ids)
+			}
+			seen[session] = true
+		}
+	}
+	if len(conversations) != 9 {
+		t.Errorf("%d conversations", len(conversations))
+	}
+}
+
+func TestReviewLimits(t *testing.T) {
+	for directive, c := range map[string]struct {
+		statuses []project.TaskStatus
+		task     int
+		reviews  [2]int
+	}{
+		"never-pass":     {[]project.TaskStatus{done, issues, done}, 2, [2]int{5, 2}},
+		"never-clean":    {[]project.TaskStatus{done, done, done}, 1, [2]int{1, 3}},
+		"cleanup-breaks": {[]project.TaskStatus{done, issues, done}, 2, [2]int{2, 3}},
+	} {
+		t.Run(directive, func(t *testing.T) {
+			b := newBench(t)
+			id, s := b.build(scratch, "[sim:"+directive+"]")
+			b.completed(s, c.statuses...)
+			b.expectReviews(s.Tasks[c.task-1], c.reviews[0], c.reviews[1])
+			if len(s.OpenFindings(s.Tasks[c.task-1])) == 0 {
+				t.Error("the open findings are gone")
+			}
+			b.expectCommitSubjects(id, "main", allCommits)
+		})
+	}
+}
+
+func TestFailureDirectives(t *testing.T) {
+	t.Run("crash", func(t *testing.T) {
+		b := newBench(t)
+		id, s := b.build(scratch, "[sim:crash]")
+		b.completed(s, done, done, done)
+		if got := b.statuses(id, project.RunImplement); got[0] != failed || slices.Contains(got[1:], failed) {
+			t.Errorf("implementer turns: %v", got)
+		}
+	})
+	t.Run("blocked", func(t *testing.T) {
+		b := newBench(t)
+		id, s := b.build(scratch, "[sim:blocked]")
+		if s.Project.State != project.StateFailed || !strings.Contains(s.Project.Error, "blocked") || len(b.statuses(id, project.RunImplement)) != 1 {
+			t.Fatalf("%s: %s", s.Project.State, s.Project.Error)
+		}
+		b.command(id, project.Retry{Guidance: "Go on."})
+		b.completed(b.settle(id), done, done, done)
+	})
+	t.Run("no-cost", func(t *testing.T) {
+		b := newBench(t)
+		id, s := b.build(scratch, "[sim:no-cost]")
+		b.completed(s, done, done, done)
+		total := project.NewUsageReport(b.runs(id)).Total
+		if reviews := len(b.statuses(id, project.RunReview)); total.UnknownCost != reviews || total.CostUSD == 0 {
+			t.Errorf("%d reviews, totals %+v", reviews, total)
+		}
+	})
+	t.Run("limit", func(t *testing.T) {
+		b := newBench(t)
+		id := b.approved(scratch, "[sim:limit]")
+		b.eventually("the limit is hit", func() bool { return slices.Contains(b.statuses(id, project.RunReview), limited) })
+		// Skip the 30 seconds.
+		b.eventually("the next turn is held", func() bool { return len(b.statuses(id, project.RunReview)) == 2 })
+		g := b.engine.gates[simulated.Name]
+		g.mu.Lock()
+		g.until = time.Time{}
+		g.notify()
+		g.mu.Unlock()
+		s := b.settle(id)
+		b.completed(s, done, done, done)
+		if s.Project.Attempt != 0 {
+			t.Error("the limit counted as an attempt")
+		}
+	})
+}
+
+// What agents must not change is undone.
+func TestForbiddenChanges(t *testing.T) {
+	b := newBench(t)
+	const overview = "docs/architecture/todo-app/overview.md"
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		var err error
+		write := func(name, content string) {
+			path := filepath.Join(turn.WorkDir, name)
+			err = cmp.Or(err, os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(content), 0o644))
+		}
+		switch h.Kind {
+		case "implement":
+			write(overview, "changed")
+			write("docs/architecture/todo-app/new.md", "added")
+			write(".gitignore", "ignored.txt\n")
+			write("ignored.txt", "kept")
+		case "review":
+			if _, statErr := os.Stat(filepath.Join(turn.WorkDir, "ignored.txt")); statErr != nil {
+				err = statErr // ignored files, such as dependencies, stay
+			}
+			if b, readErr := os.ReadFile(filepath.Join(turn.WorkDir, overview)); readErr != nil || string(b) == "changed" {
+				err = fmt.Errorf("the reviewer sees a changed design: %v", readErr)
+			}
+			write("review.txt", "x")
+			write(fmt.Sprintf("simulated/task-%d.md", h.Task), "rewritten by the reviewer")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return run(ctx, turn)
+	}
+	id, s := b.build(scratch, "x")
+	b.completed(s, done, done, done)
+	if got := b.git(id, "diff", "--name-only", s.Project.DesignCommit, "main"); got != ".gitignore\nsimulated/task-1.md\nsimulated/task-2.md\nsimulated/task-3.md" {
+		t.Errorf("changed files: %s", got)
+	}
+	for _, task := range s.Tasks {
+		if got := b.git(id, "show", fmt.Sprintf("main:simulated/task-%d.md", task.Number)); strings.Contains(got, "rewritten") {
+			t.Errorf("a reviewer changed the result of task %d", task.Number)
+		}
+	}
+}
+
+// A task without changes adds no commit.
+func TestNoChanges(t *testing.T) {
+	b := newBench(t)
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		r, err := run(ctx, turn)
+		if h.Kind == "implement" && h.Task == 2 {
+			err = cmp.Or(err, os.Remove(filepath.Join(turn.WorkDir, "simulated/task-2.md")))
+		}
+		return r, err
+	}
+	id, s := b.build(scratch, "x")
+	b.completed(s, done, done, done)
+	b.expectCommitSubjects(id, "main", strings.Replace(allCommits, "Task 2: Interface\n", "", 1))
+	if s.Tasks[1].CommitSHA != s.Tasks[0].CommitSHA {
+		t.Errorf("task 2 has commit %s", s.Tasks[1].CommitSHA)
+	}
+}
+
+// remote returns a bare repo and a draft that starts from it.
+func remote(t *testing.T) (dir string, d project.Draft) {
+	t.Helper()
+	dir = t.TempDir()
+	work := t.TempDir()
+	makeRepo(t, work)
+	runGit(t, work, "clone", "-q", "--bare", work, dir)
+	return dir, project.Draft{Source: project.SourceGit, RepoURL: dir, BaseBranch: "trunk"}
+}
+
+func branches(t *testing.T, dir string) string {
+	t.Helper()
+	return runGit(t, dir, "for-each-ref", "--format=%(refname:short) %(subject)")
+}
+
+func TestDelivery(t *testing.T) {
+	const untouched = "trunk Theirs"
+	t.Run("local branch", func(t *testing.T) {
+		b := newBench(t)
+		dir, d := remote(t)
+		_, s := b.build(d, "x")
+		b.completed(s, done, done, done)
+		if got := branches(t, dir); got != untouched || len(b.hosting.open) > 0 || s.Project.PRTitle != "" {
+			t.Errorf("branches %s, pull requests %v", got, b.hosting.open)
+		}
+	})
+	t.Run("dry run", func(t *testing.T) {
+		b := newBench(t)
+		dir, d := remote(t)
+		d.GitHub = true
+		_, s := b.build(d, "[sim:never-pass]")
+		b.completed(s, done, issues, done)
+		if got := branches(t, dir); got != untouched || len(b.hosting.open) > 0 {
+			t.Errorf("branches %s, pull requests %v", got, b.hosting.open)
+		}
+		if p := s.Project; p.PRTitle != "Todo app" || !strings.Contains(p.PRBody, "Unresolved defects") || p.PRURL != "" {
+			t.Errorf("pull request %q %q %q", p.PRTitle, p.PRBody, p.PRURL)
+		}
+	})
+	for _, c := range []struct {
+		brief string
+		draft bool
+		tasks []project.TaskStatus
+	}{
+		{"x", false, []project.TaskStatus{done, done, done}},
+		{"[sim:never-clean]", false, []project.TaskStatus{done, done, done}},
+		{"[sim:never-pass]", true, []project.TaskStatus{done, issues, done}},
+		{"[sim:cleanup-breaks]", true, []project.TaskStatus{done, issues, done}},
+	} {
+		t.Run("pull request "+c.brief, func(t *testing.T) {
+			b := newBench(t)
+			b.hosting.nextErr = errors.New("connection reset")
+			dir, d := remote(t)
+			d.GitHub, d.DeliverSimulated = true, true
+			_, s := b.build(d, c.brief)
+			b.completed(s, c.tasks...)
+			p := s.Project
+			if got := branches(t, dir); got != p.WorkBranch+" Task 3: Finishing touches\n"+untouched {
+				t.Errorf("branches %s", got)
+			}
+			want := hosting.PullRequest{Title: p.PRTitle, Body: p.PRBody, Head: p.WorkBranch, Base: "trunk", Draft: c.draft}
+			if len(b.hosting.open) != 1 || b.hosting.open[0] != want || p.PRURL != "https://example.com/pr/1" {
+				t.Errorf("pull requests %+v, url %s", b.hosting.open, p.PRURL)
+			}
+			if c.draft != strings.Contains(p.PRBody, "Unresolved defects") {
+				t.Errorf("body: %s", p.PRBody)
+			}
+		})
+	}
+	t.Run("rejected token", func(t *testing.T) {
+		b := newBench(t)
+		b.hosting.nextErr = fmt.Errorf("wrapped: %w", hosting.ErrBadToken)
+		_, d := remote(t)
+		d.GitHub, d.DeliverSimulated = true, true
+		id, s := b.build(d, "x")
+		if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery || s.Project.Attempt != 1 {
+			t.Fatalf("%s in %s after %d attempts", s.Project.State, s.Project.Phase, s.Project.Attempt)
+		}
+		b.command(id, project.Retry{})
+		b.completed(b.settle(id), done, done, done)
+	})
+}
+
+// crashingStore stops working around a write, as if the server had been killed.
+// Each write of a turn's usage or a project's state is first tried with a crash
+// before it, and then with one after it.
+type crashingStore struct {
+	store.Store
+	mu      sync.Mutex
+	dead    chan struct{} // closed by a crash
+	version int           // of the project
+	place   string        // of the crash
+	*crashes
+}
+
+// crashes is what is known about all crashes so far.
+type crashes struct {
+	count    map[string]int // by the place in the code and the version
+	recorded []recorded     // without a result
+}
+
+// recorded is what was saved when a turn returned.
+type recorded struct {
+	runID        string
+	usage        project.RunUsage
+	conversation project.Conversation
+}
+
+// around performs a write unless it must crash before it. It tells the write whether
+// a crash follows.
+func (c *crashingStore) around(place string, write func(crashes bool) error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.isDead() {
+		return errDead
+	}
+	key := fmt.Sprint(place, c.version)
+	c.count[key]++
+	if c.count[key] > 1 {
+		crashes := c.count[key] == 2
+		if err := write(crashes); err != nil || !crashes {
+			return err
+		}
+	}
+	c.place = place
+	close(c.dead)
+	return errDead
+}
+
+var errDead = errors.New("the server has crashed")
+
+func (c *crashingStore) isDead() bool {
+	select {
+	case <-c.dead:
+		return true
+	default:
+		return false
+	}
+}
+
+// hasCrashed waits for a write that is in progress.
+func (c *crashingStore) hasCrashed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.isDead()
+}
+
+func (c *crashingStore) Commit(ctx context.Context, id string, ch project.Change) error {
+	return c.around("commit", func(bool) error { return c.Store.Commit(ctx, id, ch) })
+}
+
+func (c *crashingStore) RecordUsage(ctx context.Context, runID string, u project.RunUsage, v project.Conversation) error {
+	return c.around("usage", func(crashes bool) error {
+		if crashes {
+			c.recorded = append(c.recorded, recorded{runID, u, v})
+		}
+		return c.Store.RecordUsage(ctx, runID, u, v)
+	})
+}
+
+func (c *crashingStore) Snapshot(ctx context.Context, id string) (project.Snapshot, error) {
+	if c.isDead() {
+		return project.Snapshot{}, errDead
+	}
+	s, err := c.Store.Snapshot(ctx, id)
+	c.mu.Lock()
+	c.version = s.Project.Version
+	c.mu.Unlock()
+	return s, err
+}
+
+func (c *crashingStore) UpdateRun(ctx context.Context, r project.Run, ev project.Event) error {
+	if c.isDead() {
+		return errDead
+	}
+	return c.Store.UpdateRun(ctx, r, ev)
+}
+
+// stoppedReview returns a stopped bench where a human has ended a review that had
+// changed the repo, and where undoing that has failed.
+func stoppedReview(t *testing.T, request project.Request) (b *bench, id string) {
+	b = newBench(t)
+	reviewing := make(chan string)
+	var reviewed atomic.Bool
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind != "review" || reviewed.Swap(true) {
+			return run(ctx, turn)
+		}
+		err := os.WriteFile(filepath.Join(turn.WorkDir, "simulated/task-1.md"), []byte("edited by the reviewer"), 0o644)
+		reviewing <- turn.WorkDir
+		<-ctx.Done()
+		return nil, cmp.Or(err, ctx.Err())
+	}
+	id = b.approved(scratch, "x")
+	dir := <-reviewing
+	b.rename(dir, dir+".away")
+	b.command(id, request)
+	b.eventually("the review has ended", func() bool { return b.lastRun(id).Ended() })
+	b.stop()
+	b.rename(dir+".away", dir)
+	if b.git(id, "status", "--porcelain") == "" {
+		t.Fatal("the edit has no effect")
+	}
+	return b, id
+}
+
+func (b *bench) rename(from, to string) {
+	b.Helper()
+	if err := os.Rename(from, to); err != nil {
+		b.Fatal(err)
+	}
+}
+
+// expectCleanRepo checks that nothing is left to commit.
+func (b *bench) expectCleanRepo(id string) {
+	b.Helper()
+	if got := b.git(id, "status", "--porcelain"); got != "" {
+		b.Errorf("left in the repo: %s", got)
+	}
+}
+
+func (b *bench) repo(id string) string { return b.workspace.RepoDir(b.snapshot(id).Project) }
+
+func (b *bench) lastRun(id string) project.Run {
+	b.Helper()
+	runs := b.runs(id)
+	return runs[len(runs)-1]
+}
+
+// startWithout starts the engine while a repo is not there.
+func (b *bench) startWithout(id string) {
+	b.Helper()
+	dir := b.repo(id)
+	b.rename(dir, dir+".away")
+	b.restart()
+	b.start()
+	b.rename(dir+".away", dir)
+}
+
+// Undoing a review is tried at each start until it succeeds.
+func TestReviewIsUndoneLater(t *testing.T) {
+	for name, request := range map[string]project.Request{"cancel": project.Cancel{}, "pause": project.Pause{}} {
+		t.Run(name, func(t *testing.T) {
+			b, id := stoppedReview(t, request)
+			b.startWithout(id)
+			if r := b.lastRun(id); r.Status != interrupted {
+				t.Errorf("the review is %s", r.Status)
+			}
+			b.stopAndRestart()
+			b.expectCleanRepo(id)
+			// From now on, the repo belongs to the human.
+			if err := os.WriteFile(filepath.Join(b.repo(id), "mine.txt"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			b.stopAndRestart()
+			if got := b.git(id, "status", "--porcelain"); got != "?? mine.txt" {
+				t.Errorf("the human's work: %q", got)
+			}
+		})
+	}
+}
+
+// A review that could not be undone no longer matters once work has continued.
+func TestOldReviewIsNotUndone(t *testing.T) {
+	b, id := stoppedReview(t, project.Pause{})
+	b.startWithout(id)
+	b.command(id, project.Resume{})
+	b.completed(b.settle(id), done, done, done)
+	b.stopAndRestart()
+	b.expectCommitSubjects(id, "main", allCommits)
+}
+
+func TestRecovery(t *testing.T) {
+	dir, d := remote(t)
+	d.GitHub, d.DeliverSimulated = true, true
+
+	t.Parallel()
+	plain := newSerialBench(t)
+	_, want := plain.build(d, "[sim:cleanup-breaks]")
+	plain.completed(want, done, issues, done)
+
+	b := newSerialBench(t)
+	all := &crashes{count: map[string]int{}}
+	var current *crashingStore
+	// What a lost turn leaves in the repo must be gone when the next one starts.
+	const stray, tracked = "partial.txt", "docs/architecture/todo-app/overview.md"
+	edit := func(repo string) {
+		for _, name := range []string{stray, tracked} {
+			file := filepath.Join(repo, name)
+			if _, err := os.Stat(filepath.Dir(file)); err != nil {
+				continue // there is no design yet
+			}
+			if err := os.WriteFile(file, []byte("partial"), 0o644); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		if h.Task > 0 {
+			_, err := os.Stat(filepath.Join(turn.WorkDir, stray))
+			text, readErr := os.ReadFile(filepath.Join(turn.WorkDir, tracked))
+			if err == nil || readErr != nil || string(text) == "partial" {
+				t.Errorf("the %s turn of task %d starts with the changes of an earlier one", h.Kind, h.Task)
+			}
+		}
+		return run(ctx, turn)
+	}
+	restart := func() {
+		current = &crashingStore{Store: b.store, dead: make(chan struct{}), crashes: all}
+		b.restart(func(e *Engine) { e.Store = current })
+		b.start()
+	}
+	restart()
+	id := b.createFrom(d, "[sim:cleanup-breaks]")
+	n := 0
+	for {
+		s := b.snapshot(id)
+		if s.Project.State == project.StateFinished && !current.hasCrashed() {
+			break // also after a restart
+		}
+		switch {
+		case s.Project.State == project.StateFinished:
+		case s.Project.State == project.StateWaiting && s.Project.Phase == project.PhasePlanning:
+			b.command(id, project.SubmitAnswers{Round: s.Round.Number})
+		case s.Project.State == project.StateWaiting:
+			b.command(id, project.Approve{Revision: 1})
+		case s.Project.State != project.StateActive:
+			t.Fatalf("the project is %s in %s: %s", s.Project.State, s.Project.Phase, s.Project.Error)
+		}
+		select {
+		case <-current.dead:
+		case <-time.After(3 * time.Minute):
+			t.Fatal("nothing happens")
+		}
+		b.stop()
+		if current.place == "usage" {
+			// A killed server would not have undone anything after the turn.
+			edit(b.workspace.RepoDir(s.Project))
+		}
+		restart()
+		n++
+	}
+	got := b.snapshot(id)
+	b.completed(got, done, issues, done)
+	if n < 100 || len(all.recorded) < 20 {
+		t.Errorf("only %d crashes, %d of them after saving the usage", n, len(all.recorded))
+	}
+	for _, want := range all.recorded {
+		r, err := b.store.Run(t.Context(), want.runID)
+		if err != nil {
+			t.Fatalf("run %s: %v", want.runID, err)
+		}
+		if r.Status != interrupted || r.Duration == nil || r.Tokens == nil || *r.Tokens != *want.usage.Tokens ||
+			r.CostUSD == nil || *r.CostUSD != *want.usage.CostUSD {
+			t.Errorf("after a crash, run %+v lost its usage", r)
+		}
+		v := want.conversation
+		if got, err := b.store.Conversation(t.Context(), v.ConversationKey); err != nil || got.SessionID != v.SessionID {
+			t.Errorf("after a crash, the conversation is %+v instead of %+v, %v", got, v, err)
+		}
+	}
+
+	tree := func(b *bench, s project.Snapshot) string {
+		return b.git(s.Project.ID, "log", "--format=%s %T", s.Project.WorkBranch)
+	}
+	if g, w := tree(b, got), tree(plain, want); g != w {
+		t.Errorf("commits after crashes:\n%s\nwithout:\n%s", g, w)
+	}
+	findings := func(s project.Snapshot) []string {
+		var out []string
+		for _, f := range s.Findings {
+			i := slices.IndexFunc(s.Tasks, func(t project.Task) bool { return t.ID == f.TaskID })
+			out = append(out, fmt.Sprintf("%d %s %d %s %s", i+1, f.Stage, f.Iteration, f.Title, f.ResponseAction))
+		}
+		slices.Sort(out) // the stored order of tasks depends on their ids
+		return out
+	}
+	if g, w := findings(got), findings(want); !slices.Equal(g, w) {
+		t.Errorf("findings after crashes:\n%q\nwithout:\n%q", g, w)
+	}
+	if len(b.hosting.open) != 1 || got.Project.PRURL == "" {
+		t.Errorf("pull requests: %v", b.hosting.open)
+	}
+	if got := branches(t, dir); strings.Count(got, "Task 3") != 2 { // one for each project
+		t.Errorf("branches: %s", got)
+	}
+}

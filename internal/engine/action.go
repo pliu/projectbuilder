@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
+	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
@@ -22,8 +23,7 @@ type action struct {
 	run      *project.Run // the agent's turn, once it has been recorded
 }
 
-// perform carries out the action. It returns nil for actions that the engine
-// doesn't support.
+// perform carries out the action.
 func (a *action) perform(ctx context.Context) (result project.Result) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -38,8 +38,18 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.publishDesign(ctx)
 	case project.RunPlanner, project.DoBreakdown:
 		result, err = a.turn(ctx)
-	default:
-		return nil
+	case project.StartTask:
+		result, err = a.startTask(ctx)
+	case project.DoImplement:
+		result, err = a.implement(ctx)
+	case project.DoReview:
+		result, err = a.review(ctx)
+	case project.FinalizeTask:
+		result, err = a.finalizeTask(ctx)
+	case project.StartDelivery:
+		result = project.DeliveryStarted{}
+	case project.Deliver:
+		result, err = a.deliver(ctx)
 	}
 	if err != nil {
 		return project.Failed{Kind: failureKind(err), Message: err.Error()}
@@ -61,6 +71,7 @@ func (a *action) panicked(value any) error {
 // permanent lists errors that repeating an action can't fix.
 var permanent = []error{
 	gitops.ErrInvalidSource, gitops.ErrAccess, gitops.ErrNotFound, gitops.ErrEmpty, gitops.ErrRejected,
+	hosting.ErrNoToken, hosting.ErrBadToken, hosting.ErrNotFound, hosting.ErrReadOnly, hosting.ErrRejected,
 	errUnavailable, errInternal, errNotSaved,
 }
 
@@ -91,10 +102,10 @@ func (a *action) prepareRepo(ctx context.Context) (project.Result, error) {
 	var sha string
 	var err error
 	if p.Source == project.SourceNew {
-		sha, err = gitops.Init(ctx, a.Workspace.RepoDir(p))
+		sha, err = gitops.Init(ctx, a.repo())
 	} else {
 		src := gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}
-		sha, err = gitops.Clone(ctx, src, a.Workspace.RepoDir(p), p.BaseBranch, p.WorkBranch)
+		sha, err = gitops.Clone(ctx, src, a.repo(), p.BaseBranch, p.WorkBranch)
 	}
 	return project.RepoPrepared{BaseSHA: sha}, err
 }
@@ -103,16 +114,19 @@ func (a *action) prepareRepo(ctx context.Context) (project.Result, error) {
 // A planner may have edited the repo against its instructions.
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
-	dir := a.Workspace.RepoDir(p)
-	if err := gitops.ResetTo(ctx, dir, p.BaseSHA); err != nil {
+	// This also keeps git from converting the design.
+	if err := a.reset(ctx, p, p.BaseSHA); err != nil {
 		return nil, err
 	}
-	if err := a.Workspace.PublishDesign(p, p.CurrentRevision); err != nil {
+	err := a.whole(ctx, p, p.BaseSHA, func(ctx context.Context, dir string) error {
+		if err := a.Workspace.PublishDesign(p, p.CurrentRevision); err != nil {
+			return err
+		}
+		return gitops.Stage(ctx, dir, p.DocsDir())
+	})
+	if err != nil {
 		return nil, err
 	}
-	if err := gitops.Stage(ctx, dir, p.DocsDir()); err != nil {
-		return nil, err
-	}
-	sha, err := gitops.Checkpoint(ctx, dir, "Add the architecture of "+p.Name)
+	sha, err := gitops.Checkpoint(ctx, a.repo(), "Add the architecture of "+p.Name)
 	return project.DesignPublished{Commit: sha}, err
 }

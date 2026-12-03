@@ -165,6 +165,28 @@ func Stage(ctx context.Context, dir, path string) error {
 	return err
 }
 
+// KeepExact makes git store and check out a path byte for byte, whatever attributes
+// the repo has. An agent can undo this, so call it again after each turn, before
+// ResetTo or RestorePath. These then write all files under the path anew.
+func KeepExact(ctx context.Context, dir, path string) error {
+	if !plainPath.MatchString(path) {
+		return fmt.Errorf("unsupported path %q", path)
+	}
+	r, err := open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(r.dir, ".git", exactFile)
+	if err := errors.Join(os.RemoveAll(file), os.WriteFile(file, []byte(path), 0o644)); err != nil {
+		return err
+	}
+	if err := r.applyExact(); err != nil {
+		return err
+	}
+	// Git would leave a file alone that was converted when it was checked out.
+	return r.removeFromIndex(ctx, path)
+}
+
 // ResetTo returns the working copy to a commit on the work branch. It removes
 // untracked files but keeps ignored ones, such as installed dependencies.
 func ResetTo(ctx context.Context, dir, sha string) error {
@@ -194,7 +216,7 @@ func RestorePath(ctx context.Context, dir, sha, path string) error {
 		return err
 	}
 	if entry == "" {
-		_, err = r.git(ctx, "rm", "--quiet", "-r", "--cached", "--force", "--ignore-unmatch", "--", path)
+		err = r.removeFromIndex(ctx, path)
 	} else {
 		_, err = r.git(ctx, "restore", "--source="+sha, "--staged", "--worktree", "--", path)
 	}
@@ -229,7 +251,8 @@ func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err 
 }
 
 // Push sends a branch to a source, without force. Pushing the same commit again
-// does nothing.
+// does nothing. With a token, it is used even if the source is a GitHub URL for ssh,
+// where git would use a key that may have other permissions.
 func Push(ctx context.Context, dir string, dst Source, branch string) error {
 	if err := dst.validate(); err != nil {
 		return err
@@ -255,9 +278,17 @@ func Push(ctx context.Context, dir string, dst Source, branch string) error {
 	if err != nil {
 		return err
 	}
+	if dst.Token != "" {
+		dst.URL = githubSSH.ReplaceAllLiteralString(dst.URL, tokenScope)
+	}
 	_, err = command{gitDir: clean, token: dst.Token}.run(ctx, "push", "--quiet", "--no-follow-tags", "--recurse-submodules=no",
 		"--", dst.URL, ref+":"+ref)
 	return classify(err)
+}
+
+func (r repo) removeFromIndex(ctx context.Context, path string) error {
+	_, err := r.git(ctx, "rm", "--quiet", "-r", "--cached", "--force", "--ignore-unmatch", "--", path)
+	return err
 }
 
 // moveBranch points the work branch at a commit.

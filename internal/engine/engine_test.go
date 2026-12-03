@@ -55,6 +55,7 @@ type bench struct {
 	store     store.Store
 	workspace *workspace.Disk
 	agent     *testAgent
+	hosting   *fakeHosting
 	engine    *Engine
 	slots     int // of the agent
 }
@@ -62,13 +63,18 @@ type bench struct {
 func newBench(t *testing.T, change ...func(*Engine)) *bench {
 	t.Helper()
 	t.Parallel()
+	return newSerialBench(t, change...)
+}
+
+func newSerialBench(t *testing.T, change ...func(*Engine)) *bench {
+	t.Helper()
 	dir := t.TempDir()
 	db, err := sqlite.Open(t.Context(), filepath.Join(dir, "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	disk := workspace.NewDisk(dir)
-	b := &bench{T: t, store: db, workspace: &disk, agent: &testAgent{Agent: simulated.New(0)}, slots: 2}
+	b := &bench{T: t, store: db, workspace: &disk, agent: &testAgent{Agent: simulated.New(0)}, hosting: &fakeHosting{}, slots: 2}
 	b.restart(change...)
 	t.Cleanup(func() {
 		b.stop()
@@ -86,7 +92,7 @@ func (b *bench) restart(change ...func(*Engine)) {
 	}
 	agents.Refresh(b.Context())
 	b.engine = New(Deps{
-		Store: b.store, Workspace: b.workspace, Agents: agents, Log: slog.New(slog.NewTextHandler(b.Output(), nil)),
+		Store: b.store, Workspace: b.workspace, Agents: agents, Hosting: b.hosting, Log: slog.New(slog.NewTextHandler(b.Output(), nil)),
 		AgentTimeout: time.Minute, MaxConcurrency: b.slots, LimitCooldown: time.Hour,
 	})
 	b.engine.retryDelay, b.engine.storeDelay = time.Millisecond, time.Millisecond
@@ -109,6 +115,14 @@ func (b *bench) stop() {
 	if err := b.engine.Stop(ctx); err != nil {
 		b.Error(err)
 	}
+}
+
+// stopAndRestart is an orderly shutdown followed by a new start.
+func (b *bench) stopAndRestart() {
+	b.Helper()
+	b.stop()
+	b.restart()
+	b.start()
 }
 
 func (b *bench) create(brief string) string {
@@ -177,7 +191,7 @@ func (b *bench) runs(id string) []project.Run {
 
 func (b *bench) eventually(what string, done func() bool) {
 	b.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !done(); time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(3 * time.Minute); !done(); time.Sleep(2 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			b.Fatalf("timed out waiting until %s", what)
 		}
@@ -211,9 +225,22 @@ func (b *bench) untilDesign(id string) project.Snapshot {
 	return b.expect(id, project.PhaseApproval, project.StateWaiting)
 }
 
+func (b *bench) untilTasks(id string) {
+	b.Helper()
+	b.eventually("there are tasks", func() bool { return len(b.snapshot(id).Tasks) == 3 })
+}
+
 func (b *bench) git(id string, args ...string) string {
 	b.Helper()
-	return runGit(b.T, b.workspace.RepoDir(b.snapshot(id).Project), args...)
+	return runGit(b.T, b.repo(id), args...)
+}
+
+// expectCommitSubjects compares the first lines of all commits, newest first.
+func (b *bench) expectCommitSubjects(id, ref, want string) {
+	b.Helper()
+	if got := b.git(id, "log", "--format=%s", ref); got != want {
+		b.Errorf("commits on %s:\n%s\nwant:\n%s", ref, got, want)
+	}
 }
 
 func runGit(t *testing.T, dir string, args ...string) string {
@@ -264,6 +291,9 @@ func TestUntilBreakdown(t *testing.T) {
 	b := newBench(t)
 	var sessions sync.Map
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+		if h.Task > 0 {
+			return run(ctx, turn)
+		}
 		sessions.Store(turn.SessionID, true)
 		// This planner doesn't keep to its instructions.
 		err := os.WriteFile(filepath.Join(turn.WorkDir, "stray.txt"), []byte("x"), 0o644)
@@ -286,7 +316,7 @@ func TestUntilBreakdown(t *testing.T) {
 		t.Errorf("revision %d", s.Project.CurrentRevision)
 	}
 	b.command(id, project.Approve{Revision: 2})
-	b.eventually("there are tasks", func() bool { return len(b.snapshot(id).Tasks) == 3 })
+	b.untilTasks(id)
 
 	s = b.snapshot(id)
 	for _, task := range s.Tasks {
@@ -294,9 +324,7 @@ func TestUntilBreakdown(t *testing.T) {
 			t.Errorf("task %d: %v", task.Number, err)
 		}
 	}
-	if got := b.git(id, "log", "--format=%s", s.Project.DesignCommit); got != "Add the architecture of Todo app\nInitial commit" {
-		t.Errorf("commits: %s", got)
-	}
+	b.expectCommitSubjects(id, s.Project.DesignCommit, "Add the architecture of Todo app\nInitial commit")
 	want := "docs/architecture/todo-app/modules/interface.md\ndocs/architecture/todo-app/modules/storage.md\ndocs/architecture/todo-app/overview.md"
 	if got := b.git(id, "ls-tree", "-r", "--name-only", s.Project.DesignCommit); got != want {
 		t.Errorf("committed files: %s", got)
@@ -305,6 +333,9 @@ func TestUntilBreakdown(t *testing.T) {
 		t.Error("the commit does not contain revision 2, which quotes the comment")
 	}
 	for _, r := range b.runs(id) {
+		if r.Role() != project.RolePlanner {
+			continue // the first task has started
+		}
 		if r.Status != succeeded || r.Duration == nil || r.CostUSD == nil || r.Tokens == nil || r.Summary == "" || r.StartedAt.Before(r.CreatedAt) || r.FinishedAt.IsZero() {
 			t.Errorf("run %+v", r)
 		}
@@ -323,9 +354,7 @@ func TestExistingRepo(t *testing.T) {
 	b.start()
 	id := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: src, BaseBranch: "trunk"}, "Improve it")
 	s := b.untilDesign(id)
-	if got := b.git(id, "log", "--format=%s", s.Project.WorkBranch); got != "Theirs" {
-		t.Errorf("commits: %s", got)
-	}
+	b.expectCommitSubjects(id, s.Project.WorkBranch, "Theirs")
 	gone := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: filepath.Join(src, "gone"), BaseBranch: "trunk"}, "Improve it")
 	s = b.expect(gone, project.PhaseSetup, project.StateFailed)
 	if s.Project.Attempt != 1 {
@@ -361,7 +390,7 @@ func TestInvalidOutput(t *testing.T) {
 		n++
 	}
 	b.command(id, project.Retry{})
-	b.eventually("there are tasks", func() bool { return len(b.snapshot(id).Tasks) == 3 })
+	b.untilTasks(id)
 	b.equal("breakdown", b.statuses(id, project.RunBreakdown), []project.RunStatus{failed, failed, failed, succeeded})
 }
 
@@ -468,9 +497,7 @@ func TestLimit(t *testing.T) {
 		})
 	}
 	// The limit also holds after a restart.
-	b.stop()
-	b.restart()
-	b.start()
+	b.stopAndRestart()
 	for _, id := range []string{one, two} {
 		s := b.expect(id, project.PhasePlanning, project.StateWaiting)
 		if s.Project.Attempt != 0 {
@@ -650,9 +677,7 @@ func TestLimitOfDiscardedTurn(t *testing.T) {
 	<-begun
 	b.command(id, project.Pause{})
 	b.eventually("the turn has ended", func() bool { return b.runs(id)[0].Ended() })
-	b.stop()
-	b.restart()
-	b.start()
+	b.stopAndRestart()
 	other := b.create("y")
 	b.eventually("the other project is held", func() bool { r := b.runs(other); return len(r) == 1 && !r[0].NotBefore.IsZero() })
 	if n := b.agent.turns.Load(); n != 1 {

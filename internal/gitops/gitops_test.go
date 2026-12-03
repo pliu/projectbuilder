@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -483,6 +484,44 @@ func TestRestorePath(t *testing.T) {
 	}
 }
 
+// Attributes that an agent adds must change neither the commit nor the files.
+func TestPathIsExact(t *testing.T) {
+	for _, attributes := range []string{"text", "text eol=crlf", "working-tree-encoding=UTF-16LE", "ident", "filter=x"} {
+		t.Run(attributes, func(t *testing.T) {
+			r, _ := clone(t)
+			const text = "a\r\nb\n$Id$\n"
+			write(t, r.Dir, map[string]string{".gitignore": "docs", "docs/d/a.md": text})
+			ok(t, KeepExact(t.Context(), r.Dir, "docs/d"))
+			ok(t, Stage(t.Context(), r.Dir, "docs/d"))
+			sha := checkpoint(t, r)
+			write(t, r.Dir, map[string]string{".gitattributes": "docs/** " + attributes + "\n", "docs/d/a.md": "changed", "work.txt": "w"})
+			ok(t, KeepExact(t.Context(), r.Dir, "docs/d"))
+			ok(t, RestorePath(t.Context(), r.Dir, sha, "docs/d"))
+			got := checkpoint(t, r)
+			if git(t, r.Dir, "rev-parse", got+":docs/d") != git(t, r.Dir, "rev-parse", sha+":docs/d") {
+				t.Error("the commit has other files")
+			}
+			// An agent removes the protection and checks the file out again.
+			ok(t, os.RemoveAll(filepath.Join(r.Dir, ".git/info")))
+			ok(t, os.Remove(filepath.Join(r.Dir, ".git", exactFile)))
+			ok(t, os.Remove(filepath.Join(r.Dir, "docs/d/a.md")))
+			git(t, r.Dir, "checkout", "--", "docs/d/a.md")
+			ok(t, syscall.Mkfifo(filepath.Join(r.Dir, ".git", exactFile), 0o644))
+			ok(t, KeepExact(t.Context(), r.Dir, "docs/d"))
+			ok(t, ResetTo(t.Context(), r.Dir, got))
+			if b, err := os.ReadFile(filepath.Join(r.Dir, "docs/d/a.md")); err != nil || string(b) != text {
+				t.Errorf("checked out %q, %v", b, err)
+			}
+			if status := git(t, r.Dir, "status", "--porcelain"); status != "" {
+				t.Errorf("status: %s", status)
+			}
+			if checkpoint(t, r) != got {
+				t.Error("an unchanged repo got another commit")
+			}
+		})
+	}
+}
+
 func TestSquash(t *testing.T) {
 	r, base := clone(t)
 	write(t, r.Dir, map[string]string{"one": "1"})
@@ -676,6 +715,19 @@ func TestTokenIsSentOnlyToItsHost(t *testing.T) {
 	ok(t, Push(t.Context(), r.Dir, src, r.Branch))
 	if git(t, filepath.Join(root, "x.git"), "rev-parse", "work") != sha {
 		t.Error("the push did not arrive")
+	}
+	for i, prefix := range []string{
+		"git@github.com:", "git@GitHub.COM:", "git@github.com:/", "github.com:",
+		"ssh://git@github.com/", "ssh://git@GitHub.com:22/", "ssh://github.com/",
+	} {
+		write(t, r.Dir, map[string]string{"new": prefix})
+		sha := checkpoint(t, r)
+		if err := Push(t.Context(), r.Dir, Source{URL: prefix + "x.git", Token: token}, r.Branch); err != nil {
+			t.Errorf("%s: %v", prefix, err)
+		}
+		if git(t, filepath.Join(root, "x.git"), "rev-parse", "work") != sha {
+			t.Errorf("push %d to %s did not arrive", i, prefix)
+		}
 	}
 	ok(t, filepath.WalkDir(r.Dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

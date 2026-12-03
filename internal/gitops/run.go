@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,9 @@ const killDelay = 5 * time.Second
 
 // tokenScope is the only place a token is sent to. A variable for tests.
 var tokenScope = "https://github.com/"
+
+// githubSSH matches the part of a GitHub URL for ssh that comes before the repo.
+var githubSSH = regexp.MustCompile(`(?i)^(ssh://([^@/]+@)?github\.com(:22)?/|([^@/:]+@)?github\.com:/?)`)
 
 // command is one git invocation.
 type command struct {

@@ -32,7 +32,7 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := a.Store.CreateRun(ctx, run, a.runEvent(run)); err != nil {
+	if err := a.Store.CreateRun(ctx, run, runEvent(run)); err != nil {
 		return nil, err
 	}
 	a.run = &run
@@ -91,7 +91,7 @@ func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, err
 		return agent.Turn{}, err
 	}
 	turn := agent.Turn{
-		WorkDir: a.Workspace.RepoDir(a.snapshot.Project), OutputDir: in.OutputDir,
+		WorkDir: a.repo(), OutputDir: in.OutputDir,
 		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
 	}
 	if in.DesignDir != "" {
@@ -133,7 +133,7 @@ func (a *action) tryBegin(ctx context.Context, ag agent.Agent, g *gate) (started
 		return false, unavailable(ag)
 	}
 	a.run.Status, a.run.NotBefore, a.run.StartedAt = project.RunRunning, time.Time{}, time.Now()
-	if err := a.Store.UpdateRun(ctx, *a.run, a.runEvent(*a.run)); err != nil {
+	if err := a.Store.UpdateRun(ctx, *a.run, runEvent(*a.run)); err != nil {
 		return false, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -266,13 +266,13 @@ func (a *action) endRun(ctx context.Context, status project.RunStatus, message s
 
 // updateRun saves changes that the turn doesn't depend on.
 func (a *action) updateRun(ctx context.Context) {
-	err := a.persist(ctx, func() error { return a.Store.UpdateRun(ctx, *a.run, a.runEvent(*a.run)) })
+	err := a.persist(ctx, func() error { return a.Store.UpdateRun(ctx, *a.run, runEvent(*a.run)) })
 	if err != nil && ctx.Err() == nil {
 		a.log.Error("cannot update the run", "error", err)
 	}
 }
 
-func (a *action) runEvent(r project.Run) project.Event {
+func runEvent(r project.Run) project.Event {
 	return project.Event{
 		ProjectID: r.ProjectID, Type: project.EventRunChanged, Actor: project.ActorSystem, CreatedAt: time.Now(),
 		Message: fmt.Sprintf("The %s turn of %s is %s", r.Kind, r.Agent, r.Status),

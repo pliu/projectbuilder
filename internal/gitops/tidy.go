@@ -26,7 +26,7 @@ func open(ctx context.Context, dir string) (r repo, err error) {
 		return r, err
 	}
 	gitDir := filepath.Join(r.dir, ".git")
-	locks, configs, err := inspect(gitDir)
+	remove, configs, err := inspect(gitDir)
 	if err != nil {
 		return r, fmt.Errorf("inspect the repository: %w", err)
 	}
@@ -35,7 +35,7 @@ func open(ctx context.Context, dir string) (r repo, err error) {
 			return r, fmt.Errorf("clean up the repository: %w", err)
 		}
 	}
-	for _, path := range locks {
+	for _, path := range remove {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return r, fmt.Errorf("clean up the repository: %w", err)
 		}
@@ -48,6 +48,9 @@ func open(ctx context.Context, dir string) (r repo, err error) {
 	// This changes nothing in an existing repo, except that git detects again
 	// whether the disk supports executable bits.
 	if _, err := r.git(ctx, "init", "--quiet", "--template="); err != nil {
+		return r, err
+	}
+	if err := r.applyExact(); err != nil {
 		return r, err
 	}
 	if r.ref, err = r.git(ctx, "symbolic-ref", workRef); err != nil {
@@ -72,18 +75,19 @@ func open(ctx context.Context, dir string) (r repo, err error) {
 	return r, r.unhide(ctx)
 }
 
-// inspect finds the config files and leftover lock files in a repo's data. It
+// inspect finds the config files in a repo's data, and the files to remove: leftover
+// locks, and pipes and the like, which would block whatever reads them. It
 // fails if an agent has made any of the data live somewhere else, because git
 // would then change another repo.
-func inspect(gitDir string) (locks, configs []string, err error) {
+func inspect(gitDir string) (remove, configs []string, err error) {
 	err = filepath.WalkDir(gitDir, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
 		case path == gitDir && !d.IsDir(), d.Type()&fs.ModeSymlink != 0, path == filepath.Join(gitDir, "commondir"):
 			return fmt.Errorf("%s points outside the repository", path)
-		case !d.IsDir() && strings.HasSuffix(path, ".lock"):
-			locks = append(locks, path)
+		case !d.IsDir() && (strings.HasSuffix(path, ".lock") || !d.Type().IsRegular()):
+			remove = append(remove, path)
 		case !d.IsDir() && d.Name() == "config":
 			// Submodules have one too. A branch can have this name as well.
 			if _, err := os.Lstat(filepath.Join(filepath.Dir(path), "HEAD")); err == nil {
@@ -92,7 +96,7 @@ func inspect(gitDir string) (locks, configs []string, err error) {
 		}
 		return nil
 	})
-	return locks, configs, err
+	return remove, configs, err
 }
 
 // safeConfig matches the settings that git itself writes when it creates a repo
@@ -121,6 +125,26 @@ func cleanConfig(ctx context.Context, path string) error {
 		removed[key] = true
 	}
 	return nil
+}
+
+// exactFile is in the repo's data and names the path that git must not convert.
+const exactFile = "projectbuilder-exact"
+
+// plainPath has no characters with a meaning in an attributes file.
+var plainPath = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
+
+// applyExact writes the attributes for KeepExact where they override all others.
+func (r repo) applyExact() error {
+	gitDir := filepath.Join(r.dir, ".git")
+	path, err := os.ReadFile(filepath.Join(gitDir, exactFile))
+	if err != nil || !plainPath.Match(path) {
+		return nil // not set, or an agent has damaged it
+	}
+	if err := os.MkdirAll(filepath.Join(gitDir, "info"), 0o755); err != nil {
+		return err
+	}
+	const exact = "-text -ident -filter !working-tree-encoding"
+	return os.WriteFile(filepath.Join(gitDir, "info", "attributes"), fmt.Appendf(nil, "/%s %s\n/%[1]s/** %[2]s\n", path, exact), 0o644)
 }
 
 // unhide clears the marks that tell git to ignore changes to a tracked file.

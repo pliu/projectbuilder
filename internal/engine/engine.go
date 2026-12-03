@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/workspace"
@@ -22,9 +23,10 @@ type Deps struct {
 	Store     store.Store
 	Workspace workspace.Workspace
 	Agents    *agent.Registry
+	Hosting   hosting.Provider
 	Log       *slog.Logger
 
-	GitHubToken    string        // for cloning; may be empty
+	GitHubToken    string        // for cloning and pushing; may be empty
 	AgentTimeout   time.Duration // for one turn
 	MaxConcurrency int           // turns at once, for each agent
 	LimitCooldown  time.Duration // after a usage limit without a time
@@ -78,8 +80,18 @@ func (e *Engine) Start(ctx context.Context) error {
 	if err := e.Store.InterruptOpenRuns(ctx); err != nil {
 		return err
 	}
-	if err := e.restoreHolds(ctx); err != nil {
+	projects, err := e.Store.ListProjects(ctx)
+	if err != nil {
 		return err
+	}
+	if err := e.restoreHolds(ctx, projects); err != nil {
+		return err
+	}
+	for _, p := range projects {
+		if err := e.finishReset(ctx, p.Project); err != nil {
+			// The next start tries again.
+			e.Log.Error("cannot reset the repo", "project", p.Project.ID, "error", err)
+		}
 	}
 	// Projects that are woken from here on are not missed.
 	e.mu.Lock()
@@ -97,11 +109,7 @@ func (e *Engine) Start(ctx context.Context) error {
 
 // restoreHolds holds the agents whose usage limits have not reset yet. Every run
 // that met a limit has its time, whatever became of the run.
-func (e *Engine) restoreHolds(ctx context.Context) error {
-	projects, err := e.Store.ListProjects(ctx)
-	if err != nil {
-		return err
-	}
+func (e *Engine) restoreHolds(ctx context.Context, projects []project.Summary) error {
 	for _, p := range projects {
 		runs, err := e.Store.Runs(ctx, p.Project.ID)
 		if err != nil {
@@ -213,9 +221,6 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 
 	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s}
 	result := act.perform(ctx)
-	if result == nil {
-		return false
-	}
 	saveCtx := context.WithoutCancel(ctx)
 	if ctx.Err() != nil {
 		// The result may be incomplete, even if it looks like a success.

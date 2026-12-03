@@ -20,6 +20,7 @@ Documents are files because agents read them directly and you may want to open o
     todo-app-3f9a1c2e/                  <slug>-<suffix>
       repo/                             the git working copy
         docs/architecture/todo-app/     approved design, committed
+      reset-to                          only while the repo has changes to undo: the commit to return to
       design/
         rev-001/                        every revision, including rejected ones
           overview.md
