@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -515,14 +516,28 @@ func TestUpdateDetails(t *testing.T) {
 	for _, c := range []struct {
 		edit        Edit
 		name, notes string
+		event       string // if anything changes
 	}{
-		{Edit{Name: new(" New name ")}, "New name", "mine"},
-		{Edit{Notes: new("")}, "New name", ""},
-		{Edit{Name: new("A"), Notes: new("B")}, "A", "B"},
-		{Edit{}, "A", "B"},
+		{Edit{Name: new(" New name ")}, "New name", "mine", "Renamed from “Todo app” to “New name”"},
+		{Edit{Notes: new("")}, "New name", "", "Notes edited"},
+		{Edit{Name: new("A"), Notes: new("B")}, "A", "B", "Renamed from “New name” to “A”. Notes edited"},
+		{Edit{}, "A", "B", ""},
+		{Edit{Name: new("A "), Notes: new("B")}, "A", "B", ""},
 	} {
-		if err := b.UpdateDetails(t.Context(), id, c.edit); err != nil {
+		before, err := b.LastEventID(t.Context())
+		if err := cmp.Or(err, b.UpdateDetails(WithActor(t.Context(), "ann"), id, c.edit)); err != nil {
 			t.Fatal(err)
+		}
+		var got string
+		events, err := b.EventsAfter(t.Context(), before, 10)
+		for _, e := range events {
+			got += e.Message
+			if e.Type != project.EventDetailsChanged || e.Actor != "ann" {
+				t.Errorf("got %+v", e)
+			}
+		}
+		if err != nil || got != c.event {
+			t.Errorf("recorded %q, %v; want %q", got, err, c.event)
 		}
 		if p := b.get(id); p.Name != c.name || p.Notes != c.notes || p.Version != version {
 			t.Errorf("got %q, %q", p.Name, p.Notes)

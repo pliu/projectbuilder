@@ -2,4 +2,4 @@
 
 Claude implements each task and Codex reviews it. Each file here holds every review round for one task: Codex's findings as written, and Claude's response to each (fixed, or disputed with a reason).
 
-`final.md` is the review of the whole repo after all tasks, by Codex and Claude.
+`final.md` is the review of the whole repo after all tasks, by Codex and Claude. `decisions.md` is the review of the changes that the owner approved after it.

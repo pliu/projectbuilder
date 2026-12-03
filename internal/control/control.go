@@ -141,7 +141,8 @@ func (s *Service) UpdateDetails(ctx context.Context, id string, e Edit) error {
 	if err != nil {
 		return err
 	}
-	d := snapshot.Project.Details
+	old := snapshot.Project.Details
+	d := old
 	if e.Name != nil {
 		d.Name = strings.TrimSpace(*e.Name)
 	}
@@ -151,7 +152,19 @@ func (s *Service) UpdateDetails(ctx context.Context, id string, e Edit) error {
 	if d.Name == "" {
 		return &project.InvalidError{Fields: map[string]string{"name": "is required"}}
 	}
-	return s.Store.UpdateDetails(ctx, id, d)
+	var changes []string
+	if d.Name != old.Name {
+		changes = append(changes, fmt.Sprintf("Renamed from “%s” to “%s”", old.Name, d.Name))
+	}
+	if d.Notes != old.Notes {
+		changes = append(changes, "Notes edited")
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	return s.Store.UpdateDetails(ctx, id, d, project.Event{
+		ProjectID: id, Type: project.EventDetailsChanged, Message: strings.Join(changes, ". "), Actor: actor(ctx), CreatedAt: time.Now(),
+	})
 }
 
 // missing turns the error for a missing file into ErrNotFound.

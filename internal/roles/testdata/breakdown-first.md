@@ -15,7 +15,7 @@ Read all of the design. Then write one Markdown document for each task. Each tas
 - A task is one coherent piece of work that can be reviewed on its own. Include its tests in it.
 - Together, the tasks must cover the whole design and nothing else.
 
-Every document needs these sections as headings:
+Use only ASCII characters in file names. Every document needs these sections as headings:
 
 | Section | Content |
 |---|---|

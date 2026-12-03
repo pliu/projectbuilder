@@ -34,7 +34,7 @@ What you get in the end depends on where the project started:
 | Start | Result |
 |---|---|
 | Scratch | A new repo in the project's folder, on `main` |
-| A repo on GitHub | A branch and a pull request. With a simulated agent in any role this is a dry run: it shows the pull request, and nothing is pushed unless `ALLOW_SIMULATED_DELIVERY` is set |
+| A repo on GitHub | A branch and a pull request. With a simulated agent in any role this is a dry run: it shows the pull request, and nothing is pushed unless `ALLOW_SIMULATED_DELIVERY=true` |
 | Any other repo | A branch in the project's own clone. The original is not changed |
 
 ## Trying the less common paths

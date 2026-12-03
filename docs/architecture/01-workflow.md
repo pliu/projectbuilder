@@ -47,6 +47,9 @@ These are checked when the project is created, so mistakes surface in the form a
 
 - The repo is reachable, has at least one commit, and contains the named base branch.
 - If delivery will open a real pull request, a GitHub token is configured and can push to the repo.
+- The base branch is not named `projectbuilder`, and neither is any branch of a repo that the result is pushed to. Git can't have both that branch and the work branches below its name.
+
+After cloning, `setup` fails if the design has no place in the repo: if `docs/architecture/<slug>/` exists already, or if `docs` or `docs/architecture` is a file, a link or a submodule. This way, the user knows before any agent has worked.
 
 ## Planning
 
@@ -70,7 +73,7 @@ Both actions name the revision being reviewed. If that is no longer the current 
 
 ## Breakdown
 
-1. Copy the approved documents to `docs/architecture/<slug>/` in the repo and commit them. Rejected revisions never enter git history.
+1. Copy the approved documents to `docs/architecture/<slug>/` in the repo and commit them. Other files in the revision's folder are left out. Rejected revisions never enter git history.
 2. The planner splits the design into ordered tasks, each in its own document, written for an agent that has seen nothing else.
 
 Tasks must be ordered so that each one builds on finished work. The repo should build and pass its tests after every task.
@@ -97,7 +100,7 @@ Each task goes through two stages in order. The **correctness** stage makes it w
    implementer turn      the cleanup findings
    save a checkpoint commit
 
- squash the task's checkpoints into one commit
+ squash the task's checkpoints into one commit, if anything changed
  any open defects?       the task is done_with_issues; otherwise done
 ```
 
@@ -129,7 +132,7 @@ The cleanup review uses the project's reviewer agent in a separate conversation,
 |---|---|
 | From scratch | Nothing to do; the work is on `main` in the project folder |
 | GitHub repo, real agents | Push the branch and open a pull request |
-| GitHub repo, any simulated role | Dry run: store the title and body, push nothing |
+| GitHub repo, any simulated role | Dry run: store the title and body, push nothing. With `ALLOW_SIMULATED_DELIVERY=true`, a real pull request |
 | Other git source | The work stays on its local branch |
 
 The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history.
@@ -147,7 +150,7 @@ Delivery can be repeated safely: pushing the same commits does nothing, and an o
 | Resume | `paused` | `active` |
 | Retry, with optional guidance | `failed` | `active`; guidance is added to the next prompt |
 | Cancel | Any phase before the terminal ones | Stops the current turn; `cancelled`, folder kept |
-| Edit name or notes | Always | No effect on the workflow |
+| Edit name or notes | Always | No effect on the workflow; if anything changed, the timeline says who did it, and for a name the old and new one |
 
 Pausing discards the turn in progress. It costs at most one turn and makes the result predictable. Any other combination is rejected with a conflict error.
 
@@ -158,7 +161,7 @@ Nothing said during a project is overwritten or deleted, including after it comp
 - Every question round, with the answers given
 - Every design revision, with each comment and the planner's response to it, and who approved it
 - Every review iteration of every task, in both stages, with the implementer's summary, the reviewer's summary, and each finding with the implementer's response
-- Guidance given when retrying
+- Each failure that stopped the project, and the guidance given when retrying. If that happened during a task, they name it, except those from before database version 2
 
 ## Failures
 

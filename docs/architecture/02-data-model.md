@@ -20,7 +20,7 @@ Documents are files because agents read them directly and you may want to open o
     todo-app-3f9a1c2e/                  <slug>-<suffix>
       repo/                             the git working copy
         docs/architecture/todo-app/     approved design, committed
-      reset-to                          only while the repo has changes to undo: the commit to return to
+      reset-to                          only while the repo has changes to undo; the commit to return to comes from the database
       design/
         rev-001/                        every revision, including rejected ones
           overview.md
@@ -101,7 +101,7 @@ Comments belong to the revision they were written about. The response is filled 
 | `iteration` | Within the stage: 0 before the task starts, then 1 to 5 for correctness and 1 to 3 for cleanup |
 | `base_sha` | Commit the task started from |
 | `checkpoint_sha` | Last saved commit; what the repo is reset to |
-| `commit_sha` | The squashed commit, once finished |
+| `commit_sha` | The squashed commit, once finished; `base_sha` if the task changed nothing |
 | `implementer_summary` | From the latest implementer turn, for the reviewer. Earlier ones are kept in `runs.summary` |
 | `started_at`, `finished_at` | |
 
@@ -121,7 +121,7 @@ One row per agent attempt.
 | `kind` | `plan`, `breakdown`, `implement` or `review` |
 | `agent` | Name of the agent used |
 | `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |
-| `not_before` | Set while the agent is held by a usage limit |
+| `not_before` | When the agent can work again, if the run is waiting for a usage limit or met one. Cleared when a waiting run starts; otherwise kept, so that the hold survives a restart |
 | `summary`, `error` | |
 | `created_at`, `started_at`, `finished_at` | `started_at` is when the agent started, so time spent queued is not counted |
 | `duration_ms` | Time the agent ran; empty if unknown |
@@ -130,7 +130,7 @@ One row per agent attempt.
 | `cost_usd` | Empty if unknown, which is different from zero |
 | `cost_source` | `reported`, `calculated`, `simulated` or `unknown` |
 
-Costs are fixed when the turn ends, so later price changes don't alter history. Task and project totals are summed from runs when read and are not stored. A total also says how many turns have an unknown time or cost.
+Costs are fixed when the turn ends, so later price changes don't alter history. Task and project totals are summed from runs when read and are not stored. A total also says how many turns have an unknown time or cost, and whether it includes calculated or simulated costs.
 
 ### conversations
 
@@ -140,19 +140,19 @@ Written after every turn that returns a conversation id, including failed ones, 
 
 ### events
 
-`id` (increasing integer), `project_id`, `type`, `message`, `actor` (`system` or a user), `created_at`
+`id` (increasing integer), `project_id`, `type`, `message`, `actor` (`system` or a user), `created_at`, `task` (number of the task being worked on, or 0; always 0 for changes of a run or of the name and notes)
 
 An append-only timeline, written in the same transaction as the change it describes. It drives the activity view and live updates. The event for a retry contains the full guidance text, since `projects.guidance` is cleared after use. State is never rebuilt from it.
 
 ## History view
 
-The history shown in the UI is assembled from `question_rounds`, `design_revisions`, `design_comments`, `findings`, `runs` and retry events, ordered by time. It is not stored separately, so it can't disagree with the records it describes.
+The history shown in the UI is assembled from `question_rounds`, `design_revisions`, `design_comments`, `findings`, `runs`, and the events for failures and retries, ordered by time. It is not stored separately, so it can't disagree with the records it describes.
 
 ## Concurrent changes
 
 A human can pause or cancel while a turn is finishing. Every workflow change therefore states the `state_version` it was based on, and fails if the stored one differs. When the engine loses that race, it discards the turn's result and reloads the project.
 
-Edits to the name and notes do not touch `state_version`, so typing a note can never discard an agent's work.
+Edits to the name and notes do not touch `state_version`, so typing a note can never discard an agent's work. If they change anything, they add an event in the same transaction.
 
 ## Crash safety
 

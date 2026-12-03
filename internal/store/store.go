@@ -61,8 +61,8 @@ type Store interface {
 	// not write the project's details or the usage of c.Run.
 	Commit(ctx context.Context, id string, c project.Change) error
 	// UpdateDetails changes the name and notes, and when the project was updated,
-	// without affecting the workflow.
-	UpdateDetails(ctx context.Context, id string, d project.Details) error
+	// without affecting the workflow. It also records the event.
+	UpdateDetails(ctx context.Context, id string, d project.Details, ev project.Event) error
 
 	// CreateRun and UpdateRun also record an event, so that the UI sees the
 	// change. They do not write the run's usage.

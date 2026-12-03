@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"time"
@@ -141,32 +140,6 @@ func roomForDesign(repo, docsDir string) error {
 	return nil
 }
 
-// onlyApproved removes documents that were not part of the design when the human
-// approved it, and makes sure that the others are there. Reading them doesn't show that
-// if the disk ignores upper and lower case.
-func onlyApproved(docsDir string, approved []project.Document) error {
-	root, err := os.OpenRoot(docsDir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	found := 0
-	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		if slices.ContainsFunc(approved, func(a project.Document) bool { return a.Path == name }) {
-			found++
-			return nil
-		}
-		return root.Remove(name)
-	})
-	if err == nil && found < len(approved) {
-		err = errors.New("the approved design is incomplete: the name of a document has changed")
-	}
-	return err
-}
-
 // publishDesign commits the approved design as the only change since the start.
 // A planner may have edited the repo against its instructions.
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
@@ -175,18 +148,10 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	if err := a.reset(ctx, p, p.BaseSHA); err != nil {
 		return nil, err
 	}
-	for _, d := range a.snapshot.Revision.Documents {
-		if _, err := a.Workspace.ReadDesign(p, p.CurrentRevision, d.Path); err != nil {
-			return nil, fmt.Errorf("an approved document can't be used: %w", err)
-		}
-	}
 	var done project.DesignPublished
 	err := a.whole(ctx, p, p.BaseSHA, func(ctx context.Context, dir string) (err error) {
-		if err := a.Workspace.PublishDesign(p, p.CurrentRevision); err != nil {
-			return err
-		}
-		if err := onlyApproved(filepath.Join(dir, p.DocsDir()), a.snapshot.Revision.Documents); err != nil {
-			return err
+		if err := a.Workspace.PublishDesign(p, p.CurrentRevision, paths(a.snapshot.Revision.Documents)); err != nil {
+			return fmt.Errorf("the approved design can't be used: %w", err)
 		}
 		if err := gitops.Stage(ctx, dir, p.DocsDir()); err != nil {
 			return err

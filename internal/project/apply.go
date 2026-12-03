@@ -217,6 +217,7 @@ type builder struct {
 	Change
 	actor string
 	now   time.Time
+	task  int // for the events
 }
 
 func begin(s Snapshot, actor string, now time.Time) *builder {
@@ -225,12 +226,15 @@ func begin(s Snapshot, actor string, now time.Time) *builder {
 	b.Project = s.Project
 	b.Project.Version++
 	b.Project.UpdatedAt = now
+	if t, ok := s.CurrentTask(); ok {
+		b.task = t.Number
+	}
 	return b
 }
 
 func (b *builder) event(t EventType, format string, args ...any) {
 	b.Events = append(b.Events, Event{
-		ProjectID: b.Project.ID, Type: t, Message: fmt.Sprintf(format, args...), Actor: b.actor, CreatedAt: b.now,
+		ProjectID: b.Project.ID, Type: t, Message: fmt.Sprintf(format, args...), Actor: b.actor, CreatedAt: b.now, Task: b.task,
 	})
 }
 

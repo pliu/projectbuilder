@@ -289,6 +289,7 @@ type Event struct {
 	Message   string
 	Actor     string
 	CreatedAt time.Time
+	Task      int // number of the task being worked on, or 0; run changes have none
 }
 
 // ActorSystem is the actor of events that no human caused.
@@ -320,6 +321,7 @@ const (
 	EventRetried          EventType = "retried"
 	EventCancelled        EventType = "cancelled"
 	EventRunChanged       EventType = "run_changed"
+	EventDetailsChanged   EventType = "details_changed"
 )
 
 // Snapshot is everything the workflow rules need to know about a project.

@@ -59,7 +59,7 @@ func full(id string) project.Project {
 }
 
 func event(projectID string, t project.EventType, minute int) project.Event {
-	return project.Event{ProjectID: projectID, Type: t, Message: string(t), Actor: "me", CreatedAt: at(minute)}
+	return project.Event{ProjectID: projectID, Type: t, Message: string(t), Actor: "me", CreatedAt: at(minute), Task: 3}
 }
 
 func run(id, projectID string) project.Run {
@@ -390,7 +390,11 @@ func testUpdateDetails(t *testing.T, s store.Store) {
 	c := change(p) // an engine's step that began before the edit
 	c.Project.UpdatedAt = time.Now().UTC()
 	before := time.Now()
-	ok(t, s.UpdateDetails(ctx, "p", project.Details{Name: "new", Notes: ""}))
+	edit := event("p", project.EventDetailsChanged, 1)
+	ok(t, s.UpdateDetails(ctx, "p", project.Details{Name: "new", Notes: ""}, edit))
+	last := get[[]project.Event](t)(s.ProjectEvents(ctx, "p", 0, 1))[0]
+	edit.ID = last.ID
+	equal(t, "event", last, edit)
 	edited := get[project.Snapshot](t)(s.Snapshot(ctx, "p")).Project
 	if edited.UpdatedAt.Before(before) || edited.UpdatedAt.After(time.Now()) || edited.Version != p.Version {
 		t.Errorf("edited at %v, version %d", edited.UpdatedAt, edited.Version)
@@ -399,7 +403,7 @@ func testUpdateDetails(t *testing.T, s store.Store) {
 	want := c.Project
 	want.Details, want.UpdatedAt = project.Details{Name: "new"}, edited.UpdatedAt // the later of the two
 	equal(t, "project", get[project.Snapshot](t)(s.Snapshot(ctx, "p")).Project, want)
-	if err := s.UpdateDetails(ctx, "nope", project.Details{}); !errors.Is(err, store.ErrNotFound) {
+	if err := s.UpdateDetails(ctx, "nope", project.Details{}, event("nope", project.EventDetailsChanged, 1)); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("unknown project: %v", err)
 	}
 }
@@ -475,23 +479,23 @@ func testTotals(t *testing.T, s store.Store) {
 	add("3", project.RunReview, project.StageCorrectness, "b", project.RunLimited, nil, project.CostUnknown)
 	add("4", project.RunReview, project.StageCleanup, "b", project.RunInterrupted, new(1.0), project.CostCalculated)
 
-	want := project.UsageTotals{Turns: 4, Duration: 4 * time.Second, CostUSD: 1.75, UnknownCost: 1, Simulated: true}
+	want := project.UsageTotals{Turns: 4, Duration: 4 * time.Second, CostUSD: 1.75, UnknownCost: 1, Simulated: true, Estimated: true}
 	equal(t, "list", get[[]project.Summary](t)(s.ListProjects(ctx))[0].Usage, want)
 	one := func(cost float64) project.UsageTotals {
 		return project.UsageTotals{Turns: 1, Duration: time.Second, CostUSD: cost}
 	}
-	simulated, limited := one(0.25), one(0)
-	simulated.Simulated, limited.UnknownCost = true, 1
+	simulated, limited, estimated := one(0.25), one(0), one(1)
+	simulated.Simulated, limited.UnknownCost, estimated.Estimated = true, 1, true
 	equal(t, "report", project.NewUsageReport(get[[]project.Run](t)(s.Runs(ctx, "p"))), project.UsageReport{
 		Total: want,
 		ByRole: map[project.Role]project.UsageTotals{
-			project.RolePlanner: one(0.5), project.RoleImplementer: simulated, project.RoleReviewer: limited, project.RoleCleanupReviewer: one(1),
+			project.RolePlanner: one(0.5), project.RoleImplementer: simulated, project.RoleReviewer: limited, project.RoleCleanupReviewer: estimated,
 		},
 		ByAgent: map[string]project.UsageTotals{
 			"a": {Turns: 2, Duration: 2 * time.Second, CostUSD: 0.75, Simulated: true},
-			"b": {Turns: 2, Duration: 2 * time.Second, CostUSD: 1, UnknownCost: 1},
+			"b": {Turns: 2, Duration: 2 * time.Second, CostUSD: 1, UnknownCost: 1, Estimated: true},
 		},
-		ByTask: map[string]project.UsageTotals{"t": {Turns: 3, Duration: 3 * time.Second, CostUSD: 1.25, UnknownCost: 1, Simulated: true}},
+		ByTask: map[string]project.UsageTotals{"t": {Turns: 3, Duration: 3 * time.Second, CostUSD: 1.25, UnknownCost: 1, Simulated: true, Estimated: true}},
 	})
 }
 
@@ -643,7 +647,7 @@ func testEvents(t *testing.T, s store.Store) {
 func testEventTypes(t *testing.T, s store.Store) {
 	create(t, s, full("p"))
 	for i, typ := range []project.EventType{
-		project.EventCreated, project.EventRepoReady, project.EventQuestionsAsked, project.EventAnswered, project.EventDesignReady, project.EventChangesRequested, project.EventApproved, project.EventDesignPublished, project.EventTasksReady, project.EventTaskStarted, project.EventTaskImplemented, project.EventTaskReviewed, project.EventTaskFinished, project.EventDeliveryStarted, project.EventCompleted, project.EventPaused, project.EventResumed, project.EventAttemptFailed, project.EventLimited, project.EventFailed, project.EventRetried, project.EventCancelled, project.EventRunChanged,
+		project.EventCreated, project.EventRepoReady, project.EventQuestionsAsked, project.EventAnswered, project.EventDesignReady, project.EventChangesRequested, project.EventApproved, project.EventDesignPublished, project.EventTasksReady, project.EventTaskStarted, project.EventTaskImplemented, project.EventTaskReviewed, project.EventTaskFinished, project.EventDeliveryStarted, project.EventCompleted, project.EventPaused, project.EventResumed, project.EventAttemptFailed, project.EventLimited, project.EventFailed, project.EventRetried, project.EventCancelled, project.EventRunChanged, project.EventDetailsChanged,
 	} {
 		ok(t, s.CreateRun(t.Context(), run(fmt.Sprint(i), "p"), event("p", typ, i)))
 	}

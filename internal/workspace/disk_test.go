@@ -76,7 +76,7 @@ func TestLayout(t *testing.T) {
 	f.ok(os.Mkdir(f.RepoDir(todo), 0o755))
 	f.ok(f.ImportDesign(todo, f.run, 1, []string{"overview.md", "modules/storage.md"}))
 	f.ok(f.ImportTasks(todo, f.run, []string{"001-storage.md"}))
-	f.ok(f.PublishDesign(todo, 1))
+	f.ok(f.PublishDesign(todo, 1, []string{"overview.md", "modules/storage.md"}))
 	f.expect("", map[string]string{
 		"repo/docs/architecture/todo-app/overview.md":        "o",
 		"repo/docs/architecture/todo-app/modules/storage.md": "s",
@@ -240,19 +240,25 @@ func TestImportProblems(t *testing.T) {
 	}
 }
 
-func TestNamesThatAreOneFile(t *testing.T) {
-	f := setup(t)
-	names := []string{"caf\u00e9.md", "cafe\u0301.md"}
-	f.write(f.run.Output(), map[string]string{names[0]: "a", names[1]: "b"})
-	entries, err := os.ReadDir(f.run.Output())
-	f.ok(err)
-	if len(entries) == 2 {
-		t.Skip("this disk keeps the names apart")
+// Either the disk keeps both spellings, or the documents are refused.
+func TestNamesThatAreOne(t *testing.T) {
+	for _, files := range [][]string{
+		{"caf\u00e9.md", "cafe\u0301.md"}, {"modules/a.md", "Modules/b.md"}, {"caf\u00e9/a.md", "cafe\u0301/b.md"},
+	} {
+		f := setup(t)
+		f.write(f.run.Output(), map[string]string{files[0]: "a", files[1]: "b"})
+		entries, err := os.ReadDir(f.run.Output())
+		f.ok(err)
+		err = f.ImportTasks(todo, f.run, files)
+		if len(entries) == 2 {
+			f.ok(err)
+			continue
+		}
+		if !errors.Is(err, ErrInvalidFile) {
+			t.Errorf("%q: %v", files, err)
+		}
+		f.expect("tasks", map[string]string{})
 	}
-	if err := f.ImportTasks(todo, f.run, names); !errors.Is(err, ErrInvalidFile) {
-		t.Errorf("got %v", err)
-	}
-	f.expect("tasks", map[string]string{})
 }
 
 func TestHardLinkedRunFiles(t *testing.T) {
@@ -359,15 +365,17 @@ func TestPublish(t *testing.T) {
 	own := map[string]string{"main.go": "m", "docs/readme.md": "r", "docs/architecture/other/x.md": "x"}
 	f.write(f.RepoDir(todo), own)
 	f.write(f.RepoDir(todo), map[string]string{"docs/architecture/todo-app/old.md": "old"})
+	f.write(filepath.Join(filepath.Dir(f.RepoDir(todo)), designDir(1)), map[string]string{".DS_Store": "x", "draft.md": "x"})
+	files := map[int][]string{1: {"overview.md", "modules/b.md"}, 2: {"c.md"}}
 	for revision, design := range map[int]map[string]string{
 		1: {"docs/architecture/todo-app/overview.md": "1", "docs/architecture/todo-app/modules/b.md": "1"},
 		2: {"docs/architecture/todo-app/c.md": "2"},
 	} {
-		f.ok(f.PublishDesign(todo, revision))
+		f.ok(f.PublishDesign(todo, revision, files[revision]))
 		maps.Copy(design, own)
 		f.expect("repo", design)
 	}
-	if err := f.PublishDesign(todo, 3); !errors.Is(err, fs.ErrNotExist) {
+	if err := f.PublishDesign(todo, 3, files[1]); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing revision: %v", err)
 	}
 }
@@ -386,7 +394,7 @@ func TestPublishThroughLinks(t *testing.T) {
 			at := filepath.Join(f.RepoDir(todo), link)
 			f.ok(os.MkdirAll(filepath.Dir(at), 0o755))
 			f.ok(os.Symlink(target, at))
-			if err := f.PublishDesign(todo, 1); err == nil || !strings.Contains(err.Error(), link) {
+			if err := f.PublishDesign(todo, 1, []string{"overview.md"}); err == nil || !strings.Contains(err.Error(), link) {
 				t.Errorf("%s: %v", link, err)
 			}
 			entries, err := os.ReadDir(target)

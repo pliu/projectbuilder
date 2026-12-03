@@ -92,6 +92,7 @@ type Usage struct {
 	UnknownDuration int     `json:"unknown_duration"`
 	UnknownCost     int     `json:"unknown_cost"`
 	Simulated       bool    `json:"simulated"`
+	Estimated       bool    `json:"estimated"`
 }
 
 // Round is a batch of questions.
@@ -225,13 +226,14 @@ type HistoryEntry struct {
 	Event     *Event     `json:"event"`
 }
 
-// Event is an entry in the timeline.
+// Event is an entry in the timeline. Its task is the one that was being worked on, or 0.
 type Event struct {
 	ID        int64             `json:"id"`
 	Type      project.EventType `json:"type"`
 	Message   string            `json:"message"`
 	Actor     string            `json:"actor"`
 	CreatedAt time.Time         `json:"created_at"`
+	Task      int               `json:"task"`
 }
 
 // LiveEvent is the data of a message in GET /api/events. Its id is the message's.

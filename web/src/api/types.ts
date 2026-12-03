@@ -12,7 +12,7 @@ export type ResponseAction = "changed" | "not_changed" | "fixed" | "disputed";
 export type TaskStatus = "pending" | "implementing" | "reviewing" | "finalizing" | "done" | "done_with_issues";
 export type Stage = "correctness" | "cleanup";
 export type FindingKind = "defect" | "cleanup";
-export type EventType = "created" | "repo_ready" | "questions_asked" | "answered" | "design_ready" | "changes_requested" | "approved" | "design_published" | "tasks_ready" | "task_started" | "task_implemented" | "task_reviewed" | "task_finished" | "delivery_started" | "completed" | "paused" | "resumed" | "attempt_failed" | "limited" | "failed" | "retried" | "cancelled" | "run_changed";
+export type EventType = "created" | "repo_ready" | "questions_asked" | "answered" | "design_ready" | "changes_requested" | "approved" | "design_published" | "tasks_ready" | "task_started" | "task_implemented" | "task_reviewed" | "task_finished" | "delivery_started" | "completed" | "paused" | "resumed" | "attempt_failed" | "limited" | "failed" | "retried" | "cancelled" | "run_changed" | "details_changed";
 export type RunKind = "plan" | "breakdown" | "implement" | "review";
 export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "limited" | "interrupted";
 export type CostSource = "reported" | "calculated" | "simulated" | "unknown";
@@ -108,6 +108,7 @@ export interface Usage {
   unknown_duration: number /* int */;
   unknown_cost: number /* int */;
   simulated: boolean;
+  estimated: boolean;
 }
 /**
  * Round is a batch of questions.
@@ -245,7 +246,7 @@ export interface HistoryEntry {
   event: Event | null;
 }
 /**
- * Event is an entry in the timeline.
+ * Event is an entry in the timeline. Its task is the one that was being worked on, or 0.
  */
 export interface Event {
   id: number /* int64 */;
@@ -253,6 +254,7 @@ export interface Event {
   message: string;
   actor: string;
   created_at: string;
+  task: number /* int */;
 }
 /**
  * LiveEvent is the data of a message in GET /api/events. Its id is the message's.

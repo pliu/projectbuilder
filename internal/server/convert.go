@@ -71,7 +71,7 @@ func newProject(p control.Project) Project {
 func newUsage(u project.UsageTotals) Usage {
 	return Usage{
 		Turns: u.Turns, DurationMS: u.Duration.Milliseconds(), CostUSD: u.CostUSD,
-		UnknownDuration: u.UnknownDuration, UnknownCost: u.UnknownCost, Simulated: u.Simulated,
+		UnknownDuration: u.UnknownDuration, UnknownCost: u.UnknownCost, Simulated: u.Simulated, Estimated: u.Estimated,
 	}
 }
 
@@ -143,5 +143,5 @@ func newHistoryEntry(h project.HistoryEntry) HistoryEntry {
 }
 
 func newEvent(e project.Event) Event {
-	return Event{ID: e.ID, Type: e.Type, Message: e.Message, Actor: e.Actor, CreatedAt: e.CreatedAt}
+	return Event{ID: e.ID, Type: e.Type, Message: e.Message, Actor: e.Actor, CreatedAt: e.CreatedAt, Task: e.Task}
 }

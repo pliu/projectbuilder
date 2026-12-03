@@ -136,6 +136,7 @@ export const usage = (change: Partial<Usage> = {}): Usage => ({
   unknown_duration: 0,
   unknown_cost: 0,
   simulated: false,
+  estimated: false,
   ...change,
 });
 

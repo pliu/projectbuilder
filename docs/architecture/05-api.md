@@ -13,7 +13,7 @@ Errors have one shape:
 | Status | Code | When |
 |---|---|---|
 | 400 | `invalid` | Bad input; `fields` maps field names to messages |
-| 403 | `forbidden` | Wrong `Host` or `Origin` |
+| 403 | `forbidden` | Wrong `Host` or `Origin`, or a change that is not sent as `application/json` |
 | 404 | `not_found` | |
 | 409 | `conflict` | The action isn't allowed in the current state |
 | 500 | `internal` | Details are logged, not returned |
@@ -35,7 +35,7 @@ Request and response types are Go structs in `internal/server`. TypeScript types
 |---|---|---|
 | `GET /api/projects` | | List, most recently updated first |
 | `POST /api/projects` | See below | Create and start |
-| `GET /api/projects/{id}` | | Everything the project page needs except document text |
+| `GET /api/projects/{id}` | | The project as it is now, with its allowed actions and usage totals |
 | `PATCH /api/projects/{id}` | `name`, `notes` | Edit details; omitted fields are unchanged |
 
 ### Actions
@@ -66,7 +66,7 @@ Feedback is sent as one batch:
 
 An empty `document` means the whole design. Any other value must name a document in that revision, and `body` can't be blank.
 
-Sending an action twice is safe: the second request gets a 409, because the state has moved on.
+Repeating an action gets a 409 if it is no longer allowed, or if its round or revision is no longer the current one. A repeated retry is accepted if the project has failed again.
 
 ### Documents and history
 
@@ -74,9 +74,9 @@ Sending an action twice is safe: the second request gets a 409, because the stat
 |---|---|
 | `GET /api/projects/{id}/designs/{revision}/{path...}` | A design document as Markdown |
 | `GET /api/projects/{id}/tasks/{number}` | The task, its document, and findings by stage and iteration |
-| `GET /api/projects/{id}/history` | Questions and answers, design comments and responses, and review findings and responses, oldest first |
+| `GET /api/projects/{id}/history` | Questions and answers, design comments and responses, review findings and responses, and failures and retries, oldest first |
 | `GET /api/projects/{id}/runs` | Runs, newest first |
-| `GET /api/projects/{id}/events?before=` | Timeline page, newest first |
+| `GET /api/projects/{id}/events?before=` | Timeline page, newest first. Each event has the number of the `task` being worked on, or 0 |
 | `GET /api/runs/{id}` | One run with its prompt |
 | `GET /api/runs/{id}/log?offset=` | Log text from an offset, plus the next offset |
 
@@ -98,6 +98,8 @@ The request checks access to the repo before it returns, which can take a few se
 
 ## Project response
 
+An excerpt; `web/src/api/types.ts` has every field:
+
 ```json
 {
   "id": "0193...",
@@ -113,14 +115,16 @@ The request checks access to the repo before it returns, which can take a few se
   "allowed_actions": ["pause", "cancel"],
   "current_run": { "id": "...", "kind": "review", "agent": "simulated", "status": "running", "task": 2, "stage": "correctness", "iteration": 1, "not_before": null },
   "rounds": [],
-  "revisions": [],
-  "tasks": [{ "number": 1, "title": "Storage module", "status": "done", "stage": "cleanup", "iteration": 1, "open_defects": 0, "open_cleanups": 0, "usage": { "...": "same shape as below" } }],
-  "usage": { "turns": 9, "duration_ms": 412000, "cost_usd": 1.84, "unknown_duration": 0, "unknown_cost": 1, "simulated": false },
+  "revisions": [{ "number": 1, "decision": "approved", "...": "..." }],
+  "tasks": [{ "number": 1, "title": "Storage module", "status": "done", "stage": "cleanup", "iteration": 1, "open_defects": 0, "open_cleanups": 0, "usage": { "...": "same shape as below" } }, { "number": 2, "...": "..." }],
+  "usage": { "turns": 9, "duration_ms": 412000, "cost_usd": 1.84, "unknown_duration": 0, "unknown_cost": 1, "simulated": true, "estimated": false },
+  "usage_by_role": { "planner": { "...": "same shape" } },
+  "usage_by_agent": { "simulated": { "...": "same shape" } },
   "delivery": { "kind": "dry_run", "pr_url": "", "pr_title": "", "pr_body": "" }
 }
 ```
 
-`usage` totals every turn, including failed and interrupted ones. `unknown_duration` and `unknown_cost` count the turns missing from each sum, and `simulated` is true if any cost is simulated. The project list includes the same totals. Each run has its own `started_at`, `finished_at`, `duration_ms`, `model`, token counts, `cost_usd` and `cost_source`.
+`usage` totals every turn, including failed and interrupted ones. `unknown_duration` and `unknown_cost` count the turns missing from each sum, `simulated` is true if any cost is simulated, and `estimated` if any is calculated from tokens. The project list includes the same totals. Each run has its own `started_at`, `finished_at`, `duration_ms`, `model`, token counts, `cost_usd` and `cost_source`.
 
 `allowed_actions` comes from the same rules that check commands, so the UI never reimplements the workflow.
 

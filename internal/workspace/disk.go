@@ -114,31 +114,13 @@ func (d Disk) importFrom(p project.Project, run RunDir, files []string, to strin
 }
 
 // PublishDesign implements Workspace.
-func (d Disk) PublishDesign(p project.Project, revision int) error {
+func (d Disk) PublishDesign(p project.Project, revision int, files []string) error {
 	f, err := open(d.projectDir(p))
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	from := designDir(revision)
-	var files []string
-	err = fs.WalkDir(f.FS(), from, func(name string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
-			return err
-		}
-		// The user and their tools can leave other files there, such as .DS_Store.
-		name = strings.TrimPrefix(name, from+"/")
-		if _, err := f.document(from, name); err == nil {
-			files = append(files, name)
-		} else if !errors.Is(err, ErrInvalidFile) {
-			return err
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	return f.copyDocuments(from, files, path.Join("repo", p.DocsDir()))
+	return f.copyDocuments(designDir(revision), files, path.Join("repo", p.DocsDir()))
 }
 
 // ReadDesign implements Workspace.
@@ -204,10 +186,23 @@ func (f folder) copyDocuments(from string, files []string, to string) error {
 		if err := f.MkdirAll(path.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := safefile.Create(f.Root, target, contents[i]); errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("%w: the disk treats %q and another name as the same file", ErrInvalidFile, name)
-		} else if err != nil {
+		if err := f.WriteFile(target, contents[i], 0o644); err != nil {
 			return err
+		}
+	}
+	// Names that differ only in case or accents can be the same file or folder, which
+	// then has the spelling of the first.
+	stored := map[string]bool{}
+	err := fs.WalkDir(f.FS(), built, func(name string, _ fs.DirEntry, err error) error {
+		stored[name] = true
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, name := range files {
+		if !stored[path.Join(built, name)] {
+			return fmt.Errorf("%w: the disk stores %q under another name; spell each file and folder in only one way", ErrInvalidFile, name)
 		}
 	}
 	if err := safefile.NoLinks(f.Root, to); err != nil {

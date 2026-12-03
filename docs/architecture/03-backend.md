@@ -9,17 +9,18 @@ One Go process that serves the API and the UI and runs the engine.
 | `cmd/projectbuilder` | Read config, wire everything, start, shut down | All |
 | `internal/config` | Parse and check environment variables | |
 | `internal/project` | Domain types and workflow rules; no I/O | |
+| `internal/datadir` | Lock the data directory, so that only one server uses it | |
 | `internal/store` | Persistence interface; `store/sqlite` implements it | `project` |
 | `internal/markdown` | Put untrusted text into Markdown documents | |
-| `internal/safefile` | Open files that agents wrote, refusing links | |
+| `internal/safefile` | Open files that agents wrote, refusing links, and create files next to them | |
 | `internal/workspace` | Project folders, documents, run directories | `project`, `safefile` |
 | `internal/gitops` | Git commands | |
 | `internal/hosting` | GitHub: match URLs, check access, open pull requests | |
 | `internal/agent` | Agent interface, registry, limits; `agent/pricing` (token prices), `agent/simulated` | `safefile`, `markdown` |
 | `internal/roles` | Prompts and output checks for each role | `project`, `agent`, `safefile`, `markdown` |
-| `internal/engine` | Carry out the next action for every active project | All of the above |
+| `internal/engine` | Carry out the next action for every active project | All of the above except `config`, `datadir` and `markdown` |
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent` |
-| `internal/server` | HTTP, live updates, embedded UI | `control` |
+| `internal/server` | HTTP, live updates, embedded UI | `control`, `project`, `agent` |
 
 `control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine.
 
@@ -48,10 +49,10 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error)
 | `setup` | `PrepareRepo` |
 | `planning` | `RunPlanner` |
 | `breakdown`, design not committed | `PublishDesign` |
-| `breakdown`, design committed | `RunBreakdown` |
+| `breakdown`, design committed | `DoBreakdown` |
 | `implementation`, task `pending` | `StartTask` |
-| `implementation`, task `implementing` | `RunImplementer` |
-| `implementation`, task `reviewing` | `RunReviewer`, for the task's current stage |
+| `implementation`, task `implementing` | `DoImplement` |
+| `implementation`, task `reviewing` | `DoReview`, for the task's current stage |
 | `implementation`, task `finalizing` | `FinalizeTask` |
 | `implementation`, no unfinished task | `StartDelivery` |
 | `delivery` | `Deliver` |
@@ -71,8 +72,9 @@ type Store interface {
     // It returns ErrStale if the project's state_version is not c.BaseVersion.
     Commit(ctx context.Context, id string, c project.Change) error
 
-    // UpdateDetails changes the name and notes without affecting the workflow.
-    UpdateDetails(ctx context.Context, id string, d project.Details) error
+    // UpdateDetails changes the name and notes without affecting the workflow,
+    // and records the event.
+    UpdateDetails(ctx context.Context, id string, d project.Details, ev project.Event) error
 
     // Run changes also record an event, so the UI sees them live.
     CreateRun(ctx context.Context, r project.Run, ev project.Event) error
@@ -93,6 +95,8 @@ type Store interface {
     Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
     EventsAfter(ctx context.Context, afterID int64, limit int) ([]project.Event, error)
     ProjectEvents(ctx context.Context, projectID string, beforeID int64, limit int) ([]project.Event, error)
+
+    Close() error
 }
 ```
 
@@ -114,7 +118,8 @@ type Workspace interface {
     // Import functions check the agent's files and copy them into place.
     ImportDesign(p project.Project, run RunDir, revision int, files []string) error
     ImportTasks(p project.Project, run RunDir, files []string) error
-    PublishDesign(p project.Project, revision int) error // copies into the repo
+    // PublishDesign copies the approved documents of a revision into the repo.
+    PublishDesign(p project.Project, revision int, files []string) error
 
     ReadDesign(p project.Project, revision int, path string) ([]byte, error)
     ReadTask(p project.Project, path string) ([]byte, error)
@@ -146,9 +151,10 @@ func Push(ctx context.Context, dir string, dst Source, branch string) error
 - **The token never touches disk or a command line.** It is passed as an HTTP header through git's environment-based config, limited to `https://github.com/`. A push with a token uses https even if the repo was given with an ssh URL, so it has the access that was checked when the project was created.
 - **Commands using the token never run in a repo that agents can write to**, since an agent could plant hooks or config there. Cloning happens before any agent runs. `Push` first makes a temporary bare clone, which carries over neither hooks nor config, and pushes from that.
 - **Every other git command** runs with hooks disabled and without the token in its environment.
+- **With a token, git contacts the address that was checked.** The user's own `insteadOf` settings don't apply, and redirects are not followed with the token. If a repo on GitHub was renamed, git is given its new address, as long as that is on GitHub too.
 - **Only** `https`, `ssh` and local paths are accepted as sources.
 
-`Checkpoint` stages everything, including changes the agent committed itself. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn. The engine uses `KeepExact` for the approved design, so that an agent can't change it by adding attributes that convert files.
+`Checkpoint` stages everything except new files that the repo ignores, including changes the agent committed itself. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn. The engine uses `KeepExact` for the approved design, so that an agent can't change it by adding attributes that convert files.
 
 ## hosting
 
@@ -184,7 +190,7 @@ At most one worker goroutine runs per project:
 loop:
   load the snapshot
   action = Next(snapshot)
-  if Wait: exit the worker
+  if Wait: finish a reset that is still due, then exit the worker
   result = perform(action)
   commit the result, or record the failure
   if ErrStale: discard the result
@@ -210,7 +216,7 @@ A wake that arrives while a worker is exiting must start it again, so worker reg
 
 Holds one method for each human action and query. Commands follow one pattern: load the snapshot, call `project.Apply`, commit, then wake or interrupt the engine. It also performs the creation checks listed under [Setup](01-workflow.md#setup).
 
-The actor is taken from the request context, where `server` puts it. That is the only place to change when real login is added.
+The actor is taken from the request context. Nothing sets it yet, so it is always `local`. When login is added, `server` will put the user there, and nothing else has to change.
 
 ## Configuration
 
@@ -243,4 +249,4 @@ The limits of five correctness iterations, three cleanup iterations and three at
 
 ## Main dependencies
 
-Standard library `net/http` for routing, `modernc.org/sqlite` (no C compiler needed), `google/go-github` and `google/uuid`. The last three are already used in codey.
+Standard library `net/http` for routing, `modernc.org/sqlite` (no C compiler needed), `google/go-github` and `google/uuid`. These three are already used in codey. `yuin/goldmark` parses the agents' Markdown, and `gzuidhof/tygo` generates the TypeScript types.

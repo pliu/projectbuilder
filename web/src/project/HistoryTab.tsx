@@ -58,7 +58,7 @@ export function HistoryTab({ project: p }: { project: Project }) {
   const iterations = history.data.flatMap((entry) => entry.iteration ?? []);
 
   const matches = ({ entry }: Item) =>
-    shown === "" || shown === groupOf(entry) || (entry.iteration !== null && shown === `task-${entry.iteration.task}`);
+    shown === "" || shown === groupOf(entry) || shown === `task-${entry.iteration?.task ?? entry.event?.task}`;
   return (
     <div className="history">
       <label className="field filter">
@@ -122,7 +122,7 @@ function title({ round, revision, iteration, event }: HistoryEntry): string {
   if (round) return `Questions, round ${round.number}`;
   if (revision) return `Design revision ${revision.number}`;
   if (iteration) return `Task ${iteration.task}, ${iteration.task_title}: ${iteration.stage}, iteration ${iteration.iteration}`;
-  return event?.type === "failed" ? "Stopped by a problem" : "Retried";
+  return (event?.type === "failed" ? "Stopped by a problem" : "Retried") + (event?.task ? ` (task ${event.task})` : "");
 }
 
 function RoundView({ round }: { round: Round }) {

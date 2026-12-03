@@ -116,6 +116,7 @@ type UsageTotals struct {
 	UnknownDuration int
 	UnknownCost     int
 	Simulated       bool // some of the cost is simulated
+	Estimated       bool // some of the cost is calculated
 }
 
 // Add includes a run if it counts as a turn.
@@ -132,6 +133,7 @@ func (u *UsageTotals) Add(r Run) {
 	if r.CostUSD != nil {
 		u.CostUSD += *r.CostUSD
 		u.Simulated = u.Simulated || r.CostSource == CostSimulated
+		u.Estimated = u.Estimated || r.CostSource == CostCalculated
 	} else {
 		u.UnknownCost++
 	}

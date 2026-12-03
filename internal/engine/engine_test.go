@@ -983,31 +983,6 @@ func TestNoRoomForDesign(t *testing.T) {
 	}
 }
 
-// What the human's tools or the human leave in the design folder is not part of it.
-func TestOnlyApprovedDocumentsArePublished(t *testing.T) {
-	b := newBench(t)
-	b.start()
-	id := b.create("x")
-	p := b.untilDesign(id).Project
-	dir := workspace.DesignDir(b.workspace, p, 1)
-	for name, text := range map[string]string{
-		".DS_Store": "x", ".overview.md.swp": "x", "overview.md~": "x", "draft.md": "x", "draft-2.md": strings.Repeat("x", 2<<20),
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink("overview.md", filepath.Join(dir, "draft-3.md")); err != nil {
-		t.Fatal(err)
-	}
-	b.command(id, project.Approve{Revision: 1})
-	b.eventually("the design is published", func() bool { return b.snapshot(id).Project.DesignCommit != "" })
-	got := b.git(id, "show", "--format=", "--name-only", b.snapshot(id).Project.DesignCommit)
-	if strings.Count(got, "\n") != 2 || strings.Contains(got, "draft") {
-		t.Errorf("committed files: %s", got)
-	}
-}
-
 func TestRenamedDocumentIsNotLeftOut(t *testing.T) {
 	b := newBench(t)
 	b.start()
@@ -1017,21 +992,30 @@ func TestRenamedDocumentIsNotLeftOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.command(id, project.Approve{Revision: 1})
-	b.expect(id, project.PhaseBreakdown, project.StateFailed)
+	b.eventually("the design is published or refused", func() bool {
+		p := b.snapshot(id).Project
+		return p.DesignCommit != "" || p.State == project.StateFailed
+	})
+	// Some disks find it under its old name.
+	if sha := b.snapshot(id).Project.DesignCommit; sha != "" && !strings.Contains(b.git(id, "show", "--format=", "--name-only", sha), "/overview.md") {
+		t.Error("the document was left out")
+	}
 }
 
+// What else is in the design folder is not published.
 func TestMissingDocumentIsNamed(t *testing.T) {
 	b := newBench(t)
 	b.start()
 	id := b.create("x")
 	p := b.untilDesign(id).Project
-	file := filepath.Join(workspace.DesignDir(b.workspace, p, 1), "overview.md")
+	dir := workspace.DesignDir(b.workspace, p, 1)
+	file := filepath.Join(dir, "overview.md")
 	text, err := os.ReadFile(file)
-	if err := cmp.Or(err, os.Remove(file)); err != nil {
+	if err := cmp.Or(err, os.Remove(file), os.WriteFile(filepath.Join(dir, "draft.md"), text, 0o644), os.Symlink("draft.md", filepath.Join(dir, "draft-2.md"))); err != nil {
 		t.Fatal(err)
 	}
 	b.command(id, project.Approve{Revision: 1})
-	if s := b.expect(id, project.PhaseBreakdown, project.StateFailed); !strings.Contains(s.Project.Error, "an approved document can't be used") {
+	if s := b.expect(id, project.PhaseBreakdown, project.StateFailed); !strings.Contains(s.Project.Error, "the approved design can't be used") {
 		t.Errorf("the error is %s", s.Project.Error)
 	}
 	if err := os.WriteFile(file, text, 0o644); err != nil {
@@ -1039,6 +1023,10 @@ func TestMissingDocumentIsNamed(t *testing.T) {
 	}
 	b.command(id, project.Retry{})
 	b.untilTasks(id)
+	got := b.git(id, "show", "--format=", "--name-only", b.snapshot(id).Project.DesignCommit)
+	if !strings.Contains(got, "/overview.md") || strings.Contains(got, "draft") {
+		t.Errorf("committed files: %s", got)
+	}
 }
 
 func TestSubmoduleInPlaceOfDesign(t *testing.T) {

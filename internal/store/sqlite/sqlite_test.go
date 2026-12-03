@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"cmp"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -53,11 +54,46 @@ func TestReopen(t *testing.T) {
 	if got, err := s.Snapshot(t.Context(), p.ID); err != nil || got.Project != p {
 		t.Errorf("after reopening: %+v, %v", got.Project, err)
 	}
-	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "user_version": "1"} {
+	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "user_version": "2"} {
 		var got string
 		if err := s.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
 			t.Errorf("%s = %q, %v; want %q", pragma, got, err, want)
 		}
+	}
+}
+
+// Events from before they had a task are kept, with their ids.
+func TestEventMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	s := open(t, path)
+	p, ev, err := project.New(project.Draft{
+		Details: project.Details{Name: "n"}, Brief: "b", Source: project.SourceNew, Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"},
+	}, "me", time.Now())
+	if err := cmp.Or(err, s.CreateProject(t.Context(), p, ev)); err != nil {
+		t.Fatal(err)
+	}
+	first, err := migrations.ReadFile("migrations/001_initial.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, old, _ := strings.Cut(string(first), "CREATE TABLE events")
+	for _, q := range []string{
+		"DROP TABLE events", "CREATE TABLE events" + old, "PRAGMA user_version = 1",
+		"INSERT INTO events VALUES (7, '" + p.ID + "', 'retried', 'm', 'me', '2026-12-03T00:00:00.000000000Z')",
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	s = open(t, path)
+	edit := project.Event{ProjectID: p.ID, Type: project.EventDetailsChanged, Message: "e", Actor: "me", CreatedAt: time.Now(), Task: 2}
+	if err := s.UpdateDetails(t.Context(), p.ID, project.Details{Name: "new"}, edit); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.EventsAfter(t.Context(), 0, 10)
+	if err != nil || len(got) != 2 || got[0].ID != 7 || got[0].Message != "m" || got[0].Task != 0 || got[1].ID != 8 || got[1].Task != 2 {
+		t.Errorf("got %+v, %v", got, err)
 	}
 }
 

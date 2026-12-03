@@ -25,6 +25,8 @@ test.each([
   [{ turns: 5, unknown_cost: 2 }, "at least $1.84 (2 turns unknown)"],
   [{ unknown_cost: 2, cost_usd: 0 }, "unknown (2 turns)"],
   [{ simulated: true }, "$1.84, simulated"],
+  [{ estimated: true }, "$1.84, estimated"],
+  [{ estimated: true, simulated: true }, "$1.84, estimated, simulated"],
   [{ simulated: true, unknown_cost: 1 }, "at least $1.84 (1 turn unknown), simulated"],
 ])("the cost of %j is %s", (change, text) => expect(totalCost(usage(change))).toBe(text));
 

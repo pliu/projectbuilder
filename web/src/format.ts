@@ -29,7 +29,7 @@ export function totalTime(usage: Usage): string {
 
 export function totalCost(usage: Usage): string {
   const text = total(formatDollars(usage.cost_usd), usage, usage.unknown_cost);
-  return usage.simulated && usage.unknown_cost < usage.turns ? `${text}, simulated` : text;
+  return [text, usage.estimated && "estimated", usage.simulated && "simulated"].filter(Boolean).join(", ");
 }
 
 const costLabels: Partial<Record<Run["cost_source"], string>> = { calculated: " (estimated)", simulated: " (simulated)" };

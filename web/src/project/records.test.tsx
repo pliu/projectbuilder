@@ -52,6 +52,7 @@ const event = (id: number, change: Partial<Event> = {}): Event => ({
   message: `Event ${id}`,
   actor: "system",
   created_at: "2026-12-03T10:00:00Z",
+  task: 0,
   ...change,
 });
 
@@ -151,8 +152,8 @@ const history: HistoryEntry[] = [
   }),
   entry("2026-12-03T10:15:00Z", { revision: revision({ number: 2, decision: "approved" }) }),
   entry("2026-12-03T10:20:00Z", { iteration: iteration() }),
-  entry("2026-12-03T10:25:00Z", { event: event(8, { type: "failed", message: "The agent is blocked" }) }),
-  entry("2026-12-03T10:26:00Z", { event: event(9, { type: "retried", message: "Retried with guidance: use port 80", actor: "local" }) }),
+  entry("2026-12-03T10:25:00Z", { event: event(8, { type: "failed", message: "The agent is blocked", task: 2 }) }),
+  entry("2026-12-03T10:26:00Z", { event: event(9, { type: "retried", message: "Retried with guidance: use port 80", actor: "local", task: 2 }) }),
   entry("2026-12-03T10:30:00Z", { iteration: iteration({ task: 2, task_title: "Interface", findings: [] }) }),
 ];
 
@@ -181,8 +182,8 @@ test("the history has every exchange with its turn", async () => {
   expect(responses.getByRole("link", { name: "revision 2" })).toHaveAttribute("href", "/projects/p1/design?revision=2");
   expect(responses.getByRole("link", { name: "Turn" })).toHaveAttribute("href", "/projects/p1/turns/third");
   expect(text("Task 1, Storage: correctness, iteration 1")).toHaveTextContent(/Loses data.*Fixed: Syncs now/);
-  expect(text("Stopped by a problem")).toHaveTextContent("The agent is blocked");
-  expect(text("Retried")).toHaveTextContent("use port 80");
+  expect(text("Stopped by a problem (task 2)")).toHaveTextContent("The agent is blocked");
+  expect(text("Retried (task 2)")).toHaveTextContent("use port 80");
   expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(
     expect.arrayContaining(["Planning", "Design review", "Implementation", "Retries"]),
   );
@@ -199,7 +200,7 @@ test("the history can be filtered by kind and by task", async () => {
   expect(entries()).toEqual(["Design revision 1", "Design revision 2"]);
   expect(screen.getByRole("heading", { name: "Design review" }).closest("details")).toHaveAttribute("open");
   fireEvent.change(filter, { target: { value: "task-2" } });
-  expect(entries()).toEqual(["Task 2, Interface: correctness, iteration 1"]);
+  expect(entries()).toEqual(["Stopped by a problem (task 2)", "Retried (task 2)", "Task 2, Interface: correctness, iteration 1"]);
 });
 
 test("the history says so if the turns can't be loaded", async () => {

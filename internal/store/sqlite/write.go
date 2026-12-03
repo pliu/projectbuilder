@@ -149,8 +149,14 @@ func saveFindings(ctx context.Context, q querier, projectID string, fs []project
 	return nil
 }
 
-func (s *Store) UpdateDetails(ctx context.Context, id string, d project.Details) error {
-	return execOne(ctx, s.db, `UPDATE projects SET name = ?, notes = ?, updated_at = ? WHERE id = ?`, d.Name, d.Notes, ts(time.Now()), id)
+func (s *Store) UpdateDetails(ctx context.Context, id string, d project.Details, ev project.Event) error {
+	return s.tx(ctx, func(q querier) error {
+		err := execOne(ctx, q, `UPDATE projects SET name = ?, notes = ?, updated_at = ? WHERE id = ?`, d.Name, d.Notes, ts(time.Now()), id)
+		if err != nil {
+			return err
+		}
+		return insertEvent(ctx, q, id, ev)
+	})
 }
 
 func (s *Store) CreateRun(ctx context.Context, r project.Run, ev project.Event) error {

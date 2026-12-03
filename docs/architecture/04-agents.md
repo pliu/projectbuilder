@@ -80,7 +80,7 @@ Costs are estimates of API list price, not bills. Under a subscription you may p
 
 ## Results are files
 
-Every prompt ends by telling the agent to write `result.json`, and any documents, to its output directory. The engine reads those files and ignores the final message, except to display it.
+Every prompt names the output directory for `result.json` and any documents. The engine reads those files. The final message only goes to the run's log.
 
 - Every coding agent can write files. Their final-message formats differ, and JSON inside prose is fragile to extract.
 - Long documents don't have to be packed into a message.
@@ -140,7 +140,7 @@ or a design:
 | `overview.md` | Modules, Interactions, Behavior |
 | `modules/<name>.md`, at least one | Responsibility, Interface, Interactions, Behavior |
 
-**Checks:** one or more questions, or every listed file exists and has its required sections. After feedback, every comment on the previous revision has a response with a note.
+**Checks:** one or more questions, or every listed file exists, has an ASCII name and has its required sections. Other characters are refused because disks and git can change how they are encoded; titles can have any. After feedback, every comment on the previous revision has a response with a note.
 
 The planner is told to use Mermaid for diagrams, in fenced `mermaid` blocks, and to keep each one small enough to read. The server does not check Mermaid syntax, because the parser is a JavaScript library; the UI handles a broken diagram as described in [06-ui.md](06-ui.md#documents-and-diagrams).
 
@@ -163,7 +163,7 @@ The planner is told to use Mermaid for diagrams, in fenced `mermaid` blocks, and
 | Acceptance criteria | Statements a reviewer can check |
 | Verification | Commands to run |
 
-**Checks:** at least one task, unique files, and all sections present. List order is task order.
+**Checks:** at least one task, unique files with ASCII names, and all sections present. List order is task order.
 
 ### Implementer
 
@@ -238,7 +238,7 @@ It is told to:
 
 `agent/simulated` is the only agent in the first build. It implements the real interface, writes real files, and goes through the same checks, commits and review loop as a real agent.
 
-To know what to produce, it reads a small JSON block that `roles` puts at the top of each prompt, with the turn kind, question round, task number, stage, iteration, attempt, whether a usage limit was hit, whether guidance was given, the comments and finding ids that need a response, and any `[sim:...]` directives from the brief. Real agents can ignore the block, and it makes saved prompts easier to identify.
+To know what to produce, it reads a small JSON block that `roles` puts at the top of each prompt, with the turn kind, project name, brief (shortened if long), question round, design revision, task number, stage, iteration, attempt, whether a usage limit was hit, whether guidance was given, the comments and finding ids that need a response, and any `[sim:...]` directives from the brief. Real agents can ignore the block, and it makes saved prompts easier to identify.
 
 Each turn reports made-up tokens and a cost marked `simulated`, so totals can be tried out without being mistaken for real spending.
 

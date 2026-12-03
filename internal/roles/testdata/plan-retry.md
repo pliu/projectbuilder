@@ -97,7 +97,7 @@ A design consists of Markdown documents:
 | `overview.md` | Modules, Interactions, Behavior |
 | `modules/<name>.md`, one for each module and at least one | Responsibility, Interface, Interactions, Behavior |
 
-Use these section names as headings. Be specific about interfaces, data, errors and edge cases. Design what the brief asks for and no more.
+Use only ASCII characters in file names. Use these section names as headings. Be specific about interfaces, data, errors and edge cases. Design what the brief asks for and no more.
 
 Use Mermaid for diagrams, in fenced `mermaid` blocks. Keep each one small enough to read at a glance and check its syntax.
 

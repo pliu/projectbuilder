@@ -210,6 +210,6 @@ func deref[T any](p *T) (v T) {
 }
 
 func scanEvent(r scanner) (e project.Event, err error) {
-	err = r.Scan(&e.ID, &e.ProjectID, &e.Type, &e.Message, &e.Actor, timeInto{&e.CreatedAt})
+	err = r.Scan(&e.ID, &e.ProjectID, &e.Type, &e.Message, &e.Actor, timeInto{&e.CreatedAt}, &e.Task)
 	return e, err
 }

@@ -430,6 +430,11 @@ func (o *output) documents(list []documentJSON, field string, sections func(file
 			o.problem("%s: %q must be a relative path to a .md file in the output folder", field, d.File)
 			continue
 		}
+		// Disks and git can change how other characters are encoded.
+		if strings.ContainsFunc(d.File, func(r rune) bool { return r < ' ' || r > '~' }) {
+			o.problem("%s: the file name %q must contain only ASCII characters; titles can have others", field, d.File)
+			continue
+		}
 		b, err := safefile.Read(o.root, d.File)
 		if errors.Is(err, fs.ErrNotExist) {
 			o.problem("%s lists %q, but that file does not exist in the output folder", field, d.File)

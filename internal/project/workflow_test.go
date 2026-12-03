@@ -440,7 +440,7 @@ func TestFailures(t *testing.T) {
 	if p := w.s.Project; p.Attempt != 0 || p.Error != "" || p.Guidance != "use the other library" {
 		t.Errorf("after retry: %+v", p)
 	}
-	if e := w.events[len(w.events)-1]; e.Type != EventRetried || !strings.Contains(e.Message, "use the other library") {
+	if e := w.events[len(w.events)-1]; e.Type != EventRetried || e.Task != 1 || !strings.Contains(e.Message, "use the other library") {
 		t.Errorf("event %+v", e)
 	}
 	fail(FailureFatal)

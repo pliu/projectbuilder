@@ -95,7 +95,7 @@ func TestUsageReport(t *testing.T) {
 		run(RunReview, StageCleanup, "1", "codex", RunRunning, time.Minute, 9, CostReported),
 		never,
 	})
-	if want := (UsageTotals{Turns: 4, Duration: 3 * time.Minute, CostUSD: 1.5, UnknownDuration: 1, UnknownCost: 1}); rep.Total != want {
+	if want := (UsageTotals{Turns: 4, Duration: 3 * time.Minute, CostUSD: 1.5, UnknownDuration: 1, UnknownCost: 1, Estimated: true}); rep.Total != want {
 		t.Errorf("total %+v, want %+v", rep.Total, want)
 	}
 	if rep.ByRole[RoleCleanupReviewer].Turns != 1 || rep.ByRole[RoleReviewer].UnknownCost != 1 || rep.ByRole[RolePlanner].CostUSD != 1 ||
@@ -104,7 +104,7 @@ func TestUsageReport(t *testing.T) {
 	}
 	var u UsageTotals
 	u.Add(run(RunPlan, "", "", SimulatedAgent, RunSucceeded, 1, 1, CostSimulated))
-	if !u.Simulated {
+	if !u.Simulated || u.Estimated {
 		t.Error("simulated cost is not marked")
 	}
 }

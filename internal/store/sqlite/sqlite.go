@@ -146,7 +146,7 @@ func insertEvent(ctx context.Context, q querier, projectID string, e project.Eve
 	if e.ProjectID != projectID {
 		return fmt.Errorf("the event of a change to project %s is about project %q", projectID, e.ProjectID)
 	}
-	_, err := q.ExecContext(ctx, `INSERT INTO events (project_id, type, message, actor, created_at) VALUES (?, ?, ?, ?, ?)`,
-		e.ProjectID, e.Type, e.Message, e.Actor, ts(e.CreatedAt))
+	_, err := q.ExecContext(ctx, `INSERT INTO events (project_id, type, message, actor, created_at, task) VALUES (?, ?, ?, ?, ?, ?)`,
+		e.ProjectID, e.Type, e.Message, e.Actor, ts(e.CreatedAt), e.Task)
 	return err
 }
