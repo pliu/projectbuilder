@@ -4,17 +4,30 @@ package server
 import (
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
+
+	"github.com/pliu/projectbuilder/internal/control"
 )
 
-// New returns the handler for all requests. ui holds the built web app.
-func New(ui fs.FS) http.Handler {
+// Deps is what the server works with.
+type Deps struct {
+	Control *control.Service
+	UI      fs.FS // the built web app
+	Log     *slog.Logger
+	Port    int             // that the server listens on
+	Done    <-chan struct{} // closed when the server shuts down, which ends event streams
+}
+
+// New returns the handler for all requests.
+func New(d Deps) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/", http.NotFound)
-	mux.Handle("/", uiHandler(ui))
-	return mux
+	(&api{d}).routes(mux)
+	mux.Handle("/", uiHandler(d.UI))
+	return guard(strconv.Itoa(d.Port), mux)
 }
 
 // uiHandler serves built files. Any other path is a route inside the app, so

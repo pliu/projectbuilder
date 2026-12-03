@@ -1,0 +1,52 @@
+package server
+
+import "github.com/pliu/projectbuilder/internal/project"
+
+// The fields with omitempty can be left out of a request.
+
+// CreateProjectRequest is the body of POST /api/projects.
+type CreateProjectRequest struct {
+	Name   string        `json:"name"`
+	Brief  string        `json:"brief"`
+	Notes  string        `json:"notes,omitempty"`
+	Source SourceRequest `json:"source"`
+	Agents Agents        `json:"agents"`
+}
+
+// SourceRequest is where a project starts. An empty branch means the default one.
+type SourceRequest struct {
+	Kind       project.SourceKind `json:"kind"`
+	URL        string             `json:"url,omitempty"`
+	BaseBranch string             `json:"base_branch,omitempty"`
+}
+
+// EditRequest is the body of PATCH /api/projects/{id}.
+type EditRequest struct {
+	Name  *string `json:"name,omitempty"`
+	Notes *string `json:"notes,omitempty"`
+}
+
+// AnswersRequest answers questions by their id. Others are left to the planner.
+type AnswersRequest struct {
+	Round   int               `json:"round"`
+	Answers map[string]string `json:"answers"`
+}
+
+type ApproveRequest struct {
+	Revision int `json:"revision"`
+}
+
+type FeedbackRequest struct {
+	Revision int              `json:"revision"`
+	Comments []CommentRequest `json:"comments"`
+}
+
+// CommentRequest is about the whole design if the document is empty.
+type CommentRequest struct {
+	Document string `json:"document,omitempty"`
+	Body     string `json:"body"`
+}
+
+type RetryRequest struct {
+	Guidance string `json:"guidance,omitempty"`
+}

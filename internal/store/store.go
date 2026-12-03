@@ -60,7 +60,8 @@ type Store interface {
 	// returns ErrStale if the project's version is not c.BaseVersion. It does
 	// not write the project's details or the usage of c.Run.
 	Commit(ctx context.Context, id string, c project.Change) error
-	// UpdateDetails changes the name and notes without affecting the workflow.
+	// UpdateDetails changes the name and notes, and when the project was updated,
+	// without affecting the workflow.
 	UpdateDetails(ctx context.Context, id string, d project.Details) error
 
 	// CreateRun and UpdateRun also record an event, so that the UI sees the
@@ -73,7 +74,8 @@ type Store interface {
 	// accounted for. A conversation without a session id is not saved. Any other
 	// must be the one that the run is part of.
 	RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error
-	// InterruptOpenRuns marks every queued or running run as interrupted. It is
+	// InterruptOpenRuns marks every queued or running run as interrupted, and
+	// records an event for each. It is
 	// called once at startup, when none of them can still be going on.
 	InterruptOpenRuns(ctx context.Context) error
 

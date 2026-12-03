@@ -1,4 +1,4 @@
-.PHONY: build test lint dev
+.PHONY: build test lint dev generate
 
 build: web/node_modules
 	cd web && npm run build
@@ -12,6 +12,11 @@ lint: web/node_modules
 	@unformatted=$$(gofmt -l cmd internal web/*.go); if [ -n "$$unformatted" ]; then echo "needs gofmt: $$unformatted"; exit 1; fi
 	go vet ./...
 	cd web && npm run typecheck && npm run lint
+
+# Writes the API's TypeScript types. Run it after changing types.go or
+# requests.go in internal/server, or an enumeration in internal/project.
+generate:
+	go run ./internal/server/typegen
 
 # Runs the Go server and Vite together; open the address Vite prints.
 dev: web/node_modules

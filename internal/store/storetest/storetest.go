@@ -388,10 +388,16 @@ func testUpdateDetails(t *testing.T, s store.Store) {
 	ctx := t.Context()
 	p := create(t, s, full("p"))
 	c := change(p) // an engine's step that began before the edit
+	c.Project.UpdatedAt = time.Now().UTC()
+	before := time.Now()
 	ok(t, s.UpdateDetails(ctx, "p", project.Details{Name: "new", Notes: ""}))
+	edited := get[project.Snapshot](t)(s.Snapshot(ctx, "p")).Project
+	if edited.UpdatedAt.Before(before) || edited.UpdatedAt.After(time.Now()) || edited.Version != p.Version {
+		t.Errorf("edited at %v, version %d", edited.UpdatedAt, edited.Version)
+	}
 	ok(t, s.Commit(ctx, "p", c))
 	want := c.Project
-	want.Details = project.Details{Name: "new"}
+	want.Details, want.UpdatedAt = project.Details{Name: "new"}, edited.UpdatedAt // the later of the two
 	equal(t, "project", get[project.Snapshot](t)(s.Snapshot(ctx, "p")).Project, want)
 	if err := s.UpdateDetails(ctx, "nope", project.Details{}); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("unknown project: %v", err)
@@ -554,6 +560,18 @@ func testInterruptOpenRuns(t *testing.T, s store.Store) {
 			t.Errorf("%s became %s", st, got)
 		}
 	}
+	// One event for each of the two, after those of their creation.
+	events := get[[]project.Event](t)(s.ProjectEvents(ctx, "p", 0, 100))
+	if len(events) != 1+len(statuses)+2 {
+		t.Fatalf("%d events", len(events))
+	}
+	for _, e := range events[:2] {
+		if e.Type != project.EventRunChanged || e.Actor != project.ActorSystem {
+			t.Errorf("event %+v", e)
+		}
+	}
+	ok(t, s.InterruptOpenRuns(ctx))
+	equal(t, "nothing left", len(get[[]project.Event](t)(s.ProjectEvents(ctx, "p", 0, 100))), len(events))
 }
 
 func testList(t *testing.T, s store.Store) {

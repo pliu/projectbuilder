@@ -3,19 +3,30 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/config"
+	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/datadir"
+	"github.com/pliu/projectbuilder/internal/engine"
+	"github.com/pliu/projectbuilder/internal/hosting"
+	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/server"
+	"github.com/pliu/projectbuilder/internal/store/sqlite"
+	"github.com/pliu/projectbuilder/internal/workspace"
 	"github.com/pliu/projectbuilder/web"
 )
 
@@ -43,27 +54,67 @@ func run(ctx context.Context) error {
 	}
 	defer lock.Close()
 
+	db, err := sqlite.Open(ctx, filepath.Join(cfg.DataDir, "projectbuilder.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	defaults := project.Agents{Planner: cfg.DefaultPlanner, Implementer: cfg.DefaultImplementer, Reviewer: cfg.DefaultReviewer}
+	agents, err := agent.NewRegistry(
+		[]string{defaults.Planner, defaults.Implementer, defaults.Reviewer},
+		simulated.New(cfg.SimulatedDelay),
+	)
+	if err != nil {
+		return err
+	}
+	github, err := hosting.NewGitHub(cfg.GitHubToken)
+	if err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Port)))
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: server.New(web.Files()), ReadHeaderTimeout: 10 * time.Second}
+	defer ln.Close()
+
+	agents.Refresh(ctx)
+	go agents.KeepFresh(ctx)
+	disk, logger := workspace.NewDisk(cfg.DataDir), slog.Default()
+	eng := engine.New(engine.Deps{
+		Store: db, Workspace: disk, Agents: agents, Hosting: github, Log: logger,
+		GitHubToken: cfg.GitHubToken, AgentTimeout: cfg.AgentTimeout, MaxConcurrency: cfg.MaxConcurrency, LimitCooldown: cfg.LimitCooldown,
+	})
+	service := control.New(control.Deps{
+		Store: db, Workspace: disk, Agents: agents, Hosting: github,
+		GitHubToken: cfg.GitHubToken, DeliverSimulated: cfg.AllowSimulatedDelivery,
+		Defaults: defaults,
+		Wake:     eng.Wake, Interrupt: eng.Interrupt,
+	})
+	serving, stopServing := context.WithCancel(ctx)
+	defer stopServing()
+	srv := &http.Server{
+		Handler:           server.New(server.Deps{Control: service, UI: web.Files(), Log: logger, Port: cfg.Port, Done: serving.Done()}),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if err := eng.Start(ctx); err != nil {
+		return err
+	}
 	// scripts/dev.mjs waits for this line.
 	log.Printf("listening on http://%s, data in %s", ln.Addr(), cfg.DataDir)
 
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	select {
-	case err := <-served:
-		return err
+	case err = <-served:
 	case <-ctx.Done():
+		log.Print("shutting down")
 	}
 
-	log.Print("shutting down")
+	stopServing() // ends the event streams, which Shutdown would wait for
+	// Both at once, so that a slow request leaves the engine its time.
 	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
-		return fmt.Errorf("shut down: %w", err)
-	}
-	return nil
+	stopped := make(chan error, 1)
+	go func() { stopped <- eng.Stop(sctx) }()
+	return errors.Join(err, srv.Shutdown(sctx), <-stopped)
 }

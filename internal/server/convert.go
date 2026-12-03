@@ -1,0 +1,159 @@
+package server
+
+import (
+	"time"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/control"
+	"github.com/pliu/projectbuilder/internal/project"
+)
+
+// each converts a list. The result is never nil, so it is never null in JSON.
+func each[T, U any](in []T, convert func(T) U) []U {
+	out := make([]U, 0, len(in))
+	for _, v := range in {
+		out = append(out, convert(v))
+	}
+	return out
+}
+
+// optional returns nil for a time that has not come.
+func optional(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+func newMeta(m control.Meta) Meta {
+	return Meta{
+		Agents:   each(m.Agents, func(a agent.Status) AgentStatus { return AgentStatus(a) }),
+		Defaults: Agents(m.Defaults), HasGitHubToken: m.HasGitHubToken,
+	}
+}
+
+func newSummary(p control.Summary) ProjectSummary {
+	return ProjectSummary{
+		ID: p.Project.ID, Name: p.Project.Name, Phase: p.Project.Phase, RunState: p.Project.State, Error: p.Project.Error,
+		TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
+		CurrentRun: newCurrentRun(p.CurrentRun), Usage: newUsage(p.Usage), CreatedAt: p.Project.CreatedAt, UpdatedAt: p.Project.UpdatedAt,
+	}
+}
+
+func newProject(p control.Project) Project {
+	out := Project{
+		ID: p.ID, Name: p.Name, Brief: p.Brief, Notes: p.Notes, Folder: p.Folder,
+		Source: Source{Kind: p.Source, URL: p.RepoURL, BaseBranch: p.BaseBranch, WorkBranch: p.WorkBranch},
+		Agents: Agents(p.Agents), Phase: p.Phase, RunState: p.State, Error: p.Error,
+		AllowedActions: append([]project.ActionName{}, p.AllowedActions...), CurrentRun: newCurrentRun(p.CurrentRun),
+		Rounds: each(p.Rounds, newRound), Revisions: each(p.Revisions, newRevision), Tasks: each(p.Tasks, newTask),
+		Usage: newUsage(p.Usage.Total), UsageByRole: map[string]Usage{}, UsageByAgent: map[string]Usage{},
+		Delivery:  Delivery{Kind: p.Delivery, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody},
+		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, FinishedAt: optional(p.FinishedAt),
+	}
+	for role, u := range p.Usage.ByRole {
+		out.UsageByRole[string(role)] = newUsage(u)
+	}
+	for agent, u := range p.Usage.ByAgent {
+		out.UsageByAgent[agent] = newUsage(u)
+	}
+	return out
+}
+
+func newUsage(u project.UsageTotals) Usage {
+	return Usage{
+		Turns: u.Turns, DurationMS: u.Duration.Milliseconds(), CostUSD: u.CostUSD,
+		UnknownDuration: u.UnknownDuration, UnknownCost: u.UnknownCost, Simulated: u.Simulated,
+	}
+}
+
+func newRound(r project.QuestionRound) Round {
+	return Round{
+		Number: r.Number, CreatedAt: r.CreatedAt, AnsweredAt: optional(r.AnsweredAt), AnsweredBy: r.AnsweredBy,
+		Questions: each(r.Questions, func(q project.Question) Question {
+			return Question{ID: q.ID, Text: q.Text, Why: q.Why, Options: append([]string{}, q.Options...), Answer: q.Answer}
+		}),
+	}
+}
+
+func newRevision(r project.DesignRevision) Revision {
+	return Revision{
+		Number: r.Number, Summary: r.Summary, CreatedAt: r.CreatedAt, Decision: r.Decision, DecidedAt: optional(r.DecidedAt), DecidedBy: r.DecidedBy,
+		Documents: each(r.Documents, func(d project.Document) Document { return Document(d) }),
+		Comments:  each(r.Comments, func(c project.Comment) Comment { return Comment(c) }),
+	}
+}
+
+func newTask(t control.Task) Task {
+	return Task{
+		Number: t.Number, Title: t.Title, Status: t.Status, Stage: t.Stage, Iteration: t.Iteration,
+		OpenDefects: t.OpenDefects, OpenCleanups: t.OpenCleanups, Commit: t.CommitSHA, Usage: newUsage(t.Usage),
+		StartedAt: optional(t.StartedAt), FinishedAt: optional(t.FinishedAt),
+	}
+}
+
+func newTaskDetails(t control.TaskDetails) TaskDetails {
+	return TaskDetails{Task: newTask(t.Task), Document: t.Document, Iterations: each(t.Iterations, newIteration)}
+}
+
+func newIteration(i project.TaskIteration) Iteration {
+	run := func(r *project.Run) *Run {
+		if r == nil {
+			return nil
+		}
+		return new(newRun(control.Run{Run: *r, TaskNumber: i.Task.Number}))
+	}
+	return Iteration{
+		Task: i.Task.Number, TaskTitle: i.Task.Title, Stage: i.Stage, Iteration: i.Iteration,
+		Implementer: run(i.Implementer), Reviewer: run(i.Reviewer), Findings: each(i.Findings, newFinding),
+	}
+}
+
+func newFinding(f project.Finding) Finding {
+	return Finding{
+		ID: f.ID, Kind: f.Kind, Title: f.Title, Body: f.Body, File: f.File, Line: f.Line,
+		ResponseAction: f.ResponseAction, ResponseNote: f.ResponseNote,
+	}
+}
+
+func newCurrentRun(r *control.Run) *Run {
+	if r == nil {
+		return nil
+	}
+	return new(newRun(*r))
+}
+
+func newRun(r control.Run) Run {
+	out := Run{
+		ID: r.ID, Kind: r.Kind, Agent: r.Agent, Status: r.Status, Task: r.TaskNumber, Stage: r.Stage, Iteration: r.Iteration,
+		NotBefore: optional(r.NotBefore), Summary: r.Summary, Error: r.Error,
+		CreatedAt: r.CreatedAt, StartedAt: optional(r.StartedAt), FinishedAt: optional(r.FinishedAt),
+		Model: r.Model, CostUSD: r.CostUSD, CostSource: r.CostSource,
+	}
+	if r.Duration != nil {
+		out.DurationMS = new(r.Duration.Milliseconds())
+	}
+	if t := r.Tokens; t != nil {
+		out.InputTokens, out.CachedInputTokens, out.CacheWriteTokens, out.OutputTokens = &t.Input, &t.CachedInput, &t.CacheWrite, &t.Output
+	}
+	return out
+}
+
+func newHistoryEntry(h project.HistoryEntry) HistoryEntry {
+	out := HistoryEntry{At: h.At}
+	switch {
+	case h.Round != nil:
+		out.Round = new(newRound(*h.Round))
+	case h.Revision != nil:
+		out.Revision = new(newRevision(*h.Revision))
+	case h.Iteration != nil:
+		out.Iteration = new(newIteration(*h.Iteration))
+	case h.Event != nil:
+		out.Event = new(newEvent(*h.Event))
+	}
+	return out
+}
+
+func newEvent(e project.Event) Event {
+	return Event{ID: e.ID, Type: e.Type, Message: e.Message, Actor: e.Actor, CreatedAt: e.CreatedAt}
+}

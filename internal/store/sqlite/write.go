@@ -70,7 +70,7 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 func updateProject(ctx context.Context, q querier, id string, c project.Change) error {
 	p := c.Project
 	err := execOne(ctx, q, `UPDATE projects SET base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
-			current_revision = ?, design_commit = ?, pr_url = ?, pr_title = ?, pr_body = ?, state_version = ?, updated_at = ?, finished_at = ?
+			current_revision = ?, design_commit = ?, pr_url = ?, pr_title = ?, pr_body = ?, state_version = ?, updated_at = max(updated_at, ?), finished_at = ?
 		WHERE id = ? AND state_version = ?`,
 		p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
 		p.CurrentRevision, p.DesignCommit, p.PRURL, p.PRTitle, p.PRBody, p.Version, ts(p.UpdatedAt), ts(p.FinishedAt),
@@ -150,7 +150,7 @@ func saveFindings(ctx context.Context, q querier, projectID string, fs []project
 }
 
 func (s *Store) UpdateDetails(ctx context.Context, id string, d project.Details) error {
-	return execOne(ctx, s.db, `UPDATE projects SET name = ?, notes = ? WHERE id = ?`, d.Name, d.Notes, id)
+	return execOne(ctx, s.db, `UPDATE projects SET name = ?, notes = ?, updated_at = ? WHERE id = ?`, d.Name, d.Notes, ts(time.Now()), id)
 }
 
 func (s *Store) CreateRun(ctx context.Context, r project.Run, ev project.Event) error {
@@ -206,6 +206,20 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 }
 
 func (s *Store) InterruptOpenRuns(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE runs SET status = 'interrupted' WHERE status IN ('queued', 'running')`)
-	return err
+	return s.tx(ctx, func(q querier) error {
+		runs, err := list(ctx, q, scanRun, `UPDATE runs SET status = 'interrupted' WHERE status IN ('queued', 'running') RETURNING `+allRunColumns)
+		if err != nil {
+			return err
+		}
+		for _, r := range runs {
+			err := insertEvent(ctx, q, r.ProjectID, project.Event{
+				ProjectID: r.ProjectID, Type: project.EventRunChanged, Actor: project.ActorSystem, CreatedAt: time.Now(),
+				Message: fmt.Sprintf("The %s turn of %s was interrupted when the server stopped", r.Kind, r.Agent),
+			})
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
