@@ -1,0 +1,258 @@
+package simulated
+
+import (
+	"cmp"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"text/template"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/markdown"
+	"github.com/pliu/projectbuilder/internal/safefile"
+)
+
+// written is what a turn leaves behind.
+type written struct {
+	result  object            // result.json
+	output  map[string]string // other files in the output directory
+	repo    map[string]string // files in the repo
+	message string
+}
+
+type object map[string]any
+
+// write saves the files. result.json comes last, as agents are told to do.
+func (w written) write(t agent.Turn) error {
+	result, err := json.Marshal(w.result)
+	if err != nil {
+		return err
+	}
+	return errors.Join(
+		writeFiles(t.WorkDir, w.repo),
+		writeFiles(t.OutputDir, w.output),
+		writeFiles(t.OutputDir, map[string]string{"result.json": string(result) + "\n"}),
+	)
+}
+
+// writeFiles writes files below dir and nowhere else. Existing files are replaced
+// and not opened, since they could be links or pipes.
+func writeFiles(dir string, files map[string]string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	root, err := safefile.OpenDir(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for name, content := range files {
+		if err := safefile.NoLinks(root, path.Dir(name)); err != nil {
+			return err
+		}
+		if err := root.MkdirAll(path.Dir(name), 0o755); err != nil {
+			return err
+		}
+		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		_, err = f.WriteString(content)
+		if err := errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+//go:embed templates
+var templateFiles embed.FS
+
+var templates = template.Must(template.New("").Funcs(template.FuncMap{"quote": markdown.Quote, "inline": inline, "label": label, "inc": func(i int) int { return i + 1 }}).ParseFS(templateFiles, "templates/*.md"))
+
+// render fills in a document. The templates are part of the program and tested,
+// so an error is a bug.
+func render(name string, data any) string {
+	var b strings.Builder
+	if err := templates.ExecuteTemplate(&b, name, data); err != nil {
+		panic(err)
+	}
+	return b.String()
+}
+
+// inline returns text that is displayed literally within a line of Markdown.
+func inline(s string) string { return markdown.Escape(shorten(s, 200)) }
+
+var notLabel = regexp.MustCompile(`[^\pL\pN ]+`)
+
+// label returns text that can be used in a diagram.
+func label(s string) string {
+	return cmp.Or(shorten(notLabel.ReplaceAllString(s, " "), 40), "Project")
+}
+
+// shorten puts text on one line of at most n characters.
+func shorten(s string, n int) string { return markdown.Shorten(markdown.OneLine(s), n) }
+
+// design is what the design templates see.
+type design struct {
+	agent.Header
+	Requirements []string // from the brief
+}
+
+var sentenceEnd = regexp.MustCompile(`[.!?]\s+|\n+`)
+
+// These keep the overview below the 1 MB that a document can have.
+const (
+	maxRequirements = 5
+	maxQuoted       = 100_000 // characters of all comments together
+)
+
+func newDesign(h agent.Header) design {
+	d := design{Header: h}
+	for _, line := range sentenceEnd.Split(agent.WithoutDirectives(h.Brief), -1) {
+		if line = strings.Trim(line, " \t\r.#-*"); line != "" && len(d.Requirements) < maxRequirements {
+			d.Requirements = append(d.Requirements, line)
+		}
+	}
+	if d.Requirements == nil {
+		d.Requirements = []string{"Do what its name says"}
+	}
+	d.Comments = slices.Clone(h.Comments)
+	for i, c := range d.Comments {
+		d.Comments[i].Body = markdown.Shorten(c.Body, max(1, maxQuoted/len(d.Comments)))
+	}
+	return d
+}
+
+func document(file, title string) object { return object{"file": file, "title": title} }
+
+func plan(h agent.Header) written {
+	if h.Revision == 0 && h.Round == 0 {
+		return written{message: "Asked three questions", result: object{"kind": "questions", "questions": []object{
+			{"text": "Who will use " + shorten(h.Project, 200) + "?", "why": "This decides whether accounts and permissions are needed.", "options": []string{"Only me", "A small team", "Anyone"}},
+			{"text": "Where should its data be kept?", "why": "Storage shapes most of the design and is hard to change later.", "options": []string{"In local files", "In SQLite", "On a server"}},
+			{"text": "Is there anything it must not do?", "why": "Knowing the limits keeps the design small.", "options": []string{}},
+		}}}
+	}
+	if h.Revision == 0 && h.Round == 1 {
+		return written{message: "Asked a follow-up question", result: object{"kind": "questions", "questions": []object{
+			{"text": "How much data should it be able to handle?", "why": "Your answers leave open whether everything fits in memory.", "options": []string{"Up to a thousand entries", "Millions of entries"}},
+		}}}
+	}
+	summary := "A simulated design for " + shorten(h.Project, 200) + " with an interface module and a storage module."
+	responses := []object{}
+	for i, c := range h.Comments {
+		action, note := "changed", "See \"Feedback\" in the overview."
+		if i == 1 {
+			action, note = "not_changed", "The design already covers this, so the simulated planner left it as it was."
+		}
+		responses = append(responses, object{"comment_id": c.ID, "action": action, "note": note})
+	}
+	if len(responses) > 0 {
+		summary += " This revision responds to the comments on the last one."
+	}
+	documents, output, d := []object{}, map[string]string{}, newDesign(h)
+	for _, doc := range []struct{ file, title string }{
+		{"overview.md", "Overview"}, {"modules/interface.md", "Interface"}, {"modules/storage.md", "Storage"},
+	} {
+		documents = append(documents, document(doc.file, doc.title))
+		output[doc.file] = render(path.Base(doc.file), d)
+	}
+	return written{message: "Wrote the design", output: output, result: object{
+		"kind": "design", "summary": summary, "documents": documents, "responses": responses,
+	}}
+}
+
+var taskTitles = []string{"Storage", "Interface", "Finishing touches"}
+
+func breakdown(h agent.Header) written {
+	// Any later attempt is one that a human asked for.
+	if directed(h, "invalid") && h.Attempt <= automaticAttempts {
+		return written{message: "Wrote an invalid breakdown, as [sim:invalid] asks", result: object{
+			"tasks": []object{document("001-incomplete.md", "Incomplete"), document("002-missing.md", "Missing")},
+		}, output: map[string]string{"001-incomplete.md": "# Incomplete\n\n## Goal\n\nShow what happens after invalid output.\n"}}
+	}
+	w := written{message: "Split the design into tasks", output: map[string]string{}}
+	tasks := []object{}
+	for i, title := range taskTitles {
+		n := i + 1
+		file := fmt.Sprintf("%03d-%s.md", n, strings.ReplaceAll(strings.ToLower(title), " ", "-"))
+		tasks = append(tasks, document(file, title))
+		w.output[file] = render("task.md", map[string]any{"Number": n, "Title": title, "Project": h.Project, "File": placeholder(n)})
+	}
+	w.result = object{"tasks": tasks}
+	return w
+}
+
+// placeholder is the file that a task creates in the repo.
+func placeholder(task int) string { return fmt.Sprintf("simulated/task-%d.md", task) }
+
+func implement(h agent.Header) written {
+	// Guidance is only given until the turn succeeds, so later turns don't need it.
+	if h.Task == 1 && h.Stage == "correctness" && h.Iteration == 1 && directed(h, "blocked") && !h.Guidance {
+		return written{message: "Blocked, as [sim:blocked] asks", result: object{
+			"kind": "blocked", "reason": "The simulated agent needs advice, as [sim:blocked] asks. Retry with any guidance to continue.",
+		}}
+	}
+	responses := []object{}
+	for i, id := range h.Findings {
+		action, note := "fixed", "Updated the placeholder file."
+		if i == 1 {
+			action, note = "disputed", "The simulated implementer thinks that this is fine as it is."
+		}
+		responses = append(responses, object{"finding_id": id, "action": action, "note": note})
+	}
+	summary := fmt.Sprintf("Wrote a placeholder for task %d.", h.Task)
+	if len(h.Findings) > 0 {
+		summary = fmt.Sprintf("Updated the placeholder for task %d after %s review %d.", h.Task, h.Stage, h.Iteration-1)
+	}
+	content := render("placeholder.md", h)
+	if h.Task == 2 && h.Stage == "cleanup" && directed(h, "cleanup-breaks") {
+		content = "" // which fails the task's verification
+	}
+	return written{message: summary,
+		result: object{"kind": "done", "summary": summary, "responses": responses},
+		repo:   map[string]string{placeholder(h.Task): content},
+	}
+}
+
+func review(h agent.Header) written {
+	findings := []object{}
+	report := func(kind, title, body string) {
+		f := object{"title": title, "body": body, "file": placeholder(h.Task), "line": 1}
+		if h.Stage == "cleanup" {
+			f["kind"] = kind
+		}
+		findings = append(findings, f)
+	}
+	if h.Stage == "cleanup" {
+		switch {
+		case h.Task == 1 && directed(h, "never-clean"):
+			report("cleanup", "The placeholder repeats itself", "It is still longer than it needs to be, as [sim:never-clean] asks. Say everything once.")
+		case h.Task == 2 && h.Iteration == 1:
+			report("cleanup", "The placeholder could be shorter", "Two sentences say the same thing. Keep the first.")
+		case h.Task == 2 && directed(h, "cleanup-breaks"):
+			report("defect", "The cleanup broke the placeholder", "The file is empty, so the task's verification fails, as [sim:cleanup-breaks] asks.")
+		}
+	} else if h.Iteration < h.Task || h.Task == 2 && directed(h, "never-pass") {
+		report("defect", "The last change is out of date", fmt.Sprintf("The placeholder must say that it was changed in iteration %d.", h.Iteration+1))
+		if h.Task == 3 && h.Iteration == 1 {
+			report("defect", "The wording is unclear", "It isn't obvious that this file is a placeholder.")
+		}
+	}
+	summary := "The simulated reviewer found nothing to fix."
+	if len(findings) > 0 {
+		summary = "The simulated reviewer found something to fix."
+	}
+	return written{message: summary, result: object{"summary": summary, "findings": findings}}
+}

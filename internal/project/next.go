@@ -61,9 +61,21 @@ var taskActions = map[TaskStatus]ActionKind{
 
 // IsTurn reports whether the action is carried out by an agent.
 func (a Action) IsTurn() bool {
+	return a.RunKind() != ""
+}
+
+// RunKind returns the kind of turn that carries the action out, or nothing if no
+// agent is involved.
+func (a Action) RunKind() RunKind {
 	switch a.Kind {
-	case RunPlanner, DoBreakdown, DoImplement, DoReview:
-		return true
+	case RunPlanner:
+		return RunPlan
+	case DoBreakdown:
+		return RunBreakdown
+	case DoImplement:
+		return RunImplement
+	case DoReview:
+		return RunReview
 	}
-	return false
+	return ""
 }

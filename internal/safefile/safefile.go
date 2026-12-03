@@ -20,6 +20,18 @@ import (
 // ErrInvalid means that a file's name or the file itself is not acceptable.
 var ErrInvalid = errors.New("invalid file")
 
+// OpenDir opens a folder, which must not be a link.
+func OpenDir(dir string) (*os.Root, error) {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%s is not a folder", dir)
+	}
+	return os.OpenRoot(dir)
+}
+
 // Open opens an existing regular file.
 func Open(root *os.Root, name string, flag int) (*os.File, error) {
 	if err := NoLinks(root, name); err != nil {

@@ -237,12 +237,7 @@ type folder struct{ *os.Root }
 
 // open gives access to a project's folder and nothing outside it.
 func open(dir string) (folder, error) {
-	if info, err := os.Lstat(dir); err != nil {
-		return folder{}, err
-	} else if !info.IsDir() {
-		return folder{}, fmt.Errorf("%s is not a folder", dir)
-	}
-	root, err := os.OpenRoot(dir)
+	root, err := safefile.OpenDir(dir)
 	return folder{root}, err
 }
 

@@ -42,6 +42,18 @@ type Run struct {
 	RunUsage
 }
 
+// NewRun returns a new attempt at an action, which must be a turn.
+func NewRun(s Snapshot, a Action, now time.Time) Run {
+	r := Run{ID: NewID(), ProjectID: s.Project.ID, TaskID: a.TaskID, Kind: a.RunKind(), Status: RunQueued, CreatedAt: now}
+	for _, t := range s.Tasks {
+		if t.ID == a.TaskID {
+			r.Stage, r.Iteration = t.Stage, t.Iteration
+		}
+	}
+	r.Agent = s.Project.Agents.For(r.Role())
+	return r
+}
+
 // Role returns the role the agent played.
 func (r Run) Role() Role {
 	switch {

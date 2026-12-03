@@ -10,12 +10,13 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/config` | Parse and check environment variables | |
 | `internal/project` | Domain types and workflow rules; no I/O | |
 | `internal/store` | Persistence interface; `store/sqlite` implements it | `project` |
+| `internal/markdown` | Put untrusted text into Markdown documents | |
 | `internal/safefile` | Open files that agents wrote, refusing links | |
 | `internal/workspace` | Project folders, documents, run directories | `project`, `safefile` |
 | `internal/gitops` | Git commands | |
 | `internal/hosting` | GitHub: match URLs, check access, open pull requests | |
-| `internal/agent` | Agent interface, registry, limits; `agent/pricing` (token prices), `agent/simulated` | |
-| `internal/roles` | Prompts and output checks for each role | `project`, `agent`, `safefile` |
+| `internal/agent` | Agent interface, registry, limits; `agent/pricing` (token prices), `agent/simulated` | `safefile`, `markdown` |
+| `internal/roles` | Prompts and output checks for each role | `project`, `agent`, `safefile`, `markdown` |
 | `internal/engine` | Carry out the next action for every active project | All of the above |
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent` |
 | `internal/server` | HTTP, live updates, embedded UI | `control` |

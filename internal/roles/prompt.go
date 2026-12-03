@@ -5,12 +5,12 @@ package roles
 import (
 	_ "embed"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/markdown"
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
@@ -31,7 +31,7 @@ type Input struct {
 //go:embed templates/prompts.md
 var templateText string
 
-var templates = template.Must(template.New("").Funcs(template.FuncMap{"quote": quote, "oneline": oneline}).
+var templates = template.Must(template.New("").Funcs(template.FuncMap{"quote": markdown.Quote, "oneline": markdown.OneLine}).
 	Parse(templateText))
 
 // promptData is what the templates see.
@@ -69,19 +69,16 @@ func Prompt(in Input) (string, error) {
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile,
 	}
 	h := agent.Header{
-		Project: p.Name, Brief: shorten(p.Brief, 500), Revision: p.CurrentRevision, Guidance: p.Guidance != "",
-		Directives: directives(p.Brief),
+		Project: p.Name, Brief: markdown.Shorten(p.Brief, 500), Revision: p.CurrentRevision, Guidance: p.Guidance != "",
+		Directives: agent.Directives(p.Brief),
 	}
 
-	// This is the run that the prompt is for, as far as it is known.
-	run := project.Run{TaskID: in.Action.TaskID}
-	var name string
+	name := string(in.Action.RunKind())
+	h.Kind = name
 	switch in.Action.Kind {
 	case project.RunPlanner:
-		name, run.Kind = "plan", project.RunPlan
 		d.planning(in, &h)
 	case project.DoBreakdown:
-		name, run.Kind = "breakdown", project.RunBreakdown
 	case project.DoImplement, project.DoReview:
 		t, err := currentTask(in.Action, in.Snapshot)
 		if err != nil {
@@ -89,28 +86,22 @@ func Prompt(in Input) (string, error) {
 		}
 		d.Task, d.Findings, d.Cleanup = t, in.Snapshot.FindingsToAddress(t), t.Stage == project.StageCleanup
 		h.Task, h.Stage, h.Iteration = t.Number, string(t.Stage), t.Iteration
-		run.Stage, run.Iteration = t.Stage, t.Iteration
-		switch {
-		case in.Action.Kind == project.DoImplement:
-			name, run.Kind = "implement", project.RunImplement
+		if in.Action.Kind == project.DoImplement {
 			for _, f := range d.Findings {
 				h.Findings = append(h.Findings, f.ID)
 			}
-		case d.Cleanup:
-			name, run.Kind = "cleanup", project.RunReview
+		} else if d.Cleanup {
+			name = "cleanup"
 			d.LaterCleanup = t.Iteration > 1
 			d.OpenDefects = slices.DeleteFunc(in.Snapshot.OpenFindings(t), func(f project.Finding) bool { return f.Stage == t.Stage })
-		default:
-			name, run.Kind = "review", project.RunReview
 		}
 	default:
 		return "", fmt.Errorf("%s is not carried out by an agent", in.Action.Kind)
 	}
 
-	h.Kind = string(run.Kind)
 	h.Attempt = 1
 	for _, r := range in.Runs {
-		if r.Kind != run.Kind || r.TaskID != run.TaskID || r.Stage != run.Stage || r.Iteration != run.Iteration || !r.Ended() {
+		if r.Kind != in.Action.RunKind() || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
 			continue
 		}
 		if r.Status == project.RunSucceeded {
@@ -160,35 +151,4 @@ func currentTask(a project.Action, s project.Snapshot) (project.Task, error) {
 		return t, fmt.Errorf("task %s is not the current one", a.TaskID)
 	}
 	return t, nil
-}
-
-var directive = regexp.MustCompile(`\[sim:([a-z-]+)\]`)
-
-// directives returns the instructions to the simulated agent in a brief.
-func directives(brief string) []string {
-	var out []string
-	for _, m := range directive.FindAllStringSubmatch(brief, -1) {
-		out = append(out, m[1])
-	}
-	return out
-}
-
-// quote turns text from elsewhere into a Markdown quotation, so that it can't be
-// mistaken for, or affect, the text around it.
-func quote(s string) string {
-	lines := strings.Split(strings.TrimSpace(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)), "\n")
-	for i, line := range lines {
-		lines[i] = strings.TrimRight("> "+line, " ")
-	}
-	return strings.Join(lines, "\n")
-}
-
-func oneline(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-// shorten limits text to n characters.
-func shorten(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return strings.TrimSpace(string(r[:n-1])) + "…"
-	}
-	return s
 }

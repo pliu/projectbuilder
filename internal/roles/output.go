@@ -24,6 +24,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
 
+	"github.com/pliu/projectbuilder/internal/markdown"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/safefile"
 )
@@ -38,7 +39,7 @@ func (e *OutputError) Error() string {
 	var b strings.Builder
 	b.WriteString(outputErrorIntro)
 	for _, p := range e.Problems {
-		b.WriteString("- " + oneline(p) + "\n")
+		b.WriteString("- " + markdown.OneLine(p) + "\n")
 	}
 	return b.String()
 }
@@ -409,7 +410,7 @@ func (o *output) review(t project.Task) project.Result {
 		}
 		out.Findings = append(out.Findings, project.Finding{
 			Kind: f.Kind, File: strings.TrimSpace(f.File), Line: f.Line,
-			Title: oneline(o.require(f.Title, fmt.Sprintf(`the "title" of finding %d`, n))),
+			Title: markdown.OneLine(o.require(f.Title, fmt.Sprintf(`the "title" of finding %d`, n))),
 			Body:  o.require(f.Body, fmt.Sprintf(`the "body" of finding %d`, n)),
 		})
 	}
@@ -422,7 +423,7 @@ func (o *output) documents(list []documentJSON, field string, sections func(file
 	var out []project.Document
 	seen := map[string]bool{}
 	for i, d := range list {
-		d.Title = oneline(o.require(d.Title, fmt.Sprintf(`the "title" of entry %d in %s`, i+1, field)))
+		d.Title = markdown.OneLine(o.require(d.Title, fmt.Sprintf(`the "title" of entry %d in %s`, i+1, field)))
 		out = append(out, project.Document{Path: d.File, Title: d.Title})
 		if key := strings.ToLower(d.File); seen[key] {
 			o.problem("%s lists %q twice", field, d.File)
@@ -496,17 +497,17 @@ var (
 
 // headings returns the headings of a Markdown text in lower case, without
 // numbers and formatting.
-func headings(markdown []byte) map[string]bool {
+func headings(source []byte) map[string]bool {
 	found := map[string]bool{}
 	md := goldmark.New()
-	doc := md.Parser().Parse(text.NewReader(markdown))
+	doc := md.Parser().Parse(text.NewReader(source))
 	for block := doc.FirstChild(); block != nil; block = block.NextSibling() {
 		if block.Kind() != ast.KindHeading {
 			continue
 		}
 		var b strings.Builder
-		_ = md.Renderer().Render(&b, markdown, block) // a Builder never fails
-		title := oneline(html.UnescapeString(htmlTag.ReplaceAllString(b.String(), "")))
+		_ = md.Renderer().Render(&b, source, block) // a Builder never fails
+		title := markdown.OneLine(html.UnescapeString(htmlTag.ReplaceAllString(b.String(), "")))
 		title = sectionNumber.ReplaceAllString(title, "")
 		found[strings.ToLower(strings.TrimRight(title, ": "))] = true
 	}

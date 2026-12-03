@@ -2,9 +2,9 @@ package roles
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/pliu/projectbuilder/internal/markdown"
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
@@ -22,7 +22,7 @@ type PullRequest struct {
 
 // DescribePullRequest writes the pull request for a finished project.
 func DescribePullRequest(s project.Snapshot) PullRequest {
-	pr := PullRequest{Title: shorten(oneline(s.Project.Name), maxTitle)}
+	pr := PullRequest{Title: markdown.Shorten(markdown.OneLine(s.Project.Name), maxTitle)}
 	// Every task and defect should be listed, so a body that is too long gets
 	// less text for each, and finally only their titles.
 	limit := 4000
@@ -31,22 +31,19 @@ func DescribePullRequest(s project.Snapshot) PullRequest {
 		limit /= 2
 		pr.Body, _ = pullRequestBody(s, limit)
 	}
-	pr.Body = shorten(pr.Body, maxBody)
+	pr.Body = markdown.Shorten(pr.Body, maxBody)
 	return pr
 }
 
 // minDetail is the shortest text that is worth including besides a title.
 const minDetail = 100
 
-// markdownSyntax matches what could be more than plain text in a Markdown line.
-var markdownSyntax = regexp.MustCompile("[\\\\`*_~<>&|#!\\[\\]]")
-
 // pullRequestBody shortens each text in it to a number of characters.
 func pullRequestBody(s project.Snapshot, limit int) (body string, hasDefects bool) {
 	// Agents wrote these texts, so none may affect how the rest is displayed.
-	long := func(text string) string { return quote(shorten(text, limit)) }
-	short := func(text string) string { return shorten(oneline(text), min(limit, 200)) }
-	title := func(text string) string { return markdownSyntax.ReplaceAllString(short(text), `\$0`) }
+	long := func(text string) string { return markdown.Quote(markdown.Shorten(text, limit)) }
+	short := func(text string) string { return markdown.Shorten(markdown.OneLine(text), min(limit, 200)) }
+	title := func(text string) string { return markdown.Escape(short(text)) }
 
 	var tasks, defects strings.Builder
 	for _, t := range s.Tasks {
