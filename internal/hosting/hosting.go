@@ -36,6 +36,7 @@ type Provider interface {
 	// CheckPush reports whether branches can be pushed to a repo.
 	CheckPush(ctx context.Context, r Repo) error
 	// OpenPR returns the existing pull request if one is open for the branch.
-	// It can be repeated after any failure.
+	// If the repo does not support drafts, it opens an ordinary one. It can be
+	// repeated after any failure.
 	OpenPR(ctx context.Context, r Repo, pr PullRequest) (url string, err error)
 }

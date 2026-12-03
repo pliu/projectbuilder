@@ -24,7 +24,7 @@ Leave alone:
 
 - `Match` accepts HTTPS and SSH forms, with or without `.git`, and nothing from other hosts
 - `CheckPush` gives separate, readable errors for a missing token, a repo that can't be seen and missing write access
-- `OpenPR` returns an existing open pull request for the branch, supports drafts, and can be repeated
+- `OpenPR` returns an existing open pull request for the branch, supports drafts, falls back to a regular pull request where drafts are not supported, and can be repeated
 - Errors say whether retrying can help
 - The token never appears in an error
 

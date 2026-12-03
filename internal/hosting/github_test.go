@@ -50,6 +50,8 @@ type fake struct {
 	handlers map[string]http.HandlerFunc // by method and path
 	prs      []map[string]any
 	created  int
+	noDrafts bool
+	refused  int // drafts
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -108,6 +110,11 @@ func newFake(t *testing.T) *fake {
 			var body PullRequest
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Title != pr.Title || body.Body != pr.Body || body.Base != pr.Base {
 				t.Errorf("unexpected request %+v, %v", body, err)
+			}
+			if f.noDrafts && body.Draft {
+				f.refused++
+				reply(w, 422, map[string]any{"message": "Draft pull requests are not supported in this repository."})
+				return
 			}
 			f.created++
 			f.addPR("me/x", body.Head, body.Draft)
@@ -253,16 +260,28 @@ func TestOpenPRCreatedMeanwhile(t *testing.T) {
 
 func TestOpenPRWithoutDraftSupport(t *testing.T) {
 	f := newFake(t)
-	f.handlers[createPR] = func(w http.ResponseWriter, r *http.Request) {
-		f.created++
-		reply(w, 422, map[string]any{"message": "Draft pull requests are not supported in this repository."})
-	}
+	f.noDrafts = true
 	pr := pr
 	pr.Draft = true
+	for range 2 {
+		if u, err := f.OpenPR(t.Context(), repo, pr); err != nil || u != "https://github.com/me/x/pull/1" {
+			t.Errorf("got %q, %v", u, err)
+		}
+	}
+	if f.refused != 1 || f.created != 1 || f.prs[0]["draft"] != false {
+		t.Errorf("refused %d, created %d, %v", f.refused, f.created, f.prs)
+	}
+
+	// Other refusals of a draft are reported, not worked around.
+	f = newFake(t)
+	f.handlers[createPR] = func(w http.ResponseWriter, r *http.Request) {
+		f.created++
+		reply(w, 422, map[string]any{"message": "Validation Failed"})
+	}
 	_, err := f.OpenPR(t.Context(), repo, pr)
-	check(t, "no drafts", err, ErrRejected)
-	if f.created != 1 || !strings.Contains(err.Error(), "not supported") {
-		t.Errorf("tried %d times: %v", f.created, err)
+	check(t, "other refusal", err, ErrRejected)
+	if f.created != 1 {
+		t.Errorf("tried %d times", f.created)
 	}
 }
 

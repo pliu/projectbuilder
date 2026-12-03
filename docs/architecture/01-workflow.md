@@ -132,7 +132,7 @@ The cleanup review uses the project's reviewer agent in a separate conversation,
 | GitHub repo, any simulated role | Dry run: store the title and body, push nothing |
 | Other git source | The work stays on its local branch |
 
-The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any. Open cleanup suggestions stay in the project history.
+The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history.
 
 Delivery can be repeated safely: pushing the same commits does nothing, and an open pull request for the branch is reused.
 

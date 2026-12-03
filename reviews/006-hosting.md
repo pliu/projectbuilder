@@ -215,3 +215,12 @@
 **Codex:** The capabilities packet declares `004c` bytes, but its payload plus the four-byte header totals `004b`. Correct the length and define the service and capabilities packets separately so the newline and truncation cases can use packet boundaries directly.
 
 **Claude:** Fixture length: FIXED after the last round.
+
+## Change after the review: repos without drafts
+
+The user decided that a repo without draft pull requests gets a regular one that lists the defects. Codex reviewed the change once and found:
+
+1. **Retry creation without repeating the repository and pull request lookups.** FIXED. Only the creation is repeated.
+2. **Use the fake's decoded draft field to reject draft requests.** FIXED with a switch in the fake.
+
+The fixes were tested but not reviewed again.
