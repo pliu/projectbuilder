@@ -1,0 +1,65 @@
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Header describes a turn in a form that programs can read. It is the first line
+// of every prompt. The simulated agent works from it, real agents can ignore it,
+// and it identifies saved prompts.
+type Header struct {
+	Kind       string          `json:"kind"` // as in project.RunKind
+	Project    string          `json:"project"`
+	Brief      string          `json:"brief,omitempty"`    // may be shortened
+	Round      int             `json:"round,omitempty"`    // question rounds answered so far
+	Revision   int             `json:"revision,omitempty"` // latest design; 0 if there is none
+	Task       int             `json:"task,omitempty"`
+	Stage      string          `json:"stage,omitempty"`
+	Iteration  int             `json:"iteration,omitempty"`
+	Attempt    int             `json:"attempt"`            // 1 for the first
+	Guidance   bool            `json:"guidance,omitempty"` // a human retried and gave advice
+	Comments   []HeaderComment `json:"comments,omitempty"` // that need a response
+	Findings   []string        `json:"findings,omitempty"` // ids that need a response
+	Directives []string        `json:"directives,omitempty"`
+}
+
+// HeaderComment is a design comment.
+type HeaderComment struct {
+	ID       string `json:"id"`
+	Document string `json:"document,omitempty"` // empty means the whole design
+	Body     string `json:"body"`
+}
+
+const (
+	headerStart = "<!-- projectbuilder "
+	headerEnd   = " -->"
+)
+
+// String returns the header as one line of Markdown that is not displayed.
+func (h Header) String() string {
+	b, err := json.Marshal(h) // escapes < and >, so the comment can't end early
+	if err != nil {
+		panic(err) // it contains only text and numbers
+	}
+	return headerStart + string(b) + headerEnd
+}
+
+// ParseHeader reads the header of a prompt.
+func ParseHeader(prompt string) (Header, error) {
+	var h Header
+	line, _, _ := strings.Cut(prompt, "\n")
+	text, ok := strings.CutPrefix(line, headerStart)
+	if ok {
+		text, ok = strings.CutSuffix(text, headerEnd)
+	}
+	if !ok {
+		return h, errors.New("the prompt does not start with a header")
+	}
+	if err := json.Unmarshal([]byte(text), &h); err != nil {
+		return h, fmt.Errorf("read the prompt header: %w", err)
+	}
+	return h, nil
+}
