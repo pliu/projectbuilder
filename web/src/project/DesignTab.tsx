@@ -1,0 +1,232 @@
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { useDesign, type ProjectActions } from "../api/queries";
+import type { Project, Revision } from "../api/types";
+import { Markdown } from "../components/Markdown";
+import { Loading } from "../components/Notice";
+import { readDraft, useDraft } from "../draft";
+import { count, formatTime } from "../format";
+import { CommentBoxes } from "./CommentBoxes";
+import { CommentList } from "./CommentList";
+import { useComments, type Comments } from "./comments";
+import { Decision } from "./Decision";
+
+interface Props {
+  project: Project;
+  actions: ProjectActions;
+}
+
+export function DesignTab({ project, actions }: Props) {
+  const latest = project.revisions.at(-1);
+  return latest ? <Design project={project} actions={actions} latest={latest} /> : <p>There is no design yet.</p>;
+}
+
+/** The address of a document. Without a revision, it is the latest one. */
+export function designPath(projectId: string, document: string, revision?: number): string {
+  const query = new URLSearchParams({ ...(revision && { revision: String(revision) }), ...(document && { document }) });
+  return `/projects/${projectId}/design?${query}`;
+}
+
+function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
+  const [query] = useSearchParams();
+  const comments = useComments(p.id, p.revisions, latest);
+  const seenKey = `seen:${p.id}`;
+  const [seen, setSeen] = useDraft(seenKey, 0);
+  useEffect(() => {
+    if (seen === 0) setSeen(latest.number); // opened for the first time
+  }, [seen, setSeen, latest.number]);
+  // Another tab may have shown a newer one.
+  const dismiss = () => setSeen(Math.max(latest.number, readDraft<number>(seenKey) ?? 0));
+
+  const asked = p.revisions.find((r) => String(r.number) === query.get("revision"));
+  const revision = asked ?? latest;
+  const document = revision.documents.find((d) => d.path === query.get("document")) ?? revision.documents[0];
+  const reviewing = revision === latest && p.allowed_actions.includes("approve");
+  const explicit = revision === latest ? undefined : revision.number;
+  const counted = [...revision.comments, ...(reviewing ? comments.unsent : [])];
+
+  return (
+    <div className="design">
+      {revision === latest && seen > 0 && latest.number > seen && (
+        <div className="notice" role="status">
+          Revision {latest.number} has replaced revision {seen}.{" "}
+          {comments.all.length > 0 && "Your unsent comments were kept. "}
+          <button type="button" className="link" onClick={dismiss}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      <nav className="design-nav" aria-label="Design">
+        <RevisionPicker project={p} revision={revision} latest={latest} />
+        <ul>
+          {revision.documents.map((d) => (
+            <li key={d.path}>
+              <Link to={designPath(p.id, d.path, explicit)} aria-current={d === document ? "page" : undefined}>
+                {d.title}
+              </Link>
+              <CommentCount count={counted.filter((c) => c.document === d.path).length} />
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="design-body">
+        <Summary project={p} revision={revision} explicit={explicit} />
+        {document && (
+          <DocumentView
+            key={`${revision.number} ${document.path}`}
+            project={p}
+            revision={revision}
+            path={document.path}
+            explicit={explicit}
+            comments={reviewing ? comments : undefined}
+            sending={actions.pending}
+          />
+        )}
+        {reviewing && (
+          <section className="whole-design">
+            <h2>The design as a whole</h2>
+            <CommentBoxes comments={comments} document="" label="Comment on the whole design" disabled={actions.pending} />
+          </section>
+        )}
+      </div>
+      {reviewing && (
+        <div className="review-bar">
+          <Decision key={revision.number} revision={revision} comments={comments} actions={actions} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CommentCount({ count: n }: { count: number }) {
+  return n > 0 && <span className="comment-count">{count(n, "comment")}</span>;
+}
+
+const decisions = { pending: "waiting for review", approved: "approved", changes_requested: "changes requested" };
+
+function RevisionPicker({ project: p, revision, latest }: { project: Project; revision: Revision; latest: Revision }) {
+  const [, setQuery] = useSearchParams();
+  return (
+    <label className="field">
+      Revision
+      <select
+        value={revision.number}
+        onChange={(e) => setQuery(Number(e.target.value) === latest.number ? {} : { revision: e.target.value })}
+      >
+        {[...p.revisions].reverse().map((r) => (
+          <option key={r.number} value={r.number}>
+            {r.number}, {decisions[r.decision]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** What the planner says about the revision, starting with the comments it answers. */
+function Summary({ project: p, revision, explicit }: Pick<DocumentProps, "project" | "revision" | "explicit">) {
+  const answered = p.revisions.find((r) => r.number === revision.number - 1)?.comments ?? [];
+  const whole = revision.comments.filter((c) => c.document === "");
+  return (
+    <>
+      {answered.length > 0 && (
+        <section>
+          <h2>Responses to your comments on revision {revision.number - 1}</h2>
+          <CommentList
+            comments={answered}
+            subject={(c) => {
+              if (c.document === "") return "The design as a whole";
+              const now = revision.documents.find((d) => d.path === c.document);
+              if (!now) {
+                return (
+                  <>
+                    <Link to={designPath(p.id, c.document, revision.number - 1)}>{c.document}</Link> (no longer part of the design)
+                  </>
+                );
+              }
+              return <Link to={designPath(p.id, now.path, explicit)}>{now.title}</Link>;
+            }}
+          />
+        </section>
+      )}
+      <section>
+        <h2>Revision {revision.number}</h2>
+        <p className="quiet">
+          {formatTime(revision.created_at)}
+          {revision.decided_at && `, ${decisions[revision.decision]} by ${revision.decided_by} at ${formatTime(revision.decided_at)}`}
+        </p>
+        <p className="text">{revision.summary}</p>
+        {whole.length > 0 && (
+          <>
+            <h3>Comments on the whole design</h3>
+            <CommentList comments={whole} />
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+
+/** The path that a link in a document leads to, if it stays within the design. */
+function linkedPath(from: string, href: string): string | undefined {
+  try {
+    const base = new URL(from, "http://design/");
+    const target = new URL(href, base);
+    return target.host === base.host ? decodeURIComponent(target.pathname.slice(1)) : undefined;
+  } catch {
+    return undefined; // not an address
+  }
+}
+
+interface DocumentProps {
+  project: Project;
+  revision: Revision;
+  path: string;
+  explicit: number | undefined;
+  comments: Comments | undefined; // if they can be changed
+  sending: boolean;
+}
+
+function DocumentView({ project: p, revision, path, explicit, comments, sending }: DocumentProps) {
+  const { data: text, error } = useDesign(p.id, revision.number, path);
+  const [diagramComments, setDiagramComments] = useState(0);
+  const sent = revision.comments.filter((c) => c.document === path);
+
+  const resolve = (href: string) => {
+    const linked = linkedPath(path, href);
+    return linked && revision.documents.some((d) => d.path === linked) ? designPath(p.id, linked, explicit) : undefined;
+  };
+  const commentOnDiagram =
+    comments &&
+    !sending &&
+    ((message: string) => {
+      const others = comments.unsent.filter((c) => c.document === path);
+      comments.replace(path, [...others, { document: path, body: message }]);
+      setDiagramComments((n) => n + 1);
+    });
+
+  return (
+    <article>
+      {text === undefined ? (
+        <Loading error={error} />
+      ) : (
+        <Markdown id="doc" text={text} resolve={resolve} onDiagramError={commentOnDiagram || undefined} />
+      )}
+      {sent.length > 0 && (
+        <section>
+          <h2>Comments on this document</h2>
+          <CommentList comments={sent} />
+        </section>
+      )}
+      {comments && (
+        <CommentBoxes
+          comments={comments}
+          document={path}
+          label="Comment on this document"
+          disabled={sending}
+          focus={diagramComments}
+        />
+      )}
+    </article>
+  );
+}

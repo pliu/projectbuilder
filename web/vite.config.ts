@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: "127.0.0.1",
+    // The part of the server's policy that stops remote images in diagrams.
+    headers: { "Content-Security-Policy": "img-src 'self' data:" },
     proxy: {
       "/api": {
         target,

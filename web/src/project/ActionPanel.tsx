@@ -1,12 +1,15 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useMatch } from "react-router";
 import { activity } from "../activity";
 import type { ProjectActions } from "../api/queries";
-import type { Project } from "../api/types";
+import type { Project, Revision } from "../api/types";
 import { Elapsed } from "../components/Elapsed";
 import { Field } from "../components/Field";
+import { Markdown } from "../components/Markdown";
 import { count, formatTime } from "../format";
 import { isHeld } from "../status";
+import { useComments } from "./comments";
+import { Decision } from "./Decision";
 import { OpenDefects } from "./OpenDefects";
 import { QuestionForm } from "./QuestionForm";
 
@@ -29,14 +32,7 @@ export function ActionPanel({ project: p, actions }: Props) {
   }
   switch (p.run_state) {
     case "waiting":
-      return (
-        <Panel title={`Review revision ${p.revisions.at(-1)?.number}`} needsYou>
-          <p>Read the design, then approve it or ask for changes.</p>
-          <Link className="button button-primary" to={`/projects/${p.id}/design`}>
-            Open the design
-          </Link>
-        </Panel>
-      );
+      return <Review project={p} actions={actions} />;
     case "failed":
       return (
         <Panel title="Stopped by a problem" needsYou>
@@ -80,6 +76,31 @@ function Panel({ title, needsYou, children }: { title: string; needsYou?: boolea
       {children}
     </section>
   );
+}
+
+function Review({ project: p, actions }: Props) {
+  const latest = p.revisions.at(-1)!;
+  const reading = useMatch("/projects/:id/design") !== null; // where the decision stays in view
+  return (
+    <Panel title={`Review revision ${latest.number}`} needsYou>
+      <p>Read the design, then approve it or ask for changes.</p>
+      {!reading && (
+        <>
+          <p>
+            <Link className="button button-primary" to={`/projects/${p.id}/design`}>
+              Open the design
+            </Link>
+          </p>
+          <ReviewDecision key={latest.number} project={p} actions={actions} latest={latest} />
+        </>
+      )}
+    </Panel>
+  );
+}
+
+function ReviewDecision({ project: p, actions, latest }: Props & { latest: Revision }) {
+  const comments = useComments(p.id, p.revisions, latest);
+  return <Decision revision={latest} comments={comments} actions={actions} />;
 }
 
 function RetryForm({ actions }: { actions: ProjectActions }) {
@@ -158,7 +179,7 @@ function Result({ project: p }: { project: Project }) {
           <details>
             <summary>The pull request that would have been opened</summary>
             <h3>{delivery.pr_title}</h3>
-            <pre className="text">{delivery.pr_body}</pre>
+            <Markdown text={delivery.pr_body} />
           </details>
         </>
       );

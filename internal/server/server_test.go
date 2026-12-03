@@ -681,6 +681,9 @@ func TestUI(t *testing.T) {
 		if resp.StatusCode != tc.status || !strings.Contains(text, tc.body) || tc.status == 404 && strings.Contains(text, "<title>") {
 			t.Errorf("%s: got %d %q", tc.path, resp.StatusCode, text)
 		}
+		if tc.path == "/" && !strings.Contains(resp.Header.Get("Content-Security-Policy"), "img-src 'self' data:;") {
+			t.Errorf("headers %v", resp.Header)
+		}
 	}
 	if resp, _ := b.do("POST", "/", "{}"); resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST /: got %d", resp.StatusCode)

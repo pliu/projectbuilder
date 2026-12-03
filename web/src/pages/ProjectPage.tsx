@@ -7,6 +7,7 @@ import { PhaseBar } from "../components/PhaseBar";
 import { StatusLabel } from "../components/Status";
 import { UsageTotal } from "../components/UsageTotal";
 import { ActionPanel } from "../project/ActionPanel";
+import { DesignTab } from "../project/DesignTab";
 import { Overview } from "../project/Overview";
 import { useDropAnswered } from "../project/QuestionForm";
 import { projectStatus } from "../status";
@@ -50,7 +51,7 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
       </nav>
       <Routes>
         <Route index element={<Overview project={p} />} />
-        <Route path="design" element={<p>{p.revisions.at(-1)?.summary ?? "There is no design yet."}</p>} />
+        <Route path="design" element={<DesignTab project={p} actions={actions} />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </>

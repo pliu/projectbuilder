@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
-import type { LiveEvent, Meta, Project, ProjectSummary, Run, Task, Usage } from "./api/types";
+import type { LiveEvent, Meta, Project, ProjectSummary, Revision, Run, Task, Usage } from "./api/types";
 import { App } from "./App";
 
 export interface Request {
@@ -79,6 +79,17 @@ export class FakeEventSource {
   }
 }
 
+/** Starts with the light theme, and returns a function that changes it. */
+export function fakeTheme() {
+  const query = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => query);
+  return (theme: "light" | "dark") =>
+    act(() => {
+      query.matches = theme === "dark";
+      query.dispatchEvent(new Event("change"));
+    });
+}
+
 export function renderApp(path: string) {
   vi.stubGlobal("EventSource", FakeEventSource);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -125,6 +136,21 @@ export const run = (change: Partial<Run> = {}): Run => ({
   output_tokens: null,
   cost_usd: null,
   cost_source: "",
+  ...change,
+});
+
+export const revision = (change: Partial<Revision> = {}): Revision => ({
+  number: 1,
+  summary: "A small design",
+  documents: [
+    { path: "overview.md", title: "Overview page" },
+    { path: "modules/a b.md", title: "Storage" },
+  ],
+  comments: [],
+  created_at: "2026-12-03T10:00:00Z",
+  decision: "pending",
+  decided_at: null,
+  decided_by: "",
   ...change,
 });
 

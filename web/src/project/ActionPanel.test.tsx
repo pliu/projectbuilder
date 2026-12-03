@@ -2,9 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
-import type { Finding, Iteration, Project, Revision, Run, Stage, TaskDetails } from "../api/types";
+import type { Finding, Iteration, Project, Run, Stage, TaskDetails } from "../api/types";
 import { formatTime } from "../format";
-import { fakeServer, project, run, task } from "../testing";
+import { fakeServer, project, revision, run, task } from "../testing";
 import { ActionPanel } from "./ActionPanel";
 
 function show(change: Partial<Project>, ok = true) {
@@ -63,11 +63,22 @@ test("paused and cancelled", () => {
   expect(screen.getByText("/home/me/projectbuilder/projects/todo-app-1")).toBeInTheDocument();
 });
 
-test("waiting for review", () => {
-  const revision: Revision = { number: 2, summary: "", documents: [], comments: [], created_at: "", decision: "pending", decided_at: null, decided_by: "" };
-  show({ phase: "approval", run_state: "waiting", allowed_actions: ["approve"], revisions: [{ ...revision, number: 1 }, revision] });
+test("waiting for review", async () => {
+  const draft = { revision: 2, comments: [{ document: "", body: "Simplify" }] };
+  localStorage.setItem("draft:comments:p1", JSON.stringify(draft));
+  const { actions } = show({
+    phase: "approval",
+    run_state: "waiting",
+    allowed_actions: ["approve", "feedback"],
+    revisions: [revision({ decision: "changes_requested" }), revision({ number: 2 })],
+  });
   expect(title()).toBe("Review revision 2");
   expect(screen.getByRole("link", { name: "Open the design" })).toHaveAttribute("href", "/projects/p1/design");
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(screen.getByText(/Approve without sending 1 comment/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
+  expect(actions.run).toHaveBeenCalledWith("feedback", draft);
+  await waitFor(() => expect(localStorage).toHaveLength(0));
 });
 
 test("failed, with guidance for the retry", () => {

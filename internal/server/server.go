@@ -30,6 +30,12 @@ func New(d Deps) http.Handler {
 	return guard(strconv.Itoa(d.Port), mux)
 }
 
+// contentPolicy keeps the page from loading anything from elsewhere, whatever is in
+// the documents that agents write. Mermaid allows images in diagrams, and only this
+// policy stops remote ones. Diagrams have inline styles.
+const contentPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
+	"object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 // uiHandler serves built files. Any other path is a route inside the app, so
 // it gets index.html.
 func uiHandler(ui fs.FS) http.Handler {
@@ -66,6 +72,7 @@ func uiHandler(ui fs.FS) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Security-Policy", contentPolicy)
 		w.Write(index)
 	})
 }

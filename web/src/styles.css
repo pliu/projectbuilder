@@ -484,10 +484,6 @@ code {
   overflow-wrap: anywhere;
 }
 
-pre.text {
-  font: inherit;
-}
-
 .question label {
   font-size: 1.0625rem;
   white-space: pre-wrap;
@@ -565,4 +561,269 @@ pre.text {
 .facts dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* Documents */
+
+.markdown {
+  max-width: 48rem;
+  overflow-wrap: break-word;
+}
+
+.markdown :is(h1, h2, h3, h4) {
+  margin: 1.75rem 0 0.5rem;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown h1 {
+  font-size: 1.5rem;
+}
+
+.markdown h2 {
+  font-size: 1.25rem;
+}
+
+.markdown :is(p, ul, ol, pre, .table) {
+  margin: 0 0 1rem;
+}
+
+.markdown blockquote {
+  margin: 0 0 1rem;
+  padding-left: 1rem;
+  border-left: 3px solid var(--line);
+}
+
+pre {
+  margin: 0;
+  overflow-x: auto;
+}
+
+.markdown pre,
+.diagram pre {
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+pre code {
+  overflow-wrap: normal;
+}
+
+.table {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.375rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+  border: 1px solid var(--line);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--quiet);
+}
+
+.hljs-keyword,
+.hljs-built_in,
+.hljs-tag,
+.hljs-name,
+.hljs-literal {
+  color: light-dark(#8a2c79, #e39ad5);
+}
+
+.hljs-string,
+.hljs-addition,
+.hljs-regexp {
+  color: light-dark(#22693c, #8fd3a5);
+}
+
+.hljs-number,
+.hljs-attr,
+.hljs-deletion {
+  color: var(--signal);
+}
+
+.hljs-title,
+.hljs-type,
+.hljs-section {
+  color: var(--blue);
+}
+
+/* Diagrams */
+
+.diagram {
+  margin: 0 0 1rem;
+}
+
+.diagram-area {
+  overflow: auto;
+}
+
+.diagram .notice pre {
+  margin: 0.5rem 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.full-screen {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  padding: 1rem;
+  color: inherit;
+  background: var(--page);
+  border: 0;
+}
+
+.full-screen[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.full-screen svg {
+  width: calc(var(--width) * var(--zoom));
+  height: auto;
+}
+
+/* Design review */
+
+.design {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem 2.5rem;
+}
+
+.design-nav ul {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.design-nav li {
+  padding: 0.25rem 0;
+}
+
+.design-nav a[aria-current="page"] {
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.comment-count {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--quiet);
+}
+
+.design-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+}
+
+.design-body article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 52rem) {
+  .design {
+    grid-template-columns: 13rem minmax(0, 1fr);
+  }
+
+  .design > .notice,
+  .review-bar {
+    grid-column: 1 / -1;
+  }
+
+  .design-nav {
+    position: sticky;
+    top: 1rem;
+    align-self: start;
+  }
+}
+
+.notice:not(.notice-error) {
+  background: var(--surface);
+  border: 1px solid var(--blue);
+}
+
+.comments {
+  display: grid;
+  gap: 1rem;
+  max-width: 48rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comments li {
+  padding-left: 1rem;
+  border-left: 3px solid var(--line);
+}
+
+.comments p {
+  margin: 0 0 0.25rem;
+}
+
+.comment-subject {
+  font-weight: 600;
+}
+
+.response {
+  padding-left: 1rem;
+}
+
+.comment-boxes {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  max-width: 48rem;
+}
+
+.comment-boxes > div {
+  width: 100%;
+}
+
+.whole-design {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+}
+
+.review-bar {
+  position: sticky;
+  bottom: 0;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+}
+
+.design-body > section > p {
+  margin: 0.375rem 0;
 }

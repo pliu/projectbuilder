@@ -1,5 +1,5 @@
 import { useMutation, useMutationState, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { getJSON, sendJSON } from "./client";
+import { getJSON, getText, sendJSON } from "./client";
 import type { ActionName, CreateProjectRequest, EditRequest, Meta, Project, ProjectSummary, TaskDetails } from "./types";
 
 // Everything about one project starts with its key, so a live update can refetch
@@ -26,6 +26,15 @@ export function useProject(id: string) {
   return useQuery({
     queryKey: keys.project(id),
     queryFn: ({ signal }) => getJSON<Project>(projectPath(id), signal),
+  });
+}
+
+/** A design document, which never changes. */
+export function useDesign(id: string, revision: number, path: string) {
+  const document = path.split("/").map(encodeURIComponent).join("/");
+  return useQuery({
+    queryKey: ["design", id, revision, path],
+    queryFn: ({ signal }) => getText(`${projectPath(id)}/designs/${revision}/${document}`, signal),
   });
 }
 

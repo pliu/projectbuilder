@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Project } from "../api/types";
-import { Failure, FakeEventSource, fakeServer, project, renderApp, summary, task } from "../testing";
+import { Failure, FakeEventSource, fakeServer, project, renderApp, revision, summary, task } from "../testing";
 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
@@ -96,7 +96,7 @@ test("asks within the page before it cancels", async () => {
 
 test("a conflict shows what changed", async () => {
   const { handlers } = await open({}, { pause: new Failure(409, "The project can't be paused now.") });
-  handlers["GET /projects/p1"] = () => project({ run_state: "waiting", phase: "approval", allowed_actions: ["approve"] });
+  handlers["GET /projects/p1"] = () => project({ run_state: "waiting", phase: "approval", allowed_actions: ["approve"], revisions: [revision()] });
   click("Pause");
   const alert = await screen.findByRole("alert");
   await waitFor(() =>
@@ -165,7 +165,7 @@ test("a late answer does not undo a live update", async () => {
   fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "mine" } });
   click("Save");
   await waitFor(() => expect(screen.getByLabelText("Notes")).toBeDisabled()); // an edit would be lost
-  const review: Partial<Project> = { run_state: "waiting", phase: "approval", allowed_actions: ["approve"], notes: "mine" };
+  const review: Partial<Project> = { run_state: "waiting", phase: "approval", allowed_actions: ["approve"], revisions: [revision()], notes: "mine" };
   change(review);
   expect(await screen.findByText("Needs your review")).toBeInTheDocument();
   await answer(project({ notes: "mine" })); // read before the planner was done

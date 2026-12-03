@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-function read<T>(key: string): T | undefined {
+/** Returns a draft as it is now, which another tab may have changed. */
+export function readDraft<T>(key: string): T | undefined {
   try {
     const text = localStorage.getItem(key);
     return text === null ? undefined : (JSON.parse(text) as T);
@@ -27,10 +28,10 @@ export const dropDraft = (key: string) => write(key, undefined);
 /** State that survives a reload until it is cleared. Use a new key for new content. Clear
  * a draft with the function from when it was sent. */
 export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, () => void] {
-  const [state, setState] = useState<{ key: string; value: T | undefined }>(() => ({ key, value: read<T>(key) }));
+  const [state, setState] = useState<{ key: string; value: T | undefined }>(() => ({ key, value: readDraft<T>(key) }));
   let value = state.value;
   if (state.key !== key) {
-    value = read<T>(key);
+    value = readDraft<T>(key);
     setState({ key, value });
   }
   const set = useCallback(
@@ -42,7 +43,7 @@ export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, ()
   );
   const clear = () => {
     // Another tab may have a newer draft.
-    if (same(read(key), value)) dropDraft(key);
+    if (same(readDraft(key), value)) dropDraft(key);
     cleared.dispatchEvent(new CustomEvent(key, { detail: value }));
   };
   // The component that sent the draft may have been replaced by another since.
