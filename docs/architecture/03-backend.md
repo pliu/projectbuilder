@@ -102,6 +102,9 @@ type Workspace interface {
     Create(p project.Project) error
     RepoDir(p project.Project) string
 
+    // RunDir names a run's directory. Prompts contain its output path, so it is
+    // known before NewRun. It also gives access to the saved prompt.
+    RunDir(p project.Project, runID string) RunDir
     // NewRun creates a run directory and saves the prompt.
     NewRun(p project.Project, runID, prompt string) (RunDir, error)
 
