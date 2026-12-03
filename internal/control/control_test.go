@@ -1,0 +1,679 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/simulated"
+	"github.com/pliu/projectbuilder/internal/gitops"
+	"github.com/pliu/projectbuilder/internal/hosting"
+	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/store"
+	"github.com/pliu/projectbuilder/internal/store/sqlite"
+	"github.com/pliu/projectbuilder/internal/workspace"
+)
+
+type namedAgent struct {
+	agent.Agent
+	name      string
+	available bool
+}
+
+func (a namedAgent) Name() string                   { return a.name }
+func (a namedAgent) Available(context.Context) bool { return a.available }
+
+// fakeHosting is GitHub without the requests.
+type fakeHosting struct {
+	*hosting.GitHub
+	checkErr error
+}
+
+func (h *fakeHosting) CheckPush(_ context.Context, r hosting.Repo) error {
+	if r != (hosting.Repo{Owner: "o", Name: "r"}) {
+		return fmt.Errorf("asked about %v", r)
+	}
+	return h.checkErr
+}
+func (*fakeHosting) OpenPR(context.Context, hosting.Repo, hosting.PullRequest) (string, error) {
+	return "", errors.New("not expected")
+}
+
+type bench struct {
+	*testing.T
+	*Service
+	hosting *fakeHosting
+	calls   []string // of the engine
+}
+
+func newBench(t *testing.T) *bench {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := sqlite.Open(t.Context(), filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	agents, err := agent.NewRegistry(nil, simulated.New(0), namedAgent{name: "real", available: true}, namedAgent{name: "broken"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents.Refresh(t.Context())
+	github, err := hosting.NewGitHub("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &bench{T: t, hosting: &fakeHosting{GitHub: github}}
+	b.Service = New(Deps{
+		Store: db, Workspace: workspace.NewDisk(dir), Agents: agents, Hosting: b.hosting, Defaults: project.Agents{Planner: "real"},
+		Wake:      func(id string) { b.call("wake", id) },
+		Interrupt: func(id string) { b.call("interrupt", id) },
+	})
+	b.probe = func(ctx context.Context, src gitops.Source) (gitops.RemoteInfo, error) {
+		if strings.HasPrefix(src.URL, "https://") {
+			return gitops.RemoteInfo{DefaultBranch: "main", Branches: []string{"dev", "main"}}, nil
+		}
+		return gitops.Probe(ctx, src)
+	}
+	return b
+}
+
+// call records a call of the engine, with the state that is stored by then.
+func (b *bench) call(name, id string) {
+	s, err := b.Store.Snapshot(b.Context(), id)
+	if err != nil {
+		b.Errorf("%s before the project is saved: %v", name, err)
+	}
+	b.calls = append(b.calls, fmt.Sprintf("%s %s", name, s.Project.State))
+}
+
+func valid() NewProject {
+	return NewProject{
+		Details: project.Details{Name: "Todo app", Notes: "mine"}, Brief: "A todo list", Source: project.SourceNew,
+		Agents: project.Agents{Planner: "real", Implementer: "real", Reviewer: "real"},
+	}
+}
+
+func (b *bench) create() string {
+	b.Helper()
+	id, err := b.Create(b.Context(), valid())
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.calls = nil
+	return id
+}
+
+func (b *bench) get(id string) Project {
+	b.Helper()
+	p, err := b.Project(b.Context(), id)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return p
+}
+
+// advance does what the engine would do next, with the given result.
+func (b *bench) advance(id string, r project.Result) {
+	b.Helper()
+	s, err := b.Store.Snapshot(b.Context(), id)
+	if err != nil {
+		b.Fatal(err)
+	}
+	a, o := project.Next(s), project.Outcome{Now: time.Now(), Result: r}
+	if a.IsTurn() {
+		run := project.NewRun(s, a, time.Now())
+		run.StartedAt = time.Now()
+		if err := b.Store.CreateRun(b.Context(), run, project.Event{ProjectID: id, Type: project.EventRunChanged, CreatedAt: time.Now()}); err != nil {
+			b.Fatal(err)
+		}
+		cost, d := 0.5, time.Second
+		if err := b.Store.RecordUsage(b.Context(), run.ID, project.RunUsage{Duration: &d, CostUSD: &cost, CostSource: project.CostReported}, project.Conversation{}); err != nil {
+			b.Fatal(err)
+		}
+		o.Run = &run
+	}
+	c, err := project.Advance(s, a, o)
+	if err == nil {
+		err = b.Store.Commit(b.Context(), id, c)
+	}
+	if err != nil {
+		b.Fatal(err)
+	}
+}
+
+func (b *bench) asking() string {
+	b.Helper()
+	id := b.create()
+	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
+	b.advance(id, project.QuestionsAsked{Questions: []project.Question{{Text: "Who?"}, {Text: "When?"}}})
+	return id
+}
+
+func (b *bench) write(path, content string) {
+	b.Helper()
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(content), 0o644)); err != nil {
+		b.Fatal(err)
+	}
+}
+
+func (b *bench) reviewing() string {
+	b.Helper()
+	id := b.create()
+	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
+	b.advance(id, project.DesignWritten{Summary: "S", Documents: []project.Document{{Path: "overview.md", Title: "Overview"}, {Path: "modules/a.md", Title: "A"}}})
+	b.write(filepath.Join(workspace.DesignDir(b.Workspace, b.get(id).Project, 1), "overview.md"), "# Overview")
+	return id
+}
+
+func (b *bench) equalCalls(want ...string) {
+	b.Helper()
+	if !slices.Equal(b.calls, want) {
+		b.Errorf("engine calls: %v, want %v", b.calls, want)
+	}
+}
+
+func localRepo(t *testing.T, commit bool) string {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "-q", "-b", "trunk")
+	if commit {
+		run("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x")
+		run("branch", "other")
+	}
+	return dir
+}
+
+func TestCreate(t *testing.T) {
+	path := localRepo(t, true)
+	for name, c := range map[string]struct {
+		change           func(*NewProject)
+		delivery         project.DeliveryKind
+		url, base        string
+		checkErr         error // only fatal if a pull request will be opened
+		deliverSimulated bool
+	}{
+		"new":            {func(n *NewProject) { n.RepoURL = "ignored" }, project.DeliveryNone, "", "", hosting.ErrNoToken, false},
+		"GitHub":         {func(n *NewProject) { n.RepoURL = " https://github.com/o/r " }, project.DeliveryPullRequest, "https://github.com/o/r", "main", nil, false},
+		"GitHub, branch": {func(n *NewProject) { n.RepoURL, n.BaseBranch = "https://github.com/o/r", " dev " }, project.DeliveryPullRequest, "https://github.com/o/r", "dev", nil, false},
+		"simulated": {func(n *NewProject) { n.RepoURL, n.Agents.Reviewer = "https://github.com/o/r", simulated.Name },
+			project.DeliveryDryRun, "https://github.com/o/r", "main", hosting.ErrNoToken, false},
+		"simulated delivery": {func(n *NewProject) { n.RepoURL, n.Agents.Reviewer = "https://github.com/o/r", simulated.Name },
+			project.DeliveryPullRequest, "https://github.com/o/r", "main", nil, true},
+		"other URL":   {func(n *NewProject) { n.RepoURL = "https://example.com/o/r" }, project.DeliveryLocalBranch, "https://example.com/o/r", "main", hosting.ErrNoToken, false},
+		"path":        {func(n *NewProject) { n.RepoURL = path }, project.DeliveryLocalBranch, path, "trunk", hosting.ErrNoToken, false},
+		"path, other": {func(n *NewProject) { n.RepoURL, n.BaseBranch = path, "other" }, project.DeliveryLocalBranch, path, "other", hosting.ErrNoToken, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.hosting.checkErr, b.DeliverSimulated = c.checkErr, c.deliverSimulated
+			n := valid()
+			if c.url != "" {
+				n.Source = project.SourceGit
+			}
+			c.change(&n)
+			id, err := b.Create(WithActor(t.Context(), "ann"), n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := b.get(id)
+			if p.Delivery != c.delivery || p.RepoURL != c.url || p.BaseBranch != c.base || p.CreatedBy != "ann" || p.Notes != "mine" {
+				t.Errorf("got %+v", p.Project)
+			}
+			b.equalCalls("wake active")
+			if events, err := b.Events(t.Context(), id, 0, 10); err != nil || len(events) != 1 || events[0].Actor != "ann" {
+				t.Errorf("events %+v, %v", events, err)
+			}
+		})
+	}
+}
+
+func TestCreateProblems(t *testing.T) {
+	path, empty := localRepo(t, true), localRepo(t, false)
+	git := func(url, base string) func(*NewProject) {
+		return func(n *NewProject) { n.Source, n.RepoURL, n.BaseBranch = project.SourceGit, url, base }
+	}
+	const github = "https://github.com/o/r"
+	for name, c := range map[string]struct {
+		change   func(*NewProject)
+		probeErr error
+		pushErr  error
+		want     map[string]string
+	}{
+		"nothing given": {change: func(n *NewProject) { *n = NewProject{} }, want: map[string]string{
+			"name": "required", "brief": "required", "source.kind": "must be", "agents.planner": "required", "agents.implementer": "required", "agents.reviewer": "required",
+		}},
+		"everything wrong": {change: func(n *NewProject) {
+			git("https://github.com/o/r", "gone")(n)
+			n.Name, n.Agents = " ", project.Agents{Planner: "nobody", Implementer: "broken", Reviewer: "real"}
+		}, pushErr: hosting.ErrReadOnly, want: map[string]string{
+			"name": "required", "agents.planner": `no agent named "nobody"`, "agents.implementer": "broken is not available",
+			"source.base_branch": `no branch named "gone"`, "source.url": "no write access",
+		}},
+		"no URL":        {change: git("", ""), want: map[string]string{"source.url": "required"}},
+		"bad URL":       {change: git("ftp://x", ""), want: map[string]string{"source.url": "must be an https or ssh URL"}},
+		"missing path":  {change: git(path+"/gone", ""), want: map[string]string{"source.url": "does not exist"}},
+		"empty repo":    {change: git(empty, ""), want: map[string]string{"source.url": "no commits"}},
+		"missing base":  {change: git(path, "gone"), want: map[string]string{"source.base_branch": `no branch named "gone"`}},
+		"private repo":  {change: git(github, ""), probeErr: gitops.ErrAccess, want: map[string]string{"source.url": "need GITHUB_TOKEN"}},
+		"network":       {change: git(github, ""), probeErr: errors.New("no route to host"), want: map[string]string{"source.url": "can't be reached: no route to host"}},
+		"slow":          {change: git(github, ""), probeErr: fmt.Errorf("x: %w", context.DeadlineExceeded), want: map[string]string{"source.url": "in time"}},
+		"no token":      {change: git(github, ""), pushErr: hosting.ErrNoToken, want: map[string]string{"source.url": "GITHUB_TOKEN is not set"}},
+		"bad token":     {change: git(github, ""), pushErr: hosting.ErrBadToken, want: map[string]string{"source.url": "rejected"}},
+		"read-only":     {change: git(github, ""), pushErr: hosting.ErrReadOnly, want: map[string]string{"source.url": "no write access"}},
+		"unknown agent": {change: func(n *NewProject) { n.Agents.Reviewer = "Real" }, want: map[string]string{"agents.reviewer": `no agent named "Real"`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.hosting.checkErr = c.pushErr
+			if c.probeErr != nil {
+				b.probe = func(context.Context, gitops.Source) (gitops.RemoteInfo, error) {
+					return gitops.RemoteInfo{}, c.probeErr
+				}
+			}
+			n := valid()
+			c.change(&n)
+			_, err := b.Create(t.Context(), n)
+			invalid, ok := errors.AsType[*project.InvalidError](err)
+			if !ok {
+				t.Fatalf("got %v", err)
+			}
+			if len(invalid.Fields) != len(c.want) {
+				t.Errorf("got problems %v", invalid.Fields)
+			}
+			for field, message := range c.want {
+				if !strings.Contains(invalid.Fields[field], message) {
+					t.Errorf("%s: %q does not contain %q", field, invalid.Fields[field], message)
+				}
+			}
+			if all, err := b.Projects(t.Context()); err != nil || len(all) > 0 || len(b.calls) > 0 {
+				t.Errorf("created %v, %v, %v", all, b.calls, err)
+			}
+		})
+	}
+}
+
+func TestUnusableDefaultBranch(t *testing.T) {
+	for name, want := range map[string]string{"": "is required", "hidden": `no branch named "hidden"`} {
+		b := newBench(t)
+		b.probe = func(context.Context, gitops.Source) (gitops.RemoteInfo, error) {
+			return gitops.RemoteInfo{DefaultBranch: name, Branches: []string{"a"}}, nil
+		}
+		n := valid()
+		n.Source, n.RepoURL = project.SourceGit, "https://example.com/r"
+		if _, err := b.Create(t.Context(), n); err == nil || !strings.Contains(err.Error(), "source.base_branch") || !strings.Contains(err.Error(), want) {
+			t.Errorf("default %q: got %v", name, err)
+		}
+	}
+}
+
+func TestCommands(t *testing.T) {
+	ctx := WithActor(t.Context(), "ann")
+	answers := func(b *bench, id string) map[string]string {
+		p, err := b.Project(ctx, id)
+		if err != nil {
+			return nil // for an unknown project
+		}
+		return map[string]string{p.Rounds[0].Questions[0].ID: "Me"}
+	}
+	for name, c := range map[string]struct {
+		state   func(*bench) string
+		command func(*bench, string) error
+		invalid func(*bench, string) error
+		event   project.EventType
+		calls   []string
+		want    project.RunState
+	}{
+		"answers": {(*bench).asking, func(b *bench, id string) error { return b.SubmitAnswers(ctx, id, 1, answers(b, id)) },
+			func(b *bench, id string) error {
+				return b.SubmitAnswers(ctx, id, 1, map[string]string{"unknown": "x"})
+			},
+			project.EventAnswered, []string{"wake active"}, project.StateActive},
+		"approve": {(*bench).reviewing, func(b *bench, id string) error { return b.Approve(ctx, id, 1) }, nil,
+			project.EventApproved, []string{"wake active"}, project.StateActive},
+		"feedback": {(*bench).reviewing, func(b *bench, id string) error {
+			return b.RequestChanges(ctx, id, 1, []project.NewComment{{Document: "modules/a.md", Body: "x"}, {Body: "y"}})
+		}, func(b *bench, id string) error {
+			return b.RequestChanges(ctx, id, 1, []project.NewComment{{Document: "gone.md", Body: "x"}})
+		}, project.EventChangesRequested, []string{"wake active"}, project.StateActive},
+		"pause": {(*bench).create, func(b *bench, id string) error { return b.Pause(ctx, id) }, nil,
+			project.EventPaused, []string{"interrupt paused", "wake paused"}, project.StatePaused},
+		"resume": {func(b *bench) string {
+			id := b.create()
+			if err := b.Pause(ctx, id); err != nil {
+				b.Fatal(err)
+			}
+			b.calls = nil
+			return id
+		}, func(b *bench, id string) error { return b.Resume(ctx, id) }, nil, project.EventResumed, []string{"wake active"}, project.StateActive},
+		"retry": {func(b *bench) string {
+			id := b.create()
+			b.advance(id, project.Failed{Kind: project.FailureFatal, Message: "x"})
+			return id
+		}, func(b *bench, id string) error { return b.Retry(ctx, id, "try this") }, nil, project.EventRetried, []string{"wake active"}, project.StateActive},
+		"cancel": {(*bench).create, func(b *bench, id string) error { return b.Cancel(ctx, id) }, nil,
+			project.EventCancelled, []string{"interrupt finished", "wake finished"}, project.StateFinished},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			id := c.state(b)
+			if c.invalid != nil {
+				if _, ok := errors.AsType[*project.InvalidError](c.invalid(b, id)); !ok {
+					t.Error("invalid input was accepted")
+				}
+			}
+			b.equalCalls()
+			if err := c.command(b, id); err != nil {
+				t.Fatal(err)
+			}
+			if got := b.get(id).State; got != c.want {
+				t.Errorf("the project is %s", got)
+			}
+			b.equalCalls(c.calls...)
+			events, err := b.Events(ctx, id, 0, 1)
+			if err != nil || events[0].Type != c.event || events[0].Actor != "ann" {
+				t.Errorf("events %+v, %v", events, err)
+			}
+			// The same command no longer applies.
+			b.calls = nil
+			if err := c.command(b, id); !errors.Is(err, project.ErrConflict) {
+				t.Errorf("repeated: %v", err)
+			}
+			b.equalCalls()
+			if err := c.command(b, id+"x"); !errors.Is(err, ErrNotFound) {
+				t.Errorf("unknown project: %v", err)
+			}
+		})
+	}
+	b := newBench(t)
+	id := b.reviewing()
+	if err := b.Approve(t.Context(), id, 2); !errors.Is(err, project.ErrConflict) {
+		t.Errorf("another revision: %v", err)
+	}
+	if err := b.Approve(t.Context(), id, 1); err != nil {
+		t.Fatal(err)
+	}
+	if r := b.get(id).Revisions[0]; r.DecidedBy != "local" {
+		t.Errorf("decided by %q", r.DecidedBy)
+	}
+}
+
+// racingStore lets the engine change the project just before a commit.
+type racingStore struct {
+	store.Store
+	before func()
+}
+
+func (r *racingStore) Commit(ctx context.Context, id string, c project.Change) error {
+	if f := r.before; f != nil {
+		r.before = nil
+		f()
+	}
+	return r.Store.Commit(ctx, id, c)
+}
+
+func TestCommandRaces(t *testing.T) {
+	b := newBench(t)
+	id := b.create()
+	inner := b.Store
+	race := func(r project.Result) {
+		b.Store = &racingStore{Store: inner, before: func() { b.advance(id, r) }}
+	}
+	race(project.RepoPrepared{BaseSHA: "a"})
+	if err := b.Pause(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if p := b.get(id); p.State != project.StatePaused || p.Phase != project.PhasePlanning {
+		t.Errorf("the project is %s in %s", p.State, p.Phase)
+	}
+	if err := b.Resume(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.calls = nil
+	race(project.QuestionsAsked{Questions: []project.Question{{Text: "Q"}}})
+	if err := b.Pause(t.Context(), id); !errors.Is(err, project.ErrConflict) {
+		t.Errorf("got %v", err)
+	}
+	b.equalCalls()
+}
+
+// A resume must not overtake the interrupt of the pause before it.
+func TestCommandsReachTheEngineInOrder(t *testing.T) {
+	b := newBench(t)
+	id := b.create()
+	resumed := make(chan error, 1)
+	interrupt := b.Interrupt
+	b.Interrupt = func(id string) {
+		go func() { resumed <- b.Resume(t.Context(), id) }()
+		select {
+		case err := <-resumed:
+			t.Errorf("resumed before the interrupt: %v", err)
+			resumed <- err
+		case <-time.After(50 * time.Millisecond):
+		}
+		interrupt(id)
+	}
+	if err := b.Pause(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-resumed; err != nil {
+		t.Fatal(err)
+	}
+	b.equalCalls("interrupt paused", "wake paused", "wake active")
+}
+
+// readingStore lets the engine change the project while a query reads it.
+type readingStore struct {
+	store.Store
+	during func()
+}
+
+func (r *readingStore) Runs(ctx context.Context, id string) ([]project.Run, error) {
+	runs, err := r.Store.Runs(ctx, id)
+	if f := r.during; f != nil {
+		r.during = nil
+		f()
+	}
+	return runs, err
+}
+
+func TestQueriesDoNotMixStates(t *testing.T) {
+	b := newBench(t)
+	id := b.create()
+	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
+	b.Store = &readingStore{Store: b.Store, during: func() {
+		b.advance(id, project.QuestionsAsked{Questions: []project.Question{{Text: "Q"}}})
+	}}
+	p := b.get(id)
+	if p.State != project.StateWaiting || len(p.Rounds) != 1 || p.Usage.Total.Turns != 1 || !slices.Contains(p.AllowedActions, project.ActionAnswers) {
+		t.Errorf("the project is %s with %d rounds, %+v and %v", p.State, len(p.Rounds), p.Usage.Total, p.AllowedActions)
+	}
+}
+
+func TestUpdateDetails(t *testing.T) {
+	b := newBench(t)
+	id := b.create()
+	version := b.get(id).Version
+	for _, c := range []struct {
+		edit        Edit
+		name, notes string
+	}{
+		{Edit{Name: new(" New name ")}, "New name", "mine"},
+		{Edit{Notes: new("")}, "New name", ""},
+		{Edit{Name: new("A"), Notes: new("B")}, "A", "B"},
+		{Edit{}, "A", "B"},
+	} {
+		if err := b.UpdateDetails(t.Context(), id, c.edit); err != nil {
+			t.Fatal(err)
+		}
+		if p := b.get(id); p.Name != c.name || p.Notes != c.notes || p.Version != version {
+			t.Errorf("got %q, %q", p.Name, p.Notes)
+		}
+	}
+	if _, ok := errors.AsType[*project.InvalidError](b.UpdateDetails(t.Context(), id, Edit{Name: new(" ")})); !ok {
+		t.Error("an empty name was accepted")
+	}
+	if err := b.UpdateDetails(t.Context(), "x", Edit{}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown project: %v", err)
+	}
+	b.equalCalls()
+}
+
+func TestQueries(t *testing.T) {
+	ctx := t.Context()
+	b := newBench(t)
+	id := b.reviewing()
+	if text, err := b.Design(ctx, id, 1, "overview.md"); err != nil || string(text) != "# Overview" {
+		t.Errorf("design: %q, %v", text, err)
+	}
+	if err := b.Approve(ctx, id, 1); err != nil {
+		t.Fatal(err)
+	}
+	b.advance(id, project.DesignPublished{Commit: "d"})
+	b.advance(id, project.TasksWritten{Tasks: []project.Document{{Path: "001.md", Title: "One"}, {Path: "002.md", Title: "Two"}}})
+	b.write(workspace.TaskFile(b.Workspace, b.get(id).Project, "001.md"), "# One")
+	b.advance(id, project.TaskStarted{BaseSHA: "d"})
+	b.advance(id, project.Implemented{Summary: "I", CheckpointSHA: "c"})
+	b.advance(id, project.Reviewed{Summary: "R", Findings: []project.Finding{{Title: "F", Body: "B"}}})
+
+	p := b.get(id)
+	if len(p.Rounds) != 0 || len(p.Revisions) != 1 || len(p.Tasks) != 2 || p.CurrentRun != nil || !slices.Equal(p.AllowedActions, []project.ActionName{project.ActionPause, project.ActionCancel}) {
+		t.Errorf("got %+v", p)
+	}
+	if p.Usage.Total.Turns != 4 || p.Usage.Total.CostUSD != 2 || p.Tasks[0].Usage.Turns != 2 || p.Tasks[0].OpenDefects != 1 || p.Tasks[0].OpenCleanups != 0 || p.Tasks[1].Usage.Turns != 0 {
+		t.Errorf("usage %+v, tasks %+v", p.Usage, p.Tasks)
+	}
+	if !strings.HasSuffix(p.Folder, "projects/"+p.DirName) {
+		t.Errorf("folder %s", p.Folder)
+	}
+
+	task, err := b.Service.Task(ctx, id, 1)
+	if err != nil || task.Document != "# One" || len(task.Iterations) != 1 || len(task.Iterations[0].Findings) != 1 || task.OpenDefects != 1 || task.Usage.Turns != 2 {
+		t.Errorf("task %+v, %v", task, err)
+	}
+	runs, err := b.Runs(ctx, id)
+	if err != nil || len(runs) != 4 || runs[0].Kind != project.RunReview || runs[0].TaskNumber != 1 || runs[3].TaskNumber != 0 || runs[3].Kind != project.RunPlan {
+		t.Errorf("runs %+v, %v", runs, err)
+	}
+	if h, err := b.History(ctx, id); err != nil || len(h) != 2 || h[0].Revision == nil || h[1].Iteration == nil {
+		t.Errorf("history %+v, %v", h, err)
+	}
+	events, err := b.Events(ctx, id, 0, 100)
+	if err != nil || len(events) < 8 {
+		t.Fatalf("events %+v, %v", events, err)
+	}
+	last, err := b.LastEventID(ctx)
+	if err != nil || last != events[0].ID {
+		t.Errorf("last event %d, %v", last, err)
+	}
+	if older, err := b.Events(ctx, id, events[1].ID, 2); err != nil || len(older) != 2 || older[0].ID != events[2].ID {
+		t.Errorf("older events %+v, %v", older, err)
+	}
+	if newer, err := b.EventsAfter(ctx, events[2].ID, 5); err != nil || len(newer) != 2 || newer[1].ID != last {
+		t.Errorf("newer events %+v, %v", newer, err)
+	}
+	if all, err := b.Projects(ctx); err != nil || len(all) != 1 || all[0].TasksTotal != 2 {
+		t.Errorf("projects %+v, %v", all, err)
+	}
+
+	run := runs[0]
+	if err := b.Workspace.Create(p.Project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Workspace.NewRun(p.Project, run.ID, "the prompt"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := b.Service.Run(ctx, run.ID); err != nil || r.Prompt != "the prompt" || r.ID != run.ID {
+		t.Errorf("run %+v, %v", r, err)
+	}
+
+	for name, err := range map[string]error{
+		"project":       second(b.Project(ctx, "x")),
+		"task":          second(b.Service.Task(ctx, id, 3)),
+		"task text":     second(b.Service.Task(ctx, id, 2)),
+		"task, project": second(b.Service.Task(ctx, "x", 1)),
+		"document":      second(b.Design(ctx, id, 1, "gone.md")),
+		"document file": second(b.Design(ctx, id, 1, "modules/a.md")),
+		"revision":      second(b.Design(ctx, id, 2, "overview.md")),
+		"design":        second(b.Design(ctx, "x", 1, "overview.md")),
+		"history":       second(b.History(ctx, "x")),
+		"runs":          second(b.Runs(ctx, "x")),
+		"events":        second(b.Events(ctx, "x", 0, 1)),
+		"run":           second(b.Service.Run(ctx, "x")),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("missing %s: %v", name, err)
+		}
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
+func TestMeta(t *testing.T) {
+	b := newBench(t)
+	m := b.Meta()
+	want := []agent.Status{{Name: "broken"}, {Name: "real", Available: true}, {Name: simulated.Name, Available: true}}
+	if !slices.Equal(m.Agents, want) || m.Defaults.Planner != "real" || m.HasGitHubToken {
+		t.Errorf("got %+v", m)
+	}
+	b.GitHubToken = "x"
+	if !b.Meta().HasGitHubToken {
+		t.Error("the token is not reported")
+	}
+}
+
+func TestCurrentRunAndLog(t *testing.T) {
+	ctx := t.Context()
+	b := newBench(t)
+	id := b.create()
+	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
+	s, err := b.Store.Snapshot(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := project.NewRun(s, project.Next(s), time.Now())
+	if err := b.Store.CreateRun(ctx, run, project.Event{ProjectID: id, Type: project.EventRunChanged, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.get(id).CurrentRun; got == nil || got.ID != run.ID {
+		t.Errorf("current run %+v", got)
+	}
+	expect := func(offset int64, text string, next int64) {
+		t.Helper()
+		if got, n, err := b.Log(ctx, run.ID, offset); err != nil || string(got) != text || n != next {
+			t.Errorf("from %d: got %q, %d, %v", offset, got, n, err)
+		}
+	}
+	expect(0, "", 0)
+	log := filepath.Join(b.get(id).Folder, "runs", run.ID, "log.txt")
+	b.write(log, "äb\xe2\x82") // the last character is incomplete
+	expect(0, "äb", 3)
+	expect(3, "", 3)
+	b.write(log, "äb€")
+	expect(3, "€", 6)
+	expect(100, "", 100)
+	b.write(log, strings.Repeat("x", maxLogPart)+"y")
+	expect(maxLogPart, "y", maxLogPart+1)
+	if got, next, err := b.Log(ctx, run.ID, 0); err != nil || len(got) != maxLogPart || next != maxLogPart {
+		t.Errorf("long log: %d, %d, %v", len(got), next, err)
+	}
+	if _, _, err := b.Log(ctx, run.ID, -1); err == nil {
+		t.Error("a negative offset was accepted")
+	}
+	if _, _, err := b.Log(ctx, "x", 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown run: %v", err)
+	}
+}
