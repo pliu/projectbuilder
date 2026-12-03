@@ -43,6 +43,7 @@ export function fakeServer(handlers: Record<string, Handler>) {
       const { status, message, fields } = answer;
       return new Response(JSON.stringify({ error: { code: "", message, fields } }), { status });
     }
+    if (answer instanceof Response) return answer;
     return new Response(typeof answer === "string" ? answer : JSON.stringify(answer));
   });
   return { handlers, requests };

@@ -1,5 +1,5 @@
-import type { Phase, Project, ProjectSummary, Run, RunState } from "./api/types";
-import { formatTime } from "./format";
+import { maxIterations, type Phase, type Project, type ProjectSummary, type Run, type RunState, type Task } from "./api/types";
+import { count, formatTime } from "./format";
 
 export interface Status {
   /** Decides the order in the list and the look. */
@@ -49,6 +49,25 @@ export function byUrgency(projects: ProjectSummary[]): { project: ProjectSummary
   return projects
     .map((project) => ({ project, status: status(project) }))
     .sort((a, b) => order.indexOf(a.status.kind) - order.indexOf(b.status.kind));
+}
+
+/** Says where a task is or ended, such as "In review: correctness, iteration 2 of 5". */
+export function taskStatus(t: Task): string {
+  const where = `${t.stage}, iteration ${t.iteration} of ${maxIterations[t.stage]}`;
+  switch (t.status) {
+    case "pending":
+      return "Not started";
+    case "implementing":
+      return `In progress: ${where}`;
+    case "reviewing":
+      return `In review: ${where}`;
+    case "finalizing":
+      return `Finishing: ${where}`;
+    case "done":
+      return `Done: ${where}${t.open_cleanups > 0 ? `, ${count(t.open_cleanups, "optional suggestion")} open` : ""}`;
+    case "done_with_issues":
+      return `Done with ${count(t.open_defects, "open defect")}: ${where}`;
+  }
 }
 
 export const phases: { phase: Phase; name: string }[] = [

@@ -7,11 +7,23 @@ import { PhaseBar } from "../components/PhaseBar";
 import { StatusLabel } from "../components/Status";
 import { UsageTotal } from "../components/UsageTotal";
 import { ActionPanel } from "../project/ActionPanel";
+import { ActivityTab } from "../project/ActivityTab";
 import { DesignTab } from "../project/DesignTab";
+import { HistoryTab } from "../project/HistoryTab";
 import { Overview } from "../project/Overview";
 import { useDropAnswered } from "../project/QuestionForm";
+import { TaskList, TaskPage } from "../project/Tasks";
+import { TurnsTab } from "../project/TurnsTab";
 import { projectStatus } from "../status";
 import { NotFound } from "./NotFound";
+
+const tabs = [
+  ["design", "Design"],
+  ["tasks", "Tasks"],
+  ["history", "History"],
+  ["turns", "Turns"],
+  ["activity", "Activity"],
+] as const;
 
 export function ProjectPage() {
   const { id = "" } = useParams();
@@ -47,11 +59,20 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
         <NavLink to={`/projects/${p.id}`} end>
           Overview
         </NavLink>
-        <NavLink to={`/projects/${p.id}/design`}>Design</NavLink>
+        {tabs.map(([path, name]) => (
+          <NavLink key={path} to={`/projects/${p.id}/${path}`}>
+            {name}
+          </NavLink>
+        ))}
       </nav>
       <Routes>
         <Route index element={<Overview project={p} />} />
         <Route path="design" element={<DesignTab project={p} actions={actions} />} />
+        <Route path="tasks" element={<TaskList project={p} />} />
+        <Route path="tasks/:number" element={<TaskPage project={p} />} />
+        <Route path="history" element={<HistoryTab project={p} />} />
+        <Route path="turns/:run?" element={<TurnsTab project={p} />} />
+        <Route path="activity" element={<ActivityTab projectId={p.id} />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </>

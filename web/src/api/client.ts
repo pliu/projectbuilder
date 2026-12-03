@@ -62,3 +62,11 @@ export async function sendJSON<T>(method: "POST" | "PATCH", path: string, body: 
 export function getText(path: string, signal: AbortSignal): Promise<string> {
   return get(path, signal, (response) => response.text());
 }
+
+/** A part of a run's log, and where the next part starts. */
+export function getLog(runId: string, offset: number, signal: AbortSignal): Promise<{ text: string; next: number }> {
+  return get(`/runs/${encodeURIComponent(runId)}/log?offset=${offset}`, signal, async (response) => ({
+    text: await response.text(),
+    next: Number(response.headers.get("X-Next-Offset") ?? offset),
+  }));
+}

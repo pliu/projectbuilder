@@ -43,7 +43,7 @@ test.each<[string, Partial<Project>]>([
 test("counts the time of a running turn", () => {
   vi.useFakeTimers({ now: new Date("2026-12-03T10:03:12Z") });
   show({ current_run: run() });
-  expect(screen.getByRole("link", { name: "Log" })).toHaveAttribute("href", "/api/runs/run/log");
+  expect(screen.getByRole("link", { name: "Log" })).toHaveAttribute("href", "/projects/p1/turns/run");
   expect(screen.getByText("3m 12s")).toBeInTheDocument();
   act(() => vi.advanceTimersByTime(2000));
   expect(screen.getByText("3m 14s")).toBeInTheDocument();

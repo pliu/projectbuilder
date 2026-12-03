@@ -1,6 +1,25 @@
-import { useMutation, useMutationState, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { getJSON, getText, sendJSON } from "./client";
-import type { ActionName, CreateProjectRequest, EditRequest, Meta, Project, ProjectSummary, TaskDetails } from "./types";
+import type {
+  ActionName,
+  CreateProjectRequest,
+  EditRequest,
+  Event,
+  HistoryEntry,
+  Meta,
+  Project,
+  ProjectSummary,
+  Run,
+  RunDetails,
+  TaskDetails,
+} from "./types";
 
 // Everything about one project starts with its key, so a live update can refetch
 // all of it at once.
@@ -43,7 +62,45 @@ const part = (id: string, ...rest: (string | number)[]) => [...keys.project(id),
 export function useTask(id: string, number: string) {
   return useQuery({
     queryKey: part(id, "tasks", number),
-    queryFn: ({ signal }) => getJSON<TaskDetails>(`${projectPath(id)}/tasks/${encodeURIComponent(number)}`, signal),
+    queryFn: ({ signal }) =>
+      getJSON<TaskDetails>(`${projectPath(id)}/tasks/${encodeURIComponent(number)}`, signal),
+  });
+}
+
+/** Every exchange, oldest first. */
+export function useHistory(id: string) {
+  return useQuery({
+    queryKey: part(id, "history"),
+    queryFn: ({ signal }) => getJSON<HistoryEntry[]>(`${projectPath(id)}/history`, signal),
+  });
+}
+
+/** Every agent turn, newest first. */
+export function useRuns(id: string) {
+  return useQuery({
+    queryKey: part(id, "runs"),
+    queryFn: ({ signal }) => getJSON<Run[]>(`${projectPath(id)}/runs`, signal),
+  });
+}
+
+export function useRun(projectId: string, runId: string) {
+  return useQuery({
+    queryKey: part(projectId, "runs", runId),
+    queryFn: ({ signal }) => getJSON<RunDetails>(`/runs/${encodeURIComponent(runId)}`, signal),
+  });
+}
+
+/** The timeline in pages, newest first. */
+export function useEvents(id: string) {
+  return useInfiniteQuery({
+    queryKey: part(id, "events"),
+    queryFn: ({ pageParam, signal }) =>
+      getJSON<Event[]>(`${projectPath(id)}/events?before=${pageParam}`, signal),
+    initialPageParam: 0, // the newest
+    getNextPageParam: (page) => {
+      const oldest = page.at(-1);
+      return oldest?.type === "created" ? undefined : oldest?.id;
+    },
   });
 }
 

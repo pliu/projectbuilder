@@ -1,0 +1,91 @@
+import { Link } from "react-router";
+import type { Finding, Iteration, Run } from "../api/types";
+import { Markdown } from "../components/Markdown";
+import { count, runCost, runTime } from "../format";
+import { ResponseNote } from "./ResponseNote";
+
+/** The address of the turns, with one of them open if it is given. */
+export function turnsPath(projectId: string, runId?: string): string {
+  return `/projects/${projectId}/turns${runId ? `/${runId}` : ""}`;
+}
+
+/** The time and cost of a turn, with a link to the rest. */
+export function TurnLink({ projectId, run }: { projectId: string; run: Run }) {
+  return (
+    <span className="quiet">
+      {run.agent}, {runTime(run)}, {runCost(run)} <Link to={turnsPath(projectId, run.id)}>Turn</Link>
+    </span>
+  );
+}
+
+interface Props {
+  projectId: string;
+  iteration: Iteration;
+  /** All iterations of the task, or more. */
+  all: Iteration[];
+  /** Whether the task is finished. */
+  finished: boolean;
+}
+
+/** What the implementer did, what the reviewer found, and the responses. */
+export function IterationView({ projectId, iteration: it, all, finished }: Props) {
+  // Its implementer responds to the findings.
+  const next = all.find((o) => o.task === it.task && o.stage === it.stage && o.iteration === it.iteration + 1);
+  return (
+    <div className="iteration">
+      {it.implementer && (
+        <section>
+          <h4>Implementer</h4>
+          <TurnLink projectId={projectId} run={it.implementer} />
+          <Markdown text={it.implementer.summary} />
+        </section>
+      )}
+      {it.reviewer && (
+        <section>
+          <h4>Reviewer: {it.findings.length === 0 ? "nothing found" : count(it.findings.length, "finding")}</h4>
+          <TurnLink projectId={projectId} run={it.reviewer} />
+          <Markdown text={it.reviewer.summary} />
+          {it.findings.length > 0 && (
+            <ul className="comments">
+              {it.findings.map((f) => (
+                <FindingView key={f.id} finding={f} final={finished && !next} />
+              ))}
+            </ul>
+          )}
+          {next?.implementer && it.findings.some((f) => f.response_action !== "") && (
+            <p>
+              Responses in iteration {next.iteration}: <TurnLink projectId={projectId} run={next.implementer} />
+            </p>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** Follows the text before it, such as " in main.go:12". */
+export function FindingLocation({ finding: f }: { finding: Finding }) {
+  if (!f.file) return null;
+  return (
+    <>
+      {" in "}
+      <code>{f.line > 0 ? `${f.file}:${f.line}` : f.file}</code>
+    </>
+  );
+}
+
+function FindingView({ finding: f, final }: { finding: Finding; final: boolean }) {
+  return (
+    <li>
+      <p className="comment-subject">{f.title}</p>
+      <p className="quiet">
+        {f.kind === "defect" ? "Defect" : "Cleanup, optional"}
+        <FindingLocation finding={f} />
+      </p>
+      <Markdown text={f.body} />
+      <ResponseNote to={f}>
+        <p className="response quiet">{final ? "Still open" : "No response yet"}</p>
+      </ResponseNote>
+    </li>
+  );
+}

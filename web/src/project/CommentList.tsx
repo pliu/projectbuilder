@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import type { Comment } from "../api/types";
-
-const actions = { changed: "Changed", not_changed: "Not changed" } as const;
+import { ResponseNote } from "./ResponseNote";
 
 interface Props {
   comments: Comment[];
@@ -17,13 +16,9 @@ export function CommentList({ comments, subject }: Props) {
         <li key={c.id}>
           {subject && <p className="comment-subject">{subject(c)}</p>}
           <p className="text">{c.body}</p>
-          {c.response_action === "" ? (
+          <ResponseNote to={c}>
             <p className="quiet">No response yet</p>
-          ) : (
-            <p className="response text">
-              <strong>{actions[c.response_action as keyof typeof actions]}:</strong> {c.response_note}
-            </p>
-          )}
+          </ResponseNote>
         </li>
       ))}
     </ul>

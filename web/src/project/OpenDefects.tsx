@@ -1,6 +1,7 @@
 import { useTask } from "../api/queries";
 import type { Stage, Task, TaskDetails } from "../api/types";
 import { count } from "../format";
+import { FindingLocation } from "./Iteration";
 
 /** The defects that a stage's last review found. Nothing has been done about them. */
 function openDefects(task: TaskDetails, stage: Stage) {
@@ -20,12 +21,7 @@ export function OpenDefects({ projectId, task: t }: { projectId: string; task: T
           {[...openDefects(data, "correctness"), ...openDefects(data, "cleanup")].map((f) => (
             <li key={f.id}>
               {f.title}
-              {f.file && (
-                <>
-                  {" in "}
-                  <code>{f.line > 0 ? `${f.file}:${f.line}` : f.file}</code>
-                </>
-              )}
+              <FindingLocation finding={f} />
             </li>
           ))}
         </ul>

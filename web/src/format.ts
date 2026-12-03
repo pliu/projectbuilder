@@ -19,7 +19,7 @@ export function count(n: number, noun: string): string {
 /** A sum that leaves out some turns is a lower bound, or unknown if it has none. */
 function total(sum: string, usage: Usage, unknown: number): string {
   if (unknown === 0) return sum;
-  if (unknown === usage.turns) return "unknown";
+  if (unknown === usage.turns) return `unknown (${count(unknown, "turn")})`;
   return `at least ${sum} (${count(unknown, "turn")} unknown)`;
 }
 
@@ -29,13 +29,21 @@ export function totalTime(usage: Usage): string {
 
 export function totalCost(usage: Usage): string {
   const text = total(formatDollars(usage.cost_usd), usage, usage.unknown_cost);
-  return usage.simulated && text !== "unknown" ? `${text}, simulated` : text;
+  return usage.simulated && usage.unknown_cost < usage.turns ? `${text}, simulated` : text;
 }
 
 const costLabels: Partial<Record<Run["cost_source"], string>> = { calculated: " (estimated)", simulated: " (simulated)" };
 
+/** What a turn cost. Nothing is known about one that has not started or ended. */
 export function runCost(run: Run): string {
+  if (!run.started_at || run.status === "running") return "";
   return run.cost_usd === null ? "unknown" : formatDollars(run.cost_usd) + (costLabels[run.cost_source] ?? "");
+}
+
+/** How long a turn took. A running one needs to count instead. */
+export function runTime(run: Run): string {
+  if (run.duration_ms !== null) return formatDuration(run.duration_ms);
+  return run.started_at ? "unknown" : "not started";
 }
 
 /** The time of day, with the date unless it is today. */

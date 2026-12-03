@@ -10,6 +10,7 @@ import { count, formatTime } from "../format";
 import { isHeld } from "../status";
 import { useComments } from "./comments";
 import { Decision } from "./Decision";
+import { turnsPath } from "./Iteration";
 import { OpenDefects } from "./OpenDefects";
 import { QuestionForm } from "./QuestionForm";
 
@@ -47,10 +48,7 @@ export function ActionPanel({ project: p, actions }: Props) {
           {isHeld(run) && <p>Work continues at {formatTime(run.not_before)}.</p>}
           {run?.status === "running" && run.started_at && (
             <p>
-              {run.agent}, <Elapsed since={run.started_at} />{" "}
-              <a href={`/api/runs/${run.id}/log`} target="_blank" rel="noreferrer">
-                Log
-              </a>
+              {run.agent}, <Elapsed since={run.started_at} /> <Link to={turnsPath(p.id, run.id)}>Log</Link>
             </p>
           )}
         </Panel>

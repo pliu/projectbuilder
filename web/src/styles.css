@@ -827,3 +827,138 @@ td {
 .design-body > section > p {
   margin: 0.375rem 0;
 }
+
+/* Records: tasks, history, turns and activity */
+
+.attention {
+  font-weight: 600;
+  color: var(--signal);
+}
+
+.tasks,
+.events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tasks li,
+.events li {
+  display: grid;
+  gap: 0.125rem 1.5rem;
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.events {
+  margin-bottom: 1rem;
+}
+
+@media (min-width: 48rem) {
+  .tasks li {
+    grid-template-columns: minmax(0, 1fr) 20rem 14rem;
+  }
+
+  .events li {
+    grid-template-columns: 9rem minmax(0, 1fr);
+  }
+}
+
+summary {
+  cursor: pointer;
+}
+
+summary > h2 {
+  display: inline;
+}
+
+.task,
+.history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.task header p {
+  margin: 0.25rem 0;
+}
+
+.task section > details,
+.history > details > .entry {
+  margin: 0.75rem 0 0;
+  padding: 0.75rem 0 0 1rem;
+  border-left: 3px solid var(--line);
+}
+
+.filter {
+  max-width: 22rem;
+}
+
+.entry p {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.entry h3 {
+  margin: 0;
+}
+
+h4 {
+  margin: 0.75rem 0 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.iteration .markdown > :last-child {
+  margin-bottom: 0.5rem;
+}
+
+.answers {
+  margin: 0.5rem 0 0;
+}
+
+.answers dt {
+  font-weight: 600;
+}
+
+.answers dd {
+  max-width: 44rem;
+  margin: 0 0 0.75rem 1rem;
+}
+
+.totals {
+  margin-bottom: 1.5rem;
+}
+
+.turns,
+.totals {
+  font-variant-numeric: tabular-nums;
+}
+
+.turns {
+  width: 100%;
+}
+
+.turns tbody {
+  background: var(--surface);
+}
+
+.run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.run > * {
+  margin: 0;
+}
+
+.log {
+  max-height: 26rem;
+  padding: 0.75rem;
+  overflow: auto;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--page);
+  border: 1px solid var(--line);
+}
