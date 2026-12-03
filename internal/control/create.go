@@ -44,11 +44,12 @@ func (s *Service) Create(ctx context.Context, n NewProject) (id string, err erro
 		}
 		fields = invalid.Fields
 	}
-	for role, name := range map[string]string{"planner": n.Agents.Planner, "implementer": n.Agents.Implementer, "reviewer": n.Agents.Reviewer} {
+	for _, role := range []project.Role{project.RolePlanner, project.RoleImplementer, project.RoleReviewer} {
+		name, field := n.Agents.For(role), "agents."+string(role)
 		if _, ok := s.Agents.Get(name); name != "" && !ok {
-			fields["agents."+role] = fmt.Sprintf("there is no agent named %q", name)
+			fields[field] = fmt.Sprintf("there is no agent named %q", name)
 		} else if ok && !s.Agents.Available(name) {
-			fields["agents."+role] = fmt.Sprintf("%s is not available; check that it is installed and logged in", name)
+			fields[field] = fmt.Sprintf("%s is not available; check that it is installed and logged in", name)
 		}
 	}
 	if d.RepoURL != "" {

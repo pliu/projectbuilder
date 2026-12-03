@@ -14,19 +14,20 @@ export function PhaseBar({ phase, tasksFinished, tasksTotal }: Props) {
   return (
     <ol className="phases" aria-label="Phases">
       {phases.map((p, i) => {
-        const state = i < current ? "done" : i === current ? "current" : "next";
+        const done = i < current;
+        const active = i === current;
         const tasks = p.phase === "implementation" && tasksTotal > 0;
-        const filled = state === "done" ? 1 : state === "current" && tasks ? tasksFinished / tasksTotal : 0;
+        const filled = done ? 1 : active && tasks ? tasksFinished / tasksTotal : 0;
         return (
-          <li key={p.phase} className={`phase phase-${state}`} aria-current={state === "current" ? "step" : undefined}>
+          <li key={p.phase} className="phase" aria-current={active ? "step" : undefined}>
             <span className="phase-track">
               <span className="phase-fill" style={{ width: `${filled * 100}%` }} />
             </span>
             <span className="phase-name">
               {p.name}
-              {state === "done" && <span className="visually-hidden"> (done)</span>}
+              {done && <span className="visually-hidden"> (done)</span>}
             </span>
-            {tasks && state === "current" && (
+            {tasks && active && (
               <span className="phase-tasks">
                 {tasksFinished} of {tasksTotal} tasks
               </span>

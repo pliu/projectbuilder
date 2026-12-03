@@ -21,10 +21,12 @@ export function DesignTab({ project, actions }: Props) {
   return latest ? <Design project={project} actions={actions} latest={latest} /> : <p>There is no design yet.</p>;
 }
 
-/** The address of a document. Without a revision, it is the latest one. */
-export function designPath(projectId: string, document: string, revision?: number): string {
-  const query = new URLSearchParams({ ...(revision && { revision: String(revision) }), ...(document && { document }) });
-  return `/projects/${projectId}/design?${query}`;
+/** The address of a document. A link to the latest revision leads to the next one once
+ * there is one. */
+export function designPath({ id, revisions }: Project, document: string, revision: number): string {
+  const older = revision !== revisions.at(-1)?.number;
+  const query = new URLSearchParams({ ...(older && { revision: String(revision) }), ...(document && { document }) });
+  return `/projects/${id}/design?${query}`;
 }
 
 function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
@@ -42,14 +44,13 @@ function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
   const revision = asked ?? latest;
   const document = revision.documents.find((d) => d.path === query.get("document")) ?? revision.documents[0];
   const reviewing = revision === latest && p.allowed_actions.includes("approve");
-  const explicit = revision === latest ? undefined : revision.number;
   const counted = [...revision.comments, ...(reviewing ? comments.unsent : [])];
 
   return (
     <div className="design">
       {revision !== latest && p.allowed_actions.includes("approve") && (
         <div className="notice" role="status">
-          This is an older revision. <Link to={designPath(p.id, "")}>Revision {latest.number}</Link> is waiting for your review.
+          This is an older revision. <Link to={designPath(p, "", latest.number)}>Revision {latest.number}</Link> is waiting for your review.
         </div>
       )}
       {revision === latest && seen > 0 && latest.number > seen && (
@@ -66,7 +67,7 @@ function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
         <ul>
           {revision.documents.map((d) => (
             <li key={d.path}>
-              <Link to={designPath(p.id, d.path, explicit)} aria-current={d === document ? "page" : undefined}>
+              <Link to={designPath(p, d.path, revision.number)} aria-current={d === document ? "page" : undefined}>
                 {d.title}
               </Link>
               <CommentCount count={counted.filter((c) => c.document === d.path).length} />
@@ -75,14 +76,13 @@ function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
         </ul>
       </nav>
       <div className="design-body">
-        <Summary project={p} revision={revision} explicit={explicit} />
+        <Summary project={p} revision={revision} />
         {document && (
           <DocumentView
             key={`${revision.number} ${document.path}`}
             project={p}
             revision={revision}
             path={document.path}
-            explicit={explicit}
             comments={reviewing ? comments : undefined}
             sending={actions.pending}
           />
@@ -129,7 +129,7 @@ function RevisionPicker({ project: p, revision, latest }: { project: Project; re
 }
 
 /** What the planner says about the revision, starting with the comments it answers. */
-function Summary({ project: p, revision, explicit }: Pick<DocumentProps, "project" | "revision" | "explicit">) {
+function Summary({ project: p, revision }: Pick<DocumentProps, "project" | "revision">) {
   const answered = p.revisions.find((r) => r.number === revision.number - 1)?.comments ?? [];
   const whole = revision.comments.filter((c) => c.document === "");
   return (
@@ -145,11 +145,11 @@ function Summary({ project: p, revision, explicit }: Pick<DocumentProps, "projec
               if (!now) {
                 return (
                   <>
-                    <Link to={designPath(p.id, c.document, revision.number - 1)}>{c.document}</Link> (no longer part of the design)
+                    <Link to={designPath(p, c.document, revision.number - 1)}>{c.document}</Link> (no longer part of the design)
                   </>
                 );
               }
-              return <Link to={designPath(p.id, now.path, explicit)}>{now.title}</Link>;
+              return <Link to={designPath(p, now.path, revision.number)}>{now.title}</Link>;
             }}
           />
         </section>
@@ -187,35 +187,34 @@ interface DocumentProps {
   project: Project;
   revision: Revision;
   path: string;
-  explicit: number | undefined;
   comments: Comments | undefined; // if they can be changed
   sending: boolean;
 }
 
-function DocumentView({ project: p, revision, path, explicit, comments, sending }: DocumentProps) {
+function DocumentView({ project: p, revision, path, comments, sending }: DocumentProps) {
   const { data: text, error } = useDesign(p.id, revision.number, path);
   const [diagramComments, setDiagramComments] = useState(0);
   const sent = revision.comments.filter((c) => c.document === path);
 
   const resolve = (href: string) => {
     const linked = linkedPath(path, href);
-    return linked && revision.documents.some((d) => d.path === linked) ? designPath(p.id, linked, explicit) : undefined;
+    return linked && revision.documents.some((d) => d.path === linked) ? designPath(p, linked, revision.number) : undefined;
   };
   const commentOnDiagram =
-    comments &&
-    !sending &&
-    ((message: string) => {
-      const others = comments.unsent.filter((c) => c.document === path);
-      comments.replace(path, [...others, { document: path, body: message }]);
-      setDiagramComments((n) => n + 1);
-    });
+    comments && !sending
+      ? (message: string) => {
+          const others = comments.unsent.filter((c) => c.document === path);
+          comments.replace(path, [...others, { document: path, body: message }]);
+          setDiagramComments((n) => n + 1);
+        }
+      : undefined;
 
   return (
     <article>
       {text === undefined ? (
         <Loading error={error} />
       ) : (
-        <Markdown id="doc" text={text} resolve={resolve} onDiagramError={commentOnDiagram || undefined} />
+        <Markdown id="doc" text={text} resolve={resolve} onDiagramError={commentOnDiagram} />
       )}
       {sent.length > 0 && (
         <section>

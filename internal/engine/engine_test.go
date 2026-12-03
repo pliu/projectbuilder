@@ -146,7 +146,7 @@ func (b *bench) createFrom(d project.Draft, brief string) string {
 	return p.ID
 }
 
-// command does what the control package will do for a human's request.
+// command does what the control package does for a human's request.
 func (b *bench) command(id string, r project.Request) {
 	b.Helper()
 	for {
@@ -879,15 +879,9 @@ func TestStopWhileSaving(t *testing.T) {
 // The design is committed even if the repo ignores its folder.
 func TestIgnoredDesign(t *testing.T) {
 	b := newBench(t)
-	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, ".gitignore"), []byte("/docs/\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	makeRepo(t, src)
-	b.start()
-	id := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: src, BaseBranch: "trunk"}, "x")
-	b.untilDesign(id)
-	b.command(id, project.Approve{Revision: 1})
+	_, d := remote(t)
+	addFile(t, d, ".gitignore", "/docs/\n")
+	id := b.approved(d, "x")
 	b.eventually("the design is published", func() bool { return b.snapshot(id).Project.DesignCommit != "" })
 	if got := b.git(id, "show", "--format=", "--name-only", b.snapshot(id).Project.DesignCommit); strings.Count(got, "docs/architecture/todo-app/") != 3 {
 		t.Errorf("committed files: %s", got)

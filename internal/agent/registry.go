@@ -31,7 +31,9 @@ func NewRegistry(defaults []string, agents ...Agent) (*Registry, error) {
 	r := &Registry{agents: slices.Clone(agents), refreshing: make(chan struct{}, 1), available: map[string]bool{}}
 	slices.SortFunc(r.agents, func(a, b Agent) int { return strings.Compare(a.Name(), b.Name()) })
 	var errs []error
+	var names []string
 	for i, a := range r.agents {
+		names = append(names, a.Name())
 		if a.Name() == "" {
 			errs = append(errs, fmt.Errorf("agent %T has no name", a))
 		} else if i > 0 && r.agents[i-1].Name() == a.Name() {
@@ -40,7 +42,7 @@ func NewRegistry(defaults []string, agents ...Agent) (*Registry, error) {
 	}
 	for _, name := range defaults {
 		if _, ok := r.Get(name); !ok {
-			errs = append(errs, fmt.Errorf("unknown default agent %q; the agents are %v", name, r.names()))
+			errs = append(errs, fmt.Errorf("unknown default agent %q; the agents are %v", name, names))
 		}
 	}
 	return r, errors.Join(errs...)
@@ -78,14 +80,6 @@ func (r *Registry) Available(name string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.available[name]
-}
-
-func (r *Registry) names() []string {
-	var out []string
-	for _, a := range r.agents {
-		out = append(out, a.Name())
-	}
-	return out
 }
 
 // Refresh checks all agents at once and returns when every check is done. Each

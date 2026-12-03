@@ -21,7 +21,7 @@ export function Decision({ revision, comments, actions }: Props) {
   };
   return (
     <section className="decision" aria-label="Your decision">
-      <span>{unsent.length > 0 ? `${count(unsent.length, "unsent comment")}` : "Comment to request changes"}</span>
+      <span>{unsent.length > 0 ? count(unsent.length, "unsent comment") : "Comment to request changes"}</span>
       <div className="buttons">
         <button
           type="button"

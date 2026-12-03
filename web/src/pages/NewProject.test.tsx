@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { Failure, fakeServer, meta, project, renderApp } from "../testing";
+import { Failure, fakeServer, later, meta, project, renderApp } from "../testing";
 
 const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -108,8 +108,8 @@ test("a draft survives a reload", async () => {
 });
 
 test("can't be submitted twice", async () => {
-  let answer: (project: unknown) => void;
-  const { sent } = await open({ "POST /projects": () => new Promise((resolve) => (answer = resolve)) });
+  const { promise, answer } = later();
+  const { sent } = await open({ "POST /projects": () => promise });
   const form = document.querySelector("form")!;
   act(() => {
     fireEvent.submit(form);
@@ -118,7 +118,7 @@ test("can't be submitted twice", async () => {
   expect(await screen.findByRole("button", { name: "Creating…" })).toBeDisabled();
   expect(screen.getByLabelText("Name")).toBeDisabled(); // an edit would be lost
   expect(sent()).toHaveLength(1);
-  await act(async () => answer!(project()));
+  await answer(project());
   expect(await screen.findByRole("heading", { name: "Todo app" })).toBeInTheDocument();
 });
 

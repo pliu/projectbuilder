@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useHistory, useRuns } from "../api/queries";
 import type { HistoryEntry, Iteration, Project, Revision, Round, Run } from "../api/types";
@@ -53,10 +52,10 @@ export function HistoryTab({ project: p }: { project: Project }) {
   const [query, setQuery] = useSearchParams();
   const shown = query.get("show") ?? "";
 
-  const all = useMemo(() => withPlanner(history.data ?? [], runs.data ?? []), [history.data, runs.data]);
-  const iterations = useMemo(() => all.flatMap(({ entry }) => entry.iteration ?? []), [all]);
   if (!history.data) return <Loading error={history.error} />;
-  if (all.length === 0) return <p>Questions, reviews and their answers appear here.</p>;
+  if (history.data.length === 0) return <p>Questions, reviews and their answers appear here.</p>;
+  const all = withPlanner(history.data, runs.data ?? []);
+  const iterations = history.data.flatMap((entry) => entry.iteration ?? []);
 
   const matches = ({ entry }: Item) =>
     shown === "" || shown === groupOf(entry) || (entry.iteration !== null && shown === `task-${entry.iteration.task}`);
@@ -140,26 +139,23 @@ function RoundView({ round }: { round: Round }) {
 }
 
 function RevisionView({ project: p, revision: r, all }: { project: Project; revision: Revision; all: Item[] }) {
-  // A link to the latest revision leads to the next one once there is one.
-  const path = (revision: number, document = "") =>
-    designPath(p.id, document, revision === p.revisions.at(-1)?.number ? undefined : revision);
   const answer = r.comments.find((c) => c.response_revision > 0)?.response_revision;
   const planner = all.find(({ entry }) => entry.revision?.number === answer)?.planner;
   return (
     <>
       <p className="text">{r.summary}</p>
       <p>
-        <Link to={path(r.number)}>Read revision {r.number}</Link>
+        <Link to={designPath(p, "", r.number)}>Read revision {r.number}</Link>
       </p>
       {r.comments.length > 0 && (
         <CommentList
           comments={r.comments}
-          subject={(c) => (c.document ? <Link to={path(r.number, c.document)}>{c.document}</Link> : "The design as a whole")}
+          subject={(c) => (c.document ? <Link to={designPath(p, c.document, r.number)}>{c.document}</Link> : "The design as a whole")}
         />
       )}
       {answer && (
         <p>
-          Responses in <Link to={path(answer)}>revision {answer}</Link>
+          Responses in <Link to={designPath(p, "", answer)}>revision {answer}</Link>
           {planner && (
             <>
               : <TurnLink projectId={p.id} run={planner} />

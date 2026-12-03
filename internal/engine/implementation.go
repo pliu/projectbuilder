@@ -11,8 +11,9 @@ import (
 	"github.com/pliu/projectbuilder/internal/roles"
 )
 
-// Every function below can be repeated after a crash. Each first returns the repo
-// to a commit that has been saved, so whatever an earlier attempt left is undone.
+// The steps below can be repeated after a crash. Those that work on the code first
+// return the repo to a commit that has been saved, so whatever an earlier attempt left
+// is undone.
 
 // startTask starts from the last finished task, or the design.
 func (a *action) startTask(ctx context.Context) (project.Result, error) {
@@ -32,10 +33,7 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 	}
 	p := a.snapshot.Project
 	err = a.whole(ctx, p, t.CheckpointSHA, func(ctx context.Context, dir string) error {
-		if err := gitops.KeepExact(ctx, dir, p.DocsDir()); err != nil {
-			return err
-		}
-		if err := gitops.RestorePath(ctx, dir, p.DesignCommit, p.DocsDir()); err != nil {
+		if err := restoreDesign(ctx, dir, p, p.DesignCommit); err != nil {
 			return err
 		}
 		var err error

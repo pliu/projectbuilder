@@ -52,7 +52,7 @@ function useEdited(key: string, saved: string) {
   const settle = () => {
     if (edit && !changed) clear();
   };
-  useEffect(settle, []); // eslint-disable-line react-hooks/exhaustive-deps -- when the form opens
+  useEffect(settle, []); // only when the form opens
   return {
     value: edit?.to ?? saved,
     set: (to: string) => setEdit({ from: edit?.from ?? saved, to }),

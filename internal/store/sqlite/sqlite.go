@@ -80,7 +80,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
-// querier is a transaction.
+// querier is the database or a transaction.
 type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
@@ -100,7 +100,7 @@ func (s *Store) tx(ctx context.Context, f func(q querier) error) error {
 	return tx.Commit()
 }
 
-// execOne runs a statement that must affect exactly one existing row.
+// execOne runs a statement, and returns store.ErrNotFound if it affects no row.
 func execOne(ctx context.Context, q querier, query string, args ...any) error {
 	res, err := q.ExecContext(ctx, query, args...)
 	if err != nil {

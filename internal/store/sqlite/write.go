@@ -199,9 +199,8 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 		if c.ConversationKey != r.Conversation() || c.Agent != r.Agent {
 			return fmt.Errorf("run %s is not part of the conversation %+v", runID, c.ConversationKey)
 		}
-		err = conversations.save(ctx, q,
+		return conversations.save(ctx, q,
 			c.ProjectID, c.Role, c.TaskID, c.Agent, c.SessionID, c.ResumeState)
-		return err
 	})
 }
 

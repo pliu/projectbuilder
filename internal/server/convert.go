@@ -17,6 +17,14 @@ func each[T, U any](in []T, convert func(T) U) []U {
 	return out
 }
 
+// maybe converts a value that can be missing.
+func maybe[T, U any](v *T, convert func(T) U) *U {
+	if v == nil {
+		return nil
+	}
+	return new(convert(*v))
+}
+
 // optional returns nil for a time that has not come.
 func optional(t time.Time) *time.Time {
 	if t.IsZero() {
@@ -36,7 +44,7 @@ func newSummary(p control.Summary) ProjectSummary {
 	return ProjectSummary{
 		ID: p.Project.ID, Name: p.Project.Name, Phase: p.Project.Phase, RunState: p.Project.State, Error: p.Project.Error,
 		TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
-		CurrentRun: newCurrentRun(p.CurrentRun), Usage: newUsage(p.Usage), CreatedAt: p.Project.CreatedAt, UpdatedAt: p.Project.UpdatedAt,
+		CurrentRun: maybe(p.CurrentRun, newRun), Usage: newUsage(p.Usage), CreatedAt: p.Project.CreatedAt, UpdatedAt: p.Project.UpdatedAt,
 	}
 }
 
@@ -45,7 +53,7 @@ func newProject(p control.Project) Project {
 		ID: p.ID, Name: p.Name, Brief: p.Brief, Notes: p.Notes, Folder: p.Folder,
 		Source: Source{Kind: p.Source, URL: p.RepoURL, BaseBranch: p.BaseBranch, WorkBranch: p.WorkBranch},
 		Agents: Agents(p.Agents), Phase: p.Phase, RunState: p.State, Error: p.Error,
-		AllowedActions: append([]project.ActionName{}, p.AllowedActions...), CurrentRun: newCurrentRun(p.CurrentRun),
+		AllowedActions: append([]project.ActionName{}, p.AllowedActions...), CurrentRun: maybe(p.CurrentRun, newRun),
 		Rounds: each(p.Rounds, newRound), Revisions: each(p.Revisions, newRevision), Tasks: each(p.Tasks, newTask),
 		Usage: newUsage(p.Usage.Total), UsageByRole: map[string]Usage{}, UsageByAgent: map[string]Usage{},
 		Delivery:  Delivery{Kind: p.Delivery, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody},
@@ -97,15 +105,10 @@ func newTaskDetails(t control.TaskDetails) TaskDetails {
 }
 
 func newIteration(i project.TaskIteration) Iteration {
-	run := func(r *project.Run) *Run {
-		if r == nil {
-			return nil
-		}
-		return new(newRun(control.Run{Run: *r, TaskNumber: i.Task.Number}))
-	}
+	run := func(r project.Run) Run { return newRun(control.Run{Run: r, TaskNumber: i.Task.Number}) }
 	return Iteration{
 		Task: i.Task.Number, TaskTitle: i.Task.Title, Stage: i.Stage, Iteration: i.Iteration,
-		Implementer: run(i.Implementer), Reviewer: run(i.Reviewer), Findings: each(i.Findings, newFinding),
+		Implementer: maybe(i.Implementer, run), Reviewer: maybe(i.Reviewer, run), Findings: each(i.Findings, newFinding),
 	}
 }
 
@@ -114,13 +117,6 @@ func newFinding(f project.Finding) Finding {
 		ID: f.ID, Kind: f.Kind, Title: f.Title, Body: f.Body, File: f.File, Line: f.Line,
 		ResponseAction: f.ResponseAction, ResponseNote: f.ResponseNote,
 	}
-}
-
-func newCurrentRun(r *control.Run) *Run {
-	if r == nil {
-		return nil
-	}
-	return new(newRun(*r))
 }
 
 func newRun(r control.Run) Run {
@@ -140,18 +136,10 @@ func newRun(r control.Run) Run {
 }
 
 func newHistoryEntry(h project.HistoryEntry) HistoryEntry {
-	out := HistoryEntry{At: h.At}
-	switch {
-	case h.Round != nil:
-		out.Round = new(newRound(*h.Round))
-	case h.Revision != nil:
-		out.Revision = new(newRevision(*h.Revision))
-	case h.Iteration != nil:
-		out.Iteration = new(newIteration(*h.Iteration))
-	case h.Event != nil:
-		out.Event = new(newEvent(*h.Event))
+	return HistoryEntry{
+		At: h.At, Round: maybe(h.Round, newRound), Revision: maybe(h.Revision, newRevision),
+		Iteration: maybe(h.Iteration, newIteration), Event: maybe(h.Event, newEvent),
 	}
-	return out
 }
 
 func newEvent(e project.Event) Event {

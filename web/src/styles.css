@@ -364,12 +364,12 @@ fieldset {
   transition: width 0.4s;
 }
 
-.phase-current {
+.phase[aria-current] {
   color: var(--ink);
   font-weight: 600;
 }
 
-.phase-current .phase-track {
+.phase[aria-current] .phase-track {
   outline: 2px solid var(--blue);
 }
 
@@ -383,7 +383,7 @@ fieldset {
     grid-template-columns: 1fr 1fr 1fr 1fr 2fr 1fr;
   }
 
-  .phase:not(.phase-current) .phase-name {
+  .phase:not([aria-current]) .phase-name {
     display: none;
   }
 
@@ -583,10 +583,6 @@ code {
 
 .markdown > :first-child {
   margin-top: 0;
-}
-
-.markdown h1 {
-  font-size: 1.5rem;
 }
 
 .markdown h2 {

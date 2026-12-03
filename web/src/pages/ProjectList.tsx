@@ -53,7 +53,7 @@ function Row({ project: p, status: s }: { project: ProjectSummary; status: Statu
       </Link>
       <StatusLabel status={s} />
       <span className="project-phase">
-        {s.kind !== "finished" && phaseName(p.phase)}
+        {phaseName(p.phase)}
         {p.tasks_total > 0 && (
           <span>
             {p.tasks_finished} of {count(p.tasks_total, "task")}

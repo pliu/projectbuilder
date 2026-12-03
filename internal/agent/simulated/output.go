@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -63,12 +62,7 @@ func writeFiles(dir string, files map[string]string) error {
 		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err != nil {
-			return err
-		}
-		_, err = f.WriteString(content)
-		if err := errors.Join(err, f.Close()); err != nil {
+		if err := safefile.Create(root, name, []byte(content)); err != nil {
 			return err
 		}
 	}

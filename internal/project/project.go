@@ -4,6 +4,7 @@ package project
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,7 +17,7 @@ const (
 	MaxAttempts              = 3
 )
 
-// SimulatedAgent is the name of the agent whose work is never delivered.
+// SimulatedAgent is the name of the built-in simulator.
 const SimulatedAgent = "simulated"
 
 // Phase is where a project is in the process.
@@ -354,13 +355,7 @@ func (s Snapshot) OpenFindings(t Task) []Finding {
 // FindingsToAddress returns what the implementer must respond to: the findings
 // of the current stage's latest review.
 func (s Snapshot) FindingsToAddress(t Task) []Finding {
-	var out []Finding
-	for _, f := range s.OpenFindings(t) {
-		if f.Stage == t.Stage {
-			out = append(out, f)
-		}
-	}
-	return out
+	return slices.DeleteFunc(s.OpenFindings(t), func(f Finding) bool { return f.Stage != t.Stage })
 }
 
 // openIteration returns the iteration whose findings are still open in a stage, or

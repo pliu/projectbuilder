@@ -1,5 +1,5 @@
 // Package engine carries out the next action of every active project. What that
-// is always comes from stored state, so a restart needs no special handling.
+// is always comes from stored state.
 package engine
 
 import (
@@ -222,7 +222,7 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	saveCtx := context.WithoutCancel(ctx)
 	if ctx.Err() != nil {
 		// The result may be incomplete, even if it looks like a success.
-		act.endRun(saveCtx, project.RunInterrupted, "")
+		act.interrupted(saveCtx)
 		return true
 	}
 	if failed, ok := result.(project.Failed); ok {
@@ -244,7 +244,7 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	}
 	if err != nil {
 		// A human changed the project meanwhile, or the engine is stopping.
-		act.endRun(saveCtx, project.RunInterrupted, "")
+		act.interrupted(saveCtx)
 	}
 	return true
 }

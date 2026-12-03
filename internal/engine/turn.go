@@ -160,7 +160,8 @@ func unavailable(ag agent.Agent) error {
 // the outcome. After a usage limit, it also holds the gate.
 func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn agent.Turn) error {
 	start := time.Now()
-	result, duration, err := a.call(ctx, ag, turn)
+	result, err := a.call(ctx, ag, turn)
+	duration := time.Since(start)
 	a.run.StartedAt = start // instead of when it was recorded as running
 	limit, limited := errors.AsType[*agent.LimitError](err)
 	if limited {
@@ -204,13 +205,11 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	return err
 }
 
-// call runs the agent's turn within the time limit and measures it.
-func (a *action) call(ctx context.Context, ag agent.Agent, t agent.Turn) (result *agent.Result, duration time.Duration, err error) {
+// call runs the agent's turn within the time limit.
+func (a *action) call(ctx context.Context, ag agent.Agent, t agent.Turn) (result *agent.Result, err error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, a.AgentTimeout, fmt.Errorf("the agent did not finish within %v", a.AgentTimeout))
 	defer cancel()
-	start := time.Now()
 	defer func() {
-		duration = time.Since(start)
 		if r := recover(); r != nil {
 			err = a.panicked(r)
 		}
@@ -219,7 +218,7 @@ func (a *action) call(ctx context.Context, ag agent.Agent, t agent.Turn) (result
 	if _, limited := errors.AsType[*agent.LimitError](err); !limited && ctx.Err() != nil {
 		err = context.Cause(ctx) // also if the agent claims to have succeeded
 	}
-	return result, 0, err
+	return result, err
 }
 
 func usage(r *agent.Result, d time.Duration) project.RunUsage {
@@ -257,13 +256,13 @@ func paths(docs []project.Document) []string {
 	return out
 }
 
-// endRun completes the record of a turn whose result is not used. If the turn met
+// interrupted completes the record of a turn whose result is not used. If the turn met
 // a usage limit, that stays on record, since it concerns the agent.
-func (a *action) endRun(ctx context.Context, status project.RunStatus, message string) {
+func (a *action) interrupted(ctx context.Context) {
 	if a.run == nil {
 		return
 	}
-	a.run.Status, a.run.Error, a.run.FinishedAt = status, message, time.Now()
+	a.run.Status, a.run.FinishedAt = project.RunInterrupted, time.Now()
 	a.updateRun(ctx)
 }
 

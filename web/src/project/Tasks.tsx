@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useTask } from "../api/queries";
-import type { Iteration, Project, Stage, TaskDetails } from "../api/types";
+import type { Project, Stage, TaskDetails } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { Loading } from "../components/Notice";
 import { UsageTotal } from "../components/UsageTotal";
@@ -65,7 +65,7 @@ function Document({ task }: { task: TaskDetails }) {
 }
 
 function StageView({ projectId, task, stage, title }: { projectId: string; task: TaskDetails; stage: Stage; title: string }) {
-  const iterations: Iteration[] = task.iterations.filter((it) => it.stage === stage);
+  const iterations = task.iterations.filter((it) => it.stage === stage);
   if (iterations.length === 0) return null;
   return (
     <section>

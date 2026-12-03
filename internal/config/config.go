@@ -34,17 +34,17 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	r := reader{getenv: getenv}
 	c := Config{
-		Port:                   r.port("PORT", 8090),
+		Port:                   r.port("PORT", "8090"),
 		DataDir:                r.dir("DATA_DIR", "~/projectbuilder"),
 		GitHubToken:            r.text("GITHUB_TOKEN", ""),
 		DefaultPlanner:         r.text("DEFAULT_PLANNER", "simulated"),
 		DefaultImplementer:     r.text("DEFAULT_IMPLEMENTER", "simulated"),
 		DefaultReviewer:        r.text("DEFAULT_REVIEWER", "simulated"),
-		AgentTimeout:           r.duration("AGENT_TIMEOUT", 30*time.Minute, false),
-		MaxConcurrency:         r.positive("MAX_CONCURRENCY", 2),
-		LimitCooldown:          r.duration("LIMIT_COOLDOWN", time.Hour, false),
-		SimulatedDelay:         r.duration("SIMULATED_DELAY", 2*time.Second, true),
-		AllowSimulatedDelivery: r.boolean("ALLOW_SIMULATED_DELIVERY", false),
+		AgentTimeout:           r.duration("AGENT_TIMEOUT", "30m", false),
+		MaxConcurrency:         r.positive("MAX_CONCURRENCY", "2"),
+		LimitCooldown:          r.duration("LIMIT_COOLDOWN", "1h", false),
+		SimulatedDelay:         r.duration("SIMULATED_DELAY", "2s", true),
+		AllowSimulatedDelivery: r.boolean("ALLOW_SIMULATED_DELIVERY", "false"),
 	}
 	if len(r.errs) > 0 {
 		return Config{}, errors.Join(r.errs...)
@@ -65,13 +65,9 @@ func (r *reader) text(name, def string) string {
 	return cmp.Or(strings.TrimSpace(r.getenv(name)), def)
 }
 
-// port accepts plain digits only, without surrounding spaces, because the Vite
-// config uses the same variable as text.
-func (r *reader) port(name string, def int) int {
-	v := r.getenv(name)
-	if v == "" {
-		return def
-	}
+// port accepts plain digits only, without surrounding spaces.
+func (r *reader) port(name, def string) int {
+	v := cmp.Or(r.getenv(name), def)
 	n, err := strconv.ParseUint(v, 10, 16)
 	if err != nil || n == 0 {
 		r.fail(name, "must be a port number from 1 to 65535, got %q", v)
@@ -79,11 +75,8 @@ func (r *reader) port(name string, def int) int {
 	return int(n)
 }
 
-func (r *reader) positive(name string, def int) int {
-	v := r.text(name, "")
-	if v == "" {
-		return def
-	}
+func (r *reader) positive(name, def string) int {
+	v := r.text(name, def)
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 {
 		r.fail(name, "must be a whole number of at least 1, got %q", v)
@@ -91,11 +84,8 @@ func (r *reader) positive(name string, def int) int {
 	return n
 }
 
-func (r *reader) duration(name string, def time.Duration, allowZero bool) time.Duration {
-	v := r.text(name, "")
-	if v == "" {
-		return def
-	}
+func (r *reader) duration(name, def string, allowZero bool) time.Duration {
+	v := r.text(name, def)
 	d, err := time.ParseDuration(v)
 	if err != nil || d < 0 || (d == 0 && !allowZero) {
 		r.fail(name, "must be a positive duration such as 90s or 30m, got %q", v)
@@ -103,11 +93,8 @@ func (r *reader) duration(name string, def time.Duration, allowZero bool) time.D
 	return d
 }
 
-func (r *reader) boolean(name string, def bool) bool {
-	v := r.text(name, "")
-	if v == "" {
-		return def
-	}
+func (r *reader) boolean(name, def string) bool {
+	v := r.text(name, def)
 	b, err := strconv.ParseBool(v)
 	if err != nil {
 		r.fail(name, "must be true or false, got %q", v)

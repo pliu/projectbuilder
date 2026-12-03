@@ -143,7 +143,8 @@ func (a *api) design(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return respondText(w, text)
+	respondText(w, text)
+	return nil
 }
 
 func (a *api) task(w http.ResponseWriter, r *http.Request) error {
@@ -171,7 +172,8 @@ func (a *api) runLog(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.Header().Set(nextOffset, strconv.FormatInt(next, 10))
-	return respondText(w, text)
+	respondText(w, text)
+	return nil
 }
 
 // number reads a query parameter, which is 0 if it is missing.
@@ -232,10 +234,9 @@ func respondEach[T, U any](w http.ResponseWriter, convert func(T) U) func([]T, e
 	}
 }
 
-func respondText(w http.ResponseWriter, text []byte) error {
+func respondText(w http.ResponseWriter, text []byte) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write(text)
-	return nil
 }
 
 // fail sends an error in the documented form.

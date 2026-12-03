@@ -1,33 +1,16 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Project } from "../api/types";
-import { Failure, FakeEventSource, fakeServer, project, renderApp, revision, summary, task } from "../testing";
+import { Failure, fakeProject, fakeServer, later, project, renderApp, revision, summary, task } from "../testing";
 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
-/** A server whose project changes with the actions. */
 async function open(first: Partial<Project>, actions: Record<string, Partial<Project> | Failure> = {}) {
-  let current = project(first);
-  const server = fakeServer({
-    "GET /projects/p1": () => current,
-    ...Object.fromEntries(
-      Object.entries(actions).map(([name, change]) => [
-        `POST /projects/p1/${name}`,
-        () => (change instanceof Failure ? change : (current = project(change))),
-      ]),
-    ),
-  });
+  const server = fakeProject(first);
+  for (const [name, next] of Object.entries(actions)) server.after(name, next);
   renderApp("/projects/p1");
   await screen.findByRole("heading", { name: "Todo app" });
-  return {
-    sent: () => server.requests.filter((r) => r.method !== "GET").map((r) => [r.path, r.body]),
-    /** Changes the project as the engine or another tab would. */
-    change: (next: Partial<Project>) => {
-      current = project(next);
-      FakeEventSource.latest.send({ project_id: "p1", type: "run_changed" });
-    },
-    handlers: server.handlers,
-  };
+  return server;
 }
 
 test("shows how far the project is", async () => {
@@ -151,12 +134,6 @@ test("drafts that were accepted before a reload are dropped", async () => {
   await open({ notes: "saved", rounds: [round] });
   await waitFor(() => expect(localStorage).toHaveLength(0));
 });
-
-const later = () => {
-  let answer: (value: unknown) => void;
-  const promise = new Promise((resolve) => (answer = resolve));
-  return { promise, answer: (value: unknown) => act(async () => answer(value)) };
-};
 
 test("a late answer does not undo a live update", async () => {
   const { change, handlers } = await open({});

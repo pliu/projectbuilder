@@ -1,4 +1,4 @@
-{{- /* Shared parts. Every prompt starts with the header and ends with "output". */ -}}
+{{- /* Shared parts. Every prompt starts with "header" and uses "result" to say what to write. */ -}}
 
 {{define "header"}}{{.Header}}
 {{end}}

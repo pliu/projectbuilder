@@ -301,15 +301,10 @@ func (o *output) plan(s project.Snapshot) project.Result {
 	case "design":
 		out := project.DesignWritten{Summary: o.require(r.Summary, `"summary"`)}
 		out.Documents = o.documents(r.Documents, `"documents"`, designSections)
-		hasOverview, hasModule := false, false
-		for _, d := range out.Documents {
-			hasOverview = hasOverview || d.Path == "overview.md"
-			hasModule = hasModule || isModule(d.Path)
-		}
-		if !hasOverview {
+		if !slices.ContainsFunc(out.Documents, func(d project.Document) bool { return d.Path == "overview.md" }) {
 			o.problem(`"documents" must list overview.md`)
 		}
-		if !hasModule {
+		if !slices.ContainsFunc(out.Documents, func(d project.Document) bool { return isModule(d.Path) }) {
 			o.problem(`"documents" must list at least one modules/<name>.md`)
 		}
 		var comments []string

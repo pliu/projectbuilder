@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useMatch } from "react-router";
 import { activity } from "../activity";
 import type { ProjectActions } from "../api/queries";
-import type { Project, Revision } from "../api/types";
+import type { ActionName, Project, Revision } from "../api/types";
 import { Elapsed } from "../components/Elapsed";
 import { Field } from "../components/Field";
 import { Markdown } from "../components/Markdown";
@@ -21,7 +21,7 @@ interface Props {
 
 /** Says what happens now and offers what the user can do about it. */
 export function ActionPanel({ project: p, actions }: Props) {
-  const can = (name: Project["allowed_actions"][number]) => p.allowed_actions.includes(name);
+  const can = (name: ActionName) => p.allowed_actions.includes(name);
   const round = p.rounds.at(-1);
   if (can("answers") && round) {
     return (

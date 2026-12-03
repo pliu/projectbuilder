@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 import type { Finding, Iteration, Project, Run, Stage, TaskDetails } from "../api/types";
 import { formatTime } from "../format";
-import { fakeServer, project, revision, run, task } from "../testing";
+import { fakeServer, finding, project, revision, run, task } from "../testing";
 import { ActionPanel } from "./ActionPanel";
 
 function show(change: Partial<Project>, ok = true) {
@@ -101,18 +101,6 @@ test("completed in a local repo", () => {
   expect(title()).toBe("Completed");
   expect(screen.getByText("main")).toBeInTheDocument();
   expect(screen.getByText("/home/me/projectbuilder/projects/todo-app-1/repo")).toBeInTheDocument();
-});
-
-const finding = (change: Partial<Finding>): Finding => ({
-  id: change.title ?? "",
-  kind: "defect",
-  title: "",
-  body: "",
-  file: "",
-  line: 0,
-  response_action: "",
-  response_note: "",
-  ...change,
 });
 
 test("completed with a pull request and open issues", async () => {

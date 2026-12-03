@@ -1,5 +1,5 @@
-// Package safefile opens files that agents have written or could have replaced.
-// It refuses links and anything that is not a regular file.
+// Package safefile opens files that agents have written or could have replaced, and
+// creates files next to them. It opens no links and nothing that is not a regular file.
 //
 // Its checks are separate from the operations they protect, so nothing may be
 // changing the folder meanwhile: turns end before their files are used. Whatever
@@ -19,6 +19,16 @@ import (
 
 // ErrInvalid means that a file's name or the file itself is not acceptable.
 var ErrInvalid = errors.New("invalid file")
+
+// Create writes a new file. It fails if there is anything with that name.
+func Create(root *os.Root, name string, content []byte) error {
+	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(content)
+	return errors.Join(err, file.Close())
+}
 
 // OpenDir opens a folder, which must not be a link.
 func OpenDir(dir string) (*os.Root, error) {

@@ -1,24 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Comment, Project, Revision } from "../api/types";
-import { Failure, FakeEventSource, fakeServer, fakeTheme, project, renderApp, revision } from "../testing";
+import type { Project, Revision } from "../api/types";
+import { comment, Failure, fakeProject, fakeTheme, later, project, renderApp, revision } from "../testing";
 
 vi.mock("mermaid", () => ({
   default: { initialize: () => {}, render: () => Promise.reject(new Error("Parse error")) },
 }));
 beforeEach(() => void fakeTheme());
-
-const comment = (change: Partial<Comment>): Comment => ({
-  id: String(change.body),
-  document: "",
-  body: "",
-  author: "local",
-  created_at: "2026-12-03T10:00:00Z",
-  response_action: "",
-  response_note: "",
-  response_revision: 0,
-  ...change,
-});
 
 const reviewing = (...revisions: Revision[]): Partial<Project> => ({
   phase: "approval",
@@ -28,29 +16,15 @@ const reviewing = (...revisions: Revision[]): Partial<Project> => ({
 });
 
 async function open(first: Partial<Project>, address = "/projects/p1/design") {
-  let current = project(first);
-  const server = fakeServer({
-    "GET /projects/p1": () => current,
+  const server = fakeProject(first, {
     "GET /projects/p1/designs/1/overview.md": () => "# Text 1\n\n[storage](modules/a%20b.md#x) [gone](gone.md) [up](../x.md) [bad](a%zz.md)",
     "GET /projects/p1/designs/1/modules/a%20b.md": () => "# Storage 1\n\n[back](../overview.md)",
     "GET /projects/p1/designs/2/overview.md": () => "# Text 2",
     "GET /projects/p1/designs/1/broken.md": () => "```mermaid\ngraph LR\n```",
   });
-  const view = renderApp(address);
+  const { unmount } = renderApp(address);
   await screen.findByRole("heading", { name: "Todo app" });
-  return {
-    ...view,
-    handlers: server.handlers,
-    sent: () => server.requests.filter((r) => r.method !== "GET").map((r) => [r.path, r.body]),
-    /** Says what the project is after an action. */
-    after: (action: string, next: Partial<Project>) => {
-      server.handlers[`POST /projects/p1/${action}`] = () => (current = project(next));
-    },
-    change: (next: Partial<Project>) => {
-      current = project(next);
-      FakeEventSource.latest.send({ project_id: "p1", type: "design_ready" });
-    },
-  };
+  return { ...server, unmount };
 }
 
 const write = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -226,8 +200,8 @@ test("the question about approving goes away with its revision", async () => {
 
 test("comments can't be edited while they are being sent", async () => {
   const { handlers, change } = await open(reviewing(revision()));
-  let answer: (value: Project) => void = () => {};
-  handlers["POST /projects/p1/feedback"] = () => new Promise<Project>((resolve) => (answer = resolve));
+  const { promise, answer } = later();
+  handlers["POST /projects/p1/feedback"] = () => promise;
   write(own, "One");
   click("Request changes");
   await waitFor(() => expect(screen.getByLabelText(own)).toBeDisabled());
@@ -235,7 +209,7 @@ test("comments can't be edited while they are being sent", async () => {
   expect(screen.getByRole("button", { name: "Add another comment" })).toBeDisabled();
   const asked = revision({ decision: "changes_requested", comments: [comment({ document: "overview.md", body: "One" })] });
   change({ revisions: [asked] });
-  await act(async () => answer(project({ revisions: [asked] })));
+  await answer(project({ revisions: [asked] }));
   await waitFor(() => expect(stored()).toBeNull());
 });
 

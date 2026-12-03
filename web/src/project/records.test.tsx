@@ -1,9 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
-import type { Event, Finding, HistoryEntry, Iteration, Project, TaskDetails } from "../api/types";
-import { Failure, FakeEventSource, fakeServer, project, renderApp, revision, run, task, usage } from "../testing";
-
-afterEach(() => vi.useRealTimers());
+import { expect, test, vi } from "vitest";
+import type { Event, HistoryEntry, Iteration, Project, TaskDetails } from "../api/types";
+import { comment, Failure, FakeEventSource, fakeServer, finding, later, project, renderApp, revision, run, task, usage } from "../testing";
 
 async function open(address: string, p: Partial<Project> = {}, handlers: Parameters<typeof fakeServer>[0] = {}) {
   const server = fakeServer({
@@ -18,18 +16,6 @@ async function open(address: string, p: Partial<Project> = {}, handlers: Paramet
 }
 
 const ended = { status: "succeeded", finished_at: "2026-12-03T10:03:12Z", duration_ms: 192_000 } as const;
-
-const finding = (change: Partial<Finding>): Finding => ({
-  id: String(change.title),
-  kind: "defect",
-  title: "",
-  body: "",
-  file: "",
-  line: 0,
-  response_action: "",
-  response_note: "",
-  ...change,
-});
 
 const iteration = (change: Partial<Iteration> = {}): Iteration => ({
   task: 1,
@@ -156,27 +142,12 @@ const history: HistoryEntry[] = [
     },
   }),
   entry("2026-12-03T10:10:00Z", {
-    revision: {
-      number: 1,
-      summary: "A design",
-      documents: [{ path: "overview.md", title: "Overview" }],
-      comments: [
-        {
-          id: "c",
-          document: "overview.md",
-          body: "Use SQLite",
-          author: "local",
-          created_at: "2026-12-03T10:11:00Z",
-          response_action: "changed",
-          response_note: "Done so",
-          response_revision: 2,
-        },
-      ],
-      created_at: "2026-12-03T10:10:00Z",
+    revision: revision({
+      comments: [comment({ document: "overview.md", body: "Use SQLite", response_action: "changed", response_note: "Done so", response_revision: 2 })],
       decision: "changes_requested",
       decided_at: "2026-12-03T10:11:00Z",
       decided_by: "local",
-    },
+    }),
   }),
   entry("2026-12-03T10:15:00Z", { revision: revision({ number: 2, decision: "approved" }) }),
   entry("2026-12-03T10:20:00Z", { iteration: iteration() }),
@@ -402,13 +373,13 @@ test("the timeline loads in pages and has every event", async () => {
 test("older events wait for newer ones", async () => {
   const { handlers } = await open("activity", {}, { "GET /projects/p1/events?before=0": () => [event(5)] });
   await screen.findByText("Event 5");
-  let answer: (events: Event[]) => void = () => {};
-  handlers["GET /projects/p1/events?before=0"] = () => new Promise((resolve) => (answer = resolve));
+  const { promise, answer } = later();
+  handlers["GET /projects/p1/events?before=0"] = () => promise;
   handlers["GET /projects/p1/events?before=5"] = () => [event(1, { type: "created" })];
   FakeEventSource.latest.send({ project_id: "p1", type: "paused" });
   await waitFor(() => expect(screen.getByRole("button", { name: "Show older" })).toBeDisabled());
   fireEvent.click(screen.getByRole("button", { name: "Show older" }));
-  await act(async () => answer([event(6), event(5)]));
+  await answer([event(6), event(5)]);
   expect(await screen.findByText("Event 6")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("button", { name: "Show older" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Show older" }));

@@ -14,7 +14,7 @@ function start(command, cwd, stderr = "inherit") {
   const child = spawn(command, { cwd, detached: true, stdio: ["ignore", "inherit", stderr] });
   running.add(child);
   const finished = (code) => {
-    if (!running.delete(child)) return;
+    running.delete(child);
     stop(code);
   };
   child.on("error", (err) => {

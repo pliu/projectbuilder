@@ -38,9 +38,7 @@ func open(ctx context.Context, dir string) (r repo, err error) {
 		return r, fmt.Errorf("inspect the repository: %w", err)
 	}
 	for _, name := range unfinished {
-		if err := os.RemoveAll(filepath.Join(gitDir, name)); err != nil {
-			return r, fmt.Errorf("clean up the repository: %w", err)
-		}
+		remove = append(remove, filepath.Join(gitDir, name))
 	}
 	for _, path := range remove {
 		if err := os.RemoveAll(path); err != nil {
@@ -383,10 +381,6 @@ func (r repo) emptySubmodules(ctx context.Context) error {
 		// A submodule made from a local repo has its only copy of the commits
 		// in its own folder. Move them to where git normally keeps them.
 		if info, err := root.Lstat(filepath.Join(dir, ".git")); err == nil && info.IsDir() && submodules[dir] {
-			// Hooks are often linked to a shared folder, and are never used.
-			if err := root.RemoveAll(filepath.Join(dir, ".git", "hooks")); err != nil {
-				return err
-			}
 			if _, _, err := inspect(filepath.Join(r.dir, dir, ".git")); err != nil {
 				return err
 			}

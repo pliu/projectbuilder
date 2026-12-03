@@ -39,7 +39,7 @@ export class App {
     });
   }
 
-  /** Ends the server, with SIGKILL as in a crash. */
+  /** Ends the server. */
   async stop(signal: NodeJS.Signals = "SIGTERM") {
     const child = this.process;
     if (!child || child.exitCode !== null || child.signalCode !== null) return;

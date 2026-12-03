@@ -204,15 +204,9 @@ func (f folder) copyDocuments(from string, files []string, to string) error {
 		if err := f.MkdirAll(path.Dir(target), 0o755); err != nil {
 			return err
 		}
-		file, err := f.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if errors.Is(err, fs.ErrExist) {
+		if err := safefile.Create(f.Root, target, contents[i]); errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("%w: the disk treats %q and another name as the same file", ErrInvalidFile, name)
-		}
-		if err != nil {
-			return err
-		}
-		_, err = file.Write(contents[i])
-		if err := errors.Join(err, file.Close()); err != nil {
+		} else if err != nil {
 			return err
 		}
 	}

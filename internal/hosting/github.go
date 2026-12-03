@@ -153,7 +153,7 @@ func (g *GitHub) OpenPR(ctx context.Context, r Repo, pr PullRequest) (string, er
 	created, _, err := g.client.PullRequests.Create(ctx, r.Owner, r.Name, request)
 	if err != nil && pr.Draft && strings.Contains(strings.ToLower(err.Error()), "draft pull requests are not supported") {
 		// Some private repos have no drafts.
-		request.Draft = github.Ptr(false)
+		request.Draft = new(false)
 		created, _, err = g.client.PullRequests.Create(ctx, r.Owner, r.Name, request)
 	}
 	if err == nil {

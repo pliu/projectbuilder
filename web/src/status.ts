@@ -79,6 +79,5 @@ export const phases: { phase: Phase; name: string }[] = [
   { phase: "delivery", name: "Delivery" },
 ];
 
-export function phaseName(phase: Phase): string {
-  return phases.find((p) => p.phase === phase)?.name ?? (phase === "completed" ? "Completed" : "Cancelled");
-}
+/** The name of a phase, which a finished project doesn't have. */
+export const phaseName = (phase: Phase) => phases.find((p) => p.phase === phase)?.name;

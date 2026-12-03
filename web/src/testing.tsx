@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
-import type { LiveEvent, Meta, Project, ProjectSummary, Revision, Run, Task, Usage } from "./api/types";
+import type { Comment, Finding, LiveEvent, Meta, Project, ProjectSummary, Revision, Run, Task, Usage } from "./api/types";
 import { App } from "./App";
 
-export interface Request {
+interface Request {
   method: string;
   path: string;
   body: unknown;
@@ -47,6 +47,32 @@ export function fakeServer(handlers: Record<string, Handler>) {
     return new Response(typeof answer === "string" ? answer : JSON.stringify(answer));
   });
   return { handlers, requests };
+}
+
+/** Replaces the server with one that has a project, p1. */
+export function fakeProject(first: Partial<Project>, handlers: Record<string, Handler> = {}) {
+  let current = project(first);
+  const server = fakeServer({ "GET /projects/p1": () => current, ...handlers });
+  return {
+    handlers: server.handlers,
+    sent: () => server.requests.filter((r) => r.method !== "GET").map((r) => [r.path, r.body]),
+    /** Says what the project is after an action. */
+    after: (action: string, next: Partial<Project> | Failure) => {
+      server.handlers[`POST /projects/p1/${action}`] = () => (next instanceof Failure ? next : (current = project(next)));
+    },
+    /** Changes the project as the engine or another tab would. */
+    change: (next: Partial<Project>) => {
+      current = project(next);
+      FakeEventSource.latest.send({ project_id: "p1", type: "run_changed" });
+    },
+  };
+}
+
+/** An answer that a handler returns before the test knows it. */
+export function later() {
+  let resolve: (value: unknown) => void;
+  const promise = new Promise((r) => (resolve = r));
+  return { promise, answer: (value: unknown) => act(async () => resolve(value)) };
 }
 
 /** The connection for live updates, controlled by the test. */
@@ -167,6 +193,30 @@ export const task = (change: Partial<Task> = {}): Task => ({
   usage: noUsage,
   started_at: null,
   finished_at: null,
+  ...change,
+});
+
+export const comment = (change: Partial<Comment>): Comment => ({
+  id: String(change.body),
+  document: "",
+  body: "",
+  author: "local",
+  created_at: "2026-12-03T10:00:00Z",
+  response_action: "",
+  response_note: "",
+  response_revision: 0,
+  ...change,
+});
+
+export const finding = (change: Partial<Finding>): Finding => ({
+  id: String(change.title),
+  kind: "defect",
+  title: "",
+  body: "",
+  file: "",
+  line: 0,
+  response_action: "",
+  response_note: "",
   ...change,
 });
 

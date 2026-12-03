@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { FakeEventSource, fakeServer, project, renderApp, summary } from "./testing";
+import { FakeEventSource, fakeServer, later, project, renderApp, summary } from "./testing";
 
 test("changes appear without a reload", async () => {
   const server = fakeServer({ "GET /projects": () => [summary()] });
@@ -19,13 +19,13 @@ test.each<[string, () => void]>([
   ["a change", () => FakeEventSource.latest.send({ project_id: "p1", type: "questions_asked" })],
   ["a new connection", () => FakeEventSource.latest.open()],
 ])("%s during the first fetch is not lost", async (_, happen) => {
-  let answer: (list: unknown) => void;
-  const server = fakeServer({ "GET /projects": () => new Promise((resolve) => (answer = resolve)) });
+  const { promise, answer } = later();
+  const server = fakeServer({ "GET /projects": () => promise });
   renderApp("/");
   server.handlers["GET /projects"] = () => [summary({ run_state: "waiting" })];
   happen();
   await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
-  await act(async () => answer!([summary()])); // read before the change
+  await answer([summary()]); // read before the change
   expect(await screen.findByText("Needs your answers")).toBeInTheDocument();
   expect(server.requests).toHaveLength(2);
 });

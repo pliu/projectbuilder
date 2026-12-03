@@ -98,7 +98,7 @@ function Row({ projectId, run: r, open }: { projectId: string; run: Run; open: b
     <>
       <tr>
         <td>
-          <Link to={turnsPath(projectId, open ? undefined : r.id)} aria-expanded={open} preventScrollReset>
+          <Link to={turnsPath(projectId, open ? undefined : r.id)} aria-expanded={open}>
             {runTitle(r)}
           </Link>
         </td>

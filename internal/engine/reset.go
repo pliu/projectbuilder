@@ -15,8 +15,8 @@ import (
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
-// While a repo has changes that must not last, its project folder has a note with the
-// commit to return to. An active project is reset before its next turn, but a human
+// While a repo has changes that must not last, its project folder has a note that says
+// so. An active project is reset before its next turn, but a human
 // can stop it first. The note makes sure that the reset is then done as soon as the
 // project has stopped, before the human works in the repo, or else at the next start.
 
@@ -33,12 +33,7 @@ func (e *Engine) needsReset(p project.Project, sha string) error {
 	}
 	// A new file, since an agent could have put a link where a fixed name points.
 	tmp := name + "-" + project.NewID()
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(sha)
-	if err = errors.Join(err, f.Close()); err == nil {
+	if err = safefile.Create(root, tmp, []byte(sha)); err == nil {
 		err = root.Rename(tmp, name)
 	}
 	if err != nil {
@@ -69,17 +64,22 @@ func (e *Engine) whole(ctx context.Context, p project.Project, sha string, chang
 // reset returns the repo to a commit, with the approved design exactly as it is there.
 func (e *Engine) reset(ctx context.Context, p project.Project, sha string) error {
 	return e.whole(ctx, p, sha, func(ctx context.Context, dir string) error {
-		if err := gitops.KeepExact(ctx, dir, p.DocsDir()); err != nil {
-			return err
-		}
 		// ResetTo keeps ignored files, also those that an agent added to the design. It
 		// comes last, because some disks take a folder of the user's for the design's if
 		// only upper and lower case differ.
-		if err := gitops.RestorePath(ctx, dir, sha, p.DocsDir()); err != nil {
+		if err := restoreDesign(ctx, dir, p, sha); err != nil {
 			return err
 		}
 		return gitops.ResetTo(ctx, dir, sha)
 	})
+}
+
+// restoreDesign makes the design exactly what it is in a commit.
+func restoreDesign(ctx context.Context, dir string, p project.Project, sha string) error {
+	if err := gitops.KeepExact(ctx, dir, p.DocsDir()); err != nil {
+		return err
+	}
+	return gitops.RestorePath(ctx, dir, sha, p.DocsDir())
 }
 
 // savedCommit returns the commit that the project's next work starts from.
@@ -107,17 +107,9 @@ func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
 	if p.Phase == project.PhaseCompleted {
 		return nil // nothing was left to undo, and the repo may have the human's work
 	}
-	dir, name := filepath.Split(workspace.ResetFile(e.Workspace, p))
-	root, err := safefile.OpenDir(filepath.Clean(dir))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil // not set up yet, or removed by a human
-	}
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	if _, err := root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
-		return nil
+	note := workspace.ResetFile(e.Workspace, p)
+	if _, err := os.Lstat(note); errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing to undo, or no project folder
 	} else if err != nil {
 		return err
 	}
@@ -127,7 +119,7 @@ func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
 	}
 	sha := savedCommit(s)
 	if sha == "" {
-		return fmt.Errorf("%s exists, but the repo has no saved commit", name)
+		return fmt.Errorf("%s exists, but the repo has no saved commit", note)
 	}
 	return e.reset(ctx, p, sha)
 }

@@ -69,14 +69,14 @@ type Store interface {
 	CreateRun(ctx context.Context, r project.Run, ev project.Event) error
 	UpdateRun(ctx context.Context, r project.Run, ev project.Event) error
 	// RecordUsage saves what a turn took, including the end of a usage limit it
-	// met, together with its conversation. It
-	// does not depend on the project's version, so a discarded result is still
-	// accounted for. A conversation without a session id is not saved. Any other
-	// must be the one that the run is part of.
+	// met, together with its conversation. It does not depend on the project's
+	// version, so a discarded result is still accounted for. A conversation
+	// without a session id is not saved. Any other must be the one that the run is
+	// part of.
 	RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error
 	// InterruptOpenRuns marks every queued or running run as interrupted, and
-	// records an event for each. It is
-	// called once at startup, when none of them can still be going on.
+	// records an event for each. It is called once at startup, when none of them
+	// can still be going on.
 	InterruptOpenRuns(ctx context.Context) error
 
 	Run(ctx context.Context, id string) (project.Run, error)

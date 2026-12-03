@@ -56,7 +56,7 @@ func TaskFile(w Workspace, p project.Project, path string) string {
 	return filepath.Join(filepath.Dir(w.RepoDir(p)), tasksDir, path)
 }
 
-// ResetFile is where the engine notes that the repo must be reset, and to what.
+// ResetFile is where the engine notes that the repo must be reset.
 func ResetFile(w Workspace, p project.Project) string {
 	return filepath.Join(filepath.Dir(w.RepoDir(p)), "reset-to")
 }

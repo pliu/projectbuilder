@@ -21,8 +21,8 @@ import type {
   TaskDetails,
 } from "./types";
 
-// Everything about one project starts with its key, so a live update can refetch
-// all of it at once.
+// After a live update, everything whose key starts with the project's is out of date.
+// Design documents have their own.
 export const keys = {
   meta: ["meta"],
   projects: ["projects"],
@@ -37,16 +37,13 @@ export function useMeta() {
   return useQuery({ queryKey: keys.meta, queryFn: ({ signal }) => getJSON<Meta>("/meta", signal), staleTime: 0 });
 }
 
-export function useProjects() {
-  return useQuery({ queryKey: keys.projects, queryFn: ({ signal }) => getJSON<ProjectSummary[]>("/projects", signal) });
+function useRead<T>(queryKey: string[], path: string) {
+  return useQuery({ queryKey, queryFn: ({ signal }) => getJSON<T>(path, signal) });
 }
 
-export function useProject(id: string) {
-  return useQuery({
-    queryKey: keys.project(id),
-    queryFn: ({ signal }) => getJSON<Project>(projectPath(id), signal),
-  });
-}
+export const useProjects = () => useRead<ProjectSummary[]>(keys.projects, "/projects");
+
+export const useProject = (id: string) => useRead<Project>(keys.project(id), projectPath(id));
 
 /** A design document. The user can edit its file, so it is read again when it is opened. */
 export function useDesign(id: string, revision: number, path: string) {
@@ -59,38 +56,19 @@ export function useDesign(id: string, revision: number, path: string) {
   });
 }
 
-const part = (id: string, ...rest: (string | number)[]) => [...keys.project(id), ...rest];
+const part = (id: string, ...rest: string[]) => [...keys.project(id), ...rest];
 
-export function useTask(id: string, number: string) {
-  return useQuery({
-    queryKey: part(id, "tasks", number),
-    queryFn: ({ signal }) =>
-      getJSON<TaskDetails>(`${projectPath(id)}/tasks/${encodeURIComponent(number)}`, signal),
-  });
-}
+export const useTask = (id: string, number: string) =>
+  useRead<TaskDetails>(part(id, "tasks", number), `${projectPath(id)}/tasks/${encodeURIComponent(number)}`);
 
 /** Every exchange, oldest first. */
-export function useHistory(id: string) {
-  return useQuery({
-    queryKey: part(id, "history"),
-    queryFn: ({ signal }) => getJSON<HistoryEntry[]>(`${projectPath(id)}/history`, signal),
-  });
-}
+export const useHistory = (id: string) => useRead<HistoryEntry[]>(part(id, "history"), `${projectPath(id)}/history`);
 
 /** Every agent turn, newest first. */
-export function useRuns(id: string) {
-  return useQuery({
-    queryKey: part(id, "runs"),
-    queryFn: ({ signal }) => getJSON<Run[]>(`${projectPath(id)}/runs`, signal),
-  });
-}
+export const useRuns = (id: string) => useRead<Run[]>(part(id, "runs"), `${projectPath(id)}/runs`);
 
-export function useRun(projectId: string, runId: string) {
-  return useQuery({
-    queryKey: part(projectId, "runs", runId),
-    queryFn: ({ signal }) => getJSON<RunDetails>(`/runs/${encodeURIComponent(runId)}`, signal),
-  });
-}
+export const useRun = (projectId: string, runId: string) =>
+  useRead<RunDetails>(part(projectId, "runs", runId), `/runs/${encodeURIComponent(runId)}`);
 
 /** The timeline in pages, newest first. */
 export function useEvents(id: string) {

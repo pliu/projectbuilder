@@ -73,7 +73,8 @@ func Prompt(in Input) (string, error) {
 		Directives: agent.Directives(p.Brief),
 	}
 
-	name := string(in.Action.RunKind())
+	kind := in.Action.RunKind()
+	name := string(kind)
 	h.Kind = name
 	switch in.Action.Kind {
 	case project.RunPlanner:
@@ -101,7 +102,7 @@ func Prompt(in Input) (string, error) {
 
 	h.Attempt = 1
 	for _, r := range in.Runs {
-		if r.Kind != in.Action.RunKind() || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
+		if r.Kind != kind || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
 			continue
 		}
 		d.Repeated = d.Repeated || !r.StartedAt.IsZero()
@@ -122,12 +123,7 @@ func Prompt(in Input) (string, error) {
 }
 
 func (d *promptData) planning(in Input, h *agent.Header) {
-	for _, r := range in.Rounds {
-		if !r.AnsweredAt.IsZero() {
-			d.Rounds = append(d.Rounds, r)
-		}
-	}
-	h.Round = len(d.Rounds)
+	d.Rounds, h.Round = in.Rounds, len(in.Rounds)
 	d.Revision = in.Snapshot.Revision
 	if d.Revision == nil {
 		return
