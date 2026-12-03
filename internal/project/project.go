@@ -1,0 +1,405 @@
+// Package project defines the domain types and decides the whole workflow in
+// three pure functions: Next, Apply and Advance.
+package project
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Limits on the review loops and on automatic retries.
+const (
+	MaxCorrectnessIterations = 5
+	MaxCleanupIterations     = 3
+	MaxAttempts              = 3
+)
+
+// SimulatedAgent is the name of the agent whose work is never delivered.
+const SimulatedAgent = "simulated"
+
+// Phase is where a project is in the process.
+type Phase string
+
+const (
+	PhaseSetup          Phase = "setup"
+	PhasePlanning       Phase = "planning"
+	PhaseApproval       Phase = "approval"
+	PhaseBreakdown      Phase = "breakdown"
+	PhaseImplementation Phase = "implementation"
+	PhaseDelivery       Phase = "delivery"
+	PhaseCompleted      Phase = "completed"
+	PhaseCancelled      Phase = "cancelled"
+)
+
+// RunState says whether anything is happening in the current phase.
+type RunState string
+
+const (
+	StateActive   RunState = "active"   // the engine has work to do
+	StateWaiting  RunState = "waiting"  // a human must answer or review
+	StatePaused   RunState = "paused"   // a human paused it
+	StateFailed   RunState = "failed"   // a human must retry or cancel
+	StateFinished RunState = "finished" // terminal
+)
+
+// SourceKind is what a project starts from.
+type SourceKind string
+
+const (
+	SourceNew SourceKind = "new"
+	SourceGit SourceKind = "git"
+)
+
+// DeliveryKind is what happens to the finished work.
+type DeliveryKind string
+
+const (
+	DeliveryNone        DeliveryKind = "none"         // stays on main in the project folder
+	DeliveryLocalBranch DeliveryKind = "local_branch" // stays on the work branch
+	DeliveryDryRun      DeliveryKind = "dry_run"      // a pull request is prepared but not opened
+	DeliveryPullRequest DeliveryKind = "pull_request"
+)
+
+// Role is a part an agent plays. Each role has its own conversation.
+type Role string
+
+const (
+	RolePlanner         Role = "planner"
+	RoleImplementer     Role = "implementer"
+	RoleReviewer        Role = "reviewer"
+	RoleCleanupReviewer Role = "cleanup_reviewer"
+)
+
+// Agents names the agent for each role. The reviewer does both kinds of review.
+type Agents struct {
+	Planner, Implementer, Reviewer string
+}
+
+// For returns the agent that plays a role.
+func (a Agents) For(r Role) string {
+	switch r {
+	case RolePlanner:
+		return a.Planner
+	case RoleImplementer:
+		return a.Implementer
+	default:
+		return a.Reviewer
+	}
+}
+
+// Details can be edited at any time without affecting the workflow.
+type Details struct {
+	Name  string
+	Notes string // for the user; never sent to agents
+}
+
+// Project is one project's workflow state. A zero time means "not yet".
+type Project struct {
+	ID      string
+	Slug    string
+	DirName string // folder name, unique
+	Details
+	Brief string
+
+	Source     SourceKind
+	RepoURL    string // empty for a new project
+	BaseBranch string // empty for a new project
+	BaseSHA    string // commit the work starts from
+	WorkBranch string
+	Agents     Agents
+
+	Phase           Phase
+	State           RunState
+	Error           string // why it failed; empty otherwise
+	Guidance        string // from the last retry, until a turn succeeds
+	Attempt         int    // failed attempts at the current action
+	CurrentRevision int    // 0 until a design exists
+	DesignCommit    string
+
+	Delivery DeliveryKind
+	PRURL    string
+	PRTitle  string
+	PRBody   string
+
+	Version    int // increases with every workflow change
+	CreatedBy  string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	FinishedAt time.Time
+}
+
+// QuestionRound is a batch of questions that are answered together.
+type QuestionRound struct {
+	ID         string
+	ProjectID  string
+	Number     int
+	Questions  []Question
+	CreatedAt  time.Time
+	AnsweredAt time.Time
+	AnsweredBy string
+}
+
+type Question struct {
+	ID      string
+	Text    string
+	Why     string
+	Options []string
+	Answer  string // empty means "use your judgment"
+}
+
+// Decision is a human's verdict on a design revision.
+type Decision string
+
+const (
+	DecisionPending          Decision = "pending"
+	DecisionApproved         Decision = "approved"
+	DecisionChangesRequested Decision = "changes_requested"
+)
+
+type DesignRevision struct {
+	ProjectID string
+	Number    int
+	Summary   string
+	Documents []Document
+	Comments  []Comment
+	CreatedAt time.Time
+	Decision  Decision
+	DecidedBy string
+	DecidedAt time.Time
+}
+
+// Document is a Markdown file, with its path relative to the revision's folder
+// or the tasks folder.
+type Document struct {
+	Path  string
+	Title string
+}
+
+// Comment is feedback on a design revision. The planner responds to it in a
+// later revision.
+type Comment struct {
+	ID               string
+	Document         string // path; empty means the whole design
+	Body             string
+	Author           string
+	CreatedAt        time.Time
+	ResponseAction   ResponseAction
+	ResponseNote     string
+	ResponseRevision int
+}
+
+// ResponseAction is how an agent dealt with a comment or a finding. It is empty
+// until there is a response.
+type ResponseAction string
+
+const (
+	ResponseChanged    ResponseAction = "changed"     // comments
+	ResponseNotChanged ResponseAction = "not_changed" // comments
+	ResponseFixed      ResponseAction = "fixed"       // findings
+	ResponseDisputed   ResponseAction = "disputed"    // findings
+)
+
+// Response answers the comment or finding with the given id.
+type Response struct {
+	ID     string
+	Action ResponseAction
+	Note   string
+}
+
+// TaskStatus is a task's progress.
+type TaskStatus string
+
+const (
+	TaskPending        TaskStatus = "pending"
+	TaskImplementing   TaskStatus = "implementing"
+	TaskReviewing      TaskStatus = "reviewing"
+	TaskFinalizing     TaskStatus = "finalizing"
+	TaskDone           TaskStatus = "done"
+	TaskDoneWithIssues TaskStatus = "done_with_issues"
+)
+
+// Stage is one of the two review loops a task goes through.
+type Stage string
+
+const (
+	StageCorrectness Stage = "correctness"
+	StageCleanup     Stage = "cleanup"
+)
+
+// MaxIterations returns the stage's limit.
+func (s Stage) MaxIterations() int {
+	if s == StageCleanup {
+		return MaxCleanupIterations
+	}
+	return MaxCorrectnessIterations
+}
+
+type Task struct {
+	ID        string
+	ProjectID string
+	Number    int // order, from 1
+	Document
+	Status             TaskStatus
+	Stage              Stage
+	Iteration          int // within the stage
+	BaseSHA            string
+	CheckpointSHA      string
+	CommitSHA          string
+	ImplementerSummary string
+	StartedAt          time.Time
+	FinishedAt         time.Time
+}
+
+// Finished reports whether no work is left on the task.
+func (t Task) Finished() bool {
+	return t.Status == TaskDone || t.Status == TaskDoneWithIssues
+}
+
+// FindingKind says how much a finding matters.
+type FindingKind string
+
+const (
+	KindDefect  FindingKind = "defect"
+	KindCleanup FindingKind = "cleanup"
+)
+
+// Finding is a problem reported by a review.
+type Finding struct {
+	ID             string
+	TaskID         string
+	Stage          Stage
+	Iteration      int
+	Kind           FindingKind
+	Title          string
+	Body           string
+	File           string
+	Line           int // 0 if not given
+	ResponseAction ResponseAction
+	ResponseNote   string
+}
+
+// Event is an entry in a project's timeline.
+type Event struct {
+	ID        int64 // assigned by the store
+	ProjectID string
+	Type      EventType
+	Message   string
+	Actor     string
+	CreatedAt time.Time
+}
+
+// ActorSystem is the actor of events that no human caused.
+const ActorSystem = "system"
+
+type EventType string
+
+const (
+	EventCreated          EventType = "created"
+	EventRepoReady        EventType = "repo_ready"
+	EventQuestionsAsked   EventType = "questions_asked"
+	EventAnswered         EventType = "answered"
+	EventDesignReady      EventType = "design_ready"
+	EventChangesRequested EventType = "changes_requested"
+	EventApproved         EventType = "approved"
+	EventDesignPublished  EventType = "design_published"
+	EventTasksReady       EventType = "tasks_ready"
+	EventTaskStarted      EventType = "task_started"
+	EventTaskImplemented  EventType = "task_implemented"
+	EventTaskReviewed     EventType = "task_reviewed"
+	EventTaskFinished     EventType = "task_finished"
+	EventDeliveryStarted  EventType = "delivery_started"
+	EventCompleted        EventType = "completed"
+	EventPaused           EventType = "paused"
+	EventResumed          EventType = "resumed"
+	EventAttemptFailed    EventType = "attempt_failed"
+	EventLimited          EventType = "limited"
+	EventFailed           EventType = "failed"
+	EventRetried          EventType = "retried"
+	EventCancelled        EventType = "cancelled"
+	EventRunChanged       EventType = "run_changed"
+	EventDetailsChanged   EventType = "details_changed"
+)
+
+// Snapshot is everything the workflow rules need to know about a project.
+type Snapshot struct {
+	Project  Project
+	Round    *QuestionRound  // latest, answered or not
+	Revision *DesignRevision // latest, with its comments
+	Tasks    []Task          // in order
+	Findings []Finding       // at least the open ones of every task
+}
+
+// CurrentTask returns the first unfinished task.
+func (s Snapshot) CurrentTask() (Task, bool) {
+	for _, t := range s.Tasks {
+		if !t.Finished() {
+			return t, true
+		}
+	}
+	return Task{}, false
+}
+
+// OpenFindings returns the findings of the latest review of each stage.
+func (s Snapshot) OpenFindings(t Task) []Finding {
+	var open []Finding
+	for _, f := range s.Findings {
+		if f.TaskID == t.ID && f.Iteration == t.openIteration(f.Stage) {
+			open = append(open, f)
+		}
+	}
+	return open
+}
+
+// FindingsToAddress returns what the implementer must respond to: the findings
+// of the current stage's latest review.
+func (s Snapshot) FindingsToAddress(t Task) []Finding {
+	var out []Finding
+	for _, f := range s.OpenFindings(t) {
+		if f.Stage == t.Stage {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// openIteration returns the iteration whose findings are still open in a stage, or
+// 0 if there can be none.
+func (t Task) openIteration(s Stage) int {
+	switch {
+	case s == StageCorrectness && t.Stage == StageCleanup:
+		// The stage ended either with a clean review, which leaves no findings,
+		// or at its limit. So only findings from the limit can still be open.
+		return MaxCorrectnessIterations
+	case s != t.Stage:
+		return 0
+	case t.Status == TaskFinalizing || t.Finished():
+		return t.Iteration
+	default:
+		return max(0, t.Iteration-1)
+	}
+}
+
+// Change is the result of one workflow step, written in one transaction.
+// Records with an id that already exists replace the stored ones.
+type Change struct {
+	BaseVersion int     // version the change is based on
+	Project     Project // new state; its Details are not written
+	Round       *QuestionRound
+	Revisions   []DesignRevision // with their documents and comments
+	Tasks       []Task
+	Findings    []Finding
+	Run         *Run // the finished turn
+	Events      []Event
+}
+
+// NewID returns a unique random id.
+func NewID() string { return uuid.NewString() }
+
+// derivedID returns the id of something that belongs to the owner with the
+// given id. The same arguments always give the same id, which keeps Apply and
+// Advance pure and makes repeating a step harmless.
+func derivedID(owner, kind string, numbers ...int) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, fmt.Append(nil, owner, kind, numbers)).String()
+}

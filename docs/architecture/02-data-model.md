@@ -72,7 +72,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `attempt` | Failed attempts at the current action; reset on success and on retry |
 | `current_revision` | 0 until a design exists |
 | `design_commit` | Set when the approved design is committed |
-| `delivery_kind` | `none`, `local_branch`, `dry_run` or `pull_request` |
+| `delivery_kind` | `none`, `local_branch`, `dry_run` or `pull_request`; decided at creation |
 | `pr_url`, `pr_title`, `pr_body` | Title and body are also filled in by a dry run |
 | `state_version` | Increases with every workflow change; see below |
 | `created_by`, `created_at`, `updated_at`, `finished_at` | |

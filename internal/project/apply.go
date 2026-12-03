@@ -1,0 +1,239 @@
+package project
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Command is something a human asks for.
+type Command struct {
+	Actor   string
+	Now     time.Time
+	Request Request
+}
+
+// Request is one of the types below.
+type Request interface{ name() ActionName }
+
+// ActionName identifies a human action in the API.
+type ActionName string
+
+const (
+	ActionAnswers  ActionName = "answers"
+	ActionApprove  ActionName = "approve"
+	ActionFeedback ActionName = "feedback"
+	ActionPause    ActionName = "pause"
+	ActionResume   ActionName = "resume"
+	ActionRetry    ActionName = "retry"
+	ActionCancel   ActionName = "cancel"
+)
+
+type (
+	// SubmitAnswers answers a whole round. Questions left out or blank are
+	// left to the planner.
+	SubmitAnswers struct {
+		Round   int
+		Answers map[string]string // by question id
+	}
+	Approve        struct{ Revision int }
+	RequestChanges struct {
+		Revision int
+		Comments []NewComment
+	}
+	Pause  struct{}
+	Resume struct{}
+	Retry  struct{ Guidance string }
+	Cancel struct{}
+)
+
+// NewComment is feedback on a document, or on the whole design if Document is
+// empty.
+type NewComment struct {
+	Document string
+	Body     string
+}
+
+func (SubmitAnswers) name() ActionName  { return ActionAnswers }
+func (Approve) name() ActionName        { return ActionApprove }
+func (RequestChanges) name() ActionName { return ActionFeedback }
+func (Pause) name() ActionName          { return ActionPause }
+func (Resume) name() ActionName         { return ActionResume }
+func (Retry) name() ActionName          { return ActionRetry }
+func (Cancel) name() ActionName         { return ActionCancel }
+
+type rule struct {
+	action  ActionName
+	verb    string // for conflict messages
+	allowed func(p Project) bool
+}
+
+// rules says when each action is allowed, in the order the UI shows them.
+var rules = []rule{
+	{ActionAnswers, "answer questions for", func(p Project) bool { return p.Phase == PhasePlanning && p.State == StateWaiting }},
+	{ActionApprove, "approve", awaitingApproval},
+	{ActionFeedback, "request changes to", awaitingApproval},
+	{ActionPause, "pause", func(p Project) bool { return p.State == StateActive }},
+	{ActionResume, "resume", func(p Project) bool { return p.State == StatePaused }},
+	{ActionRetry, "retry", func(p Project) bool { return p.State == StateFailed }},
+	{ActionCancel, "cancel", func(p Project) bool { return p.State != StateFinished }},
+}
+
+func awaitingApproval(p Project) bool { return p.Phase == PhaseApproval && p.State == StateWaiting }
+
+// AllowedActions returns what a human can do now.
+func AllowedActions(s Snapshot) []ActionName {
+	var out []ActionName
+	for _, r := range rules {
+		if r.allowed(s.Project) {
+			out = append(out, r.action)
+		}
+	}
+	return out
+}
+
+// Apply checks a human command against the current state and returns the
+// change. It returns ErrConflict if the command is not allowed now, and an
+// *InvalidError if its content is bad.
+func Apply(s Snapshot, c Command) (Change, error) {
+	switch c.Request.(type) {
+	case SubmitAnswers, Approve, RequestChanges, Pause, Resume, Retry, Cancel:
+	default: // nil, or a pointer to one of these types
+		return Change{}, &InvalidError{Fields: map[string]string{"request": "is missing or not supported"}}
+	}
+	i := slices.IndexFunc(rules, func(r rule) bool { return r.action == c.Request.name() })
+	if !rules[i].allowed(s.Project) {
+		return Change{}, fmt.Errorf("%w: cannot %s a project that is %s in %s",
+			ErrConflict, rules[i].verb, s.Project.State, s.Project.Phase)
+	}
+	b := begin(s, c.Actor, c.Now)
+	p := &b.Project
+	switch r := c.Request.(type) {
+	case SubmitAnswers:
+		round, err := answer(s.Round, r, c)
+		if err != nil {
+			return Change{}, err
+		}
+		b.Round = round
+		p.State = StateActive
+		b.event(EventAnswered, "Answered question round %d", r.Round)
+	case Approve:
+		rev, err := decide(s, r.Revision, DecisionApproved, c)
+		if err != nil {
+			return Change{}, err
+		}
+		b.Revisions = []DesignRevision{rev}
+		p.Phase, p.State = PhaseBreakdown, StateActive
+		b.event(EventApproved, "Approved design revision %d", r.Revision)
+	case RequestChanges:
+		rev, err := decide(s, r.Revision, DecisionChangesRequested, c)
+		if err != nil {
+			return Change{}, err
+		}
+		if rev.Comments, err = comments(rev, r.Comments, c); err != nil {
+			return Change{}, err
+		}
+		b.Revisions = []DesignRevision{rev}
+		p.Phase, p.State = PhasePlanning, StateActive
+		b.event(EventChangesRequested, "Requested changes to design revision %d", r.Revision)
+	case Pause:
+		p.State = StatePaused
+		b.event(EventPaused, "Paused during %s", p.Phase)
+	case Resume:
+		p.State = StateActive
+		b.event(EventResumed, "Resumed")
+	case Retry:
+		p.State, p.Attempt, p.Error = StateActive, 0, ""
+		p.Guidance = strings.TrimSpace(r.Guidance)
+		if p.Guidance == "" {
+			b.event(EventRetried, "Retried")
+		} else {
+			b.event(EventRetried, "Retried with guidance: %s", p.Guidance)
+		}
+	case Cancel:
+		b.event(EventCancelled, "Cancelled during %s", p.Phase)
+		p.Error = ""
+		b.finish(PhaseCancelled)
+	}
+	return b.Change, nil
+}
+
+func answer(current *QuestionRound, r SubmitAnswers, c Command) (*QuestionRound, error) {
+	if current == nil || current.Number != r.Round || !current.AnsweredAt.IsZero() {
+		return nil, fmt.Errorf("%w: question round %d is not the current one", ErrConflict, r.Round)
+	}
+	round := *current
+	round.Questions = slices.Clone(current.Questions)
+	known := map[string]bool{}
+	for i, q := range round.Questions {
+		known[q.ID] = true
+		round.Questions[i].Answer = strings.TrimSpace(r.Answers[q.ID])
+	}
+	var v InvalidError
+	for id := range r.Answers {
+		if !known[id] {
+			v.add("answers."+id, "is not a question in this round")
+		}
+	}
+	round.AnsweredAt, round.AnsweredBy = c.Now, c.Actor
+	return &round, v.orNil()
+}
+
+func decide(s Snapshot, number int, d Decision, c Command) (DesignRevision, error) {
+	if s.Revision == nil || s.Revision.Number != number || s.Project.CurrentRevision != number {
+		return DesignRevision{}, fmt.Errorf("%w: design revision %d is not the current one", ErrConflict, number)
+	}
+	rev := *s.Revision
+	rev.Decision, rev.DecidedBy, rev.DecidedAt = d, c.Actor, c.Now
+	return rev, nil
+}
+
+func comments(rev DesignRevision, in []NewComment, c Command) ([]Comment, error) {
+	var v InvalidError
+	if len(in) == 0 {
+		v.add("comments", "at least one is required")
+	}
+	documents := map[string]bool{"": true}
+	for _, d := range rev.Documents {
+		documents[d.Path] = true
+	}
+	var out []Comment
+	for i, n := range in {
+		field := fmt.Sprintf("comments.%d.", i)
+		v.require(field+"body", n.Body)
+		if !documents[n.Document] {
+			v.add(field+"document", "is not part of this revision")
+		}
+		out = append(out, Comment{
+			ID: derivedID(rev.ProjectID, "comment", rev.Number, i), Document: n.Document, Body: strings.TrimSpace(n.Body), Author: c.Actor, CreatedAt: c.Now,
+		})
+	}
+	return out, v.orNil()
+}
+
+// builder collects a change. It starts from the current project state.
+type builder struct {
+	Change
+	actor string
+	now   time.Time
+}
+
+func begin(s Snapshot, actor string, now time.Time) *builder {
+	b := &builder{actor: actor, now: now}
+	b.BaseVersion = s.Project.Version
+	b.Project = s.Project
+	b.Project.Version++
+	b.Project.UpdatedAt = now
+	return b
+}
+
+func (b *builder) event(t EventType, format string, args ...any) {
+	b.Events = append(b.Events, Event{
+		ProjectID: b.Project.ID, Type: t, Message: fmt.Sprintf(format, args...), Actor: b.actor, CreatedAt: b.now,
+	})
+}
+
+func (b *builder) finish(p Phase) {
+	b.Project.Phase, b.Project.State, b.Project.FinishedAt = p, StateFinished, b.now
+}

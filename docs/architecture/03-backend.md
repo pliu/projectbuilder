@@ -93,7 +93,7 @@ type Store interface {
 }
 ```
 
-`Change` carries everything a transition can write: new project state, a question round, a revision, design comments and their responses, tasks, findings, a conversation and the finished run. One method for all transitions keeps the atomic step in a single place.
+`Change` carries everything a transition can write: new project state, a question round, a revision, design comments and their responses, tasks, findings and the finished run. Conversations are saved by `RecordUsage` instead, so that they survive a discarded result. One method for all transitions keeps the atomic step in a single place.
 
 ## workspace
 

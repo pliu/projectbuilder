@@ -1,0 +1,195 @@
+package project
+
+import "time"
+
+// RunKind is what an agent was asked to do.
+type RunKind string
+
+const (
+	RunPlan      RunKind = "plan"
+	RunBreakdown RunKind = "breakdown"
+	RunImplement RunKind = "implement"
+	RunReview    RunKind = "review"
+)
+
+type RunStatus string
+
+const (
+	RunQueued      RunStatus = "queued"
+	RunRunning     RunStatus = "running"
+	RunSucceeded   RunStatus = "succeeded"
+	RunFailed      RunStatus = "failed"
+	RunLimited     RunStatus = "limited"
+	RunInterrupted RunStatus = "interrupted"
+)
+
+// Run is one attempt at one agent turn.
+type Run struct {
+	ID         string
+	ProjectID  string
+	TaskID     string // empty for planner turns, like Stage and Iteration
+	Stage      Stage
+	Iteration  int
+	Kind       RunKind
+	Agent      string
+	Status     RunStatus
+	NotBefore  time.Time // set while the agent is held by a usage limit
+	Summary    string
+	Error      string
+	CreatedAt  time.Time
+	StartedAt  time.Time // when the agent started, not when it was queued
+	FinishedAt time.Time
+	RunUsage
+}
+
+// Role returns the role the agent played.
+func (r Run) Role() Role {
+	switch {
+	case r.Kind == RunImplement:
+		return RoleImplementer
+	case r.Kind == RunReview && r.Stage == StageCleanup:
+		return RoleCleanupReviewer
+	case r.Kind == RunReview:
+		return RoleReviewer
+	default:
+		return RolePlanner
+	}
+}
+
+// Ended reports whether the attempt is over.
+func (r Run) Ended() bool { return r.Status != RunQueued && r.Status != RunRunning }
+
+// isTurn reports whether the run counts toward usage: an agent started, and the
+// run is over.
+func (r Run) isTurn() bool { return r.Ended() && !r.StartedAt.IsZero() }
+
+// CostSource says where a cost comes from.
+type CostSource string
+
+const (
+	CostReported   CostSource = "reported"
+	CostCalculated CostSource = "calculated"
+	CostSimulated  CostSource = "simulated"
+	CostUnknown    CostSource = "unknown"
+)
+
+// RunUsage is what a turn took. A nil pointer means unknown, not zero.
+type RunUsage struct {
+	Duration   *time.Duration
+	Model      string
+	Tokens     *Tokens
+	CostUSD    *float64
+	CostSource CostSource
+}
+
+// Tokens counts a turn's tokens. No token is counted in two fields.
+type Tokens struct {
+	Input, CachedInput, CacheWrite, Output int64
+}
+
+// UsageTotals sums turns. The sums leave out the unknown values, which are
+// counted separately.
+type UsageTotals struct {
+	Turns           int
+	Duration        time.Duration
+	CostUSD         float64
+	UnknownDuration int
+	UnknownCost     int
+	Simulated       bool // some of the cost is simulated
+}
+
+// Add includes a run if it counts as a turn.
+func (u *UsageTotals) Add(r Run) {
+	if !r.isTurn() {
+		return
+	}
+	u.Turns++
+	if r.Duration != nil {
+		u.Duration += *r.Duration
+	} else {
+		u.UnknownDuration++
+	}
+	if r.CostUSD != nil {
+		u.CostUSD += *r.CostUSD
+		u.Simulated = u.Simulated || r.CostSource == CostSimulated
+	} else {
+		u.UnknownCost++
+	}
+}
+
+// UsageReport breaks a project's usage down.
+type UsageReport struct {
+	Total   UsageTotals
+	ByRole  map[Role]UsageTotals
+	ByAgent map[string]UsageTotals
+	ByTask  map[string]UsageTotals // by task id; planner turns have none
+}
+
+// NewUsageReport sums a project's runs.
+func NewUsageReport(runs []Run) UsageReport {
+	rep := UsageReport{ByRole: map[Role]UsageTotals{}, ByAgent: map[string]UsageTotals{}, ByTask: map[string]UsageTotals{}}
+	for _, r := range runs {
+		if !r.isTurn() {
+			continue
+		}
+		rep.Total.Add(r)
+		addTo(rep.ByRole, r.Role(), r)
+		addTo(rep.ByAgent, r.Agent, r)
+		if r.TaskID != "" {
+			addTo(rep.ByTask, r.TaskID, r)
+		}
+	}
+	return rep
+}
+
+func addTo[K comparable](m map[K]UsageTotals, k K, r Run) {
+	u := m[k]
+	u.Add(r)
+	m[k] = u
+}
+
+// ConversationKey identifies an agent's conversation. TaskID is empty for the
+// planner, whose conversation lasts for the whole project.
+type ConversationKey struct {
+	ProjectID string
+	Role      Role
+	TaskID    string
+}
+
+type Conversation struct {
+	ConversationKey
+	Agent       string
+	SessionID   string
+	ResumeState string // opaque to everything but the agent
+}
+
+// Summary is a project as shown in the list.
+type Summary struct {
+	Project       Project
+	TasksTotal    int
+	TasksFinished int
+	HasIssues     bool // a task ended with open defects
+	CurrentRun    *Run // queued or running
+	Usage         UsageTotals
+}
+
+// HistoryEntry is one exchange in a project. Exactly one pointer is set.
+type HistoryEntry struct {
+	At        time.Time
+	Round     *QuestionRound
+	Revision  *DesignRevision
+	Iteration *TaskIteration
+	Event     *Event // a failure, or a retry with its guidance
+}
+
+// TaskIteration is one pass through a review loop. Implementer is nil for the
+// first cleanup iteration, which starts with a review, and Reviewer is nil
+// until the review is done.
+type TaskIteration struct {
+	Task        Task
+	Stage       Stage
+	Iteration   int
+	Implementer *Run
+	Reviewer    *Run
+	Findings    []Finding
+}
