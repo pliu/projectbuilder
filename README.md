@@ -125,3 +125,7 @@ The design is in [docs/architecture](docs/architecture/README.md), the work it w
 ### Adding an agent
 
 Implement the `Agent` interface in a package under `internal/agent` and add it to `agent.NewRegistry` in `cmd/projectbuilder/main.go`. It then appears in the form for new projects. [04-agents.md](docs/architecture/04-agents.md#adding-a-real-agent) lists what an adapter must do, and `internal/agent/pricing` calculates the cost for agents that only report tokens.
+
+## License
+
+Projectbuilder is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
