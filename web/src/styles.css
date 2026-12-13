@@ -570,6 +570,22 @@ code {
   overflow-wrap: anywhere;
 }
 
+.previous-build {
+  border-bottom: 1px solid var(--line);
+  padding: 0.875rem 0;
+}
+
+.previous-build > summary {
+  font-weight: 600;
+}
+
+.commit-range {
+  margin: 0.75rem 0;
+  font-size: 0.9375rem;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+
 /* Documents */
 
 .markdown {

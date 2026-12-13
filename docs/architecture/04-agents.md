@@ -23,7 +23,7 @@ type Agent interface {
 }
 
 type Turn struct {
-    WorkDir     string    // where the agent runs: the project's repo
+    WorkDir     string    // the project repo or a disposable planner checkout
     OutputDir   string    // where it must write its result; outside WorkDir
     ReadDirs    []string  // extra directories it needs to read
     Prompt      string
@@ -79,6 +79,8 @@ Claude Code (2.1.334) and Codex (0.173.0) were checked. The other two rows refle
 - **Standard list prices are used**, not promotional ones, so that costs stay comparable over time.
 
 Costs are estimates of API list price, not bills. Under a subscription you may pay nothing extra per turn. Long-context surcharges can't be detected from totals, so very large Codex and agy turns may be underestimated.
+
+For `CODEX_MODEL=gpt-6.3-astra`, the [standard OpenAI rates](https://developers.openai.com/api/docs/pricing) per million tokens are $8 for uncached input, $0.40 for cached input and $40 for output. Codex omits cache retention, so the estimate uses the 30-minute rate of $10 per million cache writes.
 
 ## Results are files
 
@@ -272,7 +274,9 @@ Adding a directive to the project brief triggers the less common paths, from the
 
 `agent/cli` starts the CLIs for all adapters. The prompt is the CLI's standard input. A readable account of its messages and commands goes to the turn's log while it works.
 
-**What a turn started is stopped after it**, with [few exceptions](README.md#known-limits). Agents run commands in process groups and sessions of their own, so stopping the CLI's group is not enough. Each turn puts a marker into the environment, `PROJECTBUILDER_TURN`, which the programs it starts inherit. During the turn, the server also notes the groups of all descendants every two seconds, for programs that drop the marker. After the turn, it kills every process that has the marker or is in one of these groups, with its descendants. On cancellation, it first interrupts the CLI and gives it five seconds. The marker starts with the project's folder, so at startup the server can also stop what a killed server left behind.
+The reader drains stdout even after a line exceeds 8 MiB. It discards oversized events and reports the turn error while still processing later usage reports. Missing measurements remain unknown and preserve their previous baselines. A reported zero counts as a measurement.
+
+**What a turn started is stopped after it**, with [few exceptions](README.md#known-limits). Agents run commands in process groups and sessions of their own, so stopping the CLI's group is not enough. Each turn puts a marker into the environment, `PROJECTBUILDER_TURN`, which the programs it starts inherit. During the turn, the server also notes the groups of all descendants every two seconds, for programs that drop the marker. After the turn, it kills every process that has the marker or is in one of these groups, with its descendants. On cancellation, it first interrupts the CLI and gives it five seconds. At startup the server verifies the exact environment entry using the OS, including the project directory, checkout name and turn UUID. An argument containing marker text cannot establish ownership.
 
 **The environment** is the server's, without `GITHUB_TOKEN` and without variables that describe a Claude Code session in which the server was started.
 

@@ -128,3 +128,13 @@ func TestManyTasks(t *testing.T) {
 		t.Errorf("%d defects in %d characters", n, len([]rune(body)))
 	}
 }
+
+func TestPullRequestForLaterBuild(t *testing.T) {
+	s := finished()
+	s.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2}}
+	s.Tasks = append(s.Tasks, project.Task{ID: "c", Number: 3, Status: project.TaskDone, Document: project.Document{Title: "New work"}})
+	pr := DescribePullRequest(s)
+	if pr.HasDefects || strings.Contains(pr.Body, "Task a") || strings.Contains(pr.Body, "Task b") || !strings.Contains(pr.Body, "3. New work") {
+		t.Fatalf("stale work in PR: %+v", pr)
+	}
+}

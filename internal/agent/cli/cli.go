@@ -76,6 +76,9 @@ func Run(ctx context.Context, t agent.Turn, c Command) (stderr string, err error
 	if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
 		err = nil // it has finished, and only something that it left behind has not
 	}
+	if out.tooLong {
+		err = errors.Join(err, fmt.Errorf("agent output line exceeds %d MiB", maxLine>>20))
+	}
 	return stderr, err
 }
 
@@ -115,22 +118,38 @@ func environment() []string {
 	})
 }
 
-// lines passes on complete lines of any length.
+const maxLine = 8 << 20
+
+// lines passes on complete events. Drain oversized events through the next
+// newline so the child can exit and later usage reports still reach the adapter.
 type lines struct {
-	each func([]byte)
-	rest []byte
+	each              func([]byte)
+	rest              []byte
+	skipping, tooLong bool
 }
 
 func (l *lines) Write(p []byte) (int, error) {
 	n := len(p)
 	for {
 		i := bytes.IndexByte(p, '\n')
+		part := p
+		if i >= 0 {
+			part = p[:i]
+		}
+		if len(part) > maxLine-len(l.rest) {
+			l.skipping, l.tooLong = true, true
+			l.rest = nil
+		}
+		if !l.skipping {
+			l.rest = append(l.rest, part...)
+		}
 		if i < 0 {
-			l.rest = append(l.rest, p...)
 			return n, nil
 		}
-		l.each(append(l.rest, p[:i]...))
-		l.rest, p = nil, p[i+1:]
+		if !l.skipping {
+			l.each(l.rest)
+		}
+		l.rest, l.skipping, p = nil, false, p[i+1:]
 	}
 }
 
@@ -208,12 +227,10 @@ func NextClock(layout, text string, now time.Time) time.Time {
 	if err != nil {
 		return time.Time{}
 	}
-	for day := now.Day() - 1; ; day++ {
-		at := time.Date(now.Year(), now.Month(), day, c.Hour(), c.Minute(), 0, 0, now.Location())
-		if later := at.Add(time.Hour); now.Sub(at) > 5*time.Minute && later.Hour() == at.Hour() {
-			at = later // the clocks go back, and show it twice
-		}
-		if now.Sub(at) <= 5*time.Minute {
+	// Walk elapsed minutes so both occurrences of a repeated time are
+	// considered in order, even where the clock changes by half an hour.
+	for at := now.Add(-5 * time.Minute).Truncate(time.Minute); ; at = at.Add(time.Minute) {
+		if now.Sub(at) <= 5*time.Minute && at.Hour() == c.Hour() && at.Minute() == c.Minute() {
 			return at
 		}
 	}

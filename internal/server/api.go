@@ -14,6 +14,7 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
 const (
@@ -39,6 +40,14 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("GET /api/projects", func(w http.ResponseWriter, r *http.Request) error {
 		return respondEach(w, newSummary)(a.Control.Projects(r.Context()))
 	})
+	handle("POST /api/delivery-preview", func(w http.ResponseWriter, r *http.Request) error {
+		b, err := readBody[CreateProjectRequest](w, r)
+		if err != nil {
+			return err
+		}
+		kind, repo := a.Control.Preview(b.Source.Kind, b.Source.URL, project.Agents(b.Agents))
+		return respond(w, http.StatusOK, DeliveryPreview{Kind: kind, Repository: repo})
+	})
 	handle("POST /api/projects", a.create)
 	handle("GET /api/projects/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		return a.project(w, r, http.StatusOK, r.PathValue("id"))
@@ -49,8 +58,11 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("POST /api/projects/{id}/answers", action(a, func(ctx context.Context, id string, b AnswersRequest) error {
 		return a.Control.SubmitAnswers(ctx, id, b.Round, b.Answers)
 	}))
+	handle("POST /api/projects/{id}/continue", action(a, func(ctx context.Context, id string, b ContinueRequest) error {
+		return a.Control.Continue(ctx, id, b.Revision, b.Brief)
+	}))
 	handle("POST /api/projects/{id}/approve", action(a, func(ctx context.Context, id string, b ApproveRequest) error {
-		return a.Control.Approve(ctx, id, b.Revision)
+		return a.Control.Approve(ctx, id, b.Revision, b.Hashes)
 	}))
 	handle("POST /api/projects/{id}/feedback", action(a, func(ctx context.Context, id string, b FeedbackRequest) error {
 		comments := each(b.Comments, func(c CommentRequest) project.NewComment { return project.NewComment(c) })
@@ -116,7 +128,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id, err := a.Control.Create(r.Context(), control.NewProject{
-		Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
+		ExpectedDelivery: b.ExpectedDelivery, Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
 		Source: b.Source.Kind, RepoURL: b.Source.URL, BaseBranch: b.Source.BaseBranch, Agents: project.Agents(b.Agents),
 	})
 	if err != nil {
@@ -143,6 +155,7 @@ func (a *api) design(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	w.Header().Set("X-Document-Hash", workspace.DocumentHash(r.PathValue("path"), text))
 	respondText(w, text)
 	return nil
 }

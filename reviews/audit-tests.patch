@@ -1,0 +1,271 @@
+diff --git a/internal/agent/cli/audit_test.go b/internal/agent/cli/audit_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/agent/cli/audit_test.go
+@@ -0,0 +1,48 @@
++package cli
++
++import (
++	"os"
++	"os/exec"
++	"slices"
++	"syscall"
++	"testing"
++	"time"
++)
++
++func TestAuditCleanup(t *testing.T) {
++	s := search{marker: marker(t.TempDir())}
++	grp := syscall.Getpgrp() + 123
++	targets := s.look([]process{{123401, 1, grp, "grep " + s.marker + " log.txt"}, {123402, 1, grp, "editor report.txt"}, {123403, 123402, grp + 5, "worker"}})
++	if len(targets) > 0 {
++		t.Errorf("unrelated processes selected %v", targets)
++	}
++}
++
++func TestAuditActualArgs(t *testing.T) {
++	s := search{marker: marker(t.TempDir())}
++	cmd := exec.Command(os.Args[0], s.marker+"todo-app-12345678/repo/fe2f344a-a944-4c22-8d50-ab9b987130f2")
++	cmd.Env = append(os.Environ(), "TEST_ROLE=leftover")
++	if err := cmd.Start(); err != nil {
++		t.Fatal(err)
++	}
++	defer func() { cmd.Process.Kill(); cmd.Wait() }()
++	time.Sleep(100 * time.Millisecond)
++	all := processes()
++	if len(all) == 0 {
++		t.Skip("no ps")
++	}
++	if slices.Contains(s.look(all), cmd.Process.Pid) {
++		t.Error("real unrelated helper matched solely by argument")
++	}
++}
++
++func TestAuditClock(t *testing.T) {
++	zone, err := time.LoadLocation("Europe/Berlin")
++	if err != nil {
++		t.Fatal(err)
++	}
++	now := time.Date(2026, 10, 25, 0, 25, 0, 0, time.UTC).In(zone)
++	if got := NextClock("15:04", "02:30", now); got.Sub(now) != 5*time.Minute {
++		t.Errorf("at %s, got %s, wait %s", now, got, got.Sub(now))
++	}
++}
+diff --git a/internal/engine/audit_test.go b/internal/engine/audit_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/engine/audit_test.go
+@@ -0,0 +1,146 @@
++package engine
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/pliu/projectbuilder/internal/agent"
++	"github.com/pliu/projectbuilder/internal/hosting"
++	"github.com/pliu/projectbuilder/internal/project"
++)
++
++func TestAuditDelivery(t *testing.T) {
++	b := newSerialBench(t)
++	b.hosting.nextErr = hosting.ErrBadToken
++	dir, d := remote(t)
++	d.GitHub, d.DeliverSimulated = true, true
++	id, s := b.build(d, "x")
++	if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery {
++		t.Fatal(s.Project)
++	}
++	reviewed := s.Tasks[len(s.Tasks)-1].CommitSHA
++	ref := s.Project.WorkBranch
++	if got := runGit(t, dir, "rev-parse", ref); got != reviewed {
++		t.Fatal(got)
++	}
++	if err := os.WriteFile(filepath.Join(b.repo(id), "unreviewed.txt"), []byte("local"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	b.git(id, "add", "unreviewed.txt")
++	b.git(id, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-m", "local experiment")
++	extra := b.git(id, "rev-parse", "HEAD")
++	b.command(id, project.Retry{})
++	b.expect(id, project.PhaseCompleted, project.StateFinished)
++	if got := runGit(t, dir, "rev-parse", ref); got == extra {
++		t.Errorf("pushed local experiment %s instead of %s", got, reviewed)
++	}
++}
++
++func TestAuditPlanner(t *testing.T) {
++	b := newSerialBench(t)
++	seen := make(chan bool, 1)
++	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
++		path := filepath.Join(turn.WorkDir, "draft.txt")
++		if h.Kind == "plan" && h.Attempt == 1 {
++			if err := os.WriteFile(path, []byte("scratch"), 0600); err != nil {
++				return nil, err
++			}
++			return nil, errors.New("crash")
++		}
++		if h.Kind == "plan" {
++			_, err := os.Stat(path)
++			seen <- err == nil
++		}
++		return run(ctx, turn)
++	}
++	b.start()
++	id := b.create("x")
++	b.expect(id, project.PhasePlanning, project.StateWaiting)
++	if <-seen {
++		t.Error("retry saw file from crashed planner")
++	}
++}
++
++func TestAuditDesign(t *testing.T) {
++	b := newSerialBench(t)
++	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
++		r, err := run(ctx, turn)
++		if err != nil || h.Kind != "plan" || h.Round != 2 {
++			return r, err
++		}
++		file := filepath.Join(turn.OutputDir, "result.json")
++		buf, err := os.ReadFile(file)
++		if err != nil {
++			return nil, err
++		}
++		var obj map[string]any
++		if err := json.Unmarshal(buf, &obj); err != nil {
++			return nil, err
++		}
++		obj["documents"] = append(obj["documents"].([]any), map[string]string{"file": "extra/.git/notes.md", "title": "Notes"})
++		buf, err = json.Marshal(obj)
++		if err != nil {
++			return nil, err
++		}
++		if err := os.WriteFile(file, buf, 0600); err != nil {
++			return nil, err
++		}
++		dir := filepath.Join(turn.OutputDir, "extra", ".git")
++		if err := os.MkdirAll(dir, 0700); err != nil {
++			return nil, err
++		}
++		return r, os.WriteFile(filepath.Join(dir, "notes.md"), []byte("approved extra notes"), 0600)
++	}
++	b.start()
++	id := b.create("x")
++	s := b.settle(id)
++	for s.Project.Phase == project.PhasePlanning && s.Project.State == project.StateWaiting {
++		b.command(id, project.SubmitAnswers{Round: s.Round.Number})
++		s = b.settle(id)
++	}
++	if s.Project.State == project.StateFailed && strings.Contains(s.Project.Error, ".git") {
++		return
++	}
++	if s.Project.Phase != project.PhaseApproval {
++		t.Fatal(s.Project.Error)
++	}
++	t.Logf("documents %+v", s.Revision.Documents)
++	b.command(id, project.Approve{Revision: 1})
++	b.eventually("design", func() bool {
++		p := b.snapshot(id).Project
++		return p.DesignCommit != "" || p.State == project.StateFailed
++	})
++	p := b.snapshot(id).Project
++	if p.DesignCommit == "" {
++		if !strings.Contains(p.Error, ".git") {
++			t.Error(p.Error)
++		}
++		return
++	}
++	got := b.git(id, "ls-tree", "-r", "--name-only", p.DesignCommit)
++	if !strings.Contains(got, "notes.md") {
++		t.Error("published without approved notes:", got)
++	}
++}
++
++func TestAuditExpiredHold(t *testing.T) {
++	b := newSerialBench(t)
++	g := b.engine.gates[b.agent.Name()]
++	g.free = 0
++	g.hold(time.Now().Add(2 * time.Second))
++	defer g.release()
++	b.start()
++	id := b.create("x")
++	b.eventually("hold recorded", func() bool { runs := b.runs(id); return len(runs) == 1 && !runs[0].NotBefore.IsZero() })
++	when := b.runs(id)[0].NotBefore
++	time.Sleep(time.Until(when) + 200*time.Millisecond)
++	if r := b.runs(id)[0]; !g.held() && r.Status == project.RunQueued && !r.NotBefore.IsZero() {
++		t.Errorf("gate open, no slots, status=%s not_before=%v now=%v", r.Status, r.NotBefore, time.Now())
++	}
++}
+diff --git a/internal/hosting/audit_test.go b/internal/hosting/audit_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/hosting/audit_test.go
+@@ -0,0 +1,13 @@
++package hosting
++
++import "testing"
++
++func TestAuditBase(t *testing.T) {
++	f := newFake(t)
++	f.addPR("me/x", pr.Head, false)
++	f.prs[0]["base"] = map[string]any{"ref": "other"}
++	u, err := f.OpenPR(t.Context(), repo, pr)
++	if err == nil && u == f.prs[0]["html_url"] {
++		t.Errorf("reused PR to other instead of %s: %s", pr.Base, u)
++	}
++}
+diff --git a/internal/agent/codex/audit_test.go b/internal/agent/codex/audit_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/agent/codex/audit_test.go
+@@ -0,0 +1,20 @@
++package codex
++
++import (
++	"testing"
++
++	"github.com/pliu/projectbuilder/internal/agent/cli/clitest"
++)
++
++func TestAuditUsage(t *testing.T) {
++	clitest.New(t, Name, `echo '{"type":"thread.started","thread_id":"t1"}'
++echo '{"type":"turn.completed"}'`)
++	in, _ := clitest.Turn(t)
++	got, err := New("gpt-6.2-sol").Run(t.Context(), in)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if got.CostUSD != nil {
++		t.Errorf("missing usage recorded as $%v, tokens %+v", *got.CostUSD, got.Usage)
++	}
++}
+diff --git a/internal/agent/claude/audit_test.go b/internal/agent/claude/audit_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/agent/claude/audit_test.go
+@@ -0,0 +1,19 @@
++package claude
++
++import (
++	"testing"
++
++	"github.com/pliu/projectbuilder/internal/agent/cli/clitest"
++)
++
++func TestAuditUsage(t *testing.T) {
++	clitest.New(t, Name, `echo '{"type":"result","is_error":false,"modelUsage":{"a":{"inputTokens":99}}}'`)
++	in, _ := clitest.Turn(t)
++	got, err := New("opus").Run(t.Context(), in)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if got.Usage == nil {
++		t.Errorf("lost 99 tokens with missing cost")
++	}
++}

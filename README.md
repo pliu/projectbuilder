@@ -37,6 +37,16 @@ What you get in the end depends on where the project started:
 | A repo on GitHub | A branch and a pull request. With a simulated agent in any role this is a dry run: it shows the pull request, and nothing is pushed unless `ALLOW_SIMULATED_DELIVERY=true` |
 | Any other repo | A branch in the project's own clone. The original is not changed |
 
+## Continue building
+
+Open a completed project, choose **Continue building**, describe the next change, and choose **Start next build**. For example, after building a todo list, ask for email reminders. The planner reads the existing code and approved design. Review the updated design before implementation starts.
+
+Each build starts at the previous build’s final commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start and when you approve. Save local work elsewhere before continuing. Changes made upstream are never pulled automatically.
+
+**Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files. Questions, revisions and tasks keep their numbers across builds.
+
+On GitHub, delivery pushes to the same branch. This updates the code in a matching open pull request or opens a new pull request if needed. Local and dry-run projects stay local.
+
 ## Trying the less common paths
 
 Put one or more of these in the description of a project that uses the simulated agent:
@@ -65,12 +75,12 @@ Set these as environment variables:
 | `DEFAULT_IMPLEMENTER` | `codex` | The same for implementing |
 | `DEFAULT_REVIEWER` | `claude` | The same for both reviews |
 | `CLAUDE_MODEL` | `opus` | The model for Claude Code. `opus` is the latest Opus |
-| `CODEX_MODEL` | `gpt-6.2-sol` | The model for Codex |
+| `CODEX_MODEL` | `gpt-6.2-sol` | The model for Codex, e.g. `gpt-6.3-astra` |
 | `AGENT_TIMEOUT` | `30m` | The limit for one agent turn |
 | `MAX_CONCURRENCY` | `2` | How many turns each agent may run at once |
 | `LIMIT_COOLDOWN` | `1h` | How long to wait after a usage limit that names no time |
 | `SIMULATED_DELAY` | `2s` | How long a simulated turn takes |
-| `ALLOW_SIMULATED_DELIVERY` | `false` | Pushes simulated work and opens real pull requests, although the form for new projects still says that nothing will be pushed. Only for testing on a repo you can throw away |
+| `ALLOW_SIMULATED_DELIVERY` | `false` | Pushes simulated work and opens real pull requests. The form warns when this applies. Use only on a throwaway repo |
 
 ## Where things are
 
@@ -79,10 +89,16 @@ Set these as environment variables:
   projectbuilder.db        everything except the documents and the code
   projects/<project>/
     repo/                  the code
+    planner/               disposable checkout during planning and breakdown
     design/rev-001/        each revision of the design
-    tasks/                 a document for each task
+    design/approved/       files frozen at the first approval
+    design/approved-002/   files frozen for build 2
+    tasks/                 tasks for the first build
+    tasks-002/             tasks for build 2
     runs/<turn>/           the prompt, log and output of each agent turn
 ```
+
+Local edits to a draft are allowed. Approval checks the documents against the version shown for review. Once approved, the saved copy is used even if you edit the draft later. Projects approved before this feature still use their original revision files.
 
 The approved design is also committed to `docs/architecture/<project>/` in the repo. To make a backup, stop the server and copy the whole folder.
 

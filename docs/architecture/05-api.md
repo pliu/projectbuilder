@@ -34,18 +34,24 @@ Request and response types are Go structs in `internal/server`. TypeScript types
 | Method and path | Body | Purpose |
 |---|---|---|
 | `GET /api/projects` | | List, most recently updated first |
+| `POST /api/delivery-preview` | `source`, `agents` | Return `kind` and `repository` without probing the remote |
 | `POST /api/projects` | See below | Create and start |
 | `GET /api/projects/{id}` | | The project as it is now, with its allowed actions and usage totals |
 | `PATCH /api/projects/{id}` | `name`, `notes` | Edit details; omitted fields are unchanged |
 
+Pass the preview’s `kind` as `expected_delivery` on creation. A mismatch returns HTTP 409 before any repository probe. Callers that omit this field accept the current server policy.
+
 ### Actions
 
-Each returns the updated project. [01-workflow.md](01-workflow.md#human-actions) says when each is allowed.
+Approval requires the current revision’s `hashes` array from the project response. Missing, unreadable or changed files cause HTTP 409. Refresh the project and review any changes before submitting again.
+
+Each action returns the updated project. [01-workflow.md](01-workflow.md#human-actions) says when each is allowed.
 
 | Method and path | Body |
 |---|---|
+| `POST /api/projects/{id}/continue` | `revision` of the completed build and a new `brief` |
 | `POST /api/projects/{id}/answers` | `round`, `answers` (question id to text) |
-| `POST /api/projects/{id}/approve` | `revision` |
+| `POST /api/projects/{id}/approve` | `revision`, `hashes` from that revision in document order |
 | `POST /api/projects/{id}/feedback` | `revision`, `comments` (at least one; see below) |
 | `POST /api/projects/{id}/pause` | `{}` |
 | `POST /api/projects/{id}/resume` | `{}` |
@@ -72,7 +78,7 @@ Repeating an action gets a 409 if it is no longer allowed, or if its round or re
 
 | Method and path | Returns |
 |---|---|
-| `GET /api/projects/{id}/designs/{revision}/{path...}` | A design document as Markdown |
+| `GET /api/projects/{id}/designs/{revision}/{path...}` | A design document as Markdown with its `X-Document-Hash` header |
 | `GET /api/projects/{id}/tasks/{number}` | The task, its document, and findings by stage and iteration |
 | `GET /api/projects/{id}/history` | Questions and answers, design comments and responses, review findings and responses, and failures and retries, oldest first |
 | `GET /api/projects/{id}/runs` | Runs, newest first |
@@ -95,6 +101,12 @@ Repeating an action gets a 409 if it is no longer allowed, or if its round or re
 For a from-scratch project, `source` is `{ "kind": "new" }`. An empty `base_branch` means the repo's default.
 
 The request checks access to the repo before it returns, which can take a few seconds. Cloning happens afterwards, in `setup`. The response is `201` with the project.
+
+## Continuing a project
+
+When `allowed_actions` includes `continue`, send the completed revision and a nonblank brief to `POST /api/projects/{id}/continue`. The response contains the same project in its new build. A stale revision, non-completed project, or changed checkout returns HTTP 409. A blank brief returns HTTP 400.
+
+The project’s `builds` array is ordered oldest first and includes the current build. Each entry has a `number`, `brief`, `start_sha`, `end_sha`, `last_round`, `revision`, `last_task`, PR fields and `finished_at`. The end commit is empty until delivery succeeds. Round, revision and task numbers are cumulative boundaries. The project list reports progress for the current build and usage across all builds.
 
 ## Project response
 

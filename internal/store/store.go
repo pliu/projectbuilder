@@ -91,6 +91,10 @@ type Store interface {
 	Findings(ctx context.Context, taskID string) ([]project.Finding, error)
 	// Conversation returns ErrNotFound if there is none yet.
 	Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
+	// LastEventID returns zero for an empty timeline.
+	LastEventID(ctx context.Context) (int64, error)
+	// RunFolder returns the project folder name for an existing run.
+	RunFolder(ctx context.Context, runID string) (string, error)
 	// EventsAfter returns events of all projects, oldest first.
 	EventsAfter(ctx context.Context, afterID int64, limit int) ([]project.Event, error)
 	// ProjectEvents returns a project's events, newest first. A beforeID of 0

@@ -23,7 +23,8 @@ func TestMatch(t *testing.T) {
 	}
 	for _, u := range []string{
 		"https://github.com/me/my.repo", "https://github.com/me/my.repo.git", "https://github.com/me/my.repo/", "https://GitHub.com/me/my.repo.git/",
-		"https://github.com:443/me/my.repo",
+		"https://github.com:443/me/my.repo", "https://token@github.com/me/my.repo", "https://github.com/me/my%2Erepo%2Egit",
+		"ssh://git@github.com:/me/my.repo",
 		"git@github.com:me/my.repo.git", "git@github.com:me/my.repo", "github.com:me/my.repo", "git@github.com:/me/my.repo",
 		"ssh://git@github.com/me/my.repo.git", "ssh://git@github.com:22/me/my.repo", "ssh://github.com/me/my.repo",
 		"ssh://git@ssh.github.com:443/me/my.repo.git",
@@ -35,7 +36,7 @@ func TestMatch(t *testing.T) {
 	for _, u := range []string{
 		"", "/home/me/github.com/me/x", "https://github.com", "https://github.com/me", "https://github.com/me/", "https://github.com/me/x/tree/main",
 		"https://github.com.example.org/me/x", "https://example.org/github.com/me/x", "https://github.com@example.org/me/x",
-		"https://notgithub.com/me/x", "https://gist.github.com/me/x", "https://github.com:8443/me/x", "https://github.com/me/x?y=1",
+		"https://notgithub.com/me/x", "https://gist.github.com/me/x", "https://github.com:8443/me/x", "https://github.com/me/x?y=1", "https://github.com/me/x%",
 		"https://github.com/me/..", "https://github.com/../x", "https://github.com/me/.git",
 		"git@github.com.example.org:me/x", "git@example.org:github.com/me/x", "github.com@example.org:me/x", "ssh://git@github.com.example.org/me/x",
 		"ssh://git@github.com:2222/me/x", "ssh://git@ssh.github.com/me/x", "https://ssh.github.com/me/x", "http://github.com/me/x", "git://github.com/me/x", "https://gitlab.com/me/x",
@@ -71,6 +72,7 @@ func (f *fake) addPR(repo, branch string, draft bool) {
 	n := len(f.prs) + 1
 	f.prs = append(f.prs, map[string]any{
 		"html_url": fmt.Sprintf("https://github.com/me/x/pull/%d", n), "draft": draft,
+		"base": map[string]any{"ref": "main"},
 		"head": map[string]any{"ref": branch, "repo": map[string]any{"full_name": repo}},
 	})
 }

@@ -120,7 +120,7 @@ func (w *world) startFirstTask(n int) {
 	w.t.Helper()
 	w.advance(RepoPrepared{BaseSHA: "base"})
 	w.advance(DesignWritten{Summary: "design", Documents: []Document{{"overview.md", "Overview"}}})
-	w.must(Approve{1})
+	w.must(Approve{Revision: 1})
 	w.advance(DesignPublished{"d1"})
 	var docs []Document
 	for i := range n {
@@ -194,7 +194,7 @@ func TestWholeProject(t *testing.T) {
 		old.Comments[1].ResponseAction != ResponseNotChanged || old.Comments[0].ResponseRevision != 2 {
 		t.Fatalf("revision 1 after the response: %+v", old)
 	}
-	w.must(Approve{2})
+	w.must(Approve{Revision: 2})
 	w.expect(PhaseBreakdown, StateActive, PublishDesign)
 	w.advance(DesignPublished{"d2"})
 	w.expect(PhaseBreakdown, StateActive, DoBreakdown)
@@ -266,10 +266,12 @@ var (
 
 func TestApplyInEveryState(t *testing.T) {
 	requests := []Request{
-		SubmitAnswers{Round: 1}, Approve{1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, Retry{}, Cancel{},
+		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, Retry{}, Cancel{}, Continue{Revision: 1, Brief: "next"},
 	}
 	want := func(a ActionName, p Phase, s RunState) bool {
 		switch a {
+		case ActionContinue:
+			return p == PhaseCompleted && s == StateFinished
 		case ActionAnswers:
 			return p == PhasePlanning && s == StateWaiting
 		case ActionApprove, ActionFeedback:
@@ -288,6 +290,7 @@ func TestApplyInEveryState(t *testing.T) {
 		for _, st := range states {
 			s := Snapshot{
 				Project:  Project{Phase: p, State: st, CurrentRevision: 1},
+				Tasks:    []Task{{Number: 1, Status: TaskDone, CommitSHA: "done"}},
 				Round:    &QuestionRound{Number: 1},
 				Revision: &DesignRevision{Number: 1},
 			}
@@ -315,7 +318,7 @@ func TestStaleAndInvalidInput(t *testing.T) {
 	invalid(t, w.apply(SubmitAnswers{1, map[string]string{"nope": "x"}}), "answers.nope")
 	w.must(SubmitAnswers{Round: 1})
 	w.advance(DesignWritten{Documents: []Document{{"overview.md", "O"}}})
-	for _, r := range []Request{Approve{2}, Approve{0}, RequestChanges{2, []NewComment{{"", "x"}}}} {
+	for _, r := range []Request{Approve{Revision: 2}, Approve{Revision: 0}, RequestChanges{2, []NewComment{{"", "x"}}}} {
 		if err := w.apply(r); !errors.Is(err, ErrConflict) {
 			t.Errorf("%+v: %v", r, err)
 		}
@@ -589,7 +592,7 @@ func TestTransitionsAreRepeatable(t *testing.T) {
 		t.Error("two comments share an id")
 	}
 	advance(DesignWritten{Responses: []Response{{ID: cs[0].ID}, {ID: cs[1].ID}}})
-	w.must(Approve{2})
+	w.must(Approve{Revision: 2})
 	advance(DesignPublished{"d"})
 	advance(TasksWritten{make([]Document, 2)})
 	advance(TaskStarted{"s"})

@@ -28,6 +28,12 @@ type Agents struct {
 	Reviewer    string `json:"reviewer"`
 }
 
+// DeliveryPreview is computed locally from the proposed source and agents.
+type DeliveryPreview struct {
+	Kind       project.DeliveryKind `json:"kind"`
+	Repository string               `json:"repository"`
+}
+
 // ProjectSummary is a project in the list.
 type ProjectSummary struct {
 	ID            string           `json:"id"`
@@ -46,6 +52,7 @@ type ProjectSummary struct {
 
 // Project is everything the project page needs except document text.
 type Project struct {
+	Builds         []Build              `json:"builds"`
 	ID             string               `json:"id"`
 	Name           string               `json:"name"`
 	Brief          string               `json:"brief"`
@@ -68,6 +75,21 @@ type Project struct {
 	CreatedAt      time.Time            `json:"created_at"`
 	UpdatedAt      time.Time            `json:"updated_at"`
 	FinishedAt     *time.Time           `json:"finished_at"`
+}
+
+// Build is one brief, its history boundaries and its commit range.
+type Build struct {
+	Number     int        `json:"number"`
+	Brief      string     `json:"brief"`
+	StartSHA   string     `json:"start_sha"`
+	EndSHA     string     `json:"end_sha"`
+	LastRound  int        `json:"last_round"`
+	Revision   int        `json:"revision"`
+	LastTask   int        `json:"last_task"`
+	PRURL      string     `json:"pr_url"`
+	PRTitle    string     `json:"pr_title"`
+	PRBody     string     `json:"pr_body"`
+	FinishedAt *time.Time `json:"finished_at"`
 }
 
 type Source struct {
@@ -117,6 +139,7 @@ type Revision struct {
 	Number    int              `json:"number"`
 	Summary   string           `json:"summary"`
 	Documents []Document       `json:"documents"`
+	Hashes    []string         `json:"hashes"`
 	Comments  []Comment        `json:"comments"`
 	CreatedAt time.Time        `json:"created_at"`
 	Decision  project.Decision `json:"decision"`

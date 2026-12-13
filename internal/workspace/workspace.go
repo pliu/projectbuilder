@@ -4,6 +4,7 @@
 package workspace
 
 import (
+	"fmt"
 	"io"
 	"path/filepath"
 
@@ -33,18 +34,29 @@ type Workspace interface {
 	// everything from an earlier import. If any file is unacceptable, nothing
 	// changes.
 	ImportDesign(p project.Project, run RunDir, revision int, files []string) error
-	ImportTasks(p project.Project, run RunDir, files []string) error
+	ImportTasks(p project.Project, run RunDir, build int, files []string) error
+	// SaveApproval freezes the checked documents before the decision is committed.
+	SaveApproval(p project.Project, build int, revision project.DesignRevision) error
 	// PublishDesign copies a revision's documents into the repo, replacing the
 	// project's design directory there. If any is unacceptable, nothing changes.
-	PublishDesign(p project.Project, revision int, files []string) error
+	PublishDesign(p project.Project, build int, revision project.DesignRevision) error
 
-	ReadDesign(p project.Project, revision int, path string) ([]byte, error)
-	ReadTask(p project.Project, path string) ([]byte, error)
+	ReadDesign(p project.Project, build int, revision project.DesignRevision, path string) ([]byte, error)
+	ReadTask(p project.Project, build int, path string) ([]byte, error)
 	OpenLog(p project.Project, runID string) (io.ReadSeekCloser, error)
 }
 
 // tasksDir holds the task documents, within the project folder.
 const tasksDir = "tasks"
+
+// The first build keeps the original paths, including for upgraded projects.
+// Later builds replace only their own task files and frozen design.
+func buildDir(dir string, build int) string {
+	if build == 1 {
+		return dir
+	}
+	return fmt.Sprintf("%s-%03d", dir, build)
+}
 
 // DesignDir is where agents find a design revision.
 func DesignDir(w Workspace, p project.Project, revision int) string {
@@ -52,8 +64,8 @@ func DesignDir(w Workspace, p project.Project, revision int) string {
 }
 
 // TaskFile is where agents find a task's document.
-func TaskFile(w Workspace, p project.Project, path string) string {
-	return filepath.Join(filepath.Dir(w.RepoDir(p)), tasksDir, path)
+func TaskFile(w Workspace, p project.Project, build int, path string) string {
+	return filepath.Join(filepath.Dir(w.RepoDir(p)), buildDir(tasksDir, build), path)
 }
 
 // ResetFile is where the engine notes that the repo must be reset.

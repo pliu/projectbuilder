@@ -13,7 +13,7 @@ A project's state has two parts:
 | `waiting` | A human must answer questions or review the design |
 | `paused` | A human paused it |
 | `failed` | It stopped on a problem and needs a human to retry or cancel |
-| `finished` | Terminal |
+| `finished` | The build has completed or was cancelled |
 
 Keeping these separate avoids a status for every combination, such as "paused during planning".
 
@@ -24,6 +24,7 @@ Keeping these separate avoids a status for every combination, such as "paused du
               ^            |
               +-- feedback-+
 
+ completed -- new brief --> planning
  any phase before completed --> cancelled
 ```
 
@@ -35,7 +36,8 @@ Keeping these separate avoids a status for every combination, such as "paused du
 | `breakdown` | Commit the approved design, then the planner writes the task documents | Valid task documents exist |
 | `implementation` | Implement and review each task in order | Every task is finished |
 | `delivery` | Push and open a pull request, if applicable | The outcome is recorded |
-| `completed`, `cancelled` | Nothing | Terminal |
+| `completed` | The result is available | A new brief starts another build |
+| `cancelled` | Work has stopped | Terminal |
 
 ## Setup
 
@@ -51,9 +53,17 @@ These are checked when the project is created, so mistakes surface in the form a
 
 After cloning, `setup` fails if the design has no place in the repo: if `docs/architecture/<slug>/` exists already, or if `docs` or `docs/architecture` is a file, a link or a submodule. This way, the user knows before any agent has worked.
 
+## Continuing a completed build
+
+A new brief goes straight to planning. The project keeps its ID, checkout, work branch, original delivery target and agents. The server checks that the request names the completed revision and that the checkout is clean at its saved final commit. It repeats the checkout check before accepting approval. Branch changes, local commits and unsaved edits require attention.
+
+The planner begins a new conversation with the new brief, the previous brief and access to the completed code and design. It writes a full replacement design. Breakdown plans only the requested changes. Question, revision and task numbers keep increasing. The approval creates a commit even when the design text is identical. The first task starts from this design commit. Earlier tasks stay in history and are excluded from the current progress and delivery summary.
+
 ## Planning
 
-Each planner turn receives the brief, every question and answer so far, and, after feedback, the previous design and all comments with their earlier responses. For an existing repo the planner is told to study the code first.
+Each planner turn starts with a fresh checkout at the recorded base commit. Breakdown uses the design commit. The conversation can resume across turns. Files created in the checkout are discarded when the turn ends.
+
+Each planner turn receives the brief, every question and answer for this build, and, after feedback, the previous design and all comments with their earlier responses. For an existing repo the planner is told to study the code first.
 
 The turn ends in one of two ways:
 
@@ -66,14 +76,14 @@ There is no limit on rounds. The planner is told to ask only questions whose ans
 
 The user reads the documents, then does one of the following:
 
-- **Approve.** The project moves to `breakdown`.
+- **Approve.** The server compares the submitted hashes with the current files and saves those exact bytes. A change or missing document leaves the revision open for review. A successful approval moves the project to `breakdown`.
 - **Request changes.** The user sends one or more comments together, each about a single document or the design as a whole. They are stored against that revision, and the project returns to `planning`. The planner may ask more questions or produce the next revision. Earlier revisions are kept.
 
 Both actions name the revision being reviewed. If that is no longer the current one, for example because of a stale browser tab, the request is rejected.
 
 ## Breakdown
 
-1. Copy the approved documents to `docs/architecture/<slug>/` in the repo and commit them. Other files in the revision's folder are left out. Rejected revisions never enter git history.
+1. Copy the frozen documents to `docs/architecture/<slug>/` in the repo and commit them. Verify the committed paths against the approved list. Other files in the revision's folder are left out. Rejected revisions never enter git history.
 2. The planner splits the design into ordered tasks, each in its own document, written for an agent that has seen nothing else.
 
 Tasks must be ordered so that each one builds on finished work. The repo should build and pass its tests after every task.
@@ -137,19 +147,20 @@ The cleanup review uses the project's reviewer agent in a separate conversation,
 
 The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history.
 
-Delivery can be repeated safely: pushing the same commits does nothing, and an open pull request for the branch is reused.
+Delivery pushes the saved final commit by SHA, including on retries. If that commit is unavailable, delivery stops. A retry reuses an open pull request only when its repository, head and base match. A conflicting target requires attention.
 
 ## Human actions
 
 | Action | Allowed when | Effect |
 |---|---|---|
+| Continue building | `completed`, `finished` | Archive the completed build and return to `planning`, `active` |
 | Submit answers | `planning`, `waiting` | `active` |
 | Approve | `approval`, `waiting` | Phase `breakdown`, `active` |
 | Request changes | `approval`, `waiting` | Phase `planning`, `active` |
 | Pause | `active` | Stops the current turn now; `paused` |
 | Resume | `paused` | `active` |
 | Retry, with optional guidance | `failed` | `active`; guidance is added to the next prompt |
-| Cancel | Any phase before the terminal ones | Stops the current turn; `cancelled`, folder kept |
+| Cancel | Any unfinished build | Stops the current turn; `cancelled`, folder kept |
 | Edit name or notes | Always | No effect on the workflow; if anything changed, the timeline says who did it, and for a name the old and new one |
 
 Pausing discards the turn in progress. It costs at most one turn and makes the result predictable. Any other combination is rejected with a conflict error.

@@ -253,3 +253,29 @@ func TestPromptErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestContinuationPrompt(t *testing.T) {
+	in := afterFeedback()
+	in.Snapshot.Project.Source = project.SourceNew
+	in.Snapshot.Project.Brief = "Add reminders"
+	in.Snapshot.PreviousBuilds = []project.Build{{Number: 1, Revision: 2, LastRound: 2, LastTask: 3, Brief: "Make a todo list"}}
+	text, h := prompt(t, in)
+	for _, part := range []string{"Add reminders", "Make a todo list", "docs/architecture/todo-app", "Existing code"} {
+		if !strings.Contains(text, part) {
+			t.Errorf("missing %q", part)
+		}
+	}
+	for _, part := range []string{"repository is empty", "Who uses it?", "Feedback on the last design", "Use SQLite", "Too big."} {
+		if strings.Contains(text, part) {
+			t.Errorf("stale context %q", part)
+		}
+	}
+	if h.Round != 0 || h.PreviousTasks != 3 || h.PreviousRevision != 2 || len(h.Comments) != 0 {
+		t.Fatalf("header %+v", h)
+	}
+	in.Action.Kind = project.DoBreakdown
+	text, _ = prompt(t, in)
+	if !strings.Contains(text, "Plan only the changes") || !strings.Contains(text, "Add reminders") {
+		t.Fatal(text)
+	}
+}

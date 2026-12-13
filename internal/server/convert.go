@@ -50,6 +50,10 @@ func newSummary(p control.Summary) ProjectSummary {
 
 func newProject(p control.Project) Project {
 	out := Project{
+		Builds: each(p.Builds, func(b project.Build) Build {
+			return Build{Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
+				LastRound: b.LastRound, Revision: b.Revision, LastTask: b.LastTask, PRURL: b.PRURL, PRTitle: b.PRTitle, PRBody: b.PRBody, FinishedAt: optional(b.FinishedAt)}
+		}),
 		ID: p.ID, Name: p.Name, Brief: p.Brief, Notes: p.Notes, Folder: p.Folder,
 		Source: Source{Kind: p.Source, URL: p.RepoURL, BaseBranch: p.BaseBranch, WorkBranch: p.WorkBranch},
 		Agents: Agents(p.Agents), Phase: p.Phase, RunState: p.State, Error: p.Error,
@@ -87,8 +91,8 @@ func newRound(r project.QuestionRound) Round {
 func newRevision(r project.DesignRevision) Revision {
 	return Revision{
 		Number: r.Number, Summary: r.Summary, CreatedAt: r.CreatedAt, Decision: r.Decision, DecidedAt: optional(r.DecidedAt), DecidedBy: r.DecidedBy,
-		Documents: each(r.Documents, func(d project.Document) Document { return Document(d) }),
-		Comments:  each(r.Comments, func(c project.Comment) Comment { return Comment(c) }),
+		Hashes: append([]string{}, r.Hashes...), Documents: each(r.Documents, func(d project.Document) Document { return Document(d) }),
+		Comments: each(r.Comments, func(c project.Comment) Comment { return Comment(c) }),
 	}
 }
 

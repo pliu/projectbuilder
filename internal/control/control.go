@@ -72,8 +72,8 @@ func (s *Service) SubmitAnswers(ctx context.Context, id string, round int, answe
 }
 
 // Approve accepts a design revision.
-func (s *Service) Approve(ctx context.Context, id string, revision int) error {
-	return s.command(ctx, id, project.Approve{Revision: revision})
+func (s *Service) Approve(ctx context.Context, id string, revision int, hashes []string) error {
+	return s.command(ctx, id, project.Approve{Revision: revision, Hashes: hashes})
 }
 
 // RequestChanges sends comments on a design revision to the planner.
@@ -96,6 +96,11 @@ func (s *Service) Retry(ctx context.Context, id, guidance string) error {
 	return s.command(ctx, id, project.Retry{Guidance: guidance})
 }
 
+// Continue starts a new brief at the result of the completed build.
+func (s *Service) Continue(ctx context.Context, id string, revision int, brief string) error {
+	return s.command(ctx, id, project.Continue{Revision: revision, Brief: brief})
+}
+
 // Cancel ends a project and keeps its folder.
 func (s *Service) Cancel(ctx context.Context, id string) error {
 	return s.command(ctx, id, project.Cancel{})
@@ -114,6 +119,22 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		change, err := project.Apply(snapshot, project.Command{Actor: actor(ctx), Now: time.Now(), Request: r})
 		if err != nil {
 			return err
+		}
+		_, approving := r.(project.Approve)
+		// Planning uses a separate checkout. Check again on approval in case
+		// someone edited the project while the design was under review.
+		if change.Archive != nil || (approving && len(snapshot.PreviousBuilds) > 0) {
+			p := change.Project
+			if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, p.BaseSHA); err != nil {
+				return fmt.Errorf("%w: %v", project.ErrConflict, err)
+			}
+		}
+		// The lock covers the frozen copy and the decision. A crash before
+		// commit leaves a copy that the next approval can safely replace.
+		if approving {
+			if err := s.Workspace.SaveApproval(snapshot.Project, len(snapshot.PreviousBuilds)+1, change.Revisions[0]); err != nil {
+				return err
+			}
 		}
 		err = s.Store.Commit(ctx, id, change)
 		if errors.Is(err, store.ErrStale) {

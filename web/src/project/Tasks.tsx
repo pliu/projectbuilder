@@ -9,10 +9,24 @@ import { taskStatus } from "../status";
 import { IterationView } from "./Iteration";
 
 export function TaskList({ project: p }: { project: Project }) {
-  if (p.tasks.length === 0) return <p>Tasks are written after you approve the design.</p>;
+  if (p.builds.length < 2) return <Tasks project={p} tasks={p.tasks} />;
+  return (
+    <div className="overview">
+      {p.builds.slice().reverse().map((build) => (
+        <section key={build.number} id={`build-${build.number}`}>
+          <h2>Build {build.number}</h2>
+          <Tasks project={p} tasks={p.tasks.slice(p.builds[build.number - 2]?.last_task ?? 0, build.last_task)} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function Tasks({ project: p, tasks }: { project: Project; tasks: Project["tasks"] }) {
+  if (tasks.length === 0) return <p>Tasks are written after you approve the design.</p>;
   return (
     <ol className="tasks">
-      {p.tasks.map((t) => (
+      {tasks.map((t) => (
         <li key={t.number}>
           <Link to={`/projects/${p.id}/tasks/${t.number}`}>
             {t.number}. {t.title}

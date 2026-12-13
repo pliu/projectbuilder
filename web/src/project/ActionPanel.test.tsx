@@ -185,3 +185,25 @@ test("answers survive a reload and a failure", async () => {
   show(questions);
   expect(screen.getByLabelText("Where does it run?")).toHaveValue("At home");
 });
+
+test("continuing requires a new brief, survives a reload and names the completed revision", async () => {
+  const props = project({
+    ...finished, allowed_actions: ["continue"], revisions: [revision({ number: 3, decision: "approved" })],
+    delivery: { kind: "pull_request", pr_url: "https://example.com/pr/1", pr_title: "Example", pr_body: "" },
+  });
+  const first = show(props);
+  fireEvent.click(screen.getByRole("button", { name: "Continue building" }));
+  expect(screen.getByText(/update its open pull request/)).toBeInTheDocument();
+  const submit = screen.getByRole("button", { name: "Start next build" });
+  const field = screen.getByLabelText("What should change next?");
+  fireEvent.change(field, { target: { value: "  " } });
+  expect(submit).toBeDisabled();
+  fireEvent.change(field, { target: { value: "Add reminders" } });
+  first.unmount();
+  const second = show(props, false);
+  const next = screen.getByLabelText("What should change next?");
+  expect(next).toHaveValue("Add reminders");
+  fireEvent.click(screen.getByRole("button", { name: "Start next build" }));
+  await waitFor(() => expect(second.actions.run).toHaveBeenCalledWith("continue", { revision: 3, brief: "Add reminders" }));
+  expect(next).toHaveValue("Add reminders");
+});

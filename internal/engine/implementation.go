@@ -83,7 +83,7 @@ func (a *action) deliver(ctx context.Context) (project.Result, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %s can't open a pull request for %s", hosting.ErrRejected, a.Hosting.Name(), p.RepoURL)
 	}
-	if err := gitops.Push(ctx, a.repo(), gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, p.WorkBranch); err != nil {
+	if err := gitops.Push(ctx, a.repo(), gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, p.WorkBranch, savedCommit(a.snapshot)); err != nil {
 		return nil, err
 	}
 	var err error

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pliu/projectbuilder/internal/project"
@@ -93,8 +95,8 @@ func (d Disk) ImportDesign(p project.Project, run RunDir, revision int, files []
 }
 
 // ImportTasks implements Workspace.
-func (d Disk) ImportTasks(p project.Project, run RunDir, files []string) error {
-	return d.importFrom(p, run, files, tasksDir)
+func (d Disk) ImportTasks(p project.Project, run RunDir, build int, files []string) error {
+	return d.importFrom(p, run, files, buildDir(tasksDir, build))
 }
 
 func (d Disk) importFrom(p project.Project, run RunDir, files []string, to string) error {
@@ -110,27 +112,67 @@ func (d Disk) importFrom(p project.Project, run RunDir, files []string, to strin
 		return err
 	}
 	defer f.Close()
-	return f.copyDocuments(path.Join(dir, "output"), files, to)
+	return f.copyDocuments(path.Join(dir, "output"), files, to, nil)
 }
 
-// PublishDesign implements Workspace.
-func (d Disk) PublishDesign(p project.Project, revision int, files []string) error {
+// Each digest includes the path, so the ordered list binds approval to
+// both the names and the bytes. NUL is forbidden in paths.
+func DocumentHash(name string, b []byte) string {
+	h := sha256.New()
+	h.Write([]byte(name))
+	h.Write([]byte{0})
+	h.Write(b)
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+const approvedDir = "design/approved"
+
+func revisionDir(build int, r project.DesignRevision) string {
+	// Revisions approved before migration 003 have no frozen copy.
+	if r.Decision == project.DecisionApproved && len(r.Hashes) > 0 {
+		return buildDir(approvedDir, build)
+	}
+	return designDir(r.Number)
+}
+
+func (d Disk) SaveApproval(p project.Project, build int, r project.DesignRevision) error {
+	if len(r.Hashes) != len(r.Documents) || len(r.Hashes) == 0 {
+		return fmt.Errorf("%w: reopen the design to review its current documents", project.ErrConflict)
+	}
+	return d.copyRevision(p, r, designDir(r.Number), buildDir(approvedDir, build))
+}
+
+func (d Disk) PublishDesign(p project.Project, build int, r project.DesignRevision) error {
+	return d.copyRevision(p, r, revisionDir(build, r), path.Join("repo", p.DocsDir()))
+}
+
+func (d Disk) copyRevision(p project.Project, r project.DesignRevision, from, to string) error {
 	f, err := open(d.projectDir(p))
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	return f.copyDocuments(designDir(revision), files, path.Join("repo", p.DocsDir()))
+	files := make([]string, len(r.Documents))
+	for i, doc := range r.Documents {
+		files[i] = doc.Path
+	}
+	return f.copyDocuments(from, files, to, r.Hashes)
 }
 
-// ReadDesign implements Workspace.
-func (d Disk) ReadDesign(p project.Project, revision int, name string) ([]byte, error) {
-	return d.read(p, designDir(revision), name)
+func (d Disk) ReadDesign(p project.Project, build int, r project.DesignRevision, name string) ([]byte, error) {
+	b, err := d.read(p, revisionDir(build, r), name)
+	if err == nil && r.Decision == project.DecisionApproved && len(r.Hashes) > 0 {
+		i := slices.IndexFunc(r.Documents, func(d project.Document) bool { return d.Path == name })
+		if i < 0 || i >= len(r.Hashes) || r.Hashes[i] != DocumentHash(name, b) {
+			return nil, fmt.Errorf("%w: approved document %q changed", ErrInvalidFile, name)
+		}
+	}
+	return b, err
 }
 
 // ReadTask implements Workspace.
-func (d Disk) ReadTask(p project.Project, name string) ([]byte, error) {
-	return d.read(p, tasksDir, name)
+func (d Disk) ReadTask(p project.Project, build int, name string) ([]byte, error) {
+	return d.read(p, buildDir(tasksDir, build), name)
 }
 
 func (d Disk) read(p project.Project, dir, name string) ([]byte, error) {
@@ -144,10 +186,14 @@ func (d Disk) read(p project.Project, dir, name string) ([]byte, error) {
 
 // copyDocuments replaces a folder with the named documents from another one.
 // Everything is read and checked first.
-func (f folder) copyDocuments(from string, files []string, to string) error {
+func (f folder) copyDocuments(from string, files []string, to string, hashes []string) error {
 	if len(files) == 0 {
 		return fmt.Errorf("%w: there are no documents", ErrInvalidFile)
 	}
+	if len(hashes) > 0 && len(hashes) != len(files) {
+		return fmt.Errorf("%w: the approved file list has changed", ErrInvalidFile)
+	}
+	var changed []string
 	contents := make([][]byte, len(files))
 	seen := map[string]bool{}
 	var problems []error
@@ -161,10 +207,16 @@ func (f folder) copyDocuments(from string, files []string, to string) error {
 		seen[key] = true
 		var err error
 		contents[i], err = f.document(from, name)
+		if len(hashes) > 0 && (err != nil || hashes[i] != DocumentHash(name, contents[i])) {
+			changed = append(changed, name)
+		}
 		if err != nil && !errors.Is(err, ErrInvalidFile) {
 			err = fmt.Errorf("%w: %w", ErrInvalidFile, err) // missing or unreadable
 		}
 		problems = append(problems, err)
+	}
+	if len(changed) > 0 {
+		return fmt.Errorf("%w: review these changed or unreadable documents again: %s", project.ErrConflict, strings.Join(changed, ", "))
 	}
 	if err := errors.Join(problems...); err != nil {
 		return err

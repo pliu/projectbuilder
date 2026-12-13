@@ -170,6 +170,7 @@ export const run = (change: Partial<Run> = {}): Run => ({
 export const revision = (change: Partial<Revision> = {}): Revision => ({
   number: 1,
   summary: "A small design",
+  hashes: ["hash-one", "hash-two"],
   documents: [
     { path: "overview.md", title: "Overview page" },
     { path: "modules/a b.md", title: "Storage" },
@@ -245,6 +246,7 @@ const simulated = { planner: "simulated", implementer: "simulated", reviewer: "s
 
 export const project = (change: Partial<Project> = {}): Project => ({
   ...common(),
+  builds: [],
   brief: "A todo list",
   notes: "",
   folder: "/home/me/projectbuilder/projects/todo-app-1",

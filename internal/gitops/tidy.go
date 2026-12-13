@@ -318,9 +318,24 @@ func (r repo) applyExact() error {
 
 // unhide clears the marks that tell git to ignore changes to a tracked file.
 func (r repo) unhide(ctx context.Context) error {
-	out, err := r.git(ctx, "ls-files", "-z", "-v")
-	if err != nil {
+	c := r.command()
+	hidden, err := c.hiddenPaths(ctx)
+	if err != nil || hidden == "" {
 		return err
+	}
+	c.stdin = hidden
+	for _, flag := range []string{"--no-assume-unchanged", "--no-skip-worktree"} {
+		if _, err := c.run(ctx, "update-index", flag, "-z", "--stdin"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c command) hiddenPaths(ctx context.Context) (string, error) {
+	out, err := c.run(ctx, "ls-files", "-z", "-v")
+	if err != nil {
+		return "", err
 	}
 	var hidden strings.Builder
 	for entry := range strings.SplitSeq(out, "\x00") {
@@ -329,17 +344,7 @@ func (r repo) unhide(ctx context.Context) error {
 			hidden.WriteString(name + "\x00")
 		}
 	}
-	if hidden.Len() == 0 {
-		return nil
-	}
-	c := r.command()
-	c.stdin = hidden.String()
-	for _, flag := range []string{"--no-assume-unchanged", "--no-skip-worktree"} {
-		if _, err := c.run(ctx, "update-index", flag, "-z", "--stdin"); err != nil {
-			return err
-		}
-	}
-	return nil
+	return hidden.String(), nil
 }
 
 // links returns the paths of the index entries that stand for other repos:

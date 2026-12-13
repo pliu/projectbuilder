@@ -59,7 +59,7 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	result := &agent.Result{SessionID: s.session, Message: s.log.Last(), Model: a.model}
 	result.Usage, result.ResumeState = pricing.SinceLastTurn(s.session, t.ResumeState, s.totals)
 	pricing.SetCost(result)
-	if err == nil && s.totals != nil {
+	if err == nil && s.completed {
 		return result, nil
 	}
 	said := cmp.Or(s.problem, stderr)
@@ -77,10 +77,11 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 
 // stream reads the output.
 type stream struct {
-	log     cli.Log
-	session string
-	totals  *agent.Usage // of the conversation, once the turn is complete
-	problem string       // the last one, which Codex may have overcome
+	log       cli.Log
+	session   string
+	completed bool
+	totals    *agent.Usage // of the conversation, once the turn is complete
+	problem   string       // the last one, which Codex may have overcome
 }
 
 type event struct {
@@ -91,7 +92,7 @@ type event struct {
 		Message string `json:"message"`
 	} `json:"error"`
 	Item  item `json:"item"`
-	Usage struct {
+	Usage *struct {
 		Input      int64 `json:"input_tokens"` // including the next two
 		Cached     int64 `json:"cached_input_tokens"`
 		CacheWrite int64 `json:"cache_write_input_tokens"`
@@ -124,7 +125,11 @@ func (s *stream) line(line []byte) {
 	case "item.completed":
 		s.item(e.Item)
 	case "turn.completed":
+		s.completed = true
 		u := e.Usage
+		if u == nil {
+			return
+		}
 		s.totals = &agent.Usage{
 			InputTokens: max(0, u.Input-u.Cached-u.CacheWrite), CachedInputTokens: u.Cached, CacheWriteTokens: u.CacheWrite, OutputTokens: u.Output,
 		}

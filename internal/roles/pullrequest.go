@@ -46,7 +46,7 @@ func pullRequestBody(s project.Snapshot, limit int) (body string, hasDefects boo
 	title := func(text string) string { return markdown.Escape(short(text)) }
 
 	var tasks, defects strings.Builder
-	for _, t := range s.Tasks {
+	for _, t := range s.BuildTasks() {
 		status := "done"
 		if t.Status == project.TaskDoneWithIssues {
 			status = "unresolved defects"

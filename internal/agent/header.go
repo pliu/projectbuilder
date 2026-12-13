@@ -11,20 +11,22 @@ import (
 // of every prompt. The simulated agent works from it, real agents can ignore it,
 // and it identifies saved prompts.
 type Header struct {
-	Kind       string          `json:"kind"` // as in project.RunKind
-	Project    string          `json:"project"`
-	Brief      string          `json:"brief,omitempty"`    // may be shortened
-	Round      int             `json:"round,omitempty"`    // question rounds answered so far
-	Revision   int             `json:"revision,omitempty"` // latest design; 0 if there is none
-	Task       int             `json:"task,omitempty"`
-	Stage      string          `json:"stage,omitempty"`
-	Iteration  int             `json:"iteration,omitempty"`
-	Attempt    int             `json:"attempt"`            // 1 for the first
-	Limited    bool            `json:"limited,omitempty"`  // an earlier try at this turn hit a usage limit
-	Guidance   bool            `json:"guidance,omitempty"` // a human retried and gave advice
-	Comments   []HeaderComment `json:"comments,omitempty"` // that need a response
-	Findings   []string        `json:"findings,omitempty"` // ids that need a response
-	Directives []string        `json:"directives,omitempty"`
+	PreviousTasks    int             `json:"previous_tasks,omitempty"` // task numbers continue across builds
+	PreviousRevision int             `json:"previous_revision,omitempty"`
+	Kind             string          `json:"kind"` // as in project.RunKind
+	Project          string          `json:"project"`
+	Brief            string          `json:"brief,omitempty"`    // may be shortened
+	Round            int             `json:"round,omitempty"`    // question rounds answered so far
+	Revision         int             `json:"revision,omitempty"` // latest design; 0 if there is none
+	Task             int             `json:"task,omitempty"`
+	Stage            string          `json:"stage,omitempty"`
+	Iteration        int             `json:"iteration,omitempty"`
+	Attempt          int             `json:"attempt"`            // 1 for the first
+	Limited          bool            `json:"limited,omitempty"`  // an earlier try at this turn hit a usage limit
+	Guidance         bool            `json:"guidance,omitempty"` // a human retried and gave advice
+	Comments         []HeaderComment `json:"comments,omitempty"` // that need a response
+	Findings         []string        `json:"findings,omitempty"` // ids that need a response
+	Directives       []string        `json:"directives,omitempty"`
 }
 
 // HeaderComment is a design comment.

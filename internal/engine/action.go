@@ -141,7 +141,7 @@ func roomForDesign(repo, docsDir string) error {
 }
 
 // publishDesign commits the approved design as the only change since the start.
-// A planner may have edited the repo against its instructions.
+// The committed paths must match the approved list, even for older revisions.
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	// This also keeps git from converting the design.
@@ -150,14 +150,21 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	}
 	var done project.DesignPublished
 	err := a.whole(ctx, p, p.BaseSHA, func(ctx context.Context, dir string) (err error) {
-		if err := a.Workspace.PublishDesign(p, p.CurrentRevision, paths(a.snapshot.Revision.Documents)); err != nil {
+		if err := a.Workspace.PublishDesign(p, len(a.snapshot.PreviousBuilds)+1, *a.snapshot.Revision); err != nil {
 			return fmt.Errorf("the approved design can't be used: %w", err)
 		}
 		if err := gitops.Stage(ctx, dir, p.DocsDir()); err != nil {
 			return err
 		}
-		done.Commit, err = gitops.Checkpoint(ctx, dir, "Add the architecture of "+p.Name)
-		return err
+		message := "Add the architecture of " + p.Name
+		if len(a.snapshot.PreviousBuilds) > 0 {
+			message = fmt.Sprintf("Update the architecture of %s for build %d", p.Name, len(a.snapshot.PreviousBuilds)+1)
+		}
+		done.Commit, err = gitops.CommitDesign(ctx, dir, message)
+		if err != nil {
+			return err
+		}
+		return gitops.CheckDocuments(ctx, dir, done.Commit, p.DocsDir(), paths(a.snapshot.Revision.Documents))
 	})
 	return done, err
 }

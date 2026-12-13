@@ -4,16 +4,17 @@ package pricing
 // model. It is what the CLI offers first.
 const DefaultAgyModel = "gemini-4-neon-high"
 
-// price is in dollars per million tokens. No model here charges separately for
-// writing to the cache, so those tokens cost the same as other input.
-type price struct{ Input, CachedInput, Output float64 }
+// price is in dollars per million tokens. CacheWrite defaults to Input.
+type price struct{ Input, CachedInput, CacheWrite, Output float64 }
 
 // prices are standard list prices, keyed by model name without date and effort.
 // Promotional prices are left out on purpose, so that costs stay comparable over
 // time, and so are models without a published price per token. Surcharges for
 // long prompts can't be detected from totals, so such turns are underestimated.
 var prices = map[string]price{
-	// OpenAI, used by Codex.
+	// OpenAI, used by Codex. Use 30-minute writes for Astra 6.3 because
+	// usage omits retention. https://developers.openai.com/api/docs/pricing
+	"gpt-6.3-astra": {Input: 8, CachedInput: 0.4, CacheWrite: 10, Output: 40},
 	"gpt-6.2-astra": {Input: 8, CachedInput: 0.4, Output: 40},
 	"gpt-6.2-sol":   {Input: 2, CachedInput: 0.1, Output: 10},
 	"gpt-6.1-sol":   {Input: 2, CachedInput: 0.1, Output: 10},

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -92,6 +93,28 @@ func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseS
 	return baseSHA, err
 }
 
+// PlannerCheckout makes an independent copy at a saved commit. A stable
+// working directory lets a CLI resume its conversation across attempts.
+func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error {
+	return replace(dir, func(tmp string) error {
+		if _, err := (command{}).run(ctx, "clone", "--quiet", "--template=", "--no-local", "--no-checkout", "--", src, tmp); err != nil {
+			return err
+		}
+		r := repo{dir: tmp}
+		// Preserve the approved bytes even in a repo with text filters.
+		if docs != "" {
+			if err := os.WriteFile(filepath.Join(tmp, ".git", exactFile), []byte(docs), 0644); err != nil {
+				return err
+			}
+			if err := r.applyExact(); err != nil {
+				return err
+			}
+		}
+		_, err := r.git(ctx, "checkout", "--quiet", "--detach", sha, "--")
+		return err
+	})
+}
+
 // replace builds a folder next to dir and swaps it in once it is complete, so a
 // failure leaves what was there.
 func replace(dir string, build func(tmp string) error) error {
@@ -138,6 +161,16 @@ func replace(dir string, build func(tmp string) error) error {
 // changed, that is the current one. Commits that the agent made but then switched
 // away from are not included: the files on disk are its result.
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) {
+	return commitWorkingTree(ctx, dir, message, false)
+}
+
+// CommitDesign marks a build in the branch history even when a small change
+// needs no edits to the architecture documents.
+func CommitDesign(ctx context.Context, dir, message string) (string, error) {
+	return commitWorkingTree(ctx, dir, message, true)
+}
+
+func commitWorkingTree(ctx context.Context, dir, message string, allowEmpty bool) (sha string, err error) {
 	r, err := open(ctx, dir)
 	if err != nil {
 		return "", err
@@ -156,10 +189,30 @@ func Checkpoint(ctx context.Context, dir, message string) (sha string, err error
 	if err != nil {
 		return "", err
 	}
-	if headTree, err := r.tree(ctx, head); err != nil || tree == headTree {
+	if headTree, err := r.tree(ctx, head); err != nil || (!allowEmpty && tree == headTree) {
 		return head, err
 	}
 	return r.commit(ctx, tree, head, message)
+}
+
+// CheckDocuments verifies the paths Git actually recorded, including
+// when publishing a design saved before stricter filename checks.
+func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string) error {
+	out, err := (repo{dir: dir}).git(ctx, "ls-tree", "-rz", "--name-only", sha, "--", prefix)
+	if err != nil {
+		return err
+	}
+	got := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	want := make([]string, len(files))
+	for i, file := range files {
+		want[i] = prefix + "/" + file
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		return fmt.Errorf("the committed paths in %s differ from the approved design", prefix)
+	}
+	return nil
 }
 
 // Stage makes the next Checkpoint include a path even if the repo ignores it.
@@ -270,10 +323,10 @@ func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err 
 	return r.commit(ctx, tree, baseSHA, message)
 }
 
-// Push sends a branch to a source, without force. Pushing the same commit again
+// Push sends the saved commit to a branch, without force. Pushing the same commit again
 // does nothing. With a token, it is used even if the source is a GitHub URL for ssh,
 // where git would use a key that may have other permissions.
-func Push(ctx context.Context, dir string, dst Source, branch string) error {
+func Push(ctx context.Context, dir string, dst Source, branch, sha string) error {
 	if err := dst.validate(); err != nil {
 		return err
 	}
@@ -298,11 +351,21 @@ func Push(ctx context.Context, dir string, dst Source, branch string) error {
 	if err != nil {
 		return err
 	}
+	// The branch may have moved since review. Only send the stored
+	// commit, even if newer local commits are available in the clone.
+	bare := command{gitDir: clean}
+	if len(sha) != 40 && len(sha) != 64 {
+		return fmt.Errorf("%w: missing saved commit", ErrNotFound)
+	}
+	resolved, err := bare.run(ctx, "rev-parse", "--verify", "--end-of-options", sha+"^{commit}")
+	if err != nil || resolved != sha {
+		return fmt.Errorf("%w: saved commit %s is unavailable in %s", ErrNotFound, sha, branch)
+	}
 	if dst.Token != "" {
 		dst.URL = githubSSH.ReplaceAllLiteralString(dst.URL, tokenScope)
 	}
-	_, err = dst.run(ctx, command{gitDir: clean}, func(url string) []string {
-		return []string{"push", "--quiet", "--no-follow-tags", "--no-signed", "--recurse-submodules=no", "--", url, ref + ":" + ref}
+	_, err = dst.run(ctx, bare, func(url string) []string {
+		return []string{"push", "--quiet", "--no-follow-tags", "--no-signed", "--recurse-submodules=no", "--", url, sha + ":" + ref}
 	})
 	return err
 }
@@ -367,4 +430,40 @@ func identity(ctx context.Context) ([]string, error) {
 	return []string{
 		"GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + email, "GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + email,
 	}, nil
+}
+
+// CheckContinuation inspects a completed checkout without running open, which
+// would change HEAD and clean up Git state before we know whose edits are there.
+func CheckContinuation(ctx context.Context, dir, branch, sha string) error {
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return errors.New("the project checkout is missing or has moved")
+	}
+	if _, _, err := inspect(filepath.Join(dir, ".git")); err != nil {
+		return err
+	}
+	c := (repo{dir: dir}).command()
+	c.env = []string{"GIT_OPTIONAL_LOCKS=0"}
+	for _, ref := range []string{"HEAD", workRef} {
+		got, err := c.run(ctx, "symbolic-ref", "--quiet", ref)
+		if err != nil || got != "refs/heads/"+branch {
+			return fmt.Errorf("restore the project checkout to branch %s before continuing", branch)
+		}
+	}
+	head, err := c.run(ctx, "rev-parse", "--verify", "HEAD")
+	if err != nil || head != sha {
+		return fmt.Errorf("the project branch moved since completion. Save your work elsewhere and restore %s to %s before continuing", branch, sha)
+	}
+	if hidden, err := c.hiddenPaths(ctx); err != nil {
+		return err
+	} else if hidden != "" {
+		return errors.New("Git is hiding tracked files. Clear skip-worktree and assume-unchanged flags and check the project checkout before continuing")
+	}
+	status, err := c.run(ctx, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
+	if err != nil {
+		return err
+	}
+	if status != "" {
+		return errors.New("the project checkout has local changes. Save them elsewhere or stash them, including untracked files, before continuing")
+	}
+	return nil
 }

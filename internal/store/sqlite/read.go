@@ -23,12 +23,30 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 			out[i].Project = p
 			index[p.ID] = &out[i]
 		}
+		// Keep progress and open issue counts scoped to the current build.
+		type boundary struct {
+			id   string
+			last int
+		}
+		ends, err := list(ctx, q, func(r scanner) (b boundary, err error) {
+			err = r.Scan(&b.id, &b.last)
+			return b, err
+		}, "SELECT project_id, max(last_task) FROM previous_builds GROUP BY project_id")
+		if err != nil {
+			return err
+		}
+		for _, b := range ends {
+			index[b.id].PreviousTasks = b.last
+		}
 		tasks, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks`)
 		if err != nil {
 			return err
 		}
 		for _, t := range tasks {
 			sum := index[t.ProjectID]
+			if t.Number <= sum.PreviousTasks {
+				continue
+			}
 			sum.TasksTotal++
 			if t.Finished() {
 				sum.TasksFinished++
@@ -54,6 +72,10 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 func (s *Store) Snapshot(ctx context.Context, id string) (snap project.Snapshot, err error) {
 	err = s.tx(ctx, func(q querier) error {
 		if snap.Project, err = getProject(ctx, q, id); err != nil {
+			return err
+		}
+		snap.PreviousBuilds, err = list(ctx, q, scanBuild, "SELECT "+buildColumns+" FROM previous_builds WHERE project_id=? ORDER BY number", id)
+		if err != nil {
 			return err
 		}
 		rounds, err := roundsOf(ctx, q, id)
@@ -150,6 +172,16 @@ func (s *Store) Conversation(ctx context.Context, k project.ConversationKey) (pr
 	}
 	return one(ctx, s.db, scan, `SELECT agent, session_id, resume_state FROM conversations WHERE project_id = ? AND role = ? AND task_id = ?`,
 		k.ProjectID, k.Role, k.TaskID)
+}
+
+func (s *Store) LastEventID(ctx context.Context) (int64, error) {
+	var last int64
+	err := s.db.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM events").Scan(&last)
+	return last, err
+}
+
+func (s *Store) RunFolder(ctx context.Context, runID string) (string, error) {
+	return one(ctx, s.db, scanString, "SELECT p.dir_name FROM runs r JOIN projects p ON p.id=r.project_id WHERE r.id=?", runID)
 }
 
 func (s *Store) EventsAfter(ctx context.Context, afterID int64, limit int) ([]project.Event, error) {

@@ -18,7 +18,8 @@ type gate struct {
 func newGate(slots int) *gate { return &gate{free: slots, changed: make(chan struct{})} }
 
 // acquire waits for a slot, which the caller must release. While it waits for a
-// limit, it calls held with the time each time that becomes known or changes.
+// limit, it calls held with the time each time that becomes known or changes,
+// or zero when only capacity is still blocking the turn.
 func (g *gate) acquire(ctx context.Context, held func(until time.Time)) error {
 	var reported time.Time
 	for {
@@ -39,10 +40,12 @@ func (g *gate) acquire(ctx context.Context, held func(until time.Time)) error {
 		if wait > 0 {
 			// Timers stand still while the computer sleeps, so look again often.
 			reset = time.After(min(wait, 30*time.Second))
-			if !until.Equal(reported) {
-				held(until)
-				reported = until
-			}
+		} else {
+			until = time.Time{}
+		}
+		if !until.Equal(reported) {
+			held(until)
+			reported = until
 		}
 		select {
 		case <-ctx.Done():

@@ -233,11 +233,11 @@ type state struct {
 
 // setUsage fills in what the turn itself took.
 func setUsage(r *agent.Result, e end) {
-	if e.CostUSD == nil || *e.CostUSD == 0 && len(e.Models) == 0 {
-		return // it failed at the start, and the totals are not those of the conversation
+	if len(e.Models) == 0 && (e.CostUSD == nil || e.IsError && *e.CostUSD == 0) {
+		return // no measurements, or a failed startup reporting a placeholder zero
 	}
 	var last state
-	if json.Unmarshal([]byte(r.ResumeState), &last) != nil || last.Session != r.SessionID || *e.CostUSD < last.CostUSD {
+	if json.Unmarshal([]byte(r.ResumeState), &last) != nil || last.Session != r.SessionID {
 		last = state{Session: r.SessionID} // the totals have started again
 	}
 	var totals agent.Usage
@@ -247,10 +247,20 @@ func setUsage(r *agent.Result, e end) {
 		totals.CachedInputTokens += m.CacheRead
 		totals.CacheWriteTokens += m.CacheWrite
 	}
-	cost := *e.CostUSD - last.CostUSD
-	r.CostUSD, r.CostSource = &cost, agent.CostReported
-	r.Usage, last.Tokens = pricing.SinceLastTurn(r.SessionID, last.Tokens, &totals)
-	last.CostUSD = *e.CostUSD
+	if e.CostUSD != nil {
+		if *e.CostUSD < last.CostUSD {
+			last.CostUSD = 0
+			if len(e.Models) > 0 {
+				last.Tokens = ""
+			}
+		}
+		cost := *e.CostUSD - last.CostUSD
+		r.CostUSD, r.CostSource = &cost, agent.CostReported
+		last.CostUSD = *e.CostUSD
+	}
+	if len(e.Models) > 0 {
+		r.Usage, last.Tokens = pricing.SinceLastTurn(r.SessionID, last.Tokens, &totals)
+	}
 	next, err := json.Marshal(last)
 	if err != nil {
 		panic(err) // it contains only text and numbers

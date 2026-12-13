@@ -188,6 +188,7 @@ type Conversation struct {
 // Summary is a project as shown in the list.
 type Summary struct {
 	Project       Project
+	PreviousTasks int // already finished before the current brief
 	TasksTotal    int
 	TasksFinished int
 	HasIssues     bool // a task ended with open defects

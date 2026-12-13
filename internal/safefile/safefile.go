@@ -88,8 +88,13 @@ func Read(root *os.Root, name string) ([]byte, error) {
 
 // CheckDocumentName checks that a name is a relative path to a Markdown file.
 func CheckDocumentName(name string) error {
+	for part := range strings.SplitSeq(name, "/") {
+		if strings.EqualFold(part, ".git") {
+			return fmt.Errorf("%w: Git reserves .git in %q", ErrInvalid, name)
+		}
+	}
 	if !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00") || path.Ext(name) != ".md" || path.Base(name) == ".md" {
-		return fmt.Errorf("%w: %q is not a relative path to a .md file", ErrInvalid, name)
+		return fmt.Errorf("%w: %q must be a relative path to a .md file", ErrInvalid, name)
 	}
 	return nil
 }

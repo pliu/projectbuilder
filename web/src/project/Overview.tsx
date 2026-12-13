@@ -1,18 +1,45 @@
 import { useEffect, type SubmitEvent } from "react";
+import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { useUpdateDetails } from "../api/queries";
 import type { Project } from "../api/types";
 import { Field } from "../components/Field";
 import { ErrorNotice } from "../components/Notice";
 import { useDraft } from "../draft";
+import { formatTime } from "../format";
 
 export function Overview({ project: p }: { project: Project }) {
   return (
     <div className="overview">
       <section>
-        <h2>Brief</h2>
+        <h2>{p.builds.length > 1 ? "Current brief" : "Brief"}</h2>
         <p className="text">{p.brief}</p>
+        {p.builds.at(-1)?.end_sha && <CommitRange build={p.builds.at(-1)!} />}
       </section>
+      {p.builds.length > 1 && (
+        <section>
+          <h2>Previous builds</h2>
+          {p.builds.slice(0, -1).reverse().map((build) => {
+            const firstTask = (p.builds[build.number - 2]?.last_task ?? 0) + 1;
+            return (
+              <details className="previous-build" key={build.number}>
+                <summary>
+                  Build {build.number} · {formatTime(build.finished_at!)}
+                </summary>
+                <p className="text">{build.brief}</p>
+                <CommitRange build={build} />
+                <div className="buttons">
+                  <Link to={`/projects/${p.id}/design?revision=${build.revision}`}>Design revision {build.revision}</Link>
+                  <Link to={`/projects/${p.id}/tasks#build-${build.number}`}>
+                    {firstTask === build.last_task ? `Task ${firstTask}` : `Tasks ${firstTask}–${build.last_task}`}
+                  </Link>
+                  {build.pr_url && <a href={build.pr_url} target="_blank" rel="noreferrer">Pull request</a>}
+                </div>
+              </details>
+            );
+          })}
+        </section>
+      )}
       <section>
         <h2>Setup</h2>
         <dl className="facts">
@@ -34,6 +61,22 @@ export function Overview({ project: p }: { project: Project }) {
       </section>
       <Details project={p} />
     </div>
+  );
+}
+
+function CommitRange({ build }: { build: Project["builds"][number] }) {
+  return (
+    <details className="commit-range">
+      <summary>
+        Commits <code>{build.start_sha.slice(0, 10)}..{build.end_sha.slice(0, 10)}</code>
+      </summary>
+      <dl className="facts">
+        <dt>Start</dt>
+        <dd><code>{build.start_sha}</code></dd>
+        <dt>End</dt>
+        <dd><code>{build.end_sha}</code></dd>
+      </dl>
+    </details>
   );
 }
 

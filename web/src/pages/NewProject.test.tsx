@@ -10,12 +10,16 @@ async function open(handlers: Parameters<typeof fakeServer>[0] = {}) {
   const server = fakeServer({
     "GET /meta": () => meta(),
     "POST /projects": () => project(),
+    "POST /delivery-preview": ({ body }) => ({
+      kind: JSON.stringify(body).includes("simulated") ? "dry_run" : "pull_request",
+      repository: "me/todo",
+    }),
     "GET /projects/p1": () => project(),
     ...handlers,
   });
   const view = renderApp("/projects/new");
   await screen.findByLabelText("Name");
-  return { ...view, sent: () => server.requests.filter((r) => r.method === "POST").map((r) => r.body) };
+  return { ...view, sent: () => server.requests.filter((r) => r.method === "POST" && r.path === "/projects").map((r) => r.body) };
 }
 
 test("creates a project from scratch and opens it", async () => {
@@ -44,13 +48,13 @@ test("says what will happen as choices change", async () => {
   fireEvent.click(screen.getByLabelText("Existing git repo"));
   type("Address", "https://github.com/me/todo");
   type("Base branch (optional)", "dev");
-  expect(screen.getByText("Simulated agents: nothing will be pushed.")).toBeInTheDocument();
+  expect(await screen.findByText("Simulated agents: nothing will be pushed.")).toBeInTheDocument();
   for (const role of ["Planner", "Implementer", "Reviewer"]) type(role, "claude");
-  expect(screen.getByText("Opens a pull request on me/todo.")).toBeInTheDocument();
+  expect(await screen.findByText("Pushes a branch and opens a pull request on me/todo.")).toBeInTheDocument();
   submit();
   await waitFor(() =>
     expect(sent()).toMatchObject([
-      { source: { kind: "git", url: "https://github.com/me/todo", base_branch: "dev" }, agents: { planner: "claude" } },
+      { expected_delivery: "pull_request", source: { kind: "git", url: "https://github.com/me/todo", base_branch: "dev" }, agents: { planner: "claude" } },
     ]),
   );
 });
@@ -165,4 +169,24 @@ test("a newer draft from another tab is kept", async () => {
   submit();
   expect(await screen.findByRole("heading", { name: "Todo app" })).toBeInTheDocument();
   expect(localStorage.getItem("draft:new-project")).toBe(other);
+});
+
+test("a server policy change refreshes the preview before a mixed project can be resubmitted", async () => {
+  let push = false;
+  const { sent } = await open({
+    "POST /delivery-preview": () => ({ kind: push ? "pull_request" : "dry_run", repository: "me/todo" }),
+    "POST /projects": () => {
+      push = true;
+      return new Failure(409, "Delivery changed.");
+    },
+  });
+  type("Planner", "claude");
+  fireEvent.click(screen.getByLabelText("Existing git repo"));
+  type("Address", "https://github.com/me/todo");
+  expect(await screen.findByText(/nothing will be pushed/)).toBeInTheDocument();
+  expect(screen.getByText(/Real agents run commands/)).toBeInTheDocument();
+  submit();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Delivery changed.");
+  expect(await screen.findByText(/Simulated delivery is enabled/)).toBeInTheDocument();
+  expect(sent()).toMatchObject([{ expected_delivery: "dry_run" }]);
 });

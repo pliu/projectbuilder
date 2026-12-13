@@ -25,6 +25,19 @@ const reply = `cat <<EOF
 EOF
 `
 
+func TestAstra63Cost(t *testing.T) {
+	clitest.New(t, Name, reply)
+	in, _ := clitest.Turn(t)
+	got, err := New("gpt-6.3-astra").Run(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The million input tokens include 100,000 cache hits and 10 writes.
+	if got.CostSource != agent.CostCalculated || got.CostUSD == nil || math.Abs(*got.CostUSD-7.28002) > 1e-9 {
+		t.Errorf("Astra 6.3 cost: %+v, usage %+v", got, got.Usage)
+	}
+}
+
 func TestTurns(t *testing.T) {
 	f := clitest.New(t, Name, reply)
 	a := New("gpt-6-astra")

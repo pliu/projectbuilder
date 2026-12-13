@@ -106,6 +106,13 @@ func scanProject(r scanner) (p project.Project, err error) {
 	return p, err
 }
 
+const buildColumns = "number, brief, start_sha, end_sha, last_round, revision, last_task, pr_url, pr_title, pr_body, finished_at"
+
+func scanBuild(r scanner) (v project.Build, err error) {
+	err = r.Scan(&v.Number, &v.Brief, &v.StartSHA, &v.EndSHA, &v.LastRound, &v.Revision, &v.LastTask, &v.PRURL, &v.PRTitle, &v.PRBody, timeInto{&v.FinishedAt})
+	return v, err
+}
+
 const roundColumns = "id, project_id, number, created_at, answered_at, answered_by"
 
 func scanRound(r scanner) (v project.QuestionRound, err error) {
@@ -123,11 +130,14 @@ func scanQuestion(r scanner) (q project.Question, err error) {
 	return q, json.Unmarshal([]byte(options), &q.Options)
 }
 
-const revisionColumns = "project_id, number, summary, created_at, decision, decided_by, decided_at"
+const revisionColumns = "project_id, number, summary, created_at, decision, decided_by, decided_at, approved_hashes"
 
 func scanRevision(r scanner) (v project.DesignRevision, err error) {
-	err = r.Scan(&v.ProjectID, &v.Number, &v.Summary, timeInto{&v.CreatedAt}, &v.Decision, &v.DecidedBy, timeInto{&v.DecidedAt})
-	return v, err
+	var hashes string
+	if err = r.Scan(&v.ProjectID, &v.Number, &v.Summary, timeInto{&v.CreatedAt}, &v.Decision, &v.DecidedBy, timeInto{&v.DecidedAt}, &hashes); err != nil {
+		return v, err
+	}
+	return v, json.Unmarshal([]byte(hashes), &v.Hashes)
 }
 
 func scanDocument(r scanner) (d project.Document, err error) {

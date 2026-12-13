@@ -20,21 +20,41 @@ const checkTimeout = 30 * time.Second
 // NewProject is what a user enters to create a project.
 type NewProject struct {
 	project.Details
-	Brief      string
-	Source     project.SourceKind
-	RepoURL    string
-	BaseBranch string // empty means the repo's default
-	Agents     project.Agents
+	Brief            string
+	Source           project.SourceKind
+	RepoURL          string
+	BaseBranch       string // empty means the repo's default
+	Agents           project.Agents
+	ExpectedDelivery project.DeliveryKind // if the caller previewed delivery
 }
 
-// Create checks a new project, including access to its repo, and starts it. All
-// problems are reported together, and then nothing is created.
-func (s *Service) Create(ctx context.Context, n NewProject) (id string, err error) {
+// Preview resolves delivery without probing the repository or contacting the host.
+func (s *Service) Preview(source project.SourceKind, url string, agents project.Agents) (project.DeliveryKind, string) {
+	d, repo := s.draft(NewProject{Source: source, RepoURL: url, Agents: agents})
+	if d.GitHub {
+		return d.Delivery(), repo.String()
+	}
+	return d.Delivery(), ""
+}
+
+func (s *Service) draft(n NewProject) (project.Draft, hosting.Repo) {
+	var repo hosting.Repo
 	d := project.Draft{
 		Details: n.Details, Brief: n.Brief, Source: n.Source, Agents: n.Agents, DeliverSimulated: s.DeliverSimulated,
 	}
 	if n.Source == project.SourceGit {
 		d.RepoURL, d.BaseBranch = strings.TrimSpace(n.RepoURL), strings.TrimSpace(n.BaseBranch)
+		repo, d.GitHub = s.Hosting.Match(d.RepoURL)
+	}
+	return d, repo
+}
+
+// Create checks a new project, including access to its repo, and starts it. All
+// problems are reported together, and then nothing is created.
+func (s *Service) Create(ctx context.Context, n NewProject) (id string, err error) {
+	d, repo := s.draft(n)
+	if n.ExpectedDelivery != "" && d.Delivery() != n.ExpectedDelivery {
+		return "", fmt.Errorf("%w: delivery changed. Review the updated result before creating the project", project.ErrConflict)
 	}
 	fields := map[string]string{}
 	if err := d.Validate(); err != nil {
@@ -53,7 +73,7 @@ func (s *Service) Create(ctx context.Context, n NewProject) (id string, err erro
 		}
 	}
 	if d.RepoURL != "" {
-		s.checkRepo(ctx, &d, fields)
+		s.checkRepo(ctx, &d, repo, fields)
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
@@ -75,7 +95,7 @@ func (s *Service) Create(ctx context.Context, n NewProject) (id string, err erro
 
 // checkRepo makes sure that the repo can be cloned and, if a pull request will be
 // opened, pushed to. It completes the draft and adds any problems to fields.
-func (s *Service) checkRepo(ctx context.Context, d *project.Draft, fields map[string]string) {
+func (s *Service) checkRepo(ctx context.Context, d *project.Draft, repo hosting.Repo, fields map[string]string) {
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	const url, branch = "source.url", "source.base_branch"
@@ -97,8 +117,6 @@ func (s *Service) checkRepo(ctx context.Context, d *project.Draft, fields map[st
 		fields[branch] = fmt.Sprintf("can't be %q, because new branches start with this name", d.BaseBranch)
 	}
 
-	repo, ok := s.Hosting.Match(d.RepoURL)
-	d.GitHub = ok
 	if d.Delivery() != project.DeliveryPullRequest {
 		return
 	}

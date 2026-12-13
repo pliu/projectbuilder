@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -334,9 +335,10 @@ func TestWholeProject(t *testing.T) {
 		}
 	}
 	b.fails("POST", base+"/approve", ApproveRequest{Revision: 1}, 409, "conflict")
-	b.post(base+"/approve", ApproveRequest{Revision: 2})
+	b.fails("POST", base+"/approve", ApproveRequest{Revision: 2}, 409, "conflict")
+	b.post(base+"/approve", ApproveRequest{Revision: 2, Hashes: p.Revisions[1].Hashes})
 	p = b.settle(p.ID)
-	if p.Phase != project.PhaseCompleted || p.FinishedAt == nil || len(p.Tasks) != 3 || p.CurrentRun != nil || len(p.AllowedActions) != 0 {
+	if p.Phase != project.PhaseCompleted || p.FinishedAt == nil || len(p.Tasks) != 3 || p.CurrentRun != nil || !slices.Equal(p.AllowedActions, []project.ActionName{project.ActionContinue}) {
 		t.Fatalf("got %+v", p)
 	}
 
@@ -436,7 +438,7 @@ func TestActions(t *testing.T) {
 	if p := b.post(base+"/cancel", struct{}{}); p.Phase != project.PhaseCancelled {
 		t.Errorf("cancelled: %s", p.Phase)
 	}
-	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "retry", "cancel"} {
+	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "retry", "cancel", "continue"} {
 		b.fails("POST", base+"/"+name, struct{}{}, 409, "conflict")
 		b.fails("POST", "/api/projects/x/"+name, struct{}{}, 404, "not_found")
 	}
@@ -695,5 +697,128 @@ func TestUINotBuilt(t *testing.T) {
 	uiHandler(fstest.MapFS{".gitkeep": {}}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "make build") {
 		t.Errorf("got %d %q", w.Code, w.Body)
+	}
+}
+
+func TestDeliveryPreview(t *testing.T) {
+	b := newBench(t, false)
+	req := request("x")
+	req.Source = SourceRequest{Kind: project.SourceGit, URL: "https://github.com/o/r.git"}
+	var preview DeliveryPreview
+	b.call("POST", "/api/delivery-preview", req, 200, &preview)
+	if preview.Kind != project.DeliveryDryRun || preview.Repository != "o/r" {
+		t.Fatalf("preview %+v", preview)
+	}
+}
+
+func TestContinueBuild(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, true)
+	p := b.create("Initial feature")
+	base := "/api/projects/" + p.ID
+	repo := filepath.Join(p.Folder, "repo")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	next := ContinueRequest{Revision: 1, Brief: "Add reminders"}
+	b.fails("POST", base+"/continue", next, 409, "conflict")
+	var first Build
+	var oldText, oldTask string
+	for build := 1; build <= 2; build++ {
+		for round := 1; round <= 2; round++ {
+			p = b.settle(p.ID)
+			n := 2*(build-1) + round
+			if p.Phase != project.PhasePlanning || len(p.Rounds) != n || p.Rounds[n-1].Number != n {
+				t.Fatalf("round %d: %s %s, %d rounds", n, p.Phase, p.Error, len(p.Rounds))
+			}
+			b.post(base+"/answers", AnswersRequest{Round: n})
+		}
+		p = b.settle(p.ID)
+		if p.Phase != project.PhaseApproval || len(p.Revisions) != build {
+			t.Fatalf("review: %s %s", p.Phase, p.Error)
+		}
+		approval := ApproveRequest{Revision: build, Hashes: p.Revisions[build-1].Hashes}
+		if build == 2 {
+			// The approved revision and the build number can differ.
+			b.post(base+"/feedback", FeedbackRequest{Revision: 2, Comments: []CommentRequest{{Body: "Allow weekly reminders"}}})
+			p = b.settle(p.ID)
+			if len(p.Revisions) != 3 || p.Revisions[1].Comments[0].ResponseRevision != 3 {
+				t.Fatal("feedback did not carry into the revised design")
+			}
+			b.fails("POST", base+"/approve", approval, 409, "conflict")
+			approval = ApproveRequest{Revision: 3, Hashes: p.Revisions[2].Hashes}
+			file := filepath.Join(repo, "scratch.txt")
+			if err := os.WriteFile(file, []byte("mine"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			b.fails("POST", base+"/approve", approval, 409, "conflict")
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.post(base+"/approve", approval)
+		p = b.settle(p.ID)
+		if p.Phase != project.PhaseCompleted || len(p.Builds) != build || len(p.Tasks) != 3*build {
+			t.Fatalf("build %d: %s %s (%d tasks)", build, p.Phase, p.Error, len(p.Tasks))
+		}
+		got := p.Builds[build-1]
+		if got.Number != build || got.EndSHA == "" || got.EndSHA != git("rev-parse", "HEAD") || got.EndSHA != p.Tasks[3*build-1].Commit || got.StartSHA != git("rev-parse", "HEAD~4") || git("branch", "--show-current") != "main" {
+			t.Fatalf("commit range: %+v", got)
+		}
+		_, text := b.do("GET", base+"/designs/1/overview.md", "")
+		task := get[TaskDetails](b, base+"/tasks/1")
+		if build == 1 {
+			first, oldText, oldTask = got, text, task.Document
+			b.fails("POST", base+"/continue", ContinueRequest{Revision: 1, Brief: "  "}, 400, "invalid")
+			file := filepath.Join(repo, "simulated", "task-1.md")
+			original, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte("mine"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			b.fails("POST", base+"/continue", next, 409, "conflict")
+			if read, _ := os.ReadFile(file); string(read) != "mine" {
+				t.Fatal("edits lost")
+			}
+			if err := os.WriteFile(file, original, 0600); err != nil {
+				t.Fatal(err)
+			}
+			p = b.post(base+"/continue", next)
+			if p.Brief != next.Brief || p.FinishedAt != nil || p.Phase != project.PhasePlanning || len(p.Builds) != 2 {
+				t.Fatalf("continued: %s %s", p.Phase, p.Error)
+			}
+			b.fails("POST", base+"/continue", next, 409, "conflict")
+			continue
+		}
+		if p.Builds[0].Brief != first.Brief || p.Builds[0].EndSHA != first.EndSHA || got.StartSHA != first.EndSHA || text != oldText || task.Document != oldTask {
+			t.Fatal("earlier build changed")
+		}
+		if !strings.Contains(get[TaskDetails](b, base+"/tasks/4").Document, "task-4.md") {
+			t.Error("new task reads the old document")
+		}
+		if !strings.Contains(git("show", "HEAD:docs/architecture/todo-app/overview.md"), next.Brief) {
+			t.Error("new design missing")
+		}
+		if list := get[[]ProjectSummary](b, "/api/projects"); len(list) != 1 || list[0].TasksTotal != 3 || list[0].TasksFinished != 3 {
+			t.Errorf("project progress %+v", list)
+		}
+		b.fails("POST", base+"/continue", next, 409, "conflict")
+	}
+
+	second := p.Builds[1]
+	p = b.post(base+"/continue", ContinueRequest{Revision: 3, Brief: "Add search"})
+	if len(p.Builds) != 3 || p.Builds[1].Revision != 3 || p.Builds[2].StartSHA != second.EndSHA {
+		t.Fatalf("third build did not start at the second result: %+v", p.Builds)
+	}
+	_, approved := b.do("GET", base+"/designs/3/overview.md", "")
+	if !strings.Contains(approved, "Allow weekly reminders") {
+		t.Error("second build's approved design is missing")
 	}
 }

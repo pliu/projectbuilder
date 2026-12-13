@@ -26,6 +26,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		"Usage":                testUsage,
 		"UnknownUsage":         testUnknownUsage,
 		"Totals":               testTotals,
+		"ContinueBuild":        testContinueBuild,
 		"Conversations":        testConversations,
 		"InterruptOpenRuns":    testInterruptOpenRuns,
 		"List":                 testList,
@@ -161,7 +162,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	}
 	revision := project.DesignRevision{
 		ProjectID: "p", Number: 1, Summary: "s", CreatedAt: at(1), Decision: project.DecisionChangesRequested, DecidedBy: "me", DecidedAt: at(2),
-		Documents: []project.Document{{Path: "b.md", Title: "B"}, {Path: "a.md", Title: "A"}},
+		Hashes: []string{"b", "a"}, Documents: []project.Document{{Path: "b.md", Title: "B"}, {Path: "a.md", Title: "A"}},
 		Comments: []project.Comment{
 			{ID: "c2", Document: "a.md", Body: "x", Author: "me", CreatedAt: at(2), ResponseAction: project.ResponseChanged, ResponseNote: "n", ResponseRevision: 2},
 			{ID: "c1", Document: "b.md", Body: "y", Author: "me", CreatedAt: at(2), ResponseAction: project.ResponseNotChanged, ResponseNote: "m", ResponseRevision: 2},
@@ -197,6 +198,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	ok(t, s.RecordUsage(ctx, "run", r.RunUsage, project.Conversation{}))
 	r.LimitedUntil = time.Time{} // only returned as NotBefore
 	equal(t, "run", get[project.Run](t)(s.Run(ctx, "run")), r)
+	equal(t, "run folder", get[string](t)(s.RunFolder(ctx, "run")), p.DirName)
 	equal(t, "runs", get[[]project.Run](t)(s.Runs(ctx, "p")), []project.Run{r})
 }
 
@@ -499,6 +501,36 @@ func testTotals(t *testing.T, s store.Store) {
 	})
 }
 
+func testContinueBuild(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	p := create(t, s, full("p"))
+	r := run("plan", p.ID)
+	ok(t, s.CreateRun(ctx, r, event(p.ID, project.EventRunChanged, 1)))
+	planner := project.Conversation{ConversationKey: r.Conversation(), Agent: r.Agent, SessionID: "old", ResumeState: "totals"}
+	ok(t, s.RecordUsage(ctx, r.ID, project.RunUsage{}, planner))
+
+	b := project.Build{Number: 1, Brief: p.Brief, StartSHA: p.BaseSHA, EndSHA: "done",
+		LastRound: 3, Revision: p.CurrentRevision, LastTask: 4, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody, FinishedAt: p.FinishedAt}
+	c := change(p)
+	c.Archive = &b
+	c.Project.Brief, c.Project.BaseSHA = "next", b.EndSHA
+	c.Project.PRURL, c.Project.PRTitle, c.Project.PRBody = "", "", ""
+	c.Project.FinishedAt = time.Time{}
+	c.Events = []project.Event{event(p.ID, "invalid", 3)}
+	if err := s.Commit(ctx, p.ID, c); err == nil {
+		t.Fatal("accepted invalid event")
+	}
+	equal(t, "rolled back build", get[project.Snapshot](t)(s.Snapshot(ctx, p.ID)), project.Snapshot{Project: p})
+	equal(t, "rolled back planner", get[project.Conversation](t)(s.Conversation(ctx, r.Conversation())), planner)
+
+	c.Events[0] = event(p.ID, project.EventContinued, 3)
+	ok(t, s.Commit(ctx, p.ID, c))
+	equal(t, "continued", get[project.Snapshot](t)(s.Snapshot(ctx, p.ID)), project.Snapshot{Project: c.Project, PreviousBuilds: []project.Build{b}})
+	if _, err := s.Conversation(ctx, r.Conversation()); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("planner session carried over: %v", err)
+	}
+}
+
 func testConversations(t *testing.T, s store.Store) {
 	ctx := t.Context()
 	p := create(t, s, full("p"))
@@ -616,6 +648,7 @@ func testActiveProjects(t *testing.T, s store.Store) {
 }
 
 func testEvents(t *testing.T, s store.Store) {
+	equal(t, "empty timeline", get[int64](t)(s.LastEventID(t.Context())), int64(0))
 	ctx := t.Context()
 	p := create(t, s, full("p"))
 	create(t, s, full("other"))
@@ -639,6 +672,7 @@ func testEvents(t *testing.T, s store.Store) {
 	}
 	complete(t, all[0])
 	equal(t, "all", all, want)
+	equal(t, "last event", get[int64](t)(s.LastEventID(ctx)), all[len(all)-1].ID)
 	equal(t, "after", get[[]project.Event](t)(s.EventsAfter(ctx, all[0].ID, 2)), want[1:3])
 	equal(t, "newest", get[[]project.Event](t)(s.ProjectEvents(ctx, "p", 0, 2)), []project.Event{want[3], want[2]})
 	equal(t, "older", get[[]project.Event](t)(s.ProjectEvents(ctx, "p", want[2].ID, 2)), []project.Event{want[0]})

@@ -83,7 +83,7 @@ func TestPublishingIsUndoneAfterACrash(t *testing.T) {
 	p := s.Project
 	b.stop()
 	err := b.engine.whole(t.Context(), p, p.BaseSHA, func(ctx context.Context, dir string) error {
-		return cmp.Or(b.workspace.PublishDesign(p, p.CurrentRevision, paths(s.Revision.Documents)), gitops.Stage(ctx, dir, p.DocsDir()), os.ErrClosed)
+		return cmp.Or(b.workspace.PublishDesign(p, 1, *s.Revision), gitops.Stage(ctx, dir, p.DocsDir()), os.ErrClosed)
 	})
 	if !errors.Is(err, os.ErrClosed) {
 		t.Fatal(err)

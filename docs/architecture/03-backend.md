@@ -93,6 +93,8 @@ type Store interface {
     History(ctx context.Context, projectID string) ([]project.HistoryEntry, error)     // oldest first
     Findings(ctx context.Context, taskID string) ([]project.Finding, error)
     Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
+    LastEventID(ctx context.Context) (int64, error)
+    RunFolder(ctx context.Context, runID string) (string, error)
     EventsAfter(ctx context.Context, afterID int64, limit int) ([]project.Event, error)
     ProjectEvents(ctx context.Context, projectID string, beforeID int64, limit int) ([]project.Event, error)
 
@@ -101,6 +103,8 @@ type Store interface {
 ```
 
 `Change` carries everything a transition can write: new project state, a question round, a revision, design comments and their responses, tasks, findings and the finished run. Conversations are saved by `RecordUsage` instead, so that they survive a discarded result. One method for all transitions keeps the atomic step in a single place.
+
+Live updates read the latest event ID with one indexed maximum query. Each log poll uses a single join from the run to its project folder. Both operations avoid loading the project workflow.
 
 ## workspace
 
@@ -117,17 +121,17 @@ type Workspace interface {
 
     // Import functions check the agent's files and copy them into place.
     ImportDesign(p project.Project, run RunDir, revision int, files []string) error
-    ImportTasks(p project.Project, run RunDir, files []string) error
-    // PublishDesign copies the approved documents of a revision into the repo.
-    PublishDesign(p project.Project, revision int, files []string) error
+    ImportTasks(p project.Project, run RunDir, build int, files []string) error
+    SaveApproval(p project.Project, build int, revision project.DesignRevision) error
+    PublishDesign(p project.Project, build int, revision project.DesignRevision) error
 
-    ReadDesign(p project.Project, revision int, path string) ([]byte, error)
-    ReadTask(p project.Project, path string) ([]byte, error)
+    ReadDesign(p project.Project, build int, revision project.DesignRevision, path string) ([]byte, error)
+    ReadTask(p project.Project, build int, path string) ([]byte, error)
     OpenLog(p project.Project, runID string) (io.ReadSeekCloser, error)
 }
 ```
 
-File names come from agents and URLs, so they are untrusted. Access goes through `os.Root`, which blocks paths and links that leave the folder. Only regular `.md` files up to 1 MB are imported.
+File names come from agents and URLs, so they are untrusted. Access goes through `os.Root`, which blocks paths and links that leave the folder. Only regular `.md` files up to 1 MB are imported. Git reserves `.git` at any depth, including case variants.
 
 ## gitops
 
@@ -137,13 +141,17 @@ Wraps the `git` command.
 func Probe(ctx context.Context, src Source) (RemoteInfo, error)  // reachable? empty? branches?
 func Init(ctx context.Context, dir string) (sha string, err error)
 func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseSHA string, err error)
+func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error
+func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string) error
+func CheckContinuation(ctx context.Context, dir, branch, sha string) error
+func CommitDesign(ctx context.Context, dir, message string) (string, error)
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
 func Stage(ctx context.Context, dir, path string) error          // checkpoint it even if it is ignored
 func KeepExact(ctx context.Context, dir, path string) error      // no conversion by attributes; repeat after each turn
 func ResetTo(ctx context.Context, dir, sha string) error         // keeps ignored files
 func RestorePath(ctx context.Context, dir, sha, path string) error
 func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err error)
-func Push(ctx context.Context, dir string, dst Source, branch string) error
+func Push(ctx context.Context, dir string, dst Source, branch, sha string) error
 ```
 
 `Source` is a URL plus an optional token. Safety rules:
@@ -163,7 +171,7 @@ type Provider interface {
     Name() string
     Match(repoURL string) (Repo, bool)
     CheckPush(ctx context.Context, r Repo) error
-    // OpenPR returns the existing pull request if one is open for the branch.
+    // OpenPR returns the existing pull request if the repository, head and base match.
     OpenPR(ctx context.Context, r Repo, pr PullRequest) (url string, err error)
 }
 ```

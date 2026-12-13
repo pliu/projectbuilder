@@ -75,8 +75,8 @@ func TestLayout(t *testing.T) {
 	f.ok(f.Create(todo)) // again, as after a restart
 	f.ok(os.Mkdir(f.RepoDir(todo), 0o755))
 	f.ok(f.ImportDesign(todo, f.run, 1, []string{"overview.md", "modules/storage.md"}))
-	f.ok(f.ImportTasks(todo, f.run, []string{"001-storage.md"}))
-	f.ok(f.PublishDesign(todo, 1, []string{"overview.md", "modules/storage.md"}))
+	f.ok(f.ImportTasks(todo, f.run, 1, []string{"001-storage.md"}))
+	f.ok(f.PublishDesign(todo, 1, revisionWith(1, []string{"overview.md", "modules/storage.md"})))
 	f.expect("", map[string]string{
 		"repo/docs/architecture/todo-app/overview.md":        "o",
 		"repo/docs/architecture/todo-app/modules/storage.md": "s",
@@ -94,10 +94,10 @@ func TestLayout(t *testing.T) {
 	if len(entries) != 4 {
 		t.Errorf("unexpected entries in the project folder: %v", entries)
 	}
-	if b, err := f.ReadDesign(todo, 1, "modules/storage.md"); err != nil || string(b) != "s" {
+	if b, err := f.ReadDesign(todo, 1, project.DesignRevision{Number: 1}, "modules/storage.md"); err != nil || string(b) != "s" {
 		t.Errorf("got %q, %v", b, err)
 	}
-	if b, err := f.ReadTask(todo, "001-storage.md"); err != nil || string(b) != "t" {
+	if b, err := f.ReadTask(todo, 1, "001-storage.md"); err != nil || string(b) != "t" {
 		t.Errorf("got %q, %v", b, err)
 	}
 }
@@ -135,7 +135,7 @@ func TestRun(t *testing.T) {
 		_, logErr := f.OpenLog(todo, id)
 		_, promptErr := f.RunDir(todo, id).Prompt()
 		_, newErr := f.NewRun(todo, id, "")
-		for _, err := range []error{logErr, promptErr, newErr, f.ImportTasks(todo, f.RunDir(todo, id), []string{"a.md"})} {
+		for _, err := range []error{logErr, promptErr, newErr, f.ImportTasks(todo, f.RunDir(todo, id), 1, []string{"a.md"})} {
 			if !errors.Is(err, ErrInvalidFile) {
 				t.Errorf("run id %q: %v", id, err)
 			}
@@ -190,11 +190,11 @@ func TestUnsafeDocuments(t *testing.T) {
 			f := setup(t)
 			out := f.run.Output()
 			f.write(out, map[string]string{"old.md": "old", "good.md": "good"})
-			f.ok(f.ImportTasks(todo, f.run, []string{"old.md"}))
+			f.ok(f.ImportTasks(todo, f.run, 1, []string{"old.md"}))
 			f.ok(f.ImportDesign(todo, f.run, 1, []string{"old.md"}))
 			bad := prepare(f, out)
 			for _, err := range []error{
-				f.ImportTasks(todo, f.run, []string{"good.md", bad}), f.ImportDesign(todo, f.run, 1, []string{"good.md", bad}),
+				f.ImportTasks(todo, f.run, 1, []string{"good.md", bad}), f.ImportDesign(todo, f.run, 1, []string{"good.md", bad}),
 			} {
 				if !errors.Is(err, ErrInvalidFile) {
 					t.Errorf("import: %v", err)
@@ -205,8 +205,8 @@ func TestUnsafeDocuments(t *testing.T) {
 
 			f = setup(t)
 			f.write(f.dir, map[string]string{"tasks/good.md": "good", "design/rev-001/good.md": "good"})
-			_, taskErr := f.ReadTask(todo, prepare(f, filepath.Join(f.dir, "tasks")))
-			_, designErr := f.ReadDesign(todo, 1, prepare(f, filepath.Join(f.dir, "design/rev-001")))
+			_, taskErr := f.ReadTask(todo, 1, prepare(f, filepath.Join(f.dir, "tasks")))
+			_, designErr := f.ReadDesign(todo, 1, project.DesignRevision{Number: 1}, prepare(f, filepath.Join(f.dir, "design/rev-001")))
 			for _, err := range []error{taskErr, designErr} {
 				if !errors.Is(err, ErrInvalidFile) {
 					t.Errorf("read: %v", err)
@@ -220,22 +220,22 @@ func TestImportProblems(t *testing.T) {
 	f := setup(t)
 	f.write(f.run.Output(), map[string]string{"a.md": "a", "full.md": strings.Repeat("x", safefile.MaxSize)})
 	for _, files := range [][]string{nil, {"a.md", "a.md"}, {"a.md", "A.md"}, {"missing.md"}, {"a.md/b.md"}, {strings.Repeat("a", 300) + ".md"}} {
-		if err := f.ImportTasks(todo, f.run, files); !errors.Is(err, ErrInvalidFile) {
+		if err := f.ImportTasks(todo, f.run, 1, files); !errors.Is(err, ErrInvalidFile) {
 			t.Errorf("%v: %v", files, err)
 		}
 	}
-	err := f.ImportTasks(todo, f.run, []string{"one.md", "a.md", "two.txt"})
+	err := f.ImportTasks(todo, f.run, 1, []string{"one.md", "a.md", "two.txt"})
 	if err == nil || !strings.Contains(err.Error(), "one.md") || !strings.Contains(err.Error(), "two.txt") {
 		t.Errorf("the error should name every problem: %v", err)
 	}
 	f.expect("tasks", map[string]string{})
-	f.ok(f.ImportTasks(todo, f.run, []string{"full.md"}))
+	f.ok(f.ImportTasks(todo, f.run, 1, []string{"full.md"}))
 	for _, name := range []string{"missing.md", "full.md/x.md"} {
-		if _, err := f.ReadTask(todo, name); !errors.Is(err, fs.ErrNotExist) {
+		if _, err := f.ReadTask(todo, 1, name); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("read %s: %v", name, err)
 		}
 	}
-	if _, err := f.ReadDesign(todo, 9, "a.md"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := f.ReadDesign(todo, 1, project.DesignRevision{Number: 9}, "a.md"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("read from a missing revision: %v", err)
 	}
 }
@@ -249,7 +249,7 @@ func TestNamesThatAreOne(t *testing.T) {
 		f.write(f.run.Output(), map[string]string{files[0]: "a", files[1]: "b"})
 		entries, err := os.ReadDir(f.run.Output())
 		f.ok(err)
-		err = f.ImportTasks(todo, f.run, files)
+		err = f.ImportTasks(todo, f.run, 1, files)
 		if len(entries) == 2 {
 			f.ok(err)
 			continue
@@ -285,7 +285,7 @@ func TestLinkedOutputFolder(t *testing.T) {
 	f.write(f.dir, map[string]string{"elsewhere/a.md": "a"})
 	f.ok(os.Remove(f.run.Output()))
 	f.ok(os.Symlink(filepath.Join(f.dir, "elsewhere"), f.run.Output()))
-	if err := f.ImportTasks(todo, f.run, []string{"a.md"}); !errors.Is(err, ErrInvalidFile) {
+	if err := f.ImportTasks(todo, f.run, 1, []string{"a.md"}); !errors.Is(err, ErrInvalidFile) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -313,7 +313,7 @@ func TestRunOfAnotherProject(t *testing.T) {
 	f.ok(f.Create(other))
 	run, err := f.NewRun(other, "r1", "")
 	f.ok(err)
-	if err := f.ImportTasks(todo, run, []string{"a.md"}); err == nil {
+	if err := f.ImportTasks(todo, run, 1, []string{"a.md"}); err == nil {
 		t.Error("imported from a run of another project")
 	}
 	f.expect("tasks", map[string]string{})
@@ -337,7 +337,7 @@ func TestCleanupFailureAfterImport(t *testing.T) {
 		}
 	}()
 	for range 2 {
-		if err := f.ImportTasks(todo, f.run, []string{"a.md"}); err != nil {
+		if err := f.ImportTasks(todo, f.run, 1, []string{"a.md"}); err != nil {
 			t.Errorf("a leftover got in the way: %v", err)
 		}
 	}
@@ -348,13 +348,21 @@ func TestRepeatedImport(t *testing.T) {
 	f := setup(t)
 	f.write(f.run.Output(), map[string]string{"a.md": "1", "modules/b.md": "1"})
 	f.ok(f.ImportDesign(todo, f.run, 1, []string{"a.md", "modules/b.md"}))
-	f.ok(f.ImportTasks(todo, f.run, []string{"a.md", "modules/b.md"}))
+	f.ok(f.ImportTasks(todo, f.run, 1, []string{"a.md", "modules/b.md"}))
 	f.write(f.run.Output(), map[string]string{"a.md": "2"})
 	f.ok(f.ImportDesign(todo, f.run, 1, []string{"a.md"}))
-	f.ok(f.ImportTasks(todo, f.run, []string{"a.md"}))
+	f.ok(f.ImportTasks(todo, f.run, 1, []string{"a.md"}))
 	f.ok(f.ImportDesign(todo, f.run, 2, []string{"modules/b.md"}))
 	f.expect("design", map[string]string{"rev-001/a.md": "2", "rev-002/modules/b.md": "1"})
 	f.expect("tasks", map[string]string{"a.md": "2"})
+}
+
+func revisionWith(number int, files []string) project.DesignRevision {
+	r := project.DesignRevision{Number: number}
+	for _, file := range files {
+		r.Documents = append(r.Documents, project.Document{Path: file})
+	}
+	return r
 }
 
 func TestPublish(t *testing.T) {
@@ -371,11 +379,11 @@ func TestPublish(t *testing.T) {
 		1: {"docs/architecture/todo-app/overview.md": "1", "docs/architecture/todo-app/modules/b.md": "1"},
 		2: {"docs/architecture/todo-app/c.md": "2"},
 	} {
-		f.ok(f.PublishDesign(todo, revision, files[revision]))
+		f.ok(f.PublishDesign(todo, 1, revisionWith(revision, files[revision])))
 		maps.Copy(design, own)
 		f.expect("repo", design)
 	}
-	if err := f.PublishDesign(todo, 3, files[1]); !errors.Is(err, fs.ErrNotExist) {
+	if err := f.PublishDesign(todo, 1, revisionWith(3, files[1])); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing revision: %v", err)
 	}
 }
@@ -394,7 +402,7 @@ func TestPublishThroughLinks(t *testing.T) {
 			at := filepath.Join(f.RepoDir(todo), link)
 			f.ok(os.MkdirAll(filepath.Dir(at), 0o755))
 			f.ok(os.Symlink(target, at))
-			if err := f.PublishDesign(todo, 1, []string{"overview.md"}); err == nil || !strings.Contains(err.Error(), link) {
+			if err := f.PublishDesign(todo, 1, revisionWith(1, []string{"overview.md"})); err == nil || !strings.Contains(err.Error(), link) {
 				t.Errorf("%s: %v", link, err)
 			}
 			entries, err := os.ReadDir(target)

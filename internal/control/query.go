@@ -12,6 +12,7 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
 // Meta describes the server.
@@ -57,7 +58,7 @@ func (s *Service) Projects(ctx context.Context) ([]Summary, error) {
 		if r := p.CurrentRun; r != nil {
 			summary.CurrentRun = &Run{Run: *r}
 			if r.TaskID != "" {
-				summary.CurrentRun.TaskNumber = p.TasksFinished + 1 // tasks are done in order
+				summary.CurrentRun.TaskNumber = p.PreviousTasks + p.TasksFinished + 1 // tasks are done in order
 			}
 		}
 		out = append(out, summary)
@@ -69,6 +70,7 @@ func (s *Service) Projects(ctx context.Context) ([]Summary, error) {
 type Project struct {
 	project.Project
 	Folder         string
+	Builds         []project.Build
 	AllowedActions []project.ActionName
 	CurrentRun     *Run // queued or running
 	Rounds         []project.QuestionRound
@@ -116,7 +118,7 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 func (s *Service) project(ctx context.Context, snapshot project.Snapshot) (Project, error) {
 	id := snapshot.Project.ID
 	p := Project{
-		Project: snapshot.Project, Folder: filepath.Dir(s.Workspace.RepoDir(snapshot.Project)), AllowedActions: project.AllowedActions(snapshot),
+		Project: snapshot.Project, Builds: append(snapshot.PreviousBuilds, snapshot.Build()), Folder: filepath.Dir(s.Workspace.RepoDir(snapshot.Project)), AllowedActions: project.AllowedActions(snapshot),
 	}
 	runs, err := s.Store.Runs(ctx, id)
 	if err != nil {
@@ -135,6 +137,16 @@ func (s *Service) project(ctx context.Context, snapshot project.Snapshot) (Proje
 		return Project{}, err
 	}
 	p.Revisions, err = s.Store.Revisions(ctx, id)
+	if err == nil && len(p.Revisions) > 0 && slices.Contains(p.AllowedActions, project.ActionApprove) {
+		r := &p.Revisions[len(p.Revisions)-1]
+		r.Hashes = make([]string, len(r.Documents))
+		for i, doc := range r.Documents {
+			// A missing document must not hide the project or prevent feedback.
+			if b, readErr := s.Workspace.ReadDesign(p.Project, snapshot.RevisionBuild(r.Number), *r, doc.Path); readErr == nil {
+				r.Hashes[i] = workspace.DocumentHash(doc.Path, b)
+			}
+		}
+	}
 	return p, err
 }
 
@@ -182,7 +194,7 @@ func (s *Service) task(ctx context.Context, snapshot project.Snapshot, number in
 			t.Iterations = append(t.Iterations, *h.Iteration)
 		}
 	}
-	document, err := s.Workspace.ReadTask(snapshot.Project, t.Path)
+	document, err := s.Workspace.ReadTask(snapshot.Project, snapshot.TaskBuild(number), t.Path)
 	t.Document = string(document)
 	return t, missing(err)
 }
@@ -201,7 +213,7 @@ func (s *Service) Design(ctx context.Context, id string, revision int, path stri
 	if i < 0 || !slices.ContainsFunc(revisions[i].Documents, func(d project.Document) bool { return d.Path == path }) {
 		return nil, fmt.Errorf("document %q of revision %d: %w", path, revision, ErrNotFound)
 	}
-	b, err := s.Workspace.ReadDesign(snapshot.Project, revision, path)
+	b, err := s.Workspace.ReadDesign(snapshot.Project, snapshot.RevisionBuild(revision), revisions[i], path)
 	return b, missing(err)
 }
 
@@ -242,21 +254,8 @@ func (s *Service) EventsAfter(ctx context.Context, afterID int64, limit int) ([]
 }
 
 // LastEventID returns the id of the newest event of any project, or 0.
-func (s *Service) LastEventID(ctx context.Context) (last int64, err error) {
-	projects, err := s.Store.ListProjects(ctx)
-	if err != nil {
-		return 0, err
-	}
-	for _, p := range projects {
-		events, err := s.Store.ProjectEvents(ctx, p.Project.ID, 0, 1)
-		if err != nil {
-			return 0, err
-		}
-		for _, e := range events {
-			last = max(last, e.ID)
-		}
-	}
-	return last, nil
+func (s *Service) LastEventID(ctx context.Context) (int64, error) {
+	return s.Store.LastEventID(ctx)
 }
 
 // RunDetails is a run with the prompt that the agent got.
@@ -293,11 +292,11 @@ func (s *Service) Log(ctx context.Context, id string, offset int64) (text []byte
 	if offset < 0 {
 		return nil, 0, &project.InvalidError{Fields: map[string]string{"offset": "can't be negative"}}
 	}
-	_, snapshot, err := s.run(ctx, id)
+	folder, err := s.Store.RunFolder(ctx, id)
 	if err != nil {
 		return nil, 0, err
 	}
-	log, err := s.Workspace.OpenLog(snapshot.Project, id)
+	log, err := s.Workspace.OpenLog(project.Project{DirName: folder}, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, nil // the agent has not started
 	}

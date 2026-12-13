@@ -206,7 +206,7 @@ func TestClone(t *testing.T) {
 			t.Errorf("checkpoint of %s: %v", d, err)
 		}
 	}
-	if err := Push(t.Context(), dir, Source{URL: src}, "nope"); !errors.Is(err, ErrNotFound) {
+	if err := Push(t.Context(), dir, Source{URL: src}, "nope", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("push of a missing branch: %v", err)
 	}
 }
@@ -740,7 +740,7 @@ func TestPlantedHooksAndConfig(t *testing.T) {
 	ok(t, ResetTo(t.Context(), r.Dir, sha))
 	for range 2 {
 		plant()
-		ok(t, Push(t.Context(), r.Dir, Source{URL: dst, Token: "secret-token"}, r.Branch))
+		ok(t, Push(t.Context(), r.Dir, Source{URL: dst, Token: "secret-token"}, r.Branch, sha))
 	}
 	if out, err := os.ReadFile(ran); err == nil {
 		t.Errorf("planted programs ran:\n%s", out)
@@ -756,12 +756,12 @@ func TestPushRejected(t *testing.T) {
 	git(t, dst, "init", "-q", "--bare")
 	write(t, r.Dir, map[string]string{"x": "1"})
 	checkpoint(t, r)
-	ok(t, Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch))
+	ok(t, Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch, git(t, r.Dir, "rev-parse", r.Branch)))
 	before := git(t, dst, "rev-parse", r.Branch)
 	ok(t, ResetTo(t.Context(), r.Dir, base))
 	write(t, r.Dir, map[string]string{"y": "2"})
 	checkpoint(t, r)
-	if err := Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch); !errors.Is(err, ErrRejected) {
+	if err := Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch, git(t, r.Dir, "rev-parse", r.Branch)); !errors.Is(err, ErrRejected) {
 		t.Errorf("got %v", err)
 	}
 	if git(t, dst, "rev-parse", r.Branch) != before {
@@ -822,7 +822,7 @@ func TestMovedRepo(t *testing.T) {
 	ok(t, err)
 	write(t, r.Dir, map[string]string{"new": "n"})
 	sha := checkpoint(t, r)
-	ok(t, Push(t.Context(), r.Dir, src, r.Branch))
+	ok(t, Push(t.Context(), r.Dir, src, r.Branch, git(t, r.Dir, "rev-parse", r.Branch)))
 	if git(t, filepath.Join(root, "new.git"), "rev-parse", "work") != sha {
 		t.Error("the push did not arrive")
 	}
@@ -847,7 +847,7 @@ func TestUsersGitConfig(t *testing.T) {
 		r := testRepo{Dir: filepath.Join(t.TempDir(), "repo"), Branch: key}
 		_, err = Clone(t.Context(), src, r.Dir, "main", r.Branch)
 		ok(t, err)
-		ok(t, Push(t.Context(), r.Dir, src, r.Branch))
+		ok(t, Push(t.Context(), r.Dir, src, r.Branch, git(t, r.Dir, "rev-parse", r.Branch)))
 		git(t, filepath.Join(root, "x.git"), "rev-parse", "--verify", key)
 		if got := git(t, r.Dir, "config", "remote.origin.url"); got != src.URL {
 			t.Errorf("the repo's origin is %s", got)
@@ -930,7 +930,7 @@ func TestTokenIsSentOnlyToItsHost(t *testing.T) {
 	ok(t, err)
 	write(t, r.Dir, map[string]string{"new": "n"})
 	sha := checkpoint(t, r)
-	ok(t, Push(t.Context(), r.Dir, src, r.Branch))
+	ok(t, Push(t.Context(), r.Dir, src, r.Branch, git(t, r.Dir, "rev-parse", r.Branch)))
 	if git(t, filepath.Join(root, "x.git"), "rev-parse", "work") != sha {
 		t.Error("the push did not arrive")
 	}
@@ -940,7 +940,7 @@ func TestTokenIsSentOnlyToItsHost(t *testing.T) {
 	} {
 		write(t, r.Dir, map[string]string{"new": prefix})
 		sha := checkpoint(t, r)
-		if err := Push(t.Context(), r.Dir, Source{URL: prefix + "x.git", Token: token}, r.Branch); err != nil {
+		if err := Push(t.Context(), r.Dir, Source{URL: prefix + "x.git", Token: token}, r.Branch, sha); err != nil {
 			t.Errorf("%s: %v", prefix, err)
 		}
 		if git(t, filepath.Join(root, "x.git"), "rev-parse", "work") != sha {
@@ -1039,5 +1039,88 @@ func TestClassify(t *testing.T) {
 				t.Errorf("%q: got %v, want %v", detail, err, want)
 			}
 		}
+	}
+}
+
+func TestMissingSavedCommit(t *testing.T) {
+	r, _ := clone(t)
+	dst := t.TempDir()
+	git(t, dst, "init", "-q", "--bare")
+	if err := Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch, strings.Repeat("1", 40)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing saved commit: %v", err)
+	}
+	if got := git(t, dst, "for-each-ref"); got != "" {
+		t.Errorf("unexpected refs: %s", got)
+	}
+}
+
+func TestCommittedDocuments(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{"docs/a.md": "A", "docs/b c.md": "B"})
+	sha := checkpoint(t, r)
+	ok(t, CheckDocuments(t.Context(), r.Dir, sha, "docs", []string{"b c.md", "a.md"}))
+	for _, files := range [][]string{{"a.md"}, {"b c.md", "a.md", "missing.md"}, {"a.md", "replaced.md"}} {
+		if err := CheckDocuments(t.Context(), r.Dir, sha, "docs", files); err == nil {
+			t.Errorf("accepted paths %q", files)
+		}
+	}
+}
+
+func TestPlannerCheckout(t *testing.T) {
+	r, base := clone(t)
+	dir := filepath.Join(t.TempDir(), "planner")
+	write(t, r.Dir, map[string]string{"docs/a.md": "approved"})
+	design := checkpoint(t, r)
+	write(t, r.Dir, map[string]string{"docs/a.md": "user edit"})
+	ok(t, PlannerCheckout(t.Context(), r.Dir, dir, base, ""))
+	if got := git(t, dir, "rev-parse", "HEAD"); got != base {
+		t.Fatalf("planning started at %s", got)
+	}
+	for range 2 {
+		ok(t, PlannerCheckout(t.Context(), r.Dir, dir, design, "docs"))
+		if got, err := os.ReadFile(filepath.Join(dir, "docs/a.md")); err != nil || string(got) != "approved" {
+			t.Fatalf("breakdown read %q: %v", got, err)
+		}
+		write(t, dir, map[string]string{"docs/a.md": "scratch"})
+	}
+	if got, err := os.ReadFile(filepath.Join(r.Dir, "docs/a.md")); err != nil || string(got) != "user edit" {
+		t.Fatalf("original checkout contains %q: %v", got, err)
+	}
+}
+
+func TestContinuationKeepsLocalWork(t *testing.T) {
+	r, base := clone(t)
+	check := func() {
+		t.Helper()
+		if err := CheckContinuation(t.Context(), r.Dir, r.Branch, base); err == nil {
+			t.Fatal("accepted a changed checkout")
+		}
+	}
+	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base))
+	git(t, r.Dir, "switch", "-c", "experiment")
+	check()
+	if branch := git(t, r.Dir, "branch", "--show-current"); branch != "experiment" {
+		t.Fatal(branch)
+	}
+	git(t, r.Dir, "switch", r.Branch)
+	git(t, r.Dir, "update-index", "--assume-unchanged", "a.txt")
+	write(t, r.Dir, map[string]string{"a.txt": "hidden"})
+	check()
+	git(t, r.Dir, "update-index", "--no-assume-unchanged", "a.txt")
+	git(t, r.Dir, "add", "a.txt")
+	check()
+	git(t, r.Dir, "commit", "-m", "user change")
+	check()
+	if got := git(t, r.Dir, "show", "HEAD:a.txt"); got != "hidden" {
+		t.Fatal(got)
+	}
+}
+
+func TestBuildCommitWithUnchangedDesign(t *testing.T) {
+	r, base := clone(t)
+	sha, err := CommitDesign(t.Context(), r.Dir, "Build 2")
+	ok(t, err)
+	if sha == base || git(t, r.Dir, "rev-parse", "HEAD^") != base || git(t, r.Dir, "diff", base, sha) != "" {
+		t.Errorf("no distinct build commit above %s: %s", base, sha)
 	}
 }

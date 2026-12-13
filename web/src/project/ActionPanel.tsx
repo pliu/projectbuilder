@@ -6,8 +6,9 @@ import type { ActionName, Project, Revision } from "../api/types";
 import { Elapsed } from "../components/Elapsed";
 import { Field } from "../components/Field";
 import { Markdown } from "../components/Markdown";
+import { useDraft } from "../draft";
 import { count, formatTime } from "../format";
-import { isHeld } from "../status";
+import { currentTasks, isHeld } from "../status";
 import { useComments } from "./comments";
 import { Decision } from "./Decision";
 import { turnsPath } from "./Iteration";
@@ -61,7 +62,7 @@ export function ActionPanel({ project: p, actions }: Props) {
         </Panel>
       );
     case "finished":
-      return p.phase === "cancelled" ? <Cancelled project={p} /> : <Completed project={p} />;
+      return p.phase === "cancelled" ? <Cancelled project={p} /> : <Completed project={p} actions={actions} />;
   }
 }
 
@@ -134,8 +135,8 @@ function Cancelled({ project: p }: { project: Project }) {
   );
 }
 
-function Completed({ project: p }: { project: Project }) {
-  const issues = p.tasks.filter((t) => t.status === "done_with_issues");
+function Completed({ project: p, actions }: Props) {
+  const issues = currentTasks(p).filter((t) => t.status === "done_with_issues");
   return (
     <Panel title={issues.length > 0 ? "Completed with open issues" : "Completed"}>
       <Result project={p} />
@@ -149,7 +150,54 @@ function Completed({ project: p }: { project: Project }) {
           </ul>
         </>
       )}
+      {p.allowed_actions.includes("continue") && <ContinueBuild project={p} actions={actions} />}
     </Panel>
+  );
+}
+
+function ContinueBuild({ project: p, actions }: Props) {
+  const revision = p.revisions.at(-1)!.number;
+  const [brief, setBrief, clear] = useDraft(`draft:continue:${p.id}:${revision}`, "");
+  const [open, setOpen] = useState(Boolean(brief));
+  if (!open) {
+    return (
+      <button className="button button-primary" type="button" onClick={() => setOpen(true)}>
+        Continue building
+      </button>
+    );
+  }
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (brief.trim() && (await actions.run("continue", { revision, brief }))) clear();
+      }}
+    >
+      <fieldset className="form" disabled={actions.pending}>
+        <Field
+          label="What should change next?"
+          hint={
+            <>
+              The same agents will plan changes on <code>{p.source.work_branch}</code>. You’ll review the design before implementation.
+              {p.delivery.kind === "pull_request" && " Delivery will push to this branch and update its open pull request or open a new one."}
+              {p.delivery.kind === "dry_run" && " This is still a dry run. Nothing will be pushed."}
+            </>
+          }
+        >
+          {(control) => (
+            <textarea {...control} rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} />
+          )}
+        </Field>
+        <div className="buttons">
+          <button className="button button-primary" type="submit" disabled={!brief.trim()}>
+            {actions.pending ? "Starting…" : "Start next build"}
+          </button>
+          <button className="button" type="button" onClick={() => setOpen(false)}>
+            Close
+          </button>
+        </div>
+      </fieldset>
+    </form>
   );
 }
 

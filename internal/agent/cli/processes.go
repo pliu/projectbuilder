@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"maps"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // turnMarker is a variable in the environment of everything that a turn starts. Agents
@@ -40,7 +43,7 @@ const watchInterval = 2 * time.Second
 
 type process struct {
 	pid, parent, group int
-	command            string // with its arguments and environment
+	turn               string // exact environment entry, if visible
 }
 
 // processes lists what is running. macOS doesn't show the environment of its own
@@ -56,16 +59,45 @@ func processes() []process {
 		if len(f) < 5 || strings.HasPrefix(f[3], "Z") {
 			continue
 		}
-		p := process{command: line}
+		p := process{}
 		var errs [3]error
 		p.pid, errs[0] = strconv.Atoi(f[0])
 		p.parent, errs[1] = strconv.Atoi(f[1])
 		p.group, errs[2] = strconv.Atoi(f[2])
 		if errs == [3]error{} {
+			// ps combines arguments and environment. Only use that text as
+			// a cheap filter before reading the environment separately.
+			if strings.Contains(line, turnMarker+"=") {
+				p.turn = turnEntry(processEnvironment(p.pid))
+			}
 			all = append(all, p)
 		}
 	}
 	return all
+}
+
+func turnEntry(env []byte) string {
+	for entry := range bytes.SplitSeq(env, []byte{0}) {
+		if bytes.HasPrefix(entry, []byte(turnMarker+"=")) {
+			return string(entry)
+		}
+	}
+	return ""
+}
+
+// A running turn has an exact marker. At startup the marker is a
+// directory prefix, followed by a working directory and a turn UUID.
+func (s *search) owns(entry string) bool {
+	if entry == "" || s.marker == "" {
+		return false
+	}
+	if !strings.HasSuffix(s.marker, "/") {
+		return entry == s.marker
+	}
+	rest, ok := strings.CutPrefix(entry, s.marker)
+	parts := strings.Split(rest, "/")
+	return ok && filepath.IsLocal(rest) && filepath.Clean(rest) == rest && len(parts) == 3 &&
+		(parts[1] == "repo" || parts[1] == "planner") && len(parts[2]) == 36 && uuid.Validate(parts[2]) == nil
 }
 
 // search finds the processes of a turn.
@@ -112,7 +144,7 @@ func (s *search) look(all []process) []int {
 			if p.pid == self || p.pid <= 1 || found[p.pid] {
 				continue
 			}
-			if found[p.parent] || groups[p.group] || slices.Contains(s.groups, p.group) || strings.Contains(p.command, s.marker) {
+			if found[p.parent] || groups[p.group] || slices.Contains(s.groups, p.group) || s.owns(p.turn) {
 				found[p.pid] = true
 				if p.group != own {
 					groups[p.group] = true

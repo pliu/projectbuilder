@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
+	"github.com/pliu/projectbuilder/internal/safefile"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
@@ -51,6 +53,22 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	turn.Prompt, turn.Log = prompt, log
+	if run.Role() == project.RolePlanner {
+		root, err := safefile.OpenDir(filepath.Dir(a.repo()))
+		if err != nil {
+			return nil, err
+		}
+		defer root.Close()
+		turn.WorkDir = filepath.Join(root.Name(), "planner")
+		docs := ""
+		if p.DesignCommit != "" || len(a.snapshot.PreviousBuilds) > 0 {
+			docs = p.DocsDir()
+		}
+		if err := gitops.PlannerCheckout(ctx, a.repo(), turn.WorkDir, savedCommit(a.snapshot), docs); err != nil {
+			return nil, err
+		}
+		defer root.RemoveAll("planner")
+	}
 
 	g := a.gates[run.Agent]
 	if err := a.begin(ctx, ag, g); err != nil {
@@ -71,11 +89,11 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 func (a *action) promptInput(ctx context.Context, run project.Run) (roles.Input, error) {
 	p := a.snapshot.Project
 	in := roles.Input{Action: a.Action, Snapshot: a.snapshot, OutputDir: a.Workspace.RunDir(p, run.ID).Output()}
-	if p.CurrentRevision > 0 {
+	if p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" {
 		in.DesignDir = workspace.DesignDir(a.Workspace, p, p.CurrentRevision)
 	}
 	if t, ok := a.snapshot.CurrentTask(); ok {
-		in.TaskFile = workspace.TaskFile(a.Workspace, p, t.Path)
+		in.TaskFile = workspace.TaskFile(a.Workspace, p, a.snapshot.TaskBuild(t.Number), t.Path)
 	}
 	var errs [3]error
 	in.Rounds, errs[0] = a.Store.Rounds(ctx, p.ID)
@@ -240,7 +258,7 @@ func (a *action) readOutput(dir workspace.RunDir) (project.Result, error) {
 	case project.DesignWritten:
 		err = a.Workspace.ImportDesign(p, dir, p.CurrentRevision+1, paths(r.Documents))
 	case project.TasksWritten:
-		err = a.Workspace.ImportTasks(p, dir, paths(r.Tasks))
+		err = a.Workspace.ImportTasks(p, dir, len(a.snapshot.PreviousBuilds)+1, paths(r.Tasks))
 	}
 	if errors.Is(err, workspace.ErrInvalidFile) {
 		err = &roles.OutputError{Problems: []string{err.Error()}}

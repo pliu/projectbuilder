@@ -131,14 +131,14 @@ func newDesign(h agent.Header) design {
 func document(file, title string) object { return object{"file": file, "title": title} }
 
 func plan(h agent.Header) written {
-	if h.Revision == 0 && h.Round == 0 {
+	if h.Revision == h.PreviousRevision && h.Round == 0 {
 		return written{message: "Asked three questions", result: object{"kind": "questions", "questions": []object{
 			{"text": "Who will use " + shorten(h.Project, 200) + "?", "why": "This decides whether accounts and permissions are needed.", "options": []string{"Only me", "A small team", "Anyone"}},
 			{"text": "Where should its data be kept?", "why": "Storage shapes most of the design and is hard to change later.", "options": []string{"In local files", "In SQLite", "On a server"}},
 			{"text": "Is there anything it must not do?", "why": "Knowing the limits keeps the design small.", "options": []string{}},
 		}}}
 	}
-	if h.Revision == 0 && h.Round == 1 {
+	if h.Revision == h.PreviousRevision && h.Round == 1 {
 		return written{message: "Asked a follow-up question", result: object{"kind": "questions", "questions": []object{
 			{"text": "How much data should it be able to handle?", "why": "Your answers leave open whether everything fits in memory.", "options": []string{"Up to a thousand entries", "Millions of entries"}},
 		}}}
@@ -179,7 +179,7 @@ func breakdown(h agent.Header) written {
 	w := written{message: "Split the design into tasks", output: map[string]string{}}
 	tasks := []object{}
 	for i, title := range taskTitles {
-		n := i + 1
+		n := h.PreviousTasks + i + 1
 		file := fmt.Sprintf("%03d-%s.md", n, strings.ReplaceAll(strings.ToLower(title), " ", "-"))
 		tasks = append(tasks, document(file, title))
 		w.output[file] = render("task.md", map[string]any{"Number": n, "Title": title, "Project": h.Project, "File": placeholder(n)})
@@ -193,7 +193,7 @@ func placeholder(task int) string { return fmt.Sprintf("simulated/task-%d.md", t
 
 func implement(h agent.Header) written {
 	// Guidance is only given until the turn succeeds, so later turns don't need it.
-	if h.Task == 1 && h.Stage == "correctness" && h.Iteration == 1 && directed(h, "blocked") && !h.Guidance {
+	if h.Task-h.PreviousTasks == 1 && h.Stage == "correctness" && h.Iteration == 1 && directed(h, "blocked") && !h.Guidance {
 		return written{message: "Blocked, as [sim:blocked] asks", result: object{
 			"kind": "blocked", "reason": "The simulated agent needs advice, as [sim:blocked] asks. Retry with any guidance to continue.",
 		}}
@@ -211,7 +211,7 @@ func implement(h agent.Header) written {
 		summary = fmt.Sprintf("Updated the placeholder for task %d after %s review %d.", h.Task, h.Stage, h.Iteration-1)
 	}
 	content := render("placeholder.md", h)
-	if h.Task == 2 && h.Stage == "cleanup" && directed(h, "cleanup-breaks") {
+	if h.Task-h.PreviousTasks == 2 && h.Stage == "cleanup" && directed(h, "cleanup-breaks") {
 		content = "" // which fails the task's verification
 	}
 	return written{message: summary,
@@ -221,6 +221,7 @@ func implement(h agent.Header) written {
 }
 
 func review(h agent.Header) written {
+	n := h.Task - h.PreviousTasks
 	findings := []object{}
 	report := func(kind, title, body string) {
 		f := object{"title": title, "body": body, "file": placeholder(h.Task), "line": 1}
@@ -231,16 +232,16 @@ func review(h agent.Header) written {
 	}
 	if h.Stage == "cleanup" {
 		switch {
-		case h.Task == 1 && directed(h, "never-clean"):
+		case n == 1 && directed(h, "never-clean"):
 			report("cleanup", "The placeholder repeats itself", "It is still longer than it needs to be, as [sim:never-clean] asks. Say everything once.")
-		case h.Task == 2 && h.Iteration == 1:
+		case n == 2 && h.Iteration == 1:
 			report("cleanup", "The placeholder could be shorter", "Two sentences say the same thing. Keep the first.")
-		case h.Task == 2 && directed(h, "cleanup-breaks"):
+		case n == 2 && directed(h, "cleanup-breaks"):
 			report("defect", "The cleanup broke the placeholder", "The file is empty, so the task's verification fails, as [sim:cleanup-breaks] asks.")
 		}
-	} else if h.Iteration < h.Task || h.Task == 2 && directed(h, "never-pass") {
+	} else if h.Iteration < n || n == 2 && directed(h, "never-pass") {
 		report("defect", "The last change is out of date", fmt.Sprintf("The placeholder must say that it was changed in iteration %d.", h.Iteration+1))
-		if h.Task == 3 && h.Iteration == 1 {
+		if n == 3 && h.Iteration == 1 {
 			report("defect", "The wording is unclear", "It isn't obvious that this file is a placeholder.")
 		}
 	}

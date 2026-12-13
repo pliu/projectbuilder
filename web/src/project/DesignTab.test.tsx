@@ -113,7 +113,7 @@ test("approves", async () => {
   after("approve", { phase: "breakdown", revisions: [revision({ decision: "approved" })] });
   click("Approve");
   await waitFor(() => expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument());
-  expect(sent()).toEqual([["/projects/p1/approve", { revision: 1 }]]);
+  expect(sent()).toEqual([["/projects/p1/approve", { revision: 1, hashes: ["hash-one", "hash-two"] }]]);
 });
 
 test("asks before approving with unsent comments", async () => {
@@ -319,4 +319,20 @@ test("approving asks about comments from another tab", async () => {
 test("a cancelled project's design is not waiting for review", async () => {
   await open({ ...reviewing(revision()), phase: "cancelled", run_state: "finished", allowed_actions: [] });
   expect(await screen.findByRole("option", { name: "1, not decided" })).toBeInTheDocument();
+});
+
+test("a live edit replaces open text and requires another review without losing comments", async () => {
+  const { handlers, change, sent } = await open(reviewing(revision()));
+  await screen.findByRole("heading", { name: "Text 1" });
+  write(own, "Keep me");
+  click("Approve");
+  handlers["GET /projects/p1/designs/1/overview.md"] = () => "# Updated";
+  change(reviewing(revision({ hashes: ["updated", "hash-two"] })));
+  expect(await screen.findByRole("heading", { name: "Updated" })).toBeInTheDocument();
+  expect(screen.getByText(/Review these changed documents/)).toHaveTextContent("overview.md");
+  expect(screen.getByLabelText(own)).toHaveValue("Keep me");
+  expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+  expect(sent()).toEqual([]);
+  click("I’ve reviewed the changes");
+  expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
 });

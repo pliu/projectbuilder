@@ -146,7 +146,7 @@ func (g *GitHub) OpenPR(ctx context.Context, r Repo, pr PullRequest) (string, er
 		return "", err
 	}
 	r = current(info)
-	if found, err := g.findPR(ctx, r, pr.Head); err != nil || found != "" {
+	if found, err := g.findPR(ctx, r, pr.Head, pr.Base); err != nil || found != "" {
 		return found, err
 	}
 	request := &github.NewPullRequest{Title: &pr.Title, Body: &pr.Body, Head: &pr.Head, Base: &pr.Base, Draft: &pr.Draft}
@@ -161,7 +161,7 @@ func (g *GitHub) OpenPR(ctx context.Context, r Repo, pr PullRequest) (string, er
 	}
 	if strings.Contains(err.Error(), "already exists") {
 		// It was created a moment ago and was not in the list yet.
-		if found, err := g.findPR(ctx, r, pr.Head); err != nil || found != "" {
+		if found, err := g.findPR(ctx, r, pr.Head, pr.Base); err != nil || found != "" {
 			return found, err
 		}
 	}
@@ -169,17 +169,24 @@ func (g *GitHub) OpenPR(ctx context.Context, r Repo, pr PullRequest) (string, er
 }
 
 // findPR returns the URL of the open pull request for a branch, if any.
-func (g *GitHub) findPR(ctx context.Context, r Repo, branch string) (string, error) {
+func (g *GitHub) findPR(ctx context.Context, r Repo, branch, base string) (string, error) {
 	prs, _, err := g.client.PullRequests.List(ctx, r.Owner, r.Name, &github.PullRequestListOptions{State: "open", Head: r.Owner + ":" + branch})
 	if err != nil {
 		return "", g.explain(ctx, r, err)
 	}
+	var other string
 	for _, pr := range prs {
 		// A fork in the same organization can have a branch with this name.
 		head := pr.GetHead()
 		if head.GetRef() == branch && strings.EqualFold(head.GetRepo().GetFullName(), r.String()) {
-			return pr.GetHTMLURL(), nil
+			if pr.GetBase().GetRef() == base {
+				return pr.GetHTMLURL(), nil
+			}
+			other = pr.GetHTMLURL()
 		}
+	}
+	if other != "" {
+		return "", g.errorf(ErrRejected, "open pull request %s targets a different branch than %s", other, base)
 	}
 	return "", nil
 }

@@ -42,7 +42,7 @@ const (
 	StateWaiting  RunState = "waiting"  // a human must answer or review
 	StatePaused   RunState = "paused"   // a human paused it
 	StateFailed   RunState = "failed"   // a human must retry or cancel
-	StateFinished RunState = "finished" // terminal
+	StateFinished RunState = "finished" // this build has ended
 )
 
 // SourceKind is what a project starts from.
@@ -164,6 +164,7 @@ type DesignRevision struct {
 	Number    int
 	Summary   string
 	Documents []Document
+	Hashes    []string // ordered path and content hashes, stored on approval
 	Comments  []Comment
 	CreatedAt time.Time
 	Decision  Decision
@@ -313,6 +314,7 @@ const (
 	EventTaskFinished     EventType = "task_finished"
 	EventDeliveryStarted  EventType = "delivery_started"
 	EventCompleted        EventType = "completed"
+	EventContinued        EventType = "continued"
 	EventPaused           EventType = "paused"
 	EventResumed          EventType = "resumed"
 	EventAttemptFailed    EventType = "attempt_failed"
@@ -326,11 +328,12 @@ const (
 
 // Snapshot is everything the workflow rules need to know about a project.
 type Snapshot struct {
-	Project  Project
-	Round    *QuestionRound  // latest, answered or not
-	Revision *DesignRevision // latest, with its comments
-	Tasks    []Task          // in order
-	Findings []Finding       // at least the open ones of every task
+	PreviousBuilds []Build // completed builds before the current one, oldest first
+	Project        Project
+	Round          *QuestionRound  // latest, answered or not
+	Revision       *DesignRevision // latest, with its comments
+	Tasks          []Task          // in order
+	Findings       []Finding       // at least the open ones of every task
 }
 
 // CurrentTask returns the first unfinished task.
@@ -380,6 +383,7 @@ func (t Task) openIteration(s Stage) int {
 // Change is the result of one workflow step, written in one transaction.
 // Records with an id that already exists replace the stored ones.
 type Change struct {
+	Archive     *Build  // saved when the next brief is accepted
 	BaseVersion int     // version the change is based on
 	Project     Project // new state; its Details are not written
 	Round       *QuestionRound

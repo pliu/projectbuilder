@@ -6,9 +6,11 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { getJSON, getText, sendJSON } from "./client";
+import { ApiError, getDocument, getJSON, sendJSON } from "./client";
 import type {
   ActionName,
+  Agents,
+  DeliveryPreview,
   CreateProjectRequest,
   EditRequest,
   Event,
@@ -37,6 +39,18 @@ export function useMeta() {
   return useQuery({ queryKey: keys.meta, queryFn: ({ signal }) => getJSON<Meta>("/meta", signal), staleTime: 0 });
 }
 
+/** Only the server decides whether an existing repo will be pushed. */
+export function useDeliveryPreview(url: string, agents: Agents) {
+  const source = { kind: "git", url: url.trim() };
+  return useQuery({
+    queryKey: ["delivery-preview", source, agents],
+    enabled: source.url !== "",
+    queryFn: ({ signal }) => sendJSON<DeliveryPreview>("POST", "/delivery-preview", { source, agents }, signal),
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
 function useRead<T>(queryKey: string[], path: string) {
   return useQuery({ queryKey, queryFn: ({ signal }) => getJSON<T>(path, signal) });
 }
@@ -46,11 +60,20 @@ export const useProjects = () => useRead<ProjectSummary[]>(keys.projects, "/proj
 export const useProject = (id: string) => useRead<Project>(keys.project(id), projectPath(id));
 
 /** A design document. The user can edit its file, so it is read again when it is opened. */
-export function useDesign(id: string, revision: number, path: string) {
+export function useDesign(id: string, revision: number, path: string, hash?: string) {
+  const client = useQueryClient();
   const document = path.split("/").map(encodeURIComponent).join("/");
   return useQuery({
-    queryKey: ["design", id, revision, path],
-    queryFn: ({ signal }) => getText(`${projectPath(id)}/designs/${revision}/${document}`, signal),
+    queryKey: ["design", id, revision, path, hash],
+    queryFn: async ({ signal }) => {
+      const current = await getDocument(`${projectPath(id)}/designs/${revision}/${document}`, signal);
+      if (hash !== undefined && current.hash !== null && current.hash !== hash) {
+        // An edit between the project read and this one needs a new review.
+        await client.invalidateQueries({ queryKey: keys.project(id), exact: true });
+        throw new ApiError(409, "The document changed. Reopen the design to see the latest version.");
+      }
+      return current.text;
+    },
     staleTime: 0,
     gcTime: 0, // no old text, which could be approved, while the new one loads
   });
@@ -110,6 +133,11 @@ export function useCreateProject(onCreated: () => void) {
   const { mutate } = useMutation({
     mutationKey: keys.create,
     mutationFn: (body: CreateProjectRequest) => sendJSON<Project>("POST", "/projects", body),
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        return client.invalidateQueries({ queryKey: ["delivery-preview"] });
+      }
+    },
     onSuccess: (project) => {
       void showChanged(client, project);
       onCreated();
@@ -163,7 +191,7 @@ export function useProjectActions(id: string) {
   return { pending, error, dismiss, run: (name: ActionName, body: unknown = {}) => run({ name, body }) };
 }
 
-export type ProjectActions = ReturnType<typeof useProjectActions>;
+export type ProjectActions = ReturnType<typeof useProjectActions> & { approvalBlocked?: boolean };
 
 /** Saves the name and notes. */
 export function useUpdateDetails(id: string) {

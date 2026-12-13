@@ -83,7 +83,7 @@ func (a *Agent) work(ctx context.Context, t agent.Turn, h agent.Header) error {
 
 // failure returns the error that a directive asks for in this turn.
 func failure(h agent.Header) error {
-	first := h.Task == 1 && h.Stage == "correctness" && h.Iteration == 1
+	first := h.Task-h.PreviousTasks == 1 && h.Stage == "correctness" && h.Iteration == 1
 	switch {
 	case first && h.Kind == "implement" && h.Attempt == 1 && directed(h, "crash"):
 		return errors.New("the simulated agent crashed, as [sim:crash] asks")

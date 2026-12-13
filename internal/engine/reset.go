@@ -85,7 +85,7 @@ func restoreDesign(ctx context.Context, dir string, p project.Project, sha strin
 // savedCommit returns the commit that the project's next work starts from.
 func savedCommit(s project.Snapshot) string {
 	sha := cmp.Or(s.Project.DesignCommit, s.Project.BaseSHA)
-	for _, t := range s.Tasks {
+	for _, t := range s.BuildTasks() {
 		if !t.Finished() {
 			return cmp.Or(t.CheckpointSHA, sha)
 		}

@@ -321,7 +321,7 @@ func TestUntilBreakdown(t *testing.T) {
 
 	s = b.snapshot(id)
 	for _, task := range s.Tasks {
-		if text, err := b.workspace.ReadTask(s.Project, task.Path); err != nil || !strings.Contains(string(text), "## Goal") {
+		if text, err := b.workspace.ReadTask(s.Project, s.TaskBuild(task.Number), task.Path); err != nil || !strings.Contains(string(text), "## Goal") {
 			t.Errorf("task %d: %v", task.Number, err)
 		}
 	}

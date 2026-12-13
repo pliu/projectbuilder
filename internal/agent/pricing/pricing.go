@@ -3,6 +3,7 @@
 package pricing
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"strings"
@@ -19,8 +20,8 @@ func SetCost(r *agent.Result) {
 		return
 	}
 	u := *r.Usage
-	usd := (float64(u.InputTokens+u.CacheWriteTokens)*p.Input + float64(u.CachedInputTokens)*p.CachedInput +
-		float64(u.OutputTokens)*p.Output) / 1_000_000
+	usd := (float64(u.InputTokens)*p.Input + float64(u.CachedInputTokens)*p.CachedInput +
+		float64(u.CacheWriteTokens)*cmp.Or(p.CacheWrite, p.Input) + float64(u.OutputTokens)*p.Output) / 1_000_000
 	r.CostUSD, r.CostSource = &usd, agent.CostCalculated
 }
 

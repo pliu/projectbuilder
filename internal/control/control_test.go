@@ -166,12 +166,22 @@ func (b *bench) write(path, content string) {
 	}
 }
 
+func (b *bench) approve(ctx context.Context, id string) error {
+	p, err := b.Project(b.Context(), id)
+	if err != nil {
+		return err
+	}
+	return b.Approve(ctx, id, 1, p.Revisions[0].Hashes)
+}
+
 func (b *bench) reviewing() string {
 	b.Helper()
 	id := b.create()
 	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
 	b.advance(id, project.DesignWritten{Summary: "S", Documents: []project.Document{{Path: "overview.md", Title: "Overview"}, {Path: "modules/a.md", Title: "A"}}})
-	b.write(filepath.Join(workspace.DesignDir(b.Workspace, b.get(id).Project, 1), "overview.md"), "# Overview")
+	dir := workspace.DesignDir(b.Workspace, b.get(id).Project, 1)
+	b.write(filepath.Join(dir, "overview.md"), "# Overview")
+	b.write(filepath.Join(dir, "modules/a.md"), "# A")
 	return id
 }
 
@@ -348,7 +358,7 @@ func TestCommands(t *testing.T) {
 				return b.SubmitAnswers(ctx, id, 1, map[string]string{"unknown": "x"})
 			},
 			project.EventAnswered, []string{"wake active"}, project.StateActive},
-		"approve": {(*bench).reviewing, func(b *bench, id string) error { return b.Approve(ctx, id, 1) }, nil,
+		"approve": {(*bench).reviewing, func(b *bench, id string) error { return b.approve(ctx, id) }, nil,
 			project.EventApproved, []string{"wake active"}, project.StateActive},
 		"feedback": {(*bench).reviewing, func(b *bench, id string) error {
 			return b.RequestChanges(ctx, id, 1, []project.NewComment{{Document: "modules/a.md", Body: "x"}, {Body: "y"}})
@@ -406,10 +416,10 @@ func TestCommands(t *testing.T) {
 	}
 	b := newBench(t)
 	id := b.reviewing()
-	if err := b.Approve(t.Context(), id, 2); !errors.Is(err, project.ErrConflict) {
+	if err := b.Approve(t.Context(), id, 2, nil); !errors.Is(err, project.ErrConflict) {
 		t.Errorf("another revision: %v", err)
 	}
-	if err := b.Approve(t.Context(), id, 1); err != nil {
+	if err := b.Approve(t.Context(), id, 1, b.get(id).Revisions[0].Hashes); err != nil {
 		t.Fatal(err)
 	}
 	if r := b.get(id).Revisions[0]; r.DecidedBy != "local" {
@@ -559,12 +569,12 @@ func TestQueries(t *testing.T) {
 	if text, err := b.Design(ctx, id, 1, "overview.md"); err != nil || string(text) != "# Overview" {
 		t.Errorf("design: %q, %v", text, err)
 	}
-	if err := b.Approve(ctx, id, 1); err != nil {
+	if err := b.Approve(ctx, id, 1, b.get(id).Revisions[0].Hashes); err != nil {
 		t.Fatal(err)
 	}
 	b.advance(id, project.DesignPublished{Commit: "d"})
 	b.advance(id, project.TasksWritten{Tasks: []project.Document{{Path: "001.md", Title: "One"}, {Path: "002.md", Title: "Two"}}})
-	b.write(workspace.TaskFile(b.Workspace, b.get(id).Project, "001.md"), "# One")
+	b.write(workspace.TaskFile(b.Workspace, b.get(id).Project, 1, "001.md"), "# One")
 	b.advance(id, project.TaskStarted{BaseSHA: "d"})
 	b.advance(id, project.Implemented{Summary: "I", CheckpointSHA: "c"})
 	b.advance(id, project.Reviewed{Summary: "R", Findings: []project.Finding{{Title: "F", Body: "B"}}})
@@ -626,13 +636,13 @@ func TestQueries(t *testing.T) {
 		"task text":     second(b.Service.Task(ctx, id, 2)),
 		"task, project": second(b.Service.Task(ctx, "x", 1)),
 		"document":      second(b.Design(ctx, id, 1, "gone.md")),
-		"document file": second(b.Design(ctx, id, 1, "modules/a.md")),
-		"revision":      second(b.Design(ctx, id, 2, "overview.md")),
-		"design":        second(b.Design(ctx, "x", 1, "overview.md")),
-		"history":       second(b.History(ctx, "x")),
-		"runs":          second(b.Runs(ctx, "x")),
-		"events":        second(b.Events(ctx, "x", 0, 1)),
-		"run":           second(b.Service.Run(ctx, "x")),
+
+		"revision": second(b.Design(ctx, id, 2, "overview.md")),
+		"design":   second(b.Design(ctx, "x", 1, "overview.md")),
+		"history":  second(b.History(ctx, "x")),
+		"runs":     second(b.Runs(ctx, "x")),
+		"events":   second(b.Events(ctx, "x", 0, 1)),
+		"run":      second(b.Service.Run(ctx, "x")),
 	} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("missing %s: %v", name, err)
@@ -695,5 +705,122 @@ func TestCurrentRunAndLog(t *testing.T) {
 	}
 	if _, _, err := b.Log(ctx, "x", 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown run: %v", err)
+	}
+}
+
+func TestApprovalUsesReviewedBytes(t *testing.T) {
+	b := newBench(t)
+	id := b.reviewing()
+	p := b.get(id)
+	doc := "overview.md"
+	file := filepath.Join(workspace.DesignDir(b.Workspace, p.Project, 1), doc)
+	b.write(file, "edited")
+	if err := b.Approve(t.Context(), id, 1, p.Revisions[0].Hashes); !errors.Is(err, project.ErrConflict) || !strings.Contains(err.Error(), doc) {
+		t.Fatalf("stale approval: %v", err)
+	}
+	b.equalCalls()
+	if err := b.approve(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.write(file, "changed after approval")
+	p = b.get(id)
+	r := p.Revisions[0]
+	if got, err := b.Design(t.Context(), id, 1, doc); err != nil || string(got) != "edited" {
+		t.Fatalf("reader got %q, %v", got, err)
+	}
+	if err := b.Workspace.PublishDesign(p.Project, 1, r); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(b.Workspace.RepoDir(p.Project), p.DocsDir(), doc)); err != nil || string(got) != "edited" {
+		t.Fatalf("published %q, %v", got, err)
+	}
+	b.write(filepath.Join(p.Folder, "design", "approved", doc), "tampered")
+	if err := b.Workspace.PublishDesign(p.Project, 1, r); !errors.Is(err, project.ErrConflict) {
+		t.Errorf("published modified copy: %v", err)
+	}
+}
+
+func TestMissingReviewDocument(t *testing.T) {
+	b := newBench(t)
+	id := b.reviewing()
+	p := b.get(id)
+	if err := os.Remove(filepath.Join(workspace.DesignDir(b.Workspace, p.Project, 1), "overview.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Design(t.Context(), id, 1, "overview.md"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("missing document: %v", err)
+	}
+	if err := b.approve(t.Context(), id); !errors.Is(err, project.ErrConflict) {
+		t.Fatalf("missing document approval: %v", err)
+	}
+}
+
+func TestDeliveryPreview(t *testing.T) {
+	b := newBench(t)
+	b.probe = func(context.Context, gitops.Source) (gitops.RemoteInfo, error) {
+		t.Fatal("unexpected remote probe")
+		return gitops.RemoteInfo{}, nil
+	}
+	n := valid()
+	n.Source, n.RepoURL = project.SourceGit, " https://github.com/o/r.git "
+	n.Agents.Planner = project.SimulatedAgent
+	for _, allow := range []bool{false, true} {
+		b.DeliverSimulated = allow
+		kind, repo := b.Preview(n.Source, n.RepoURL, n.Agents)
+		want := project.DeliveryDryRun
+		if allow {
+			want = project.DeliveryPullRequest
+		}
+		if kind != want || repo != "o/r" {
+			t.Fatalf("preview %q %q", kind, repo)
+		}
+		n.ExpectedDelivery = kind
+		b.DeliverSimulated = !allow
+		if _, err := b.Create(t.Context(), n); !errors.Is(err, project.ErrConflict) {
+			t.Fatalf("changed delivery: %v", err)
+		}
+	}
+	b.equalCalls()
+}
+
+// Only these two store methods are available to live cursor and log reads.
+// A workflow or project-list query here would scale with unrelated history.
+type liveReads struct {
+	store.Store
+	db               store.Store
+	cursors, folders int
+}
+
+func (s *liveReads) LastEventID(ctx context.Context) (int64, error) {
+	s.cursors++
+	return s.db.LastEventID(ctx)
+}
+
+func (s *liveReads) RunFolder(ctx context.Context, id string) (string, error) {
+	s.folders++
+	return s.db.RunFolder(ctx, id)
+}
+
+func TestLiveReadCounts(t *testing.T) {
+	b := newBench(t)
+	ctx := t.Context()
+	for range 4 {
+		id := b.reviewing()
+		runs, err := b.Store.Runs(ctx, id)
+		if err != nil || len(runs) == 0 {
+			t.Fatalf("runs: %v, %v", runs, err)
+		}
+		db := &liveReads{db: b.Store}
+		b.Store = db
+		if n, err := b.LastEventID(ctx); err != nil || n == 0 {
+			t.Fatalf("cursor %d: %v", n, err)
+		}
+		if _, _, err := b.Log(ctx, runs[0].ID, 0); err != nil {
+			t.Fatal(err)
+		}
+		b.Store = db.db
+		if db.cursors != 1 || db.folders != 1 {
+			t.Fatalf("read counts: %d cursors, %d folders", db.cursors, db.folders)
+		}
 	}
 }

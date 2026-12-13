@@ -33,6 +33,19 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 		if err := updateProject(ctx, q, id, c); err != nil {
 			return err
 		}
+		if b := c.Archive; b != nil {
+			if _, err := q.ExecContext(ctx, insertSQL("previous_builds", "project_id, "+buildColumns), id, b.Number, b.Brief, b.StartSHA, b.EndSHA, b.LastRound, b.Revision, b.LastTask, b.PRURL, b.PRTitle, b.PRBody, ts(b.FinishedAt)); err != nil {
+				return fmt.Errorf("archive build: %w", err)
+			}
+			// Task conversations have unique IDs. The planner is shared across
+			// tasks, so a new brief must explicitly start a fresh session.
+			if _, err := q.ExecContext(ctx, "DELETE FROM conversations WHERE project_id=? AND role=?", id, project.RolePlanner); err != nil {
+				return err
+			}
+			if _, err := q.ExecContext(ctx, "UPDATE projects SET brief=? WHERE id=?", c.Project.Brief, id); err != nil {
+				return err
+			}
+		}
 		if c.Round != nil {
 			if err := saveRound(ctx, q, *c.Round); err != nil {
 				return fmt.Errorf("save question round: %w", err)
@@ -106,8 +119,12 @@ func saveRound(ctx context.Context, q querier, r project.QuestionRound) error {
 }
 
 func saveRevision(ctx context.Context, q querier, r project.DesignRevision) error {
-	err := revisions.save(ctx, q,
-		r.ProjectID, r.Number, r.Summary, ts(r.CreatedAt), r.Decision, r.DecidedBy, ts(r.DecidedAt))
+	hashes, err := json.Marshal(r.Hashes)
+	if err != nil {
+		return err
+	}
+	err = revisions.save(ctx, q,
+		r.ProjectID, r.Number, r.Summary, ts(r.CreatedAt), r.Decision, r.DecidedBy, ts(r.DecidedAt), string(hashes))
 	if err != nil {
 		return err
 	}

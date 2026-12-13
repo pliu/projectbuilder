@@ -39,7 +39,8 @@ type promptData struct {
 	Header          string
 	Project         project.Project
 	Guidance        string
-	Existing        bool   // the project started from a repo
+	Existing        bool // there is already code to study
+	Previous        project.Build
 	Repeated        bool   // an earlier attempt worked in the repo
 	Problems        string // with the last output
 	Output          string
@@ -64,13 +65,14 @@ type earlierComment struct {
 // remembering anything.
 func Prompt(in Input) (string, error) {
 	p := in.Snapshot.Project
+	previous := in.Snapshot.Previous()
 	d := promptData{
-		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit,
+		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile,
 	}
 	h := agent.Header{
 		Project: p.Name, Brief: markdown.Shorten(p.Brief, 500), Revision: p.CurrentRevision, Guidance: p.Guidance != "",
-		Directives: agent.Directives(p.Brief),
+		Directives: agent.Directives(p.Brief), PreviousTasks: previous.LastTask, PreviousRevision: previous.Revision,
 	}
 
 	kind := in.Action.RunKind()
@@ -123,7 +125,15 @@ func Prompt(in Input) (string, error) {
 }
 
 func (d *promptData) planning(in Input, h *agent.Header) {
-	d.Rounds, h.Round = in.Rounds, len(in.Rounds)
+	for _, r := range in.Rounds {
+		if d.Previous.Number == 0 || r.Number > d.Previous.LastRound {
+			d.Rounds = append(d.Rounds, r)
+		}
+	}
+	h.Round = len(d.Rounds)
+	if d.Previous.Number > 0 && d.Project.CurrentRevision == d.Previous.Revision {
+		return
+	}
 	d.Revision = in.Snapshot.Revision
 	if d.Revision == nil {
 		return
@@ -132,7 +142,7 @@ func (d *promptData) planning(in Input, h *agent.Header) {
 		h.Comments = append(h.Comments, agent.HeaderComment{ID: c.ID, Document: c.Document, Body: c.Body})
 	}
 	for _, r := range in.Revisions {
-		if r.Number == d.Revision.Number {
+		if r.Number == d.Revision.Number || r.Number <= d.Previous.Revision {
 			continue
 		}
 		for _, c := range r.Comments {

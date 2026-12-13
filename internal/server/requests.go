@@ -6,11 +6,12 @@ import "github.com/pliu/projectbuilder/internal/project"
 
 // CreateProjectRequest is the body of POST /api/projects.
 type CreateProjectRequest struct {
-	Name   string        `json:"name"`
-	Brief  string        `json:"brief"`
-	Notes  string        `json:"notes,omitempty"`
-	Source SourceRequest `json:"source"`
-	Agents Agents        `json:"agents"`
+	ExpectedDelivery project.DeliveryKind `json:"expected_delivery,omitempty"`
+	Name             string               `json:"name"`
+	Brief            string               `json:"brief"`
+	Notes            string               `json:"notes,omitempty"`
+	Source           SourceRequest        `json:"source"`
+	Agents           Agents               `json:"agents"`
 }
 
 // SourceRequest is where a project starts. An empty branch means the default one.
@@ -32,8 +33,14 @@ type AnswersRequest struct {
 	Answers map[string]string `json:"answers"`
 }
 
+type ContinueRequest struct {
+	Revision int    `json:"revision"`
+	Brief    string `json:"brief"`
+}
+
 type ApproveRequest struct {
-	Revision int `json:"revision"`
+	Hashes   []string `json:"hashes"`
+	Revision int      `json:"revision"`
 }
 
 type FeedbackRequest struct {

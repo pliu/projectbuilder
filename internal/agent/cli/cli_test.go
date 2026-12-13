@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -146,7 +147,7 @@ func TestCleanEnvironment(t *testing.T) {
 func TestStopLeftovers(t *testing.T) {
 	needPS(t)
 	data, file := t.TempDir(), filepath.Join(t.TempDir(), "pid")
-	work := filepath.Join(data, "projects", "x")
+	work := filepath.Join(data, "projects", "x", "repo")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -244,5 +245,24 @@ func TestNextClock(t *testing.T) {
 	again := time.Date(2026, 11, 1, 0, 0, 0, 0, zone).Add(145 * time.Minute) // 1:25 for the second time
 	if got := NextClock("15:04", "01:30", again); !got.Equal(again.Add(5 * time.Minute)) {
 		t.Errorf("when the clock shows it twice: got %s", got)
+	}
+}
+
+func TestOutputLimit(t *testing.T) {
+	line := strings.Repeat("x", maxLine)
+	for _, suffix := range []string{"", "\nusage\n"} {
+		var got []int
+		turn := agent.Turn{WorkDir: t.TempDir(), Log: &bytes.Buffer{}, Prompt: line + "\n" + line + "x" + suffix}
+		_, err := Run(t.Context(), turn, Command{Name: "cat", Line: func(b []byte) { got = append(got, len(b)) }})
+		if err == nil || !strings.Contains(err.Error(), "output line exceeds") {
+			t.Fatalf("expected oversized output error, got %v", err)
+		}
+		want := []int{maxLine}
+		if suffix != "" {
+			want = append(want, len("usage"))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("processed lines %v", got)
+		}
 	}
 }

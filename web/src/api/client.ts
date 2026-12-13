@@ -55,12 +55,15 @@ export function getJSON<T>(path: string, signal: AbortSignal): Promise<T> {
   return get<T>(path, signal, (response) => response.json());
 }
 
-export async function sendJSON<T>(method: "POST" | "PATCH", path: string, body: unknown): Promise<T> {
-  return (await send(method, path, body)).json();
+export async function sendJSON<T>(method: "POST" | "PATCH", path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return (await send(method, path, body, signal)).json();
 }
 
-export function getText(path: string, signal: AbortSignal): Promise<string> {
-  return get(path, signal, (response) => response.text());
+export function getDocument(path: string, signal: AbortSignal) {
+  return get(path, signal, async (response) => ({
+    text: await response.text(),
+    hash: response.headers.get("X-Document-Hash"),
+  }));
 }
 
 /** A part of a run's log, and where the next part starts. */

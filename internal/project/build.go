@@ -1,0 +1,72 @@
+package project
+
+import "time"
+
+// Build records a brief and the work it produced. Round, revision and task
+// numbers keep increasing so old links and decisions stay unambiguous.
+type Build struct {
+	Number                        int
+	Brief                         string
+	StartSHA, EndSHA              string
+	LastRound, Revision, LastTask int
+	PRURL, PRTitle, PRBody        string
+	FinishedAt                    time.Time
+}
+
+// Previous returns the last completed build, or zero for a first build.
+func (s Snapshot) Previous() Build {
+	if len(s.PreviousBuilds) == 0 {
+		return Build{}
+	}
+	return s.PreviousBuilds[len(s.PreviousBuilds)-1]
+}
+
+// Build returns the current build, including the end commit only after delivery.
+func (s Snapshot) Build() Build {
+	p := s.Project
+	b := Build{Number: len(s.PreviousBuilds) + 1, Brief: p.Brief, StartSHA: p.BaseSHA,
+		Revision: p.CurrentRevision, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody, FinishedAt: p.FinishedAt}
+	if s.Round != nil {
+		b.LastRound = s.Round.Number
+	}
+	if len(s.Tasks) > 0 {
+		last := s.Tasks[len(s.Tasks)-1]
+		b.LastTask = last.Number
+		if p.Phase == PhaseCompleted && last.Finished() {
+			b.EndSHA = last.CommitSHA
+		}
+	}
+	return b
+}
+
+// BuildTasks returns only tasks belonging to this brief.
+func (s Snapshot) BuildTasks() []Task {
+	if len(s.PreviousBuilds) == 0 {
+		return s.Tasks
+	}
+	last := s.Previous().LastTask
+	for i, t := range s.Tasks {
+		if t.Number > last {
+			return s.Tasks[i:]
+		}
+	}
+	return nil
+}
+
+func (s Snapshot) TaskBuild(number int) int {
+	for _, b := range s.PreviousBuilds {
+		if number <= b.LastTask {
+			return b.Number
+		}
+	}
+	return len(s.PreviousBuilds) + 1
+}
+
+func (s Snapshot) RevisionBuild(number int) int {
+	for _, b := range s.PreviousBuilds {
+		if number <= b.Revision {
+			return b.Number
+		}
+	}
+	return len(s.PreviousBuilds) + 1
+}

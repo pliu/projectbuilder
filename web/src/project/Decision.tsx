@@ -32,9 +32,10 @@ export function Decision({ revision, comments, actions }: Props) {
           Request changes
         </button>
         <ConfirmButton
+          key={revision.hashes.join(",")}
           label="Approve"
           className="button button-primary"
-          disabled={actions.pending}
+          disabled={actions.pending || actions.approvalBlocked}
           needed={() => {
             const n = comments.countNow();
             setDiscarding(n);
@@ -43,7 +44,7 @@ export function Decision({ revision, comments, actions }: Props) {
           question={`Approve without sending ${count(Math.max(discarding, unsent.length), "comment")}? They will be discarded.`}
           confirm="Approve and discard"
           refuse="Keep reviewing"
-          onConfirm={() => void send("approve", {})}
+          onConfirm={() => void send("approve", { hashes: revision.hashes })}
         />
       </div>
     </section>

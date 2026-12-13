@@ -14,6 +14,10 @@ func TestSetCost(t *testing.T) {
 		usage agent.Usage
 		want  float64
 	}{
+		{"gpt-6.3-astra", agent.Usage{InputTokens: m}, 8},
+		{"GPT-6.3 Astra", agent.Usage{CachedInputTokens: m}, 0.4},
+		{"gpt-6.3-astra-high", agent.Usage{CacheWriteTokens: m}, 10},
+		{"gpt-6.3-astra-2026-12-01", agent.Usage{OutputTokens: m}, 40},
 		{"gpt-6.2-sol", agent.Usage{InputTokens: m}, 2},
 		{"gpt-6.2-sol", agent.Usage{CachedInputTokens: m}, 0.1},
 		{"gpt-6.2-sol", agent.Usage{CacheWriteTokens: m}, 2},

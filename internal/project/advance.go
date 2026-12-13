@@ -190,8 +190,9 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			return errors.New("the breakdown has no tasks")
 		}
 		for i, d := range r.Tasks {
+			number := s.Previous().LastTask + i + 1
 			b.Tasks = append(b.Tasks, Task{
-				ID: derivedID(p.ID, "task", i+1), ProjectID: p.ID, Number: i + 1, Document: d, Status: TaskPending, Stage: StageCorrectness,
+				ID: derivedID(p.ID, "task", number), ProjectID: p.ID, Number: number, Document: d, Status: TaskPending, Stage: StageCorrectness,
 			})
 		}
 		p.Phase = PhaseImplementation

@@ -192,7 +192,8 @@ interface DocumentProps {
 }
 
 function DocumentView({ project: p, revision, path, comments, sending }: DocumentProps) {
-  const { data: text, error } = useDesign(p.id, revision.number, path);
+  const index = revision.documents.findIndex((d) => d.path === path);
+  const { data: text, error } = useDesign(p.id, revision.number, path, revision.hashes[index]);
   const [diagramComments, setDiagramComments] = useState(0);
   const sent = revision.comments.filter((c) => c.document === path);
 

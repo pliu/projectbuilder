@@ -427,7 +427,7 @@ func (o *output) documents(list []documentJSON, field string, sections func(file
 			seen[key] = true
 		}
 		if err := safefile.CheckDocumentName(d.File); err != nil {
-			o.problem("%s: %q must be a relative path to a .md file in the output folder", field, d.File)
+			o.problem("%s: %v. Choose a file in the output folder", field, err)
 			continue
 		}
 		// Disks and git can change how other characters are encoded.

@@ -63,6 +63,14 @@ Do not write any code and do not change the repository, which is your working di
 ## Existing code
 
 The project starts from an existing repository, checked out in your working directory. Study it before you ask or write anything: its structure, conventions, dependencies and tests. The design must fit it. {{template "untrusted" .}}
+{{- if .Previous.Number}}
+
+This brief continues the completed work on the same branch. Read the previous approved design in `{{.Project.DocsDir}}` and check it against the code. Preserve existing behavior unless the new brief changes it. Write the complete updated design, including the unchanged parts that still apply. The approved documents will replace the previous design in the repository.
+
+The previous brief provides context for what has already been built.
+
+{{quote .Previous.Brief}}
+{{end}}
 {{else}}
 The project starts from scratch, so the repository is empty.
 {{end}}
@@ -166,7 +174,10 @@ Read all of the design{{if .Existing}} and the existing code{{end}}. Then write 
 - Order the tasks so that each builds only on finished ones.
 - After every task, the project must build and its tests must pass.
 - A task is one coherent piece of work that can be reviewed on its own. Include its tests in it.
-- Together, the tasks must cover the whole design and nothing else.
+{{if .Previous.Number}}- Plan only the changes needed for the new brief, with regression tests for existing behavior. Continue numbering after task {{.Previous.LastTask}}. The new brief follows.
+
+{{quote .Project.Brief}}
+{{else}}- Together, the tasks must cover the whole design and nothing else.{{end}}
 
 Use only ASCII characters in file names. Every document needs these sections as headings:
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { useNavigate } from "react-router";
 import { ApiError } from "../api/client";
-import { useCreateProject, useMeta } from "../api/queries";
+import { useCreateProject, useDeliveryPreview, useMeta } from "../api/queries";
 import type { Agents, Meta, SourceKind } from "../api/types";
 import { Field } from "../components/Field";
 import { ErrorNotice, Loading } from "../components/Notice";
@@ -46,6 +46,11 @@ function Form({ meta }: { meta: Meta }) {
   const set = (change: Partial<Draft>) => setDraft({ ...draft, ...change });
   const agents: Agents = { ...meta.defaults, ...draft.agents };
   const isGit = draft.kind === "git";
+  const url = isGit ? draft.url.trim() : "";
+  const preview = useDeliveryPreview(url, agents);
+  const waiting = url !== "" && (!preview.data || preview.isFetching || preview.isError);
+  const selected = Object.values(agents);
+  const real = selected.some((name) => name !== "simulated");
   const marked = error instanceof ApiError ? Object.entries(error.fields) : [];
   // Without a repo, its fields and what was wrong with them are gone.
   const fields = Object.fromEntries(marked.filter(([name]) => isGit || !name.startsWith("source.")));
@@ -64,7 +69,9 @@ function Form({ meta }: { meta: Meta }) {
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
+    if (waiting) return;
     create({
+      ...(url && preview.data && { expected_delivery: preview.data.kind }),
       name: draft.name,
       brief: draft.brief,
       notes: draft.notes,
@@ -152,11 +159,29 @@ function Form({ meta }: { meta: Meta }) {
           )}
         </Field>
 
-        <p className="outcome" aria-live="polite">
-          {outcome(draft.kind, draft.url, agents)}
-        </p>
+        {real && (
+          <p className="notice">
+            Real agents run commands with your permissions, without a sandbox or approval prompts. Use only trusted repositories.
+          </p>
+        )}
+        {url && preview.error ? (
+          <ErrorNotice>
+            Delivery preview unavailable. {preview.error.message}{" "}
+            <button type="button" className="link" onClick={() => void preview.refetch()}>Try again</button>
+          </ErrorNotice>
+        ) : (
+          <p className="outcome" aria-live="polite">
+            {!isGit ? outcome({ kind: "none", repository: "" })
+              : !url ? "What happens to the result depends on the repo."
+              : !preview.data ? "Checking delivery…"
+              : <>
+                  {selected.includes("simulated") && preview.data.kind === "pull_request" && <strong>Simulated delivery is enabled. </strong>}
+                  {outcome(preview.data)}
+                </>}
+          </p>
+        )}
         <div>
-          <button className="button button-primary" type="submit">
+          <button className="button button-primary" type="submit" disabled={waiting}>
             {isPending ? (isGit ? "Checking the repo…" : "Creating…") : "Create project"}
           </button>
         </div>

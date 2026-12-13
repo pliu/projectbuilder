@@ -28,6 +28,7 @@ const (
 	ActionResume   ActionName = "resume"
 	ActionRetry    ActionName = "retry"
 	ActionCancel   ActionName = "cancel"
+	ActionContinue ActionName = "continue"
 )
 
 type (
@@ -37,15 +38,22 @@ type (
 		Round   int
 		Answers map[string]string // by question id
 	}
-	Approve        struct{ Revision int }
+	Approve struct {
+		Revision int
+		Hashes   []string
+	}
 	RequestChanges struct {
 		Revision int
 		Comments []NewComment
 	}
-	Pause  struct{}
-	Resume struct{}
-	Retry  struct{ Guidance string }
-	Cancel struct{}
+	Pause    struct{}
+	Resume   struct{}
+	Retry    struct{ Guidance string }
+	Cancel   struct{}
+	Continue struct {
+		Revision int
+		Brief    string
+	}
 )
 
 // NewComment is feedback on a document, or on the whole design if Document is
@@ -61,6 +69,7 @@ func (RequestChanges) name() ActionName { return ActionFeedback }
 func (Pause) name() ActionName          { return ActionPause }
 func (Resume) name() ActionName         { return ActionResume }
 func (Retry) name() ActionName          { return ActionRetry }
+func (Continue) name() ActionName       { return ActionContinue }
 func (Cancel) name() ActionName         { return ActionCancel }
 
 type rule struct {
@@ -71,6 +80,7 @@ type rule struct {
 
 // rules says when each action is allowed, in the order the UI shows them.
 var rules = []rule{
+	{ActionContinue, "continue", func(p Project) bool { return p.Phase == PhaseCompleted && p.State == StateFinished }},
 	{ActionAnswers, "answer questions for", func(p Project) bool { return p.Phase == PhasePlanning && p.State == StateWaiting }},
 	{ActionApprove, "approve", awaitingApproval},
 	{ActionFeedback, "request changes to", awaitingApproval},
@@ -98,7 +108,7 @@ func AllowedActions(s Snapshot) []ActionName {
 // *InvalidError if its content is bad.
 func Apply(s Snapshot, c Command) (Change, error) {
 	switch c.Request.(type) {
-	case SubmitAnswers, Approve, RequestChanges, Pause, Resume, Retry, Cancel:
+	case SubmitAnswers, Approve, RequestChanges, Pause, Resume, Retry, Cancel, Continue:
 	default: // nil, or a pointer to one of these types
 		return Change{}, &InvalidError{Fields: map[string]string{"request": "is missing or not supported"}}
 	}
@@ -110,6 +120,23 @@ func Apply(s Snapshot, c Command) (Change, error) {
 	b := begin(s, c.Actor, c.Now)
 	p := &b.Project
 	switch r := c.Request.(type) {
+	case Continue:
+		if r.Revision != p.CurrentRevision {
+			return Change{}, fmt.Errorf("%w: this build has already been continued", ErrConflict)
+		}
+		if strings.TrimSpace(r.Brief) == "" {
+			return Change{}, &InvalidError{Fields: map[string]string{"brief": "describe what to change next"}}
+		}
+		last := s.Build()
+		if last.EndSHA == "" || last.LastTask <= s.Previous().LastTask {
+			return Change{}, fmt.Errorf("%w: the completed build has no saved commit", ErrConflict)
+		}
+		b.Archive = &last
+		p.Brief, p.BaseSHA, p.DesignCommit = r.Brief, last.EndSHA, ""
+		p.PRURL, p.PRTitle, p.PRBody = "", "", ""
+		p.Error, p.Guidance, p.Attempt = "", "", 0
+		p.Phase, p.State, p.FinishedAt = PhasePlanning, StateActive, time.Time{}
+		b.event(EventContinued, "Started build %d from %s", last.Number+1, last.EndSHA)
 	case SubmitAnswers:
 		round, err := answer(s.Round, r, c)
 		if err != nil {
@@ -123,6 +150,7 @@ func Apply(s Snapshot, c Command) (Change, error) {
 		if err != nil {
 			return Change{}, err
 		}
+		rev.Hashes = slices.Clone(r.Hashes)
 		b.Revisions = []DesignRevision{rev}
 		p.Phase, p.State = PhaseBreakdown, StateActive
 		b.event(EventApproved, "Approved design revision %d", r.Revision)

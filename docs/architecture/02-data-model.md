@@ -18,6 +18,7 @@ Documents are files because agents read them directly and you may want to open o
   lock                                  prevents two servers using one data dir
   projects/
     todo-app-3f9a1c2e/                  <slug>-<suffix>
+      planner/                          temporary checkout for a planner turn
       repo/                             the git working copy
         docs/architecture/todo-app/     approved design, committed
       reset-to                          only while the repo has changes to undo; the commit to return to comes from the database
@@ -26,9 +27,12 @@ Documents are files because agents read them directly and you may want to open o
           overview.md
           modules/storage.md
         rev-002/
+        approved/                       approved files for build 1
+        approved-002/                   approved files for build 2
       tasks/
         001-storage.md
         002-http-api.md
+      tasks-002/                        tasks for build 2
       runs/
         <run id>/
           prompt.md                     exactly what the agent was sent
@@ -83,11 +87,19 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 - `question_rounds`: `id`, `project_id`, `number`, `created_at`, `answered_at`, `answered_by`
 - `questions`: `id`, `round_id`, `position`, `text`, `why`, `options` (JSON list, may be empty), `answer` (empty means "use your judgment")
 
+### previous_builds
+
+Migration 004 adds one row per completed build that has been continued. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields and completion time. Existing projects start as build 1. The current build uses the project’s brief and base SHA. Its end SHA is the final task commit when delivery completes.
+
+The transaction that accepts a follow-up brief archives the previous build, clears the planner session, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. All builds use the same Git checkout.
+
 ### design_revisions, design_documents and design_comments
 
-- `design_revisions`: `project_id`, `number`, `summary`, `created_at`, `decision` (`pending`, `approved` or `changes_requested`), `decided_by`, `decided_at`
+- `design_revisions`: `project_id`, `number`, `summary`, `created_at`, `decision` (`pending`, `approved` or `changes_requested`), `decided_by`, `decided_at`, `approved_hashes`
 - `design_documents`: `project_id`, `revision`, `position`, `path`, `title`
 - `design_comments`: `id`, `project_id`, `revision`, `position`, `document_path` (empty means the whole design), `body`, `author`, `created_at`, `response_action` (`changed`, `not_changed` or empty), `response_note`, `response_revision`
+
+Migration 003 adds `approved_hashes`, an ordered JSON array of SHA-256 digests. Each hash covers the document path, a zero byte and the file contents. Older approvals have JSON `null` and still read their numbered revision. New approvals verify the saved copy before publication and when displaying a document.
 
 Comments belong to the revision they were written about. The response is filled in when the next revision is accepted, and `response_revision` says which one that was.
 

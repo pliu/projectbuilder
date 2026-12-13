@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { NavLink, Route, Routes, useParams } from "react-router";
 import { useProject, useProjectActions, type ProjectActions } from "../api/queries";
 import type { Project } from "../api/types";
@@ -14,7 +15,7 @@ import { Overview } from "../project/Overview";
 import { useDropAnswered } from "../project/QuestionForm";
 import { TaskList, TaskPage } from "../project/Tasks";
 import { TurnsTab } from "../project/TurnsTab";
-import { projectStatus } from "../status";
+import { currentTasks, projectStatus } from "../status";
 import { NotFound } from "./NotFound";
 
 const tabs = [
@@ -32,18 +33,24 @@ export function ProjectPage() {
 }
 
 function Loaded({ project: p, outdated }: { project: Project; outdated: boolean }) {
-  const actions = useProjectActions(p.id);
+  const review = p.allowed_actions.includes("approve") ? p.revisions.at(-1) : undefined;
+  const [baseline, setBaseline] = useState(review);
+  if (review?.number !== baseline?.number) setBaseline(review);
+  const changed = review?.documents.filter((_, i) => review.hashes[i] !== baseline?.hashes[i]) ?? [];
+  const actions = { ...useProjectActions(p.id), approvalBlocked: changed.length > 0 };
   const status = projectStatus(p);
+  const tasks = currentTasks(p);
   useDropAnswered(p);
   return (
     <>
       <div className="page-head">
         <h1>{p.name}</h1>
+        {p.builds.length > 1 && <span className="quiet">Build {p.builds.length}</span>}
         <StatusLabel status={status} />
         <UsageTotal usage={p.usage} />
         <Controls project={p} actions={actions} />
       </div>
-      <PhaseBar phase={p.phase} tasksFinished={p.tasks.filter((t) => t.finished_at).length} tasksTotal={p.tasks.length} />
+      <PhaseBar phase={p.phase} tasksFinished={tasks.filter((t) => t.finished_at).length} tasksTotal={tasks.length} />
       {actions.error && (
         <ErrorNotice>
           {actions.error.message}{" "}
@@ -54,6 +61,14 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
         </ErrorNotice>
       )}
       {outdated && <ErrorNotice>The project could not be loaded again, so it may have changed.</ErrorNotice>}
+      {changed.length > 0 && (
+        <div className="notice" role="status">
+          Review these changed documents again before approving. {changed.map((d) => d.path).join(", ")}{" "}
+          <button type="button" className="link" onClick={() => setBaseline(review)}>
+            I’ve reviewed the changes
+          </button>
+        </div>
+      )}
       <ActionPanel project={p} actions={actions} />
       <nav className="tabs" aria-label="Project">
         <NavLink to={`/projects/${p.id}`} end>
