@@ -242,7 +242,9 @@ It is told to:
 
 `agent/simulated` implements the real interface, writes real files, and goes through the same checks, commits and review loop as a real agent.
 
-To know what to produce, it reads a small JSON block that `roles` puts at the top of each prompt, with the turn kind, project name, brief (shortened if long), question round, design revision, task number, stage, iteration, attempt, whether a usage limit was hit, whether guidance was given, the comments and finding ids that need a response, and any `[sim:...]` directives from the brief. Real agents can ignore the block, and it makes saved prompts easier to identify.
+The standalone server registers this agent only when `ENABLE_SIMULATED_AGENT=true`. The development launcher enables it by default, and the browser tests explicitly enable it and select it for all roles. Selecting a disabled agent as a server default produces a configuration error.
+
+The engine checks whether the agent selected for the current turn implements `roles.Prefixer`. The simulator uses that optional method to add a JSON header to its own prompt. Its header describes the build, revision, task, previous attempts, comments and findings. The simulator extracts `[sim:...]` directives from the full brief before shortening it for the header. Claude and Codex receive the ordinary Markdown prompt, even in mixed projects.
 
 Each turn reports made-up tokens and a cost marked `simulated`, so totals can be tried out without being mistaken for real spending.
 

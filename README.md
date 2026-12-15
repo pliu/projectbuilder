@@ -2,7 +2,7 @@
 
 projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents then split the design into tasks and implement each one, with two reviews: one for correctness and one for cleanup.
 
-It works with **Claude Code** and **Codex**, which must be installed and logged in. You choose one for each role; Claude Code is preselected for planning and reviewing, and Codex for implementing. There is also a **simulated** agent, which goes through the whole process with real files, commits and reviews, but writes placeholders instead of code. Choose it for every role to try the app without spending anything. agy and Grok are planned; see [Adding an agent](#adding-an-agent).
+It works with **Claude Code** and **Codex**, which must be installed and logged in. You choose one for each role; Claude Code is preselected for planning and reviewing, and Codex for implementing. A [test simulator](#trying-the-less-common-paths) is available by opt-in. agy and Grok are planned; see [Adding an agent](#adding-an-agent).
 
 ## Running it
 
@@ -49,7 +49,15 @@ On GitHub, delivery pushes to the same branch. Projectbuilder checks for a confl
 
 ## Trying the less common paths
 
-Put one or more of these in the description of a project that uses the simulated agent:
+The simulator runs the full workflow with real files, commits and reviews. It writes placeholders and uses no model credits. The standalone server leaves it disabled by default. To try it after `make build`, run the following command and select **simulated** for all three roles.
+
+```sh
+ENABLE_SIMULATED_AGENT=true ./bin/projectbuilder
+```
+
+`make dev` enables the simulator unless you set `ENABLE_SIMULATED_AGENT=false`. Tests that need it enable it automatically. Enabling it leaves the default agent choices unchanged. A saved project that needs a disabled agent stops before its next action. Enable the agent, restart the server and retry the project.
+
+Add any of these directives to a test brief to exercise less common paths.
 
 | Directive | Effect |
 |---|---|
@@ -79,6 +87,7 @@ Set these as environment variables:
 | `AGENT_TIMEOUT` | `30m` | The limit for one agent turn |
 | `MAX_CONCURRENCY` | `2` | How many turns each agent may run at once |
 | `LIMIT_COOLDOWN` | `1h` | How long to wait after a usage limit that names no time |
+| `ENABLE_SIMULATED_AGENT` | `false` | Register the simulated agent for testing and development |
 | `SIMULATED_DELAY` | `2s` | How long a simulated turn takes |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Pushes simulated work and opens real pull requests. The form warns when this applies. Use only on a throwaway repo |
 

@@ -1,8 +1,3 @@
-{{- /* Shared parts. Every prompt starts with "header" and uses "result" to say what to write. */ -}}
-
-{{define "header"}}{{.Header}}
-{{end}}
-
 {{- define "guidance"}}{{if .Guidance}}
 ## Guidance from the project owner
 
@@ -49,8 +44,7 @@ Implementer's response: **{{.ResponseAction}}**{{if .ResponseNote}}
 {{quote .ResponseNote}}{{end}}
 {{end}}{{end}}{{end}}
 
-{{- define "plan"}}{{template "header" .}}
-# Plan a project
+{{- define "plan"}}# Plan a project
 
 You are the planner of the project "{{oneline .Project.Name}}". Work out what should be built and write its architecture documents. Other agents will later implement them without asking anyone, so what you leave open gets decided by guesswork.
 
@@ -160,8 +154,7 @@ To submit a design, write its documents to the folder, then this. List every doc
 Each `action` is `changed` or `not_changed`, and each needs a `note`.
 {{end}}{{end}}
 
-{{- define "breakdown"}}{{template "header" .}}
-# Split a design into tasks
+{{- define "breakdown"}}# Split a design into tasks
 
 You are the planner of the project "{{oneline .Project.Name}}". The owner has approved the design, which is in `{{.Project.DocsDir}}` in the repository, your working directory. Split the work into tasks.
 
@@ -203,8 +196,7 @@ Write the task documents to the folder, then this, with the tasks in the order t
 ```
 {{end}}
 
-{{- define "implement"}}{{template "header" .}}
-# {{if .Findings}}Address the review of{{else}}Implement{{end}} task {{.Task.Number}}: {{oneline .Task.Title}}
+{{- define "implement"}}# {{if .Findings}}Address the review of{{else}}Implement{{end}} task {{.Task.Number}}: {{oneline .Task.Title}}
 
 You are the implementer in the project "{{oneline .Project.Name}}". Your working directory is its repository.
 
@@ -268,8 +260,7 @@ Don't change any code; changes are undone after your turn. {{template "untrusted
 Check whether each is really resolved. Judge disputes on their merits: drop the finding if the implementer is right, and report it again if not.
 {{template "findings" .Findings}}{{end}}{{end}}
 
-{{- define "review"}}{{template "header" .}}
-# Review task {{.Task.Number}}: {{oneline .Task.Title}}
+{{- define "review"}}# Review task {{.Task.Number}}: {{oneline .Task.Title}}
 {{template "reviewing" .}}
 ## What to do
 
@@ -298,8 +289,7 @@ Judge whether the change does what the task says, follows the design and is corr
 `file` and `line` are optional. An empty `findings` list approves the task.
 {{end}}
 
-{{- define "cleanup"}}{{template "header" .}}
-# Cleanup review of task {{.Task.Number}}: {{oneline .Task.Title}}
+{{- define "cleanup"}}# Cleanup review of task {{.Task.Number}}: {{oneline .Task.Title}}
 {{template "reviewing" .}}
 {{- if .OpenDefects}}
 ## Known defects

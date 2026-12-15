@@ -11,16 +11,16 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 )
 
 func TestAuditDelivery(t *testing.T) {
 	b := newSerialBench(t)
 	b.hosting.nextErr = hosting.ErrBadToken
 	dir, d := remote(t)
-	d.GitHub, d.DeliverSimulated = true, true
+	d.GitHub = true
 	id, s := b.build(d, "x")
 	if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery {
 		t.Fatal(s.Project)
@@ -49,7 +49,7 @@ func TestAuditDelivery(t *testing.T) {
 func TestAuditPlanner(t *testing.T) {
 	b := newSerialBench(t)
 	seen := make(chan bool, 1)
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		path := filepath.Join(turn.WorkDir, "draft.txt")
 		if h.Kind == "plan" && h.Attempt == 1 {
 			if err := os.WriteFile(path, []byte("scratch"), 0600); err != nil {
@@ -73,7 +73,7 @@ func TestAuditPlanner(t *testing.T) {
 
 func TestAuditDesign(t *testing.T) {
 	b := newSerialBench(t)
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		r, err := run(ctx, turn)
 		if err != nil || h.Kind != "plan" || h.Round != 2 {
 			return r, err

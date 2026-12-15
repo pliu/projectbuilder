@@ -73,7 +73,7 @@ func TestRegistryAvailability(t *testing.T) {
 		t.Error("available before any check")
 	}
 	r.Refresh(t.Context())
-	if got := r.List(); !reflect.DeepEqual(got, []Status{{"a", true}, {"b", false}}) {
+	if got := r.List(); !reflect.DeepEqual(got, []Status{{Name: "a", Available: true}, {Name: "b"}}) {
 		t.Errorf("got %v", got)
 	}
 	if a, ok := r.Get("b"); !ok || a.Name() != "b" {

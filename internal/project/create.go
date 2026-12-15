@@ -17,8 +17,8 @@ type Draft struct {
 	Agents     Agents
 	// GitHub is true if the repo is on GitHub, so a pull request is possible.
 	GitHub bool
-	// DeliverSimulated treats simulated work like real work.
-	DeliverSimulated bool
+	// DryRun previews remote delivery without publishing anything.
+	DryRun bool
 }
 
 // Validate checks everything that needs no access to the repo. It returns an
@@ -42,13 +42,12 @@ func (d Draft) Validate() error {
 
 // Delivery returns what will happen to the finished work.
 func (d Draft) Delivery() DeliveryKind {
-	simulated := d.Agents.Planner == SimulatedAgent || d.Agents.Implementer == SimulatedAgent || d.Agents.Reviewer == SimulatedAgent
 	switch {
 	case d.Source == SourceNew:
 		return DeliveryNone
 	case !d.GitHub:
 		return DeliveryLocalBranch
-	case simulated && !d.DeliverSimulated:
+	case d.DryRun:
 		return DeliveryDryRun
 	default:
 		return DeliveryPullRequest

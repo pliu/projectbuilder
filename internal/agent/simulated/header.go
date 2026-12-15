@@ -1,15 +1,38 @@
-package roles
+package simulated
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/pliu/projectbuilder/internal/markdown"
+	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/roles"
 )
 
-// Header describes a turn in a form that programs can read. It is the first line
-// of every prompt. The simulated agent works from it, real agents can ignore it,
-// and it identifies saved prompts.
+// PromptPrefix serializes only the details needed for deterministic simulation.
+func (*Agent) PromptPrefix(d roles.Context) string {
+	h := Header{
+		Kind: string(d.Kind), Project: d.Project.Name, Brief: markdown.Shorten(d.Project.Brief, 500),
+		Revision: d.Project.CurrentRevision, Guidance: d.Guidance != "", Directives: Directives(d.Project.Brief),
+		PreviousTasks: d.Previous.LastTask, PreviousRevision: d.Previous.Revision, Round: len(d.Rounds),
+		Task: d.Task.Number, Stage: string(d.Task.Stage), Iteration: d.Task.Iteration, Attempt: d.Attempt, Limited: d.Limited,
+	}
+	if d.Revision != nil {
+		for _, c := range d.Revision.Comments {
+			h.Comments = append(h.Comments, HeaderComment{ID: c.ID, Document: c.Document, Body: c.Body})
+		}
+	}
+	if d.Kind == project.RunImplement {
+		for _, f := range d.Findings {
+			h.Findings = append(h.Findings, f.ID)
+		}
+	}
+	return h.String() + "\n\n"
+}
+
+// Header is the first line of a simulated turn's prompt.
 type Header struct {
 	PreviousTasks    int             `json:"previous_tasks,omitempty"` // task numbers continue across builds
 	PreviousRevision int             `json:"previous_revision,omitempty"`

@@ -8,16 +8,16 @@ import (
 	"testing"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
 func TestCancelImplement(t *testing.T) {
 	b := newSerialBench(t)
 	editing := make(chan struct{})
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind != "implement" {
 			return run(ctx, turn)
 		}
@@ -40,7 +40,7 @@ func TestCancelImplement(t *testing.T) {
 // detects this before pushing, as covered by hosting.TestAuditBase.
 func TestTargetConflict(t *testing.T) {
 	dir, d := remote(t)
-	d.GitHub, d.DeliverSimulated = true, true
+	d.GitHub = true
 	b := newSerialBench(t)
 	b.hosting.targetErr = hosting.ErrRejected
 	b.start()
@@ -59,7 +59,7 @@ func TestTargetConflict(t *testing.T) {
 func TestFollowupPublication(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
-	d.GitHub, d.DeliverSimulated = true, true
+	d.GitHub = true
 	id, first := b.build(d, "first")
 	b.completed(first, done, done, done)
 	b.command(id, project.Continue{Revision: 1, Brief: "follow-up [sim:never-pass]"})

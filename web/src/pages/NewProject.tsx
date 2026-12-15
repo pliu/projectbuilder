@@ -49,8 +49,10 @@ function Form({ meta }: { meta: Meta }) {
   const url = isGit ? draft.url.trim() : "";
   const preview = useDeliveryPreview(url, agents);
   const waiting = url !== "" && (!preview.data || preview.isFetching || preview.isError);
-  const selected = Object.values(agents);
-  const real = selected.some((name) => name !== "simulated");
+  const selected = Object.values(agents).map((name) => meta.agents.find((agent) => agent.name === name));
+  const missing = selected.includes(undefined);
+  const real = selected.some((agent) => agent && !agent.test_only);
+  const testing = selected.some((agent) => agent?.test_only);
   const marked = error instanceof ApiError ? Object.entries(error.fields) : [];
   // Without a repo, its fields and what was wrong with them are gone.
   const fields = Object.fromEntries(marked.filter(([name]) => isGit || !name.startsWith("source.")));
@@ -69,7 +71,7 @@ function Form({ meta }: { meta: Meta }) {
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (waiting) return;
+    if (waiting || missing) return;
     create({
       ...(url && preview.data && { expected_delivery: preview.data.kind }),
       name: draft.name,
@@ -159,6 +161,7 @@ function Form({ meta }: { meta: Meta }) {
           )}
         </Field>
 
+        {missing && <ErrorNotice>Choose a replacement for each agent that is no longer on this server.</ErrorNotice>}
         {real && (
           <p className="notice">
             Real agents run commands with your permissions, without a sandbox or approval prompts. Use only trusted repositories.
@@ -175,13 +178,13 @@ function Form({ meta }: { meta: Meta }) {
               : !url ? "What happens to the result depends on the repo."
               : !preview.data ? "Checking delivery…"
               : <>
-                  {selected.includes("simulated") && preview.data.kind === "pull_request" && <strong>Simulated delivery is enabled. </strong>}
+                  {testing && preview.data.kind === "pull_request" && <strong>Simulated delivery is enabled. </strong>}
                   {outcome(preview.data)}
                 </>}
           </p>
         )}
         <div>
-          <button className="button button-primary" type="submit" disabled={waiting}>
+          <button className="button button-primary" type="submit" disabled={waiting || missing}>
             {isPending ? (isGit ? "Checking the repo…" : "Creating…") : "Create project"}
           </button>
         </div>

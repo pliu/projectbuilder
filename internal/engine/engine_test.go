@@ -21,7 +21,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/store/sqlite"
 	"github.com/pliu/projectbuilder/internal/workspace"
@@ -31,7 +30,7 @@ import (
 type testAgent struct {
 	*simulated.Agent
 	// hook runs the turn if it is set. It can call run for the normal behavior.
-	hook        func(ctx context.Context, t agent.Turn, h roles.Header, run runFunc) (*agent.Result, error)
+	hook        func(ctx context.Context, t agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error)
 	unavailable atomic.Bool
 	turns       atomic.Int32
 }
@@ -45,7 +44,7 @@ func (a *testAgent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error
 	if a.hook == nil {
 		return a.Agent.Run(ctx, t)
 	}
-	h, err := roles.ParseHeader(t.Prompt)
+	h, err := simulated.ParseHeader(t.Prompt)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +309,7 @@ const (
 func TestUntilBreakdown(t *testing.T) {
 	b := newBench(t)
 	var sessions sync.Map
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Task > 0 {
 			return run(ctx, turn)
 		}
@@ -419,7 +418,7 @@ func TestInvalidOutput(t *testing.T) {
 func (b *bench) blockOnce() <-chan struct{} {
 	begun := make(chan struct{})
 	var once atomic.Bool
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if once.CompareAndSwap(false, true) {
 			close(begun)
 			<-ctx.Done()
@@ -456,7 +455,7 @@ func TestDiscardedResult(t *testing.T) {
 	b := newBench(t)
 	var id string
 	created := make(chan struct{})
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
 		<-created
 		if err := b.commitCommand(ctx, id, project.Cancel{Build: 1}); err != nil {
 			return nil, err
@@ -478,7 +477,7 @@ func TestConcurrency(t *testing.T) {
 	b.slots = 1
 	b.restart()
 	var running, most atomic.Int32
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
 		most.Store(max(most.Load(), running.Add(1)))
 		defer running.Add(-1)
 		time.Sleep(5 * time.Millisecond)
@@ -500,7 +499,7 @@ func TestLimit(t *testing.T) {
 	b := newSerialBench(t)
 	var first atomic.Bool
 	const wait = 3 * time.Second
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
 		if first.CompareAndSwap(false, true) {
 			r, _ := run(ctx, turn)
 			return r, fmt.Errorf("wrapped: %w", &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(wait)})
@@ -536,7 +535,7 @@ func TestLimit(t *testing.T) {
 
 func TestLimitWithoutTime(t *testing.T) {
 	b := newBench(t)
-	b.agent.hook = func(context.Context, agent.Turn, roles.Header, runFunc) (*agent.Result, error) {
+	b.agent.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {
 		return nil, &agent.LimitError{Agent: simulated.Name}
 	}
 	b.start()
@@ -553,7 +552,7 @@ func TestLimitWithoutTime(t *testing.T) {
 
 func TestPanicFailsOneProject(t *testing.T) {
 	b := newBench(t)
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Brief == "bad" {
 			panic("boom")
 		}
@@ -577,7 +576,7 @@ func TestPanicFailsOneProject(t *testing.T) {
 func TestRetryDelay(t *testing.T) {
 	const delay = 100 * time.Millisecond
 	b := newBench(t, func(e *Engine) { e.retryDelay = delay })
-	b.agent.hook = func(context.Context, agent.Turn, roles.Header, runFunc) (*agent.Result, error) {
+	b.agent.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {
 		return nil, errors.New("crashed")
 	}
 	b.start()
@@ -618,7 +617,7 @@ func TestUnavailable(t *testing.T) {
 	// Being logged out is noticed when a turn fails, whatever the last check said.
 	b.agent.unavailable.Store(false)
 	b.engine.Agents.Refresh(t.Context())
-	b.agent.hook = func(context.Context, agent.Turn, roles.Header, runFunc) (*agent.Result, error) {
+	b.agent.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {
 		b.agent.unavailable.Store(true)
 		return nil, errors.New("please log in")
 	}
@@ -669,7 +668,7 @@ func TestStopAndRestart(t *testing.T) {
 func TestStopDeadline(t *testing.T) {
 	b := newBench(t)
 	begun, end := make(chan struct{}), make(chan struct{})
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
 		close(begun)
 		<-end // ignores the context
 		return run(ctx, turn)
@@ -689,7 +688,7 @@ func TestStopDeadline(t *testing.T) {
 func TestLimitOfDiscardedTurn(t *testing.T) {
 	b := newBench(t)
 	begun := make(chan struct{})
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
 		close(begun)
 		<-ctx.Done()
 		return nil, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Hour)}
@@ -719,7 +718,7 @@ func TestAccounting(t *testing.T) {
 		return nil
 	}, update: func(project.Run) { time.Sleep(slow) }}
 	var called time.Time
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
 		called = time.Now()
 		return run(ctx, turn)
 	}
@@ -734,7 +733,7 @@ func TestAccounting(t *testing.T) {
 
 	// If it can't be saved at all, the agent must not be called again, not even
 	// after a limit.
-	b.agent.hook = func(context.Context, agent.Turn, roles.Header, runFunc) (*agent.Result, error) {
+	b.agent.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {
 		return nil, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now()}
 	}
 	b.agent.turns.Store(0)
@@ -790,7 +789,7 @@ func TestLastMoment(t *testing.T) {
 func TestLimitIsSavedWithUsage(t *testing.T) {
 	b := newBench(t)
 	until := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
-	b.agent.hook = func(context.Context, agent.Turn, roles.Header, runFunc) (*agent.Result, error) {
+	b.agent.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {
 		return nil, &agent.LimitError{Agent: simulated.Name, RetryAt: until}
 	}
 	b.engine.Store = failingStore{Store: b.store, fail: func(c project.Change) error {
@@ -830,7 +829,7 @@ func TestPanicWhileStarting(t *testing.T) {
 func TestPastLimit(t *testing.T) {
 	b := newBench(t)
 	var limits atomic.Int32
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
 		if limits.Add(1) == 1 {
 			return nil, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(-time.Second)}
 		}
@@ -858,7 +857,7 @@ func (c cancelOnWarn) Handle(_ context.Context, r slog.Record) error {
 
 func TestStopBeforeSaving(t *testing.T) {
 	b := newBench(t)
-	b.agent.hook = func(context.Context, agent.Turn, roles.Header, runFunc) (*agent.Result, error) {
+	b.agent.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {
 		return nil, errors.New("boom")
 	}
 	b.engine.Log = slog.New(cancelOnWarn{engine: b.engine})
@@ -1079,7 +1078,7 @@ func TestHoldFollowsTheClock(t *testing.T) {
 
 func TestFinalMessageIsInTheLog(t *testing.T) {
 	b := newBench(t)
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		r, err := run(ctx, turn)
 		if r != nil {
 			r.Message = "That was all."
@@ -1105,7 +1104,7 @@ func TestNoWakeIsLost(t *testing.T) {
 	b.start()
 	id := b.create("x")
 	b.expect(id, project.PhasePlanning, project.StateWaiting)
-	b.agent.hook = func(context.Context, agent.Turn, roles.Header, runFunc) (*agent.Result, error) {
+	b.agent.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {
 		return nil, fmt.Errorf("wrapped: %w", errUnavailable) // fails at once
 	}
 	b.command(id, project.SubmitAnswers{Round: 1})
@@ -1117,4 +1116,22 @@ func TestNoWakeIsLost(t *testing.T) {
 		b.engine.Wake(id)
 	}
 	b.expect(id, project.PhasePlanning, project.StateFailed)
+}
+
+func TestDisabledAgentOnRestart(t *testing.T) {
+	b := newBench(t)
+	id := b.create("saved project")
+	empty, err := agent.NewRegistry(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.engine.Agents = empty
+	b.start()
+	s := b.expect(id, project.PhaseSetup, project.StateFailed)
+	if !strings.Contains(s.Project.Error, simulated.Name) || len(b.runs(id)) > 0 {
+		t.Fatalf("ran with a disabled agent: %+v", s.Project)
+	}
+	b.stopAndRestart()
+	b.command(id, project.Retry{})
+	b.expect(id, project.PhasePlanning, project.StateWaiting)
 }

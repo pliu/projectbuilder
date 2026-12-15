@@ -38,7 +38,7 @@ func TestAllValuesSet(t *testing.T) {
 		"DEFAULT_PLANNER": "claude", "DEFAULT_IMPLEMENTER": "agy", "DEFAULT_REVIEWER": "codex",
 		"CLAUDE_MODEL": "sonnet", "CODEX_MODEL": "gpt-6.2-astra",
 		"AGENT_TIMEOUT": "45m", "MAX_CONCURRENCY": "5", "LIMIT_COOLDOWN": "10m",
-		"SIMULATED_DELAY": "0s", "ALLOW_SIMULATED_DELIVERY": "true",
+		"ENABLE_SIMULATED_AGENT": "true", "SIMULATED_DELAY": "0s", "ALLOW_SIMULATED_DELIVERY": "true",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestAllValuesSet(t *testing.T) {
 		DefaultPlanner: "claude", DefaultImplementer: "agy", DefaultReviewer: "codex",
 		ClaudeModel: "sonnet", CodexModel: "gpt-6.2-astra",
 		AgentTimeout: 45 * time.Minute, MaxConcurrency: 5, LimitCooldown: 10 * time.Minute,
-		AllowSimulatedDelivery: true,
+		EnableSimulatedAgent: true, AllowSimulatedDelivery: true,
 	}
 	if got != want {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -62,7 +62,7 @@ func TestInvalidValues(t *testing.T) {
 		{"AGENT_TIMEOUT", "30"}, {"AGENT_TIMEOUT", "0s"}, {"AGENT_TIMEOUT", "-1m"},
 		{"MAX_CONCURRENCY", "0"}, {"MAX_CONCURRENCY", "many"},
 		{"LIMIT_COOLDOWN", "soon"}, {"LIMIT_COOLDOWN", "0s"},
-		{"SIMULATED_DELAY", "-1s"}, {"SIMULATED_DELAY", "x"},
+		{"ENABLE_SIMULATED_AGENT", "maybe"}, {"SIMULATED_DELAY", "-1s"}, {"SIMULATED_DELAY", "x"},
 		{"ALLOW_SIMULATED_DELIVERY", "maybe"},
 	} {
 		t.Run(tc.name+"="+tc.value, func(t *testing.T) {

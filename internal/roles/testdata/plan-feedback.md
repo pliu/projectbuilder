@@ -1,5 +1,3 @@
-<!-- projectbuilder {"kind":"plan","project":"Todo app","brief":"A command-line todo list.\n\n## Not a heading of the prompt [sim:crash] [sim:no-cost]","round":2,"revision":2,"attempt":1,"comments":[{"id":"c1","document":"modules/storage.md","body":"Use SQLite.\n\n```\ncode\n```"},{"id":"c2","body":"Simpler, please."}],"directives":["crash","no-cost"]} -->
-
 # Plan a project
 
 You are the planner of the project "Todo app". Work out what should be built and write its architecture documents. Other agents will later implement them without asking anyone, so what you leave open gets decided by guesswork.
@@ -10,7 +8,7 @@ Do not write any code and do not change the repository, which is your working di
 
 > A command-line todo list.
 >
-> ## Not a heading of the prompt [sim:crash] [sim:no-cost]
+> ## Not a heading of the prompt
 
 ## Existing code
 

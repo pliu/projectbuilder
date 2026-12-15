@@ -15,12 +15,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/pliu/projectbuilder/internal/agent"
-	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 )
 
 // Name is the agent's name.
-const Name = project.SimulatedAgent
+const Name = "simulated"
 
 // limitWait is how long [sim:limit] lasts.
 const limitWait = 30 * time.Second
@@ -31,13 +29,15 @@ type Agent struct{ delay time.Duration }
 // New returns an agent whose turns take about as long as the delay.
 func New(delay time.Duration) *Agent { return &Agent{delay: delay} }
 
+func (*Agent) TestOnly() bool { return true }
+
 func (*Agent) Name() string { return Name }
 
 func (*Agent) Available(context.Context) bool { return true }
 
 // Run implements agent.Agent.
 func (a *Agent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
-	h, err := roles.ParseHeader(t.Prompt)
+	h, err := ParseHeader(t.Prompt)
 	kind, ok := turns[h.Kind]
 	result := newResult(h, kind.usage, t.SessionID)
 	if err != nil {
@@ -65,7 +65,7 @@ func (a *Agent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 }
 
 // work spends the delay and logs some progress meanwhile.
-func (a *Agent) work(ctx context.Context, t agent.Turn, h roles.Header) error {
+func (a *Agent) work(ctx context.Context, t agent.Turn, h Header) error {
 	steps := []string{"Reading the prompt for a " + h.Kind + " turn", "Looking around in " + t.WorkDir, "Thinking", "Writing the result to " + t.OutputDir}
 	for _, step := range steps {
 		fmt.Fprintln(t.Log, step)
@@ -81,7 +81,7 @@ func (a *Agent) work(ctx context.Context, t agent.Turn, h roles.Header) error {
 }
 
 // failure returns the error that a directive asks for in this turn.
-func failure(h roles.Header) error {
+func failure(h Header) error {
 	first := h.Task-h.PreviousTasks == 1 && h.Stage == "correctness" && h.Iteration == 1
 	switch {
 	case first && h.Kind == "implement" && h.Attempt == 1 && directed(h, "crash"):
@@ -92,10 +92,10 @@ func failure(h roles.Header) error {
 	return nil
 }
 
-func directed(h roles.Header, directive string) bool { return slices.Contains(h.Directives, directive) }
+func directed(h Header, directive string) bool { return slices.Contains(h.Directives, directive) }
 
 // newResult returns the result of a turn, without its message.
-func newResult(h roles.Header, u usage, session string) *agent.Result {
+func newResult(h Header, u usage, session string) *agent.Result {
 	if session == "" {
 		session = uuid.NewString()
 	}
@@ -114,7 +114,7 @@ type usage struct {
 
 // turns says what each kind of turn does and uses.
 var turns = map[string]struct {
-	act   func(roles.Header) written
+	act   func(Header) written
 	usage usage
 }{
 	"plan":      {plan, usage{agent.Usage{InputTokens: 12000, CachedInputTokens: 30000, CacheWriteTokens: 8000, OutputTokens: 4000}, 0.21}},

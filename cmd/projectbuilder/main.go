@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -46,10 +47,26 @@ func main() {
 	}
 }
 
+func newRegistry(cfg config.Config, defaults project.Agents) (*agent.Registry, error) {
+	enabled := []agent.Agent{claude.New(cfg.ClaudeModel), codex.New(cfg.CodexModel)}
+	names := []string{defaults.Planner, defaults.Implementer, defaults.Reviewer}
+	if cfg.EnableSimulatedAgent {
+		enabled = append(enabled, simulated.New(cfg.SimulatedDelay))
+	} else if slices.Contains(names, simulated.Name) {
+		return nil, errors.New("a default role uses the simulated agent. Set ENABLE_SIMULATED_AGENT=true or choose an installed agent")
+	}
+	return agent.NewRegistry(names, enabled...)
+}
+
 func run(ctx context.Context) error {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	defaults := project.Agents{Planner: cfg.DefaultPlanner, Implementer: cfg.DefaultImplementer, Reviewer: cfg.DefaultReviewer}
+	agents, err := newRegistry(cfg, defaults)
+	if err != nil {
+		return err
 	}
 	lock, err := datadir.Open(cfg.DataDir)
 	if err != nil {
@@ -64,14 +81,6 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer db.Close()
-	defaults := project.Agents{Planner: cfg.DefaultPlanner, Implementer: cfg.DefaultImplementer, Reviewer: cfg.DefaultReviewer}
-	agents, err := agent.NewRegistry(
-		[]string{defaults.Planner, defaults.Implementer, defaults.Reviewer},
-		claude.New(cfg.ClaudeModel), codex.New(cfg.CodexModel), simulated.New(cfg.SimulatedDelay),
-	)
-	if err != nil {
-		return err
-	}
 	github, err := hosting.NewGitHub(cfg.GitHubToken)
 	if err != nil {
 		return err
@@ -91,7 +100,7 @@ func run(ctx context.Context) error {
 	})
 	service := control.New(control.Deps{
 		Store: db, Workspace: disk, Agents: agents, Hosting: github,
-		GitHubToken: cfg.GitHubToken, DeliverSimulated: cfg.AllowSimulatedDelivery,
+		GitHubToken: cfg.GitHubToken, AllowTestDelivery: cfg.AllowSimulatedDelivery,
 		Defaults: defaults,
 		Wake:     eng.Wake, Interrupt: eng.Interrupt, Busy: eng.Busy,
 	})

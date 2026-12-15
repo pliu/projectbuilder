@@ -19,6 +19,7 @@ type Meta struct {
 type AgentStatus struct {
 	Name      string `json:"name"`
 	Available bool   `json:"available"`
+	TestOnly  bool   `json:"test_only"`
 }
 
 // Agents names the agent for each role.

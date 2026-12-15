@@ -17,9 +17,6 @@ const (
 	MaxAttempts              = 3
 )
 
-// SimulatedAgent is the name of the built-in simulator.
-const SimulatedAgent = "simulated"
-
 // Phase is where a project is in the process.
 type Phase string
 

@@ -18,7 +18,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
 )
 
@@ -117,7 +116,7 @@ const allCommits = "Task 3: Finishing touches\nTask 2: Interface\nTask 1: Storag
 func TestWholeProject(t *testing.T) {
 	b := newBench(t)
 	conversations := map[string][]string{} // the ids that each role and task resumed
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Task > 0 {
 			k := fmt.Sprintf("%s %d", h.Kind, h.Task)
 			if h.Kind == "review" {
@@ -227,7 +226,7 @@ func TestFailureDirectives(t *testing.T) {
 func TestForbiddenChanges(t *testing.T) {
 	b := newBench(t)
 	const overview = "docs/architecture/todo-app/overview.md"
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		var err error
 		write := func(name, content string) {
 			path := filepath.Join(turn.WorkDir, name)
@@ -274,7 +273,7 @@ func TestForbiddenChanges(t *testing.T) {
 // A task without changes adds no commit.
 func TestNoChanges(t *testing.T) {
 	b := newBench(t)
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		r, err := run(ctx, turn)
 		if h.Kind == "implement" && h.Task == 2 {
 			err = cmp.Or(err, os.Remove(filepath.Join(turn.WorkDir, "simulated/task-2.md")))
@@ -318,7 +317,7 @@ func TestDelivery(t *testing.T) {
 	t.Run("dry run", func(t *testing.T) {
 		b := newBench(t)
 		dir, d := remote(t)
-		d.GitHub = true
+		d.GitHub, d.DryRun = true, true
 		_, s := b.build(d, "[sim:never-pass]")
 		b.completed(s, done, issues, done)
 		if got := branches(t, dir); got != untouched || len(b.hosting.open) > 0 {
@@ -342,7 +341,7 @@ func TestDelivery(t *testing.T) {
 			b := newBench(t)
 			b.hosting.nextErr = errors.New("connection reset")
 			dir, d := remote(t)
-			d.GitHub, d.DeliverSimulated = true, true
+			d.GitHub = true
 			_, s := b.build(d, c.brief)
 			b.completed(s, c.tasks...)
 			p := s.Project
@@ -362,7 +361,7 @@ func TestDelivery(t *testing.T) {
 		b := newBench(t)
 		b.hosting.nextErr = fmt.Errorf("wrapped: %w", hosting.ErrBadToken)
 		_, d := remote(t)
-		d.GitHub, d.DeliverSimulated = true, true
+		d.GitHub = true
 		id, s := b.build(d, "x")
 		if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery || s.Project.Attempt != 1 {
 			t.Fatalf("%s in %s after %d attempts", s.Project.State, s.Project.Phase, s.Project.Attempt)
@@ -473,7 +472,7 @@ func stoppedReview(t *testing.T, request project.Request) (b *bench, id string) 
 	b = newBench(t)
 	reviewing := make(chan string)
 	var reviewed atomic.Bool
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind != "review" || reviewed.Swap(true) {
 			return run(ctx, turn)
 		}
@@ -563,7 +562,7 @@ func TestOldReviewIsNotUndone(t *testing.T) {
 
 func TestRecovery(t *testing.T) {
 	dir, d := remote(t)
-	d.GitHub, d.DeliverSimulated = true, true
+	d.GitHub = true
 
 	t.Parallel()
 	plain := newSerialBench(t)
@@ -586,7 +585,7 @@ func TestRecovery(t *testing.T) {
 			}
 		}
 	}
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Task > 0 {
 			_, err := os.Stat(filepath.Join(turn.WorkDir, stray))
 			text, readErr := os.ReadFile(filepath.Join(turn.WorkDir, tracked))

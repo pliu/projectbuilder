@@ -34,6 +34,14 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 			result = project.Failed{Kind: project.FailureFatal, Message: a.panicked(r).Error()}
 		}
 	}()
+	// A stored project may refer to an agent disabled on this server.
+	// Stop before touching the checkout, running a different role or pushing.
+	agents := a.snapshot.Project.Agents
+	for _, name := range []string{agents.Planner, agents.Implementer, agents.Reviewer} {
+		if _, ok := a.Agents.Get(name); !ok {
+			return project.Failed{Kind: project.FailureFatal, Message: fmt.Sprintf("The agent %q is not enabled on this server. Enable it and retry.", name)}
+		}
+	}
 	var err error
 	switch a.Kind {
 	case project.PrepareRepo:

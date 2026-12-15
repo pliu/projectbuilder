@@ -271,9 +271,9 @@ export const project = (change: Partial<Project> = {}): Project => ({
 
 export const meta = (change: Partial<Meta> = {}): Meta => ({
   agents: [
-    { name: "claude", available: true },
-    { name: "codex", available: false },
-    { name: "simulated", available: true },
+    { name: "claude", test_only: false, available: true },
+    { name: "codex", test_only: false, available: false },
+    { name: "simulated", test_only: true, available: true },
   ],
   defaults: simulated,
   has_github_token: false,

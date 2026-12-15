@@ -33,6 +33,7 @@ export interface Meta {
 export interface AgentStatus {
   name: string;
   available: boolean;
+  test_only: boolean;
 }
 /**
  * Agents names the agent for each role.

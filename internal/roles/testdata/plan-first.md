@@ -1,5 +1,3 @@
-<!-- projectbuilder {"kind":"plan","project":"Todo app","brief":"A command-line todo list.\n\n## Not a heading of the prompt [sim:crash] [sim:no-cost]","attempt":1,"directives":["crash","no-cost"]} -->
-
 # Plan a project
 
 You are the planner of the project "Todo app". Work out what should be built and write its architecture documents. Other agents will later implement them without asking anyone, so what you leave open gets decided by guesswork.
@@ -10,7 +8,7 @@ Do not write any code and do not change the repository, which is your working di
 
 > A command-line todo list.
 >
-> ## Not a heading of the prompt [sim:crash] [sim:no-cost]
+> ## Not a heading of the prompt
 
 The project starts from scratch, so the repository is empty.
 

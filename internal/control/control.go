@@ -30,9 +30,9 @@ type Deps struct {
 	Agents    *agent.Registry
 	Hosting   hosting.Provider
 
-	GitHubToken      string         // may be empty
-	DeliverSimulated bool           // treat simulated work like real work
-	Defaults         project.Agents // preselected for new projects
+	GitHubToken       string         // may be empty
+	AllowTestDelivery bool           // allow test agents to publish to the remote
+	Defaults          project.Agents // preselected for new projects
 
 	// The engine's functions, called after a change has been saved.
 	Wake, Interrupt func(projectID string)

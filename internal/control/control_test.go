@@ -231,7 +231,7 @@ func TestCreate(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
-			b.hosting.checkErr, b.DeliverSimulated = c.checkErr, c.deliverSimulated
+			b.hosting.checkErr, b.AllowTestDelivery = c.checkErr, c.deliverSimulated
 			n := valid()
 			if c.url != "" {
 				n.Source = project.SourceGit
@@ -666,7 +666,7 @@ func second[T any](_ T, err error) error { return err }
 func TestMeta(t *testing.T) {
 	b := newBench(t)
 	m := b.Meta()
-	want := []agent.Status{{Name: "broken"}, {Name: "real", Available: true}, {Name: simulated.Name, Available: true}}
+	want := []agent.Status{{Name: "broken"}, {Name: "real", Available: true}, {Name: simulated.Name, Available: true, TestOnly: true}}
 	if !slices.Equal(m.Agents, want) || m.Defaults.Planner != "real" || m.HasGitHubToken {
 		t.Errorf("got %+v", m)
 	}
@@ -774,21 +774,27 @@ func TestDeliveryPreview(t *testing.T) {
 	}
 	n := valid()
 	n.Source, n.RepoURL = project.SourceGit, " https://github.com/o/r.git "
-	n.Agents.Planner = project.SimulatedAgent
-	for _, allow := range []bool{false, true} {
-		b.DeliverSimulated = allow
-		kind, repo := b.Preview(n.Source, n.RepoURL, n.Agents)
-		want := project.DeliveryDryRun
-		if allow {
-			want = project.DeliveryPullRequest
-		}
-		if kind != want || repo != "o/r" {
-			t.Fatalf("preview %q %q", kind, repo)
-		}
-		n.ExpectedDelivery = kind
-		b.DeliverSimulated = !allow
-		if _, err := b.Create(t.Context(), n); !errors.Is(err, project.ErrConflict) {
-			t.Fatalf("changed delivery: %v", err)
+	for _, agents := range []project.Agents{
+		{Planner: simulated.Name, Implementer: "real", Reviewer: "real"},
+		{Planner: "real", Implementer: simulated.Name, Reviewer: "real"},
+		{Planner: "real", Implementer: "real", Reviewer: simulated.Name},
+	} {
+		n.Agents = agents
+		for _, allow := range []bool{false, true} {
+			b.AllowTestDelivery = allow
+			kind, repo := b.Preview(n.Source, n.RepoURL, n.Agents)
+			want := project.DeliveryDryRun
+			if allow {
+				want = project.DeliveryPullRequest
+			}
+			if kind != want || repo != "o/r" {
+				t.Fatalf("preview %q %q", kind, repo)
+			}
+			n.ExpectedDelivery = kind
+			b.AllowTestDelivery = !allow
+			if _, err := b.Create(t.Context(), n); !errors.Is(err, project.ErrConflict) {
+				t.Fatalf("changed delivery: %v", err)
+			}
 		}
 	}
 	b.equalCalls()

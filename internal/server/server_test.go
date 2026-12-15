@@ -447,7 +447,7 @@ func TestActions(t *testing.T) {
 func TestMetaAndEmptyLists(t *testing.T) {
 	b := newBench(t, false)
 	m := get[Meta](b, "/api/meta")
-	if len(m.Agents) != 1 || m.Agents[0] != (AgentStatus{Name: simulated.Name, Available: true}) || m.Defaults.Planner != simulated.Name || m.HasGitHubToken {
+	if len(m.Agents) != 1 || m.Agents[0] != (AgentStatus{Name: simulated.Name, Available: true, TestOnly: true}) || m.Defaults.Planner != simulated.Name || m.HasGitHubToken {
 		t.Errorf("got %+v", m)
 	}
 	if _, text := b.do("GET", "/api/projects", ""); text != "[]\n" {

@@ -18,8 +18,8 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/gitops` | Git commands | `githuburl` |
 | `internal/hosting` | Match repositories, check access and reconcile pull requests | `githuburl` |
 | `internal/agent` | Generic agent interface, registry and limits | |
-| `internal/agent/simulated` | Run a simulated turn from a prompt header | `agent`, `roles`, `project`, `safefile`, `markdown` |
-| `internal/roles` | Prompts, simulator directives and output checks | `project`, `safefile`, `markdown` |
+| `internal/agent/simulated` | Generate the simulator header, interpret test directives and write placeholder output | `agent`, `roles`, `project`, `safefile`, `markdown` |
+| `internal/roles` | Role prompts and output checks | `project`, `safefile`, `markdown` |
 | `internal/engine` | Carry out the next action for every active project | `agent`, `project`, `store`, `workspace`, `gitops`, `hosting`, `roles` |
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent` |
 | `internal/server` | HTTP, live updates, embedded UI | `control`, `project`, `agent` |
@@ -235,6 +235,8 @@ Holds one method for each human action and query. Commands follow one pattern: l
 
 The actor is taken from the request context. Nothing sets it yet, so it is always `local`. When login is added, `server` will put the user there, and nothing else has to change.
 
+The registry identifies test agents by their optional `TestOnly` method. Creation and delivery preview use the same check across all three roles. The workflow receives a `DryRun` decision and stores the delivery mode with the project. Agent names on existing projects stay fixed. A worker that encounters a disabled role stops before running another action.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -247,6 +249,7 @@ The actor is taken from the request context. Nothing sets it yet, so it is alway
 | `AGENT_TIMEOUT` | `30m` | Limit for one turn |
 | `MAX_CONCURRENCY` | `2` | Simultaneous turns per agent |
 | `LIMIT_COOLDOWN` | `1h` | Hold time when a usage limit gives no reset time |
+| `ENABLE_SIMULATED_AGENT` | `false` | Register the simulator. The development launcher defaults to true. |
 | `SIMULATED_DELAY` | `2s` | Duration of a simulated turn |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Push simulated work for real; only for testing on a throwaway repo |
 

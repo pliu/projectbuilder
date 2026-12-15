@@ -14,18 +14,19 @@ import (
 
 // Config holds every setting, checked and with defaults applied.
 type Config struct {
-	Port               int
-	DataDir            string // absolute
-	GitHubToken        string // empty if not configured
-	DefaultPlanner     string
-	DefaultImplementer string
-	DefaultReviewer    string
-	ClaudeModel        string
-	CodexModel         string
-	AgentTimeout       time.Duration
-	MaxConcurrency     int
-	LimitCooldown      time.Duration
-	SimulatedDelay     time.Duration
+	Port                 int
+	DataDir              string // absolute
+	GitHubToken          string // empty if not configured
+	DefaultPlanner       string
+	DefaultImplementer   string
+	DefaultReviewer      string
+	ClaudeModel          string
+	CodexModel           string
+	AgentTimeout         time.Duration
+	MaxConcurrency       int
+	LimitCooldown        time.Duration
+	EnableSimulatedAgent bool
+	SimulatedDelay       time.Duration
 	// AllowSimulatedDelivery pushes simulated work for real. It exists only
 	// for testing against a throwaway repo.
 	AllowSimulatedDelivery bool
@@ -47,6 +48,7 @@ func Load(getenv func(string) string) (Config, error) {
 		AgentTimeout:           r.duration("AGENT_TIMEOUT", "30m", false),
 		MaxConcurrency:         r.positive("MAX_CONCURRENCY", "2"),
 		LimitCooldown:          r.duration("LIMIT_COOLDOWN", "1h", false),
+		EnableSimulatedAgent:   r.boolean("ENABLE_SIMULATED_AGENT", "false"),
 		SimulatedDelay:         r.duration("SIMULATED_DELAY", "2s", true),
 		AllowSimulatedDelivery: r.boolean("ALLOW_SIMULATED_DELIVERY", "false"),
 	}

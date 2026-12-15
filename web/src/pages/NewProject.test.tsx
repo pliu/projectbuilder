@@ -68,6 +68,30 @@ test("unavailable agents can't be chosen", async () => {
   expect(screen.getByLabelText("Implementer")).toHaveValue("claude");
 });
 
+test("a normal server offers only registered agents", async () => {
+  await open({ "GET /meta": () => meta({
+    agents: meta().agents.filter((a) => !a.test_only),
+    defaults: { planner: "claude", implementer: "codex", reviewer: "claude" },
+  }) });
+  expect(screen.queryByRole("option", { name: /simulated/ })).toBeNull();
+  expect(screen.getByText(/Real agents run commands/)).toBeInTheDocument();
+});
+
+test("a saved test agent is never silently replaced by a paid agent", async () => {
+  localStorage.setItem("draft:new-project", JSON.stringify({
+    name: "Saved", brief: "Try it", notes: "", kind: "new", url: "", branch: "", agents: { planner: "simulated" },
+  }));
+  const { sent } = await open({ "GET /meta": () => meta({
+    agents: meta().agents.filter((a) => !a.test_only),
+    defaults: { planner: "claude", implementer: "claude", reviewer: "claude" },
+  }) });
+  expect(screen.getByRole("button", { name: "Create project" })).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Choose a replacement");
+  expect(sent()).toEqual([]);
+  type("Planner", "claude");
+  expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled();
+});
+
 test("errors appear at their fields, and nothing is lost", async () => {
   await open({
     "POST /projects": () => new Failure(400, "Some of the input is not valid.", { brief: "is required", "source.url": "does not exist" }),

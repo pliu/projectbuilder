@@ -25,7 +25,9 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	prompt, err := roles.Prompt(in)
+	ag, ok := a.Agents.Get(run.Agent)
+	prefixer, _ := ag.(roles.Prefixer)
+	prompt, err := roles.Prompt(in, prefixer)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +40,6 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	}
 	a.run = &run
 
-	ag, ok := a.Agents.Get(run.Agent)
 	if !ok {
 		return nil, fmt.Errorf("the agent %q %w: this server doesn't have it", run.Agent, errUnavailable)
 	}

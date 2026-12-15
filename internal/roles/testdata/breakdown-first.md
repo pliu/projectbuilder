@@ -1,5 +1,3 @@
-<!-- projectbuilder {"kind":"breakdown","project":"Todo app","brief":"A command-line todo list.\n\n## Not a heading of the prompt [sim:crash] [sim:no-cost]","revision":1,"attempt":1,"directives":["crash","no-cost"]} -->
-
 # Split a design into tasks
 
 You are the planner of the project "Todo app". The owner has approved the design, which is in `docs/architecture/todo-app` in the repository, your working directory. Split the work into tasks.

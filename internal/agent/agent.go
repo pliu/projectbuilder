@@ -24,10 +24,10 @@ type Agent interface {
 
 // Turn is what an agent is asked to do.
 type Turn struct {
-	WorkDir     string    // where the agent runs: the project's repo
-	OutputDir   string    // where it must write its result; outside WorkDir
-	ReadDirs    []string  // extra directories it needs to read
-	Prompt      string    // starts with a Header
+	WorkDir     string   // where the agent runs: the project's repo
+	OutputDir   string   // where it must write its result; outside WorkDir
+	ReadDirs    []string // extra directories it needs to read
+	Prompt      string
 	SessionID   string    // conversation to resume; empty starts a new one
 	ResumeState string    // opaque value from the previous Result
 	Log         io.Writer // the agent's process output

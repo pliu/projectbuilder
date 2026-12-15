@@ -62,6 +62,19 @@ func (r *Registry) Get(name string) (Agent, bool) {
 type Status struct {
 	Name      string
 	Available bool
+	TestOnly  bool
+}
+
+// TestOnly identifies agents that produce placeholder work. Ordinary agents
+// need no extra methods.
+func (r *Registry) TestOnly(name string) bool {
+	a, _ := r.Get(name)
+	return testOnly(a)
+}
+
+func testOnly(a Agent) bool {
+	t, ok := a.(interface{ TestOnly() bool })
+	return ok && t.TestOnly()
 }
 
 // List returns all agents by name. It never waits for a check.
@@ -70,7 +83,7 @@ func (r *Registry) List() []Status {
 	defer r.mu.RUnlock()
 	out := make([]Status, len(r.agents))
 	for i, a := range r.agents {
-		out[i] = Status{Name: a.Name(), Available: r.available[a.Name()]}
+		out[i] = Status{Name: a.Name(), Available: r.available[a.Name()], TestOnly: testOnly(a)}
 	}
 	return out
 }

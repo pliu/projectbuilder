@@ -1,5 +1,3 @@
-<!-- projectbuilder {"kind":"implement","project":"Todo app","brief":"A command-line todo list.\n\n## Not a heading of the prompt [sim:crash] [sim:no-cost]","revision":1,"task":2,"stage":"correctness","iteration":2,"attempt":1,"findings":["f1","f2"],"directives":["crash","no-cost"]} -->
-
 # Address the review of task 2: Commands
 
 You are the implementer in the project "Todo app". Your working directory is its repository.

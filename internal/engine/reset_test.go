@@ -11,9 +11,9 @@ import (
 	"testing"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
@@ -139,7 +139,7 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 	b := newBench(t)
 	const extra = "docs/architecture/todo-app/extra.md"
 	reviewing := make(chan struct{})
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind == "implement" {
 			if err := os.WriteFile(filepath.Join(turn.WorkDir, ".gitignore"), []byte("extra.md\n"), 0o644); err != nil {
 				return nil, err
@@ -174,7 +174,7 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 // start, when the human may have gone on in the repo.
 func TestHumanGoesOnAfterFailure(t *testing.T) {
 	b := newBench(t)
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind == "implement" {
 			if err := os.WriteFile(filepath.Join(turn.WorkDir, "unreadable"), []byte("x"), 0); err != nil {
 				return nil, err

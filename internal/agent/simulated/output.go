@@ -16,7 +16,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/markdown"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/safefile"
 )
 
@@ -101,7 +100,7 @@ func shorten(s string, n int) string { return markdown.Shorten(markdown.OneLine(
 
 // design is what the design templates see.
 type design struct {
-	roles.Header
+	Header
 	Requirements []string // from the brief
 }
 
@@ -113,9 +112,9 @@ const (
 	maxQuoted       = 100_000 // characters of all comments together
 )
 
-func newDesign(h roles.Header) design {
+func newDesign(h Header) design {
 	d := design{Header: h}
-	for _, line := range sentenceEnd.Split(roles.WithoutDirectives(h.Brief), -1) {
+	for _, line := range sentenceEnd.Split(WithoutDirectives(h.Brief), -1) {
 		if line = strings.Trim(line, " \t\r.#-*"); line != "" && len(d.Requirements) < maxRequirements {
 			d.Requirements = append(d.Requirements, line)
 		}
@@ -132,7 +131,7 @@ func newDesign(h roles.Header) design {
 
 func document(file, title string) object { return object{"file": file, "title": title} }
 
-func plan(h roles.Header) written {
+func plan(h Header) written {
 	if h.Revision == h.PreviousRevision && h.Round == 0 {
 		return written{message: "Asked three questions", result: object{"kind": "questions", "questions": []object{
 			{"text": "Who will use " + shorten(h.Project, 200) + "?", "why": "This decides whether accounts and permissions are needed.", "options": []string{"Only me", "A small team", "Anyone"}},
@@ -171,7 +170,7 @@ func plan(h roles.Header) written {
 
 var taskTitles = []string{"Storage", "Interface", "Finishing touches"}
 
-func breakdown(h roles.Header) written {
+func breakdown(h Header) written {
 	// Any later attempt is one that a human asked for.
 	if directed(h, "invalid") && h.Attempt <= project.MaxAttempts {
 		return written{message: "Wrote an invalid breakdown, as [sim:invalid] asks", result: object{
@@ -193,7 +192,7 @@ func breakdown(h roles.Header) written {
 // placeholder is the file that a task creates in the repo.
 func placeholder(task int) string { return fmt.Sprintf("simulated/task-%d.md", task) }
 
-func implement(h roles.Header) written {
+func implement(h Header) written {
 	// Guidance is only given until the turn succeeds, so later turns don't need it.
 	if h.Task-h.PreviousTasks == 1 && h.Stage == "correctness" && h.Iteration == 1 && directed(h, "blocked") && !h.Guidance {
 		return written{message: "Blocked, as [sim:blocked] asks", result: object{
@@ -222,7 +221,7 @@ func implement(h roles.Header) written {
 	}
 }
 
-func review(h roles.Header) written {
+func review(h Header) written {
 	n := h.Task - h.PreviousTasks
 	findings := []object{}
 	report := func(kind, title, body string) {

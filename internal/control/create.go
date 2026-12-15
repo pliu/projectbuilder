@@ -40,11 +40,12 @@ func (s *Service) Preview(source project.SourceKind, url string, agents project.
 func (s *Service) draft(n NewProject) (project.Draft, hosting.Repo) {
 	var repo hosting.Repo
 	d := project.Draft{
-		Details: n.Details, Brief: n.Brief, Source: n.Source, Agents: n.Agents, DeliverSimulated: s.DeliverSimulated,
+		Details: n.Details, Brief: n.Brief, Source: n.Source, Agents: n.Agents,
 	}
 	if n.Source == project.SourceGit {
 		d.RepoURL, d.BaseBranch = strings.TrimSpace(n.RepoURL), strings.TrimSpace(n.BaseBranch)
 		repo, d.GitHub = s.Hosting.Match(d.RepoURL)
+		d.DryRun = !s.AllowTestDelivery && (s.Agents.TestOnly(n.Agents.Planner) || s.Agents.TestOnly(n.Agents.Implementer) || s.Agents.TestOnly(n.Agents.Reviewer))
 	}
 	return d, repo
 }

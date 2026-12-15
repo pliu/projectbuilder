@@ -26,7 +26,7 @@ Request and response types are Go structs in `internal/server`. TypeScript types
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/meta` | Agents with availability, role defaults, and whether a GitHub token is set |
+| `GET /api/meta` | Registered agents with `name`, `available` and `test_only`, role defaults, and whether a GitHub token is set |
 | `GET /api/events` | Live updates |
 
 ### Projects
@@ -89,6 +89,8 @@ Repeating an action gets a 409 if it is no longer allowed, or if its round or re
 | `GET /api/runs/{id}/log?offset=` | Log text from an offset, plus the next offset |
 
 ## Creating a project
+
+Use the agent names returned by `GET /api/meta`. The examples below use a server started with `ENABLE_SIMULATED_AGENT=true`. A standalone server with the default configuration offers `claude` and `codex`.
 
 ```json
 {

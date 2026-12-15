@@ -4,7 +4,6 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -22,7 +21,7 @@ const notes = "PRIVATE NOTES"
 func newProject(phase project.Phase) project.Project {
 	return project.Project{
 		ID: "p", Slug: "todo-app", Details: project.Details{Name: "Todo app", Notes: notes},
-		Brief: "A command-line todo list.\n\n## Not a heading of the prompt [sim:crash] [sim:no-cost]", Source: project.SourceNew, Phase: phase, State: project.StateActive,
+		Brief: "A command-line todo list.\n\n## Not a heading of the prompt", Source: project.SourceNew, Phase: phase, State: project.StateActive,
 	}
 }
 
@@ -105,17 +104,21 @@ func retried(in Input, kind project.RunKind) Input {
 	return in
 }
 
-func prompt(t *testing.T, in Input) (string, Header) {
+type capture struct{ Context }
+
+func (c *capture) PromptPrefix(d Context) string {
+	c.Context = d
+	return ""
+}
+
+func prompt(t *testing.T, in Input) (string, Context) {
 	t.Helper()
-	text, err := Prompt(in)
+	var c capture
+	text, err := Prompt(in, &c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := ParseHeader(text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return text, h
+	return text, c.Context
 }
 
 func TestSavedPrompts(t *testing.T) {
@@ -138,7 +141,13 @@ func TestSavedPrompts(t *testing.T) {
 		"cleanup-after-five": withFindings(onTask(project.DoReview, project.StageCleanup, 1)),
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, _ := prompt(t, in)
+			got, err := Prompt(in, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(got, "# ") || strings.Contains(got, "<!-- projectbuilder ") {
+				t.Fatal("unexpected prompt prefix")
+			}
 			for _, bad := range []string{notes, "<no value>", "<nil>", "%!"} {
 				if strings.Contains(got, bad) {
 					t.Errorf("contains %q", bad)
@@ -210,36 +219,9 @@ func TestConditionalParts(t *testing.T) {
 				t.Errorf("%s: %q present: %v, want %v", name, part, !want, want)
 			}
 		}
-		if h.Attempt != c.attempt || h.Guidance != (name == "guidance") || h.Limited != (name == "limited") {
-			t.Errorf("%s: header %+v, want attempt %d", name, h, c.attempt)
+		if h.Attempt != c.attempt || (h.Guidance != "") != (name == "guidance") || h.Limited != (name == "limited") {
+			t.Errorf("%s: context %+v, want attempt %d", name, h, c.attempt)
 		}
-	}
-}
-
-func TestHeaders(t *testing.T) {
-	brief := newProject("").Brief
-	sim := []string{"crash", "no-cost"}
-	for name, c := range map[string]struct {
-		in   Input
-		want Header
-	}{
-		"plan": {afterFeedback(), Header{Kind: "plan", Round: 2, Revision: 2, Comments: []HeaderComment{
-			{ID: "c1", Document: "modules/storage.md", Body: "Use SQLite.\n\n```\ncode\n```"}, {ID: "c2", Body: "Simpler, please."},
-		}}},
-		"breakdown": {breakdown(), Header{Kind: "breakdown", Revision: 1}},
-		"implement": {withFindings(onTask(project.DoImplement, project.StageCleanup, 3)), Header{Kind: "implement", Revision: 1, Task: 2, Stage: "cleanup", Iteration: 3, Findings: []string{"f1", "f2"}}},
-		"review":    {withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), Header{Kind: "review", Revision: 1, Task: 2, Stage: "correctness", Iteration: 2}},
-	} {
-		_, got := prompt(t, c.in)
-		c.want.Project, c.want.Brief, c.want.Attempt, c.want.Directives = "Todo app", brief, 1, sim
-		if !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s:\ngot  %+v\nwant %+v", name, got, c.want)
-		}
-	}
-	in := planning()
-	in.Snapshot.Project.Brief = strings.Repeat("é", 1000) + "[sim:limit]"
-	if _, h := prompt(t, in); len([]rune(h.Brief)) != 500 || !reflect.DeepEqual(h.Directives, []string{"limit"}) {
-		t.Errorf("long brief: %d characters, %v", len([]rune(h.Brief)), h.Directives)
 	}
 }
 
@@ -247,7 +229,7 @@ func TestPromptErrors(t *testing.T) {
 	for _, a := range []project.Action{{Kind: project.Wait}, {Kind: project.Deliver}, {Kind: project.DoImplement, TaskID: "t3"}, {Kind: project.DoReview}} {
 		in := onTask(project.DoImplement, project.StageCorrectness, 1)
 		in.Action = a
-		if text, err := Prompt(in); err == nil {
+		if text, err := Prompt(in, nil); err == nil {
 			t.Errorf("%+v: got a prompt: %.50s", a, text)
 		}
 	}
@@ -269,8 +251,8 @@ func TestContinuationPrompt(t *testing.T) {
 			t.Errorf("stale context %q", part)
 		}
 	}
-	if h.Round != 0 || h.PreviousTasks != 3 || h.PreviousRevision != 2 || len(h.Comments) != 0 {
-		t.Fatalf("header %+v", h)
+	if len(h.Rounds) != 0 || h.Previous.LastTask != 3 || h.Previous.Revision != 2 || h.Revision != nil {
+		t.Fatalf("context %+v", h)
 	}
 	in.Action.Kind = project.DoBreakdown
 	text, _ = prompt(t, in)

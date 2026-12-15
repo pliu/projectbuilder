@@ -1,4 +1,4 @@
-package roles
+package simulated
 
 import "regexp"
 

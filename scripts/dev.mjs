@@ -48,6 +48,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 // Start Vite once this server, and not some other program on its port, says it
 // is listening. Vite moves on from a port that is taken, so the two never
 // compete for one.
+process.env.ENABLE_SIMULATED_AGENT ??= "true";
 const server = start(`${root}bin/projectbuilder`, root, "pipe");
 let uiStarted = false;
 createInterface({ input: server.stderr }).on("line", (line) => {

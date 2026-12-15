@@ -33,9 +33,17 @@ var templateText string
 var templates = template.Must(template.New("").Funcs(template.FuncMap{"quote": markdown.Quote, "oneline": markdown.OneLine}).
 	Parse(templateText))
 
-// promptData is what the templates see.
-type promptData struct {
-	Header          string
+// Prefixer optionally adds agent-specific context to a rendered prompt.
+type Prefixer interface {
+	PromptPrefix(Context) string
+}
+
+// Context contains the current turn's data after selecting the relevant
+// build, task and earlier attempts.
+type Context struct {
+	Kind            project.RunKind
+	Attempt         int
+	Limited         bool
 	Project         project.Project
 	Guidance        string
 	Existing        bool // there is already code to study
@@ -62,24 +70,19 @@ type earlierComment struct {
 
 // Prompt returns the prompt for an agent's turn. It does not depend on the agent
 // remembering anything.
-func Prompt(in Input) (string, error) {
+func Prompt(in Input, prefixer Prefixer) (string, error) {
 	p := in.Snapshot.Project
+	p.Notes = "" // private even when an agent supplies its own prefix
 	previous := in.Snapshot.Previous()
-	d := promptData{
+	d := Context{
+		Kind: in.Action.RunKind(), Attempt: 1,
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile,
 	}
-	h := Header{
-		Project: p.Name, Brief: markdown.Shorten(p.Brief, 500), Revision: p.CurrentRevision, Guidance: p.Guidance != "",
-		Directives: Directives(p.Brief), PreviousTasks: previous.LastTask, PreviousRevision: previous.Revision,
-	}
-
-	kind := in.Action.RunKind()
-	name := string(kind)
-	h.Kind = name
+	name := string(d.Kind)
 	switch in.Action.Kind {
 	case project.RunPlanner:
-		d.planning(in, &h)
+		d.planning(in)
 	case project.DoBreakdown:
 	case project.DoImplement, project.DoReview:
 		t, err := currentTask(in.Action, in.Snapshot)
@@ -87,12 +90,7 @@ func Prompt(in Input) (string, error) {
 			return "", err
 		}
 		d.Task, d.Findings, d.Cleanup = t, in.Snapshot.FindingsToAddress(t), t.Stage == project.StageCleanup
-		h.Task, h.Stage, h.Iteration = t.Number, string(t.Stage), t.Iteration
-		if in.Action.Kind == project.DoImplement {
-			for _, f := range d.Findings {
-				h.Findings = append(h.Findings, f.ID)
-			}
-		} else if d.Cleanup {
+		if in.Action.Kind == project.DoReview && d.Cleanup {
 			name = "cleanup"
 			d.LaterCleanup = t.Iteration > 1
 			d.OpenDefects = slices.DeleteFunc(in.Snapshot.OpenFindings(t), func(f project.Finding) bool { return f.Stage == t.Stage })
@@ -101,44 +99,41 @@ func Prompt(in Input) (string, error) {
 		return "", fmt.Errorf("%s is not carried out by an agent", in.Action.Kind)
 	}
 
-	h.Attempt = 1
 	for _, r := range in.Runs {
-		if r.Kind != kind || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
+		if r.Kind != d.Kind || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
 			continue
 		}
 		d.Repeated = d.Repeated || !r.StartedAt.IsZero()
 		switch r.Status {
 		case project.RunSucceeded:
-			h.Attempt, h.Limited, d.Repeated, d.Problems = 1, false, false, ""
+			d.Attempt, d.Limited, d.Repeated, d.Problems = 1, false, false, ""
 		case project.RunFailed:
-			h.Attempt++
+			d.Attempt++
 			d.Problems = outputProblems(r.Error)
 		case project.RunLimited:
-			h.Limited = true
+			d.Limited = true
 		}
 	}
-	d.Header = h.String()
 	var b strings.Builder
+	if prefixer != nil {
+		b.WriteString(prefixer.PromptPrefix(d))
+	}
 	err := templates.ExecuteTemplate(&b, name, d)
 	return b.String(), err
 }
 
-func (d *promptData) planning(in Input, h *Header) {
+func (d *Context) planning(in Input) {
 	for _, r := range in.Rounds {
 		if d.Previous.Number == 0 || r.Number > d.Previous.LastRound {
 			d.Rounds = append(d.Rounds, r)
 		}
 	}
-	h.Round = len(d.Rounds)
 	if d.Previous.Number > 0 && d.Project.CurrentRevision == d.Previous.Revision {
 		return
 	}
 	d.Revision = in.Snapshot.Revision
 	if d.Revision == nil {
 		return
-	}
-	for _, c := range d.Revision.Comments {
-		h.Comments = append(h.Comments, HeaderComment{ID: c.ID, Document: c.Document, Body: c.Body})
 	}
 	for _, r := range in.Revisions {
 		if r.Number == d.Revision.Number || r.Number <= d.Previous.Revision {
