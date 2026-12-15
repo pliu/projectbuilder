@@ -10,15 +10,12 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"os"
 	"path"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -53,35 +50,11 @@ func outputProblems(saved string) string {
 	return ""
 }
 
-// ReadOutput checks what an agent wrote to its output directory, which is
-// runs/<run id>/output in the project's folder, and returns the result of the
-// action. The caller completes Implemented with the checkpoint. An
-// implementer that is blocked gives project.Failed. The error is an *OutputError
-// if the agent can correct the problem.
-func ReadOutput(a project.Action, s project.Snapshot, dir string) (project.Result, error) {
-	// Agents could replace the project's folder or any folder in it, so none may
-	// be a link. The folders above can be.
-	base, name := dir, ""
-	for range 4 { // <project>/runs/<run id>/output
-		base, name = filepath.Dir(base), path.Join(filepath.Base(base), name)
-	}
-	parent, err := os.OpenRoot(base)
-	if err != nil {
-		return nil, err
-	}
-	defer parent.Close()
-	if err := safefile.NoLinks(parent, name); err != nil {
-		return nil, &OutputError{Problems: []string{"the output folder can't be used: " + err.Error()}}
-	}
-	root, err := parent.OpenRoot(name)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-		return nil, &OutputError{Problems: []string{"the output folder no longer exists"}}
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	o := &output{root: root}
+// ReadOutput validates the result and documents supplied by one agent turn.
+// The caller completes Implemented with the checkpoint. An OutputError describes
+// a problem the agent can correct.
+func ReadOutput(a project.Action, s project.Snapshot, read func(string) ([]byte, error)) (project.Result, error) {
+	o := &output{read: read}
 	var result project.Result
 	switch a.Kind {
 	case project.RunPlanner:
@@ -109,7 +82,7 @@ func ReadOutput(a project.Action, s project.Snapshot, dir string) (project.Resul
 
 // output collects the problems in one output directory.
 type output struct {
-	root     *os.Root
+	read     func(string) ([]byte, error)
 	problems []string
 }
 
@@ -129,7 +102,7 @@ func (o *output) require(value, what string) string {
 // load reads result.json into v. If it returns false, there is nothing else to
 // check.
 func (o *output) load(v any) bool {
-	b, err := safefile.Read(o.root, "result.json")
+	b, err := o.read("result.json")
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		o.problem("result.json does not exist in the output folder")
@@ -393,18 +366,19 @@ func (o *output) review(t project.Task) project.Result {
 	}
 	for i, f := range *r.Findings {
 		n := i + 1
-		if t.Stage == project.StageCorrectness {
-			f.Kind = project.KindDefect
-		} else if f.Kind != project.KindCleanup && f.Kind != project.KindDefect {
-			o.problem(`the "kind" of finding %d must be "cleanup" or "defect", not %q`, n, f.Kind)
-		} else if f.Kind == project.KindDefect && t.Iteration == 1 {
-			o.problem(`finding %d can't be a "defect", because nothing has been cleaned up yet`, n)
+		kind, valid := t.FindingKind(f.Kind)
+		if !valid {
+			if f.Kind == project.KindDefect {
+				o.problem(`finding %d can't be a "defect", because nothing has been cleaned up yet`, n)
+			} else {
+				o.problem(`the "kind" of finding %d must be "cleanup" or "defect", not %q`, n, f.Kind)
+			}
 		}
 		if f.Line < 0 {
 			o.problem(`the "line" of finding %d can't be negative`, n)
 		}
 		out.Findings = append(out.Findings, project.Finding{
-			Kind: f.Kind, File: strings.TrimSpace(f.File), Line: f.Line,
+			Kind: kind, File: strings.TrimSpace(f.File), Line: f.Line,
 			Title: markdown.OneLine(o.require(f.Title, fmt.Sprintf(`the "title" of finding %d`, n))),
 			Body:  o.require(f.Body, fmt.Sprintf(`the "body" of finding %d`, n)),
 		})
@@ -435,7 +409,7 @@ func (o *output) documents(list []documentJSON, field string, sections func(file
 			o.problem("%s: the file name %q must contain only ASCII characters; titles can have others", field, d.File)
 			continue
 		}
-		b, err := safefile.Read(o.root, d.File)
+		b, err := o.read(d.File)
 		if errors.Is(err, fs.ErrNotExist) {
 			o.problem("%s lists %q, but that file does not exist in the output folder", field, d.File)
 			continue

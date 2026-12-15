@@ -6,7 +6,7 @@ import { Elapsed } from "../components/Elapsed";
 import { Loading } from "../components/Notice";
 import { formatTime, runCost, runTime, totalCost, totalTime } from "../format";
 import { isHeld } from "../status";
-import { turnsPath } from "./Iteration";
+import { turnsPath } from "../routes";
 import { RunLog } from "./RunLog";
 
 export function TurnsTab({ project: p }: { project: Project }) {

@@ -43,13 +43,35 @@ function current(draft: Draft, revisions: Revision[]): CommentRequest[] {
   return comments;
 }
 
+/** Apply one editor's changes to the latest saved comments on a document.
+ * Match each original once, so duplicates and conflicting edits both survive. */
+function merge(originals: CommentRequest[], edits: CommentRequest[], saved: CommentRequest[]) {
+  const take = (list: CommentRequest[], comment: CommentRequest) => {
+    const index = list.findIndex((item) => item.body === comment.body);
+    if (index < 0) return false;
+    list.splice(index, 1);
+    return true;
+  };
+  // An unchanged comment may have been removed or replaced in another tab.
+  const keep = edits.filter((c) => !take(originals, c) || take(saved, c));
+  for (const replaced of originals) take(saved, replaced);
+  return [...keep, ...saved.filter(hasText)];
+}
+
 /** The unsent comments, changed to fit the latest revision. */
 export function useComments(projectId: string, revisions: Revision[], latest: Revision) {
   const key = `draft:comments:${projectId}`;
-  const [draft, setDraft, clear] = useDraft<Draft | null>(key, null);
+  const [draft, setDraft, clear, reload] = useDraft<Draft | null>(key, null);
   const all = draft ? current(draft, revisions) : [];
   const unsent = all.filter(hasText);
-  const set = (comments: CommentRequest[]) => setDraft({ revision: latest.number, comments });
+  // A different tab may have changed the draft since this editor rendered.
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) reload();
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [key, reload]);
   // The page may have been reloaded before it knew that they were sent.
   const isOver = draft !== null && draft.comments.some(hasText) && unsent.length === 0;
   useEffect(() => {
@@ -71,7 +93,14 @@ export function useComments(projectId: string, revisions: Revision[], latest: Re
       return own.length > 0 ? own : [{ document, body: "" }];
     },
     /** Replaces the comments on one document. */
-    replace: (document: string, own: CommentRequest[]) => set([...all.filter((c) => c.document !== document), ...own]),
+    replace: (document: string, own: CommentRequest[]) => {
+      const stored = readDraft<Draft | null>(key) ?? draft;
+      const saved = stored ? current(stored, revisions) : [];
+      const here = (c: CommentRequest) => c.document === document;
+      const others = saved.filter((c) => !here(c));
+      const merged = merge(all.filter(here), own, saved.filter(here));
+      setDraft({ revision: Math.max(stored?.revision ?? 0, latest.number), comments: [...others, ...merged] });
+    },
   };
 }
 

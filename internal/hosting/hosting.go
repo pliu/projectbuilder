@@ -26,6 +26,8 @@ type PullRequest struct {
 	Title, Body string
 	Head, Base  string
 	Draft       bool
+	// Only replace text known to have been generated for the preceding build.
+	PreviousTitle, PreviousBody string
 }
 
 // Provider is a hosting service.
@@ -35,7 +37,9 @@ type Provider interface {
 	Match(repoURL string) (Repo, bool)
 	// CheckPush reports whether branches can be pushed to a repo.
 	CheckPush(ctx context.Context, r Repo) error
-	// OpenPR returns the existing pull request if one is open for the branch.
+	// CheckTarget rejects a conflicting open PR before any push.
+	CheckTarget(ctx context.Context, r Repo, head, base string) error
+	// OpenPR checks again and reconciles an existing pull request, or creates one.
 	// If the repo does not support drafts, it opens an ordinary one. It can be
 	// repeated after any failure.
 	OpenPR(ctx context.Context, r Repo, pr PullRequest) (url string, err error)

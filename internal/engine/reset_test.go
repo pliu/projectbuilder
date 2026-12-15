@@ -13,6 +13,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
@@ -37,7 +38,7 @@ func TestCancelDuringStart(t *testing.T) {
 	}
 	b.restart(func(e *Engine) {
 		e.Store = cancellingStore{e.Store, func() {
-			if err := b.commitCommand(t.Context(), id, project.Cancel{}); err != nil {
+			if err := b.commitCommand(t.Context(), id, project.Cancel{Build: 1}); err != nil {
 				t.Error(err)
 			}
 		}}
@@ -50,7 +51,7 @@ func TestCancelDuringStart(t *testing.T) {
 // If the server dies while the design is being restored, its files are gone from the
 // index.
 func TestDesignIsRestoredAfterACrash(t *testing.T) {
-	b, id := stoppedReview(t, project.Cancel{})
+	b, id := stoppedReview(t, project.Cancel{Build: 1})
 	b.restart()
 	b.start()
 	b.stop()
@@ -99,7 +100,7 @@ func TestPublishingIsUndoneAfterACrash(t *testing.T) {
 
 // The note only says that there is something to undo. What to return to is stored.
 func TestChangedResetFile(t *testing.T) {
-	b, id := stoppedReview(t, project.Cancel{})
+	b, id := stoppedReview(t, project.Cancel{Build: 1})
 	s := b.snapshot(id)
 	for _, note := range []string{"", "nonsense", s.Project.BaseSHA} {
 		if err := os.WriteFile(workspace.ResetFile(b.workspace, s.Project), []byte(note), 0o644); err != nil {
@@ -138,7 +139,7 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 	b := newBench(t)
 	const extra = "docs/architecture/todo-app/extra.md"
 	reviewing := make(chan struct{})
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind == "implement" {
 			if err := os.WriteFile(filepath.Join(turn.WorkDir, ".gitignore"), []byte("extra.md\n"), 0o644); err != nil {
 				return nil, err
@@ -158,7 +159,7 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 	}
 	id := b.approved(scratch, "x")
 	<-reviewing
-	b.command(id, project.Cancel{})
+	b.command(id, project.Cancel{Build: 1})
 	b.eventually("the review has ended", func() bool { return b.lastRun(id).Ended() })
 	b.stop()
 	b.expectCleanRepo(id)
@@ -173,7 +174,7 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 // start, when the human may have gone on in the repo.
 func TestHumanGoesOnAfterFailure(t *testing.T) {
 	b := newBench(t)
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind == "implement" {
 			if err := os.WriteFile(filepath.Join(turn.WorkDir, "unreadable"), []byte("x"), 0); err != nil {
 				return nil, err
@@ -190,7 +191,7 @@ func TestHumanGoesOnAfterFailure(t *testing.T) {
 	if err := os.WriteFile(mine, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b.command(id, project.Cancel{})
+	b.command(id, project.Cancel{Build: 1})
 	b.stop()
 	b.restart()
 	b.start()
@@ -261,10 +262,16 @@ exec "$REAL_GIT" "$@"
 			id := b.approved(scratch, "x")
 			exists := func(name string) bool { _, err := os.Stat(filepath.Join(bin, name)); return err == nil }
 			b.eventually("git commits", func() bool { return exists("started") })
-			b.command(id, project.Cancel{})
+			b.command(id, project.Cancel{Build: 1})
 			b.stop()
 			if !exists("finished") {
 				t.Error("git was killed")
+			}
+			b.restart()
+			b.start()
+			b.stop()
+			if got, want := b.git(id, "rev-parse", "HEAD"), savedCommit(b.snapshot(id)); got != want {
+				t.Errorf("discarded commit %s still checked out after restart, want %s", got, want)
 			}
 		})
 	}
@@ -272,14 +279,14 @@ exec "$REAL_GIT" "$@"
 
 // An agent could replace the project folder with a link to another one.
 func TestResetFileStaysInProjectFolder(t *testing.T) {
-	b, id := stoppedReview(t, project.Cancel{})
+	b, id := stoppedReview(t, project.Cancel{Build: 1})
 	p := b.snapshot(id).Project
 	dir, outside := filepath.Dir(workspace.ResetFile(b.workspace, p)), t.TempDir()
 	b.rename(dir, dir+".away")
 	if err := os.Symlink(outside, dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.engine.needsReset(p, "sha"); err == nil {
+	if err := b.workspace.MarkReset(p, "sha"); err == nil {
 		t.Error("no error")
 	}
 	if files, err := os.ReadDir(outside); err != nil || len(files) > 0 {
@@ -289,7 +296,7 @@ func TestResetFileStaysInProjectFolder(t *testing.T) {
 
 // Agents can write to the project folder.
 func TestPlantedResetFile(t *testing.T) {
-	b, id := stoppedReview(t, project.Cancel{})
+	b, id := stoppedReview(t, project.Cancel{Build: 1})
 	file := workspace.ResetFile(b.workspace, b.snapshot(id).Project)
 	outside := filepath.Join(t.TempDir(), "x")
 	for name, plant := range map[string]func() error{
@@ -318,7 +325,7 @@ func TestPlantedResetFile(t *testing.T) {
 		b.start() // does not wait for the pipe
 		b.stop()
 		b.expectCleanRepo(id)
-		if err := b.engine.needsReset(b.snapshot(id).Project, "sha"); err != nil {
+		if err := b.workspace.MarkReset(b.snapshot(id).Project, "sha"); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		if got, err := os.ReadFile(file); err != nil || string(got) != "sha" {

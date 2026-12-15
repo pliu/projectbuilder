@@ -339,13 +339,22 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 	return nil
 }
 
+// FindingKind normalizes correctness reviews and permits cleanup regressions
+// only after the implementer has made a cleanup pass.
+func (t Task) FindingKind(kind FindingKind) (FindingKind, bool) {
+	if t.Stage == StageCorrectness {
+		return KindDefect, true
+	}
+	return kind, t.Stage == StageCleanup && (kind == KindCleanup || (kind == KindDefect && t.Iteration > 1))
+}
+
 func (b *builder) review(t *Task, r Reviewed) error {
 	for i, f := range r.Findings {
-		if t.Stage == StageCorrectness {
-			f.Kind = KindDefect
-		} else if f.Kind != KindDefect && f.Kind != KindCleanup {
-			return fmt.Errorf("finding %q has an unknown kind %q", f.Title, f.Kind)
+		kind, valid := t.FindingKind(f.Kind)
+		if !valid {
+			return fmt.Errorf("finding %q has invalid kind %q for %s iteration %d", f.Title, f.Kind, t.Stage, t.Iteration)
 		}
+		f.Kind = kind
 		f.ID = derivedID(t.ID, "finding/"+string(t.Stage), t.Iteration, i)
 		f.TaskID, f.Stage, f.Iteration = t.ID, t.Stage, t.Iteration
 		f.ResponseAction, f.ResponseNote = "", ""

@@ -5,10 +5,12 @@ import { ConfirmButton } from "../components/Confirm";
 import { count } from "../format";
 import type { Comments } from "./comments";
 
+export type ReviewActions = ProjectActions & { approvalBlocked?: boolean };
+
 interface Props {
   revision: Revision;
   comments: Comments;
-  actions: ProjectActions;
+  actions: ReviewActions;
 }
 
 /** Approves a revision or sends the comments. Use a new key for each revision, so that a

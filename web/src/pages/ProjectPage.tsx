@@ -15,7 +15,7 @@ import { Overview } from "../project/Overview";
 import { useDropAnswered } from "../project/QuestionForm";
 import { TaskList, TaskPage } from "../project/Tasks";
 import { TurnsTab } from "../project/TurnsTab";
-import { currentTasks, projectStatus } from "../status";
+import { status as projectStatus } from "../status";
 import { NotFound } from "./NotFound";
 
 const tabs = [
@@ -39,7 +39,6 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
   const changed = review?.documents.filter((_, i) => review.hashes[i] !== baseline?.hashes[i]) ?? [];
   const actions = { ...useProjectActions(p.id), approvalBlocked: changed.length > 0 };
   const status = projectStatus(p);
-  const tasks = currentTasks(p);
   useDropAnswered(p);
   return (
     <>
@@ -50,7 +49,12 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
         <UsageTotal usage={p.usage} />
         <Controls project={p} actions={actions} />
       </div>
-      <PhaseBar phase={p.phase} tasksFinished={tasks.filter((t) => t.finished_at).length} tasksTotal={tasks.length} />
+      <PhaseBar phase={p.phase} tasksFinished={p.tasks_finished} tasksTotal={p.tasks_total} />
+      {p.recovery_pending && (
+        <div className="notice" role="status">
+          Checkout recovery is pending. Wait for this message to clear before editing files. Unsaved turn changes will be discarded.
+        </div>
+      )}
       {actions.error && (
         <ErrorNotice>
           {actions.error.message}{" "}
@@ -95,6 +99,7 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
 }
 
 function Controls({ project: p, actions }: { project: Project; actions: ProjectActions }) {
+  const build = p.builds.at(-1)?.number ?? 1;
   return (
     <div className="buttons">
       {p.allowed_actions.includes("pause") && (
@@ -109,12 +114,13 @@ function Controls({ project: p, actions }: { project: Project; actions: ProjectA
       )}
       {p.allowed_actions.includes("cancel") && (
         <ConfirmButton
+          key={build}
           label="Cancel"
           disabled={actions.pending}
-          question="Cancel this project for good? The current turn stops. The folder is kept."
+          question="Cancel this project for good? Unsaved turn changes will be discarded. The folder is kept."
           confirm="Cancel the project"
           refuse="Keep it"
-          onConfirm={() => void actions.run("cancel")}
+          onConfirm={() => void actions.run("cancel", { build })}
         />
       )}
     </div>

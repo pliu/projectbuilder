@@ -266,7 +266,7 @@ var (
 
 func TestApplyInEveryState(t *testing.T) {
 	requests := []Request{
-		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, Retry{}, Cancel{}, Continue{Revision: 1, Brief: "next"},
+		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, Retry{}, Cancel{Build: 1}, Continue{Revision: 1, Brief: "next"},
 	}
 	want := func(a ActionName, p Phase, s RunState) bool {
 		switch a {
@@ -489,7 +489,7 @@ func TestPauseAndCancel(t *testing.T) {
 	}
 	w.must(Resume{})
 	w.expect(PhasePlanning, StateActive, RunPlanner)
-	w.must(Cancel{})
+	w.must(Cancel{Build: 1})
 	w.expect(PhaseCancelled, StateFinished, Wait)
 	if e := w.events[len(w.events)-1]; !strings.Contains(e.Message, "planning") {
 		t.Errorf("the event should name the phase: %q", e.Message)
@@ -620,7 +620,7 @@ func TestMalformedRequests(t *testing.T) {
 func TestCancellingClearsTheError(t *testing.T) {
 	w := newWorld(t)
 	w.advance(Failed{Kind: FailureFatal, Message: "no access"})
-	w.must(Cancel{})
+	w.must(Cancel{Build: 1})
 	if w.s.Project.Error != "" {
 		t.Errorf("error left: %q", w.s.Project.Error)
 	}

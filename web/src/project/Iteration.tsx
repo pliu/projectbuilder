@@ -1,13 +1,9 @@
+import { turnsPath } from "../routes";
 import { Link } from "react-router";
-import type { Finding, Iteration, Run } from "../api/types";
+import { maxIterations, type Finding, type Iteration, type Run } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { count, runCost, runTime } from "../format";
 import { ResponseNote } from "./ResponseNote";
-
-/** The address of the turns, with one of them open if it is given. */
-export function turnsPath(projectId: string, runId?: string): string {
-  return `/projects/${projectId}/turns${runId ? `/${runId}` : ""}`;
-}
 
 /** The time and cost of a turn, with a link to the rest. */
 export function TurnLink({ projectId, run }: { projectId: string; run: Run }) {
@@ -48,7 +44,7 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
           {it.findings.length > 0 && (
             <ul className="comments">
               {it.findings.map((f) => (
-                <FindingView key={f.id} finding={f} final={finished && !next} />
+                <FindingView key={f.id} finding={f} final={(finished || it.iteration >= maxIterations[it.stage]) && !next} />
               ))}
             </ul>
           )}
@@ -64,7 +60,7 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
 }
 
 /** Follows the text before it, such as " in main.go:12". */
-export function FindingLocation({ finding: f }: { finding: Finding }) {
+export function FindingLocation({ finding: f }: { finding: Pick<Finding, "file" | "line"> }) {
   if (!f.file) return null;
   return (
     <>

@@ -57,7 +57,12 @@ function useRead<T>(queryKey: string[], path: string) {
 
 export const useProjects = () => useRead<ProjectSummary[]>(keys.projects, "/projects");
 
-export const useProject = (id: string) => useRead<Project>(keys.project(id), projectPath(id));
+export const useProject = (id: string) =>
+  useQuery({
+    queryKey: keys.project(id),
+    queryFn: ({ signal }) => getJSON<Project>(projectPath(id), signal),
+    refetchInterval: (query) => query.state.data?.recovery_pending ? 1000 : false,
+  });
 
 /** A design document. The user can edit its file, so it is read again when it is opened. */
 export function useDesign(id: string, revision: number, path: string, hash?: string) {
@@ -191,7 +196,7 @@ export function useProjectActions(id: string) {
   return { pending, error, dismiss, run: (name: ActionName, body: unknown = {}) => run({ name, body }) };
 }
 
-export type ProjectActions = ReturnType<typeof useProjectActions> & { approvalBlocked?: boolean };
+export type ProjectActions = ReturnType<typeof useProjectActions>;
 
 /** Saves the name and notes. */
 export function useUpdateDetails(id: string) {

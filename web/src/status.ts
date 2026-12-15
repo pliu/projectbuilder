@@ -38,11 +38,8 @@ export function status(p: State): Status {
   }
 }
 
-export const currentTasks = (p: Project) => p.tasks.slice(p.builds.at(-2)?.last_task ?? 0);
-
-export function projectStatus(p: Project): Status {
-  return status({ ...p, has_issues: currentTasks(p).some((t) => t.status === "done_with_issues") });
-}
+export const tasksOfBuild = (p: Project, build: number) => p.tasks.filter((task) => task.build === build);
+export const currentTasks = (p: Project) => tasksOfBuild(p, p.builds.at(-1)?.number ?? 1);
 
 const order: Status["kind"][] = ["needs-you", "active", "paused", "finished"];
 

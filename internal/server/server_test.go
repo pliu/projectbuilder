@@ -435,7 +435,7 @@ func TestActions(t *testing.T) {
 		t.Errorf("got %+v", e)
 	}
 
-	if p := b.post(base+"/cancel", struct{}{}); p.Phase != project.PhaseCancelled {
+	if p := b.post(base+"/cancel", CancelRequest{Build: 1}); p.Phase != project.PhaseCancelled {
 		t.Errorf("cancelled: %s", p.Phase)
 	}
 	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "retry", "cancel", "continue"} {
@@ -730,6 +730,10 @@ func TestContinueBuild(t *testing.T) {
 	var first Build
 	var oldText, oldTask string
 	for build := 1; build <= 2; build++ {
+		if build == 2 {
+			b.fails("POST", base+"/cancel", CancelRequest{Build: 1}, 409, "conflict")
+			b.fails("POST", base+"/cancel", struct{}{}, 409, "conflict")
+		}
 		for round := 1; round <= 2; round++ {
 			p = b.settle(p.ID)
 			n := 2*(build-1) + round
@@ -790,8 +794,15 @@ func TestContinueBuild(t *testing.T) {
 			if err := os.WriteFile(file, original, 0600); err != nil {
 				t.Fatal(err)
 			}
+			stale := filepath.Join(p.Folder, "reset-to")
+			if err := os.WriteFile(stale, []byte("obsolete"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			p = b.post(base+"/continue", next)
-			if p.Brief != next.Brief || p.FinishedAt != nil || p.Phase != project.PhasePlanning || len(p.Builds) != 2 {
+			if _, err := os.Stat(stale); !os.IsNotExist(err) {
+				t.Fatalf("completed build's marker survived: %v", err)
+			}
+			if p.TasksTotal != 0 || p.TasksFinished != 0 || p.HasIssues || p.Brief != next.Brief || p.FinishedAt != nil || p.Phase != project.PhasePlanning || len(p.Builds) != 2 {
 				t.Fatalf("continued: %s %s", p.Phase, p.Error)
 			}
 			b.fails("POST", base+"/continue", next, 409, "conflict")
@@ -812,6 +823,22 @@ func TestContinueBuild(t *testing.T) {
 		b.fails("POST", base+"/continue", next, 409, "conflict")
 	}
 
+	if p.TasksTotal != 3 || p.TasksFinished != 3 || p.Tasks[0].Build != 1 || p.Tasks[3].Build != 2 {
+		t.Fatalf("wrong build progress: %+v", p.Tasks)
+	}
+	plans := map[string]bool{}
+	for _, h := range get[[]HistoryEntry](b, base+"/history") {
+		if h.Round == nil && h.Revision == nil {
+			continue
+		}
+		if h.Planner == nil || h.Planner.Kind != project.RunPlan || plans[h.Planner.ID] {
+			t.Fatalf("missing or repeated planner: %+v", h)
+		}
+		plans[h.Planner.ID] = true
+	}
+	if len(plans) != 7 {
+		t.Fatalf("got %d planner turns", len(plans))
+	}
 	second := p.Builds[1]
 	p = b.post(base+"/continue", ContinueRequest{Revision: 3, Brief: "Add search"})
 	if len(p.Builds) != 3 || p.Builds[1].Revision != 3 || p.Builds[2].StartSHA != second.EndSHA {

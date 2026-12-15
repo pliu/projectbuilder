@@ -1,6 +1,7 @@
+import { designPath } from "../routes";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useDesign, type ProjectActions } from "../api/queries";
+import { useDesign } from "../api/queries";
 import type { Project, Revision } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { Loading } from "../components/Notice";
@@ -9,24 +10,16 @@ import { count, formatTime } from "../format";
 import { CommentBoxes } from "./CommentBoxes";
 import { CommentList } from "./CommentList";
 import { useComments, type Comments } from "./comments";
-import { Decision } from "./Decision";
+import { Decision, type ReviewActions } from "./Decision";
 
 interface Props {
   project: Project;
-  actions: ProjectActions;
+  actions: ReviewActions;
 }
 
 export function DesignTab({ project, actions }: Props) {
   const latest = project.revisions.at(-1);
   return latest ? <Design project={project} actions={actions} latest={latest} /> : <p>There is no design yet.</p>;
-}
-
-/** The address of a document. A link to the latest revision leads to the next one once
- * there is one. */
-export function designPath({ id, revisions }: Project, document: string, revision: number): string {
-  const older = revision !== revisions.at(-1)?.number;
-  const query = new URLSearchParams({ ...(older && { revision: String(revision) }), ...(document && { document }) });
-  return `/projects/${id}/design?${query}`;
 }
 
 function Design({ project: p, actions, latest }: Props & { latest: Revision }) {

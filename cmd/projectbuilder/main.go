@@ -56,7 +56,8 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
-	cli.StopLeftovers(filepath.Join(cfg.DataDir, "projects"))
+	disk := workspace.NewDisk(cfg.DataDir)
+	cli.StopLeftovers(disk.Checkouts())
 
 	db, err := sqlite.Open(ctx, filepath.Join(cfg.DataDir, "projectbuilder.db"))
 	if err != nil {
@@ -83,7 +84,7 @@ func run(ctx context.Context) error {
 
 	agents.Refresh(ctx)
 	go agents.KeepFresh(ctx)
-	disk, logger := workspace.NewDisk(cfg.DataDir), slog.Default()
+	logger := slog.Default()
 	eng := engine.New(engine.Deps{
 		Store: db, Workspace: disk, Agents: agents, Hosting: github, Log: logger,
 		GitHubToken: cfg.GitHubToken, AgentTimeout: cfg.AgentTimeout, MaxConcurrency: cfg.MaxConcurrency, LimitCooldown: cfg.LimitCooldown,
@@ -92,7 +93,7 @@ func run(ctx context.Context) error {
 		Store: db, Workspace: disk, Agents: agents, Hosting: github,
 		GitHubToken: cfg.GitHubToken, DeliverSimulated: cfg.AllowSimulatedDelivery,
 		Defaults: defaults,
-		Wake:     eng.Wake, Interrupt: eng.Interrupt,
+		Wake:     eng.Wake, Interrupt: eng.Interrupt, Busy: eng.Busy,
 	})
 	serving, stopServing := context.WithCancel(ctx)
 	defer stopServing()

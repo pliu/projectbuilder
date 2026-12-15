@@ -55,7 +55,7 @@ After cloning, `setup` fails if the design has no place in the repo: if `docs/ar
 
 ## Continuing a completed build
 
-A new brief goes straight to planning. The project keeps its ID, checkout, work branch, original delivery target and agents. The server checks that the request names the completed revision and that the checkout is clean at its saved final commit. It repeats the checkout check before accepting approval. Branch changes, local commits and unsaved edits require attention.
+A new brief goes straight to planning. The project keeps its ID, checkout, work branch, original delivery target and agents. The server checks that the request names the completed revision and that the checkout is clean at its saved final commit. It checks again at approval and immediately before publishing the design. Branch changes, local commits, files hidden only by local exclusions, populated submodules and any local files in the design directory require attention. Ignored dependency folders elsewhere can stay.
 
 The planner begins a new conversation with the new brief, the previous brief and access to the completed code and design. It writes a full replacement design. Breakdown plans only the requested changes. Question, revision and task numbers keep increasing. The approval creates a commit even when the design text is identical. The first task starts from this design commit. Earlier tasks stay in history and are excluded from the current progress and delivery summary.
 
@@ -147,6 +147,8 @@ The cleanup review uses the project's reviewer agent in a separate conversation,
 
 The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history.
 
+Before pushing, the server checks for an open pull request from the same repository and work branch to a different base. It checks again after pushing and reports if the branch was already published when a conflict arose. A retry exports the saved commit without switching the local branch. When reusing a pull request, the server replaces the previous generated summary and preserves manual notes and edited titles. If the old summary itself was edited, the new one appears above it. New defects move the pull request to draft where supported. Clearing the defects leaves an existing draft for a human to mark ready.
+
 Delivery pushes the saved final commit by SHA, including on retries. If that commit is unavailable, delivery stops. A retry reuses an open pull request only when its repository, head and base match. A conflicting target requires attention.
 
 ## Human actions
@@ -160,7 +162,7 @@ Delivery pushes the saved final commit by SHA, including on retries. If that com
 | Pause | `active` | Stops the current turn now; `paused` |
 | Resume | `paused` | `active` |
 | Retry, with optional guidance | `failed` | `active`; guidance is added to the next prompt |
-| Cancel | Any unfinished build | Stops the current turn; `cancelled`, folder kept |
+| Cancel | The unfinished build named in the request | Stops the turn and keeps the folder at the last accepted commit |
 | Edit name or notes | Always | No effect on the workflow; if anything changed, the timeline says who did it, and for a name the old and new one |
 
 Pausing discards the turn in progress. It costs at most one turn and makes the result predictable. Any other combination is rejected with a conflict error.
@@ -190,5 +192,7 @@ Failed attempts do not use up review iterations, but their time and cost are rec
 ## Restart
 
 On startup, agents that a killed server left running are stopped ([as far as they can be found](README.md#known-limits)), any turn recorded as queued or running is marked `interrupted`, and the engine continues every `active` project by computing its next action as usual.
+
+Before changing the checkout, the worker records a pending reset. It clears the marker once the database accepts the corresponding commit or the checkout has been restored. A stopped turn loses any unaccepted edits. Wait for the recovery notice to clear before editing the checkout. If cleanup failed, a restart retries it from the saved state.
 
 Before an implementer or reviewer turn, the repo is reset to the last checkpoint, so a half-finished turn leaves nothing behind. The turn is then repeated from the beginning. If it continues a conversation, the prompt says that the repo was reset, because the agent may remember edits that no longer exist. Automatic retries work the same way. A project that a human has stopped may have no next turn, so startup also finishes a reset that failed or was cut off. Resuming an interrupted turn midway would save some agent time and can be added later, since conversation ids are already stored.

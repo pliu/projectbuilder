@@ -54,6 +54,10 @@ type CommentRequest struct {
 	Body     string `json:"body"`
 }
 
+type CancelRequest struct {
+	Build int `json:"build"`
+}
+
 type RetryRequest struct {
 	Guidance string `json:"guidance,omitempty"`
 }

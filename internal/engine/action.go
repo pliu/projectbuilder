@@ -15,6 +15,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
 // action is one action that is being performed.
@@ -61,6 +62,7 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 }
 
 var (
+	errCheckout    = errors.New("checkout changed")
 	errUnavailable = errors.New("is not available")
 	errInternal    = errors.New("internal error")
 	errNotSaved    = errors.New("the turn's usage could not be saved")
@@ -76,7 +78,7 @@ func (a *action) panicked(value any) error {
 var permanent = []error{
 	gitops.ErrInvalidSource, gitops.ErrAccess, gitops.ErrNotFound, gitops.ErrEmpty, gitops.ErrRejected,
 	hosting.ErrNoToken, hosting.ErrBadToken, hosting.ErrNotFound, hosting.ErrReadOnly, hosting.ErrRejected,
-	errUnavailable, errInternal, errNotSaved, errNoRoom,
+	errUnavailable, errInternal, errNotSaved, errNoRoom, errCheckout, workspace.ErrFrozen,
 }
 
 func failureKind(err error) project.FailureKind {
@@ -93,9 +95,18 @@ func (a *action) save(ctx context.Context, result project.Result) error {
 	if err != nil {
 		return err
 	}
-	return a.persist(ctx, func() error {
+	err = a.persist(ctx, func() error {
 		return a.Store.Commit(context.WithoutCancel(ctx), a.snapshot.Project.ID, change)
 	})
+	if err == nil {
+		switch result.(type) {
+		case project.DesignPublished, project.Implemented, project.TaskFinalized:
+			if clearErr := a.Workspace.ClearReset(a.snapshot.Project); clearErr != nil {
+				a.log.Error("cannot clear reset marker", "error", clearErr)
+			}
+		}
+	}
+	return err
 }
 
 func (a *action) prepareRepo(ctx context.Context) (project.Result, error) {
@@ -144,13 +155,23 @@ func roomForDesign(repo, docsDir string) error {
 // The committed paths must match the approved list, even for older revisions.
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
+	// Approval and publication can be separated by a pause or shutdown.
+	if a.snapshot.BuildNumber() > 1 {
+		// A rapid pause and resume can skip the stopped worker's cleanup.
+		if err := a.finishReset(ctx, p); err != nil {
+			return nil, err
+		}
+		if err := gitops.CheckContinuation(ctx, a.repo(), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
+			return nil, fmt.Errorf("%w: %v", errCheckout, err)
+		}
+	}
 	// This also keeps git from converting the design.
 	if err := a.reset(ctx, p, p.BaseSHA); err != nil {
 		return nil, err
 	}
 	var done project.DesignPublished
 	err := a.whole(ctx, p, p.BaseSHA, func(ctx context.Context, dir string) (err error) {
-		if err := a.Workspace.PublishDesign(p, len(a.snapshot.PreviousBuilds)+1, *a.snapshot.Revision); err != nil {
+		if err := a.Workspace.PublishDesign(p, a.snapshot.BuildNumber(), *a.snapshot.Revision); err != nil {
 			return fmt.Errorf("the approved design can't be used: %w", err)
 		}
 		if err := gitops.Stage(ctx, dir, p.DocsDir()); err != nil {
@@ -158,7 +179,7 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 		}
 		message := "Add the architecture of " + p.Name
 		if len(a.snapshot.PreviousBuilds) > 0 {
-			message = fmt.Sprintf("Update the architecture of %s for build %d", p.Name, len(a.snapshot.PreviousBuilds)+1)
+			message = fmt.Sprintf("Update the architecture of %s for build %d", p.Name, a.snapshot.BuildNumber())
 		}
 		done.Commit, err = gitops.CommitDesign(ctx, dir, message)
 		if err != nil {

@@ -2,9 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
-import type { Finding, Iteration, Project, Run, Stage, TaskDetails } from "../api/types";
+import type { Project, Run } from "../api/types";
 import { formatTime } from "../format";
-import { fakeServer, finding, project, revision, run, task } from "../testing";
+import { finding, project, revision, run, task } from "../testing";
 import { ActionPanel } from "./ActionPanel";
 
 function show(change: Partial<Project>, ok = true) {
@@ -104,20 +104,10 @@ test("completed in a local repo", () => {
 });
 
 test("completed with a pull request and open issues", async () => {
-  const review = (stage: Stage, iteration: number, ...findings: Finding[]): Iteration => ({
-    task: 2, task_title: "Search", stage, iteration, implementer: null, reviewer: run(), findings,
+  const search = task({
+    number: 2, title: "Search", status: "done_with_issues", open_defects: 2,
+    defects: [finding({ title: "Finds nothing", file: "search.go", line: 7 }), finding({ title: "Broke sorting" })],
   });
-  const search = task({ number: 2, title: "Search", status: "done_with_issues", open_defects: 2 });
-  const details: TaskDetails = {
-    ...search,
-    document: "",
-    iterations: [
-      review("correctness", 4, finding({ title: "Fixed long ago", response_action: "fixed" })),
-      review("correctness", 5, finding({ title: "Finds nothing", file: "search.go", line: 7 })),
-      review("cleanup", 1, finding({ title: "Too long", kind: "cleanup" }), finding({ title: "Broke sorting" })),
-    ],
-  };
-  fakeServer({ "GET /projects/p1/tasks/2": () => details });
   const url = "https://github.com/me/todo/pull/1";
   show({
     ...finished,

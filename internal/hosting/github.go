@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/google/go-github/v88/github"
+
+	"github.com/pliu/projectbuilder/internal/githuburl"
 )
 
 // GitHub is the Provider for github.com.
@@ -52,29 +53,16 @@ func newGitHub(token, apiURL, gitURL string) (*GitHub, error) {
 // Name implements Provider.
 func (g *GitHub) Name() string { return "GitHub" }
 
-var (
-	scpForm  = regexp.MustCompile(`^(?:[^@/:]+@)?([^@/:]+):(.*)$`)
-	repoPath = regexp.MustCompile(`^/?([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+)$`)
-)
+var repoPath = regexp.MustCompile(`^([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+)$`)
 
 // Match implements Provider.
 func (g *GitHub) Match(repoURL string) (Repo, bool) {
-	var host, path string
-	if u, err := url.Parse(repoURL); err == nil && u.Host != "" {
-		if u.RawQuery != "" || u.Fragment != "" {
-			return Repo{}, false
-		}
-		switch {
-		case u.Scheme == "ssh" && u.Port() == "443" && strings.EqualFold(u.Hostname(), "ssh.github.com"):
-			host, path = "github.com", u.Path // for networks that block the usual port
-		case u.Scheme == "https" && (u.Port() == "" || u.Port() == "443"), u.Scheme == "ssh" && (u.Port() == "" || u.Port() == "22"):
-			host, path = u.Hostname(), u.Path
-		}
-	} else if m := scpForm.FindStringSubmatch(repoURL); m != nil {
-		host, path = m[1], m[2]
+	path, ok := githuburl.Path(repoURL)
+	if !ok {
+		return Repo{}, false
 	}
 	m := repoPath.FindStringSubmatch(strings.TrimSuffix(strings.TrimSuffix(path, "/"), ".git"))
-	if !strings.EqualFold(host, "github.com") || m == nil || m[2] == "." || m[2] == ".." {
+	if m == nil || m[2] == "." || m[2] == ".." {
 		return Repo{}, false
 	}
 	return Repo{Owner: m[1], Name: m[2]}, true
@@ -146,8 +134,10 @@ func (g *GitHub) OpenPR(ctx context.Context, r Repo, pr PullRequest) (string, er
 		return "", err
 	}
 	r = current(info)
-	if found, err := g.findPR(ctx, r, pr.Head, pr.Base); err != nil || found != "" {
-		return found, err
+	if found, err := g.findPR(ctx, r, pr.Head, pr.Base); err != nil {
+		return "", err
+	} else if found != nil {
+		return g.reconcile(ctx, r, found, pr)
 	}
 	request := &github.NewPullRequest{Title: &pr.Title, Body: &pr.Body, Head: &pr.Head, Base: &pr.Base, Draft: &pr.Draft}
 	created, _, err := g.client.PullRequests.Create(ctx, r.Owner, r.Name, request)
@@ -161,34 +151,124 @@ func (g *GitHub) OpenPR(ctx context.Context, r Repo, pr PullRequest) (string, er
 	}
 	if strings.Contains(err.Error(), "already exists") {
 		// It was created a moment ago and was not in the list yet.
-		if found, err := g.findPR(ctx, r, pr.Head, pr.Base); err != nil || found != "" {
-			return found, err
+		if found, err := g.findPR(ctx, r, pr.Head, pr.Base); err != nil {
+			return "", err
+		} else if found != nil {
+			return g.reconcile(ctx, r, found, pr)
 		}
 	}
 	return "", g.explain(ctx, r, err)
 }
 
-// findPR returns the URL of the open pull request for a branch, if any.
-func (g *GitHub) findPR(ctx context.Context, r Repo, branch, base string) (string, error) {
-	prs, _, err := g.client.PullRequests.List(ctx, r.Owner, r.Name, &github.PullRequestListOptions{State: "open", Head: r.Owner + ":" + branch})
+// CheckTarget checks the destination before publishing the branch. OpenPR
+// repeats the lookup because the target may change during the push.
+func (g *GitHub) CheckTarget(ctx context.Context, r Repo, head, base string) error {
+	info, err := g.repo(ctx, r)
 	if err != nil {
-		return "", g.explain(ctx, r, err)
+		return err
 	}
-	var other string
-	for _, pr := range prs {
-		// A fork in the same organization can have a branch with this name.
-		head := pr.GetHead()
-		if head.GetRef() == branch && strings.EqualFold(head.GetRepo().GetFullName(), r.String()) {
-			if pr.GetBase().GetRef() == base {
-				return pr.GetHTMLURL(), nil
+	_, err = g.findPR(ctx, current(info), head, base)
+	return err
+}
+
+func (g *GitHub) findPR(ctx context.Context, r Repo, branch, base string) (*github.PullRequest, error) {
+	opts := &github.PullRequestListOptions{State: "open", Head: r.Owner + ":" + branch}
+	var found *github.PullRequest
+	for {
+		prs, resp, err := g.client.PullRequests.List(ctx, r.Owner, r.Name, opts)
+		if err != nil {
+			return nil, g.explain(ctx, r, err)
+		}
+		for _, pr := range prs {
+			head := pr.GetHead()
+			if head.GetRef() != branch || !strings.EqualFold(head.GetRepo().GetFullName(), r.String()) {
+				continue
 			}
-			other = pr.GetHTMLURL()
+			if pr.GetBase().GetRef() != base {
+				return nil, g.errorf(ErrRejected, "open pull request %s targets a different branch than %s", pr.GetHTMLURL(), base)
+			}
+			found = pr
+		}
+		if resp.NextPage == 0 {
+			return found, nil
+		}
+		opts.Page = resp.NextPage
+	}
+}
+
+// Keep manual titles and notes. If someone edited the generated summary
+// itself, preserve it below the current one. A retry must not add it again.
+func (p PullRequest) updatedBody(old string) string {
+	if old == "" || old == p.PreviousBody {
+		return p.Body
+	}
+	// Compare whole lines so a shorter new summary is not mistaken for
+	// an existing copy merely because it is a prefix of the previous text.
+	padded := "\n" + old + "\n"
+	current, previous := "\n"+p.Body+"\n", "\n"+p.PreviousBody+"\n"
+	if strings.Contains(padded, current) && !strings.Contains(previous, current) {
+		return old
+	}
+	if p.PreviousBody != "" && strings.Count(padded, previous) == 1 {
+		updated := strings.Replace(padded, previous, current, 1)
+		return updated[1 : len(updated)-1]
+	}
+	if strings.Contains(padded, current) {
+		return old
+	}
+	return p.Body + "\n\n---\n\n" + old
+}
+
+func (g *GitHub) reconcile(ctx context.Context, r Repo, found *github.PullRequest, p PullRequest) (string, error) {
+	body := p.updatedBody(found.GetBody())
+	patch := &github.PullRequest{}
+	if body != found.GetBody() {
+		patch.Body = &body
+	}
+	if found.GetTitle() == p.PreviousTitle && p.Title != found.GetTitle() {
+		patch.Title = &p.Title
+	}
+	if patch.Title != nil || patch.Body != nil {
+		if _, _, err := g.client.PullRequests.Edit(ctx, r.Owner, r.Name, found.GetNumber(), patch); err != nil {
+			return "", g.explain(ctx, r, err)
 		}
 	}
-	if other != "" {
-		return "", g.errorf(ErrRejected, "open pull request %s targets a different branch than %s", other, base)
+	// Never mark a draft ready on the user's behalf.
+	if p.Draft && !found.GetDraft() {
+		if err := g.convertToDraft(ctx, r, found.GetNodeID()); err != nil {
+			return "", err
+		}
 	}
-	return "", nil
+	return found.GetHTMLURL(), nil
+}
+
+// GitHub's REST edit operation cannot convert an existing PR to draft.
+func (g *GitHub) convertToDraft(ctx context.Context, r Repo, id string) error {
+	req, err := g.client.NewRequest(ctx, http.MethodPost, "graphql", map[string]any{
+		"query":     "mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }",
+		"variables": map[string]string{"id": id},
+	})
+	if err != nil {
+		return g.explain(ctx, r, err)
+	}
+	var result struct {
+		Data struct {
+			ConvertPullRequestToDraft struct{ PullRequest struct{ IsDraft bool } }
+		}
+		Errors []struct{ Message string }
+	}
+	if _, err := g.client.Do(req, &result); err != nil {
+		return g.explain(ctx, r, err)
+	}
+	for _, problem := range result.Errors {
+		if !strings.Contains(strings.ToLower(problem.Message), "draft pull requests are not supported") {
+			return g.errorf(ErrRejected, "cannot convert pull request to draft: %s", problem.Message)
+		}
+	}
+	if len(result.Errors) == 0 && !result.Data.ConvertPullRequestToDraft.PullRequest.IsDraft {
+		return g.errorf(nil, "GitHub did not confirm draft conversion")
+	}
+	return nil
 }
 
 // explain turns a failed call into a readable error, adding one of the errors

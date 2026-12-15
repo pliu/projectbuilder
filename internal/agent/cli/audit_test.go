@@ -10,7 +10,7 @@ import (
 )
 
 func TestAuditCleanup(t *testing.T) {
-	s := search{marker: marker(t.TempDir())}
+	s := search{marker: marker(t.TempDir()), checkouts: []string{"repo", "planner"}}
 	grp := syscall.Getpgrp() + 123
 	targets := s.look([]process{{123401, 1, grp, "grep " + s.marker + " log.txt"}, {123402, 1, grp, "editor report.txt"}, {123403, 123402, grp + 5, "worker"}})
 	if len(targets) > 0 {
@@ -19,7 +19,7 @@ func TestAuditCleanup(t *testing.T) {
 }
 
 func TestAuditActualArgs(t *testing.T) {
-	s := search{marker: marker(t.TempDir())}
+	s := search{marker: marker(t.TempDir()), checkouts: []string{"repo", "planner"}}
 	cmd := exec.Command(os.Args[0], s.marker+"todo-app-12345678/repo/fe2f344a-a944-4c22-8d50-ab9b987130f2")
 	cmd.Env = append(os.Environ(), "TEST_ROLE=leftover")
 	if err := cmd.Start(); err != nil {
@@ -48,7 +48,7 @@ func TestAuditClock(t *testing.T) {
 }
 
 func TestStartupMarker(t *testing.T) {
-	s := search{marker: marker(t.TempDir())}
+	s := search{marker: marker(t.TempDir()), checkouts: []string{"repo", "planner"}}
 	const id = "fe2f344a-a944-4c22-8d50-ab9b987130f2"
 	for _, folder := range []string{"project/repo/", "project/planner/"} {
 		env := []byte("OTHER=1\x00" + s.marker + folder + id + "\x00PATH=/bin\x00")

@@ -19,6 +19,11 @@ var ErrInvalidFile = safefile.ErrInvalid
 // Workspace gives access to project folders. Reading something that does not
 // exist returns an fs.ErrNotExist error.
 type Workspace interface {
+	ProjectDir(p project.Project) string
+	PlannerDir(p project.Project) (string, func(), error)
+	MarkReset(p project.Project, sha string) error
+	PendingReset(p project.Project) (bool, error)
+	ClearReset(p project.Project) error
 	// Create makes the project's folder. It may exist already.
 	Create(p project.Project) error
 	// RepoDir is where the project's git working copy goes.
@@ -33,8 +38,8 @@ type Workspace interface {
 	// the run's output directory, and copy them into place. They replace
 	// everything from an earlier import. If any file is unacceptable, nothing
 	// changes.
-	ImportDesign(p project.Project, run RunDir, revision int, files []string) error
-	ImportTasks(p project.Project, run RunDir, build int, files []string) error
+	ImportDesign(p project.Project, output OutputFiles, revision int, files []string) error
+	ImportTasks(p project.Project, output OutputFiles, build int, files []string) error
 	// SaveApproval freezes the checked documents before the decision is committed.
 	SaveApproval(p project.Project, build int, revision project.DesignRevision) error
 	// PublishDesign copies a revision's documents into the repo, replacing the
@@ -60,15 +65,15 @@ func buildDir(dir string, build int) string {
 
 // DesignDir is where agents find a design revision.
 func DesignDir(w Workspace, p project.Project, revision int) string {
-	return filepath.Join(filepath.Dir(w.RepoDir(p)), designDir(revision))
+	return filepath.Join(w.ProjectDir(p), designDir(revision))
 }
 
 // TaskFile is where agents find a task's document.
 func TaskFile(w Workspace, p project.Project, build int, path string) string {
-	return filepath.Join(filepath.Dir(w.RepoDir(p)), buildDir(tasksDir, build), path)
+	return filepath.Join(w.ProjectDir(p), buildDir(tasksDir, build), path)
 }
 
 // ResetFile is where the engine notes that the repo must be reset.
 func ResetFile(w Workspace, p project.Project) string {
-	return filepath.Join(filepath.Dir(w.RepoDir(p)), "reset-to")
+	return filepath.Join(w.ProjectDir(p), resetNote)
 }

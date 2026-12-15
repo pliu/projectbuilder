@@ -60,10 +60,10 @@ func (s Source) validate() error {
 // run executes a git command on the source, with its token. If a repo on GitHub has
 // moved, it goes on at the new address.
 func (s Source) run(ctx context.Context, c command, args func(url string) []string) (string, error) {
-	c.token = s.Token
 	address, name := s.URL, s.URL
 	for moves := 0; ; moves++ {
 		if s.usesToken(address) {
+			c.token = s.Token
 			// The user's settings can replace addresses, for example to use ssh. Git
 			// replaces only once, so they don't apply to what this name stands for.
 			name = "projectbuilder-source:"

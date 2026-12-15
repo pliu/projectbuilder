@@ -52,29 +52,33 @@ type ProjectSummary struct {
 
 // Project is everything the project page needs except document text.
 type Project struct {
-	Builds         []Build              `json:"builds"`
-	ID             string               `json:"id"`
-	Name           string               `json:"name"`
-	Brief          string               `json:"brief"`
-	Notes          string               `json:"notes"`
-	Folder         string               `json:"folder"`
-	Source         Source               `json:"source"`
-	Agents         Agents               `json:"agents"`
-	Phase          project.Phase        `json:"phase"`
-	RunState       project.RunState     `json:"run_state"`
-	Error          string               `json:"error"`
-	AllowedActions []project.ActionName `json:"allowed_actions"`
-	CurrentRun     *Run                 `json:"current_run"`
-	Rounds         []Round              `json:"rounds"`
-	Revisions      []Revision           `json:"revisions"`
-	Tasks          []Task               `json:"tasks"`
-	Usage          Usage                `json:"usage"`
-	UsageByRole    map[string]Usage     `json:"usage_by_role"`
-	UsageByAgent   map[string]Usage     `json:"usage_by_agent"`
-	Delivery       Delivery             `json:"delivery"`
-	CreatedAt      time.Time            `json:"created_at"`
-	UpdatedAt      time.Time            `json:"updated_at"`
-	FinishedAt     *time.Time           `json:"finished_at"`
+	RecoveryPending bool                 `json:"recovery_pending"`
+	TasksTotal      int                  `json:"tasks_total"`
+	TasksFinished   int                  `json:"tasks_finished"`
+	HasIssues       bool                 `json:"has_issues"`
+	Builds          []Build              `json:"builds"`
+	ID              string               `json:"id"`
+	Name            string               `json:"name"`
+	Brief           string               `json:"brief"`
+	Notes           string               `json:"notes"`
+	Folder          string               `json:"folder"`
+	Source          Source               `json:"source"`
+	Agents          Agents               `json:"agents"`
+	Phase           project.Phase        `json:"phase"`
+	RunState        project.RunState     `json:"run_state"`
+	Error           string               `json:"error"`
+	AllowedActions  []project.ActionName `json:"allowed_actions"`
+	CurrentRun      *Run                 `json:"current_run"`
+	Rounds          []Round              `json:"rounds"`
+	Revisions       []Revision           `json:"revisions"`
+	Tasks           []Task               `json:"tasks"`
+	Usage           Usage                `json:"usage"`
+	UsageByRole     map[string]Usage     `json:"usage_by_role"`
+	UsageByAgent    map[string]Usage     `json:"usage_by_agent"`
+	Delivery        Delivery             `json:"delivery"`
+	CreatedAt       time.Time            `json:"created_at"`
+	UpdatedAt       time.Time            `json:"updated_at"`
+	FinishedAt      *time.Time           `json:"finished_at"`
 }
 
 // Build is one brief, its history boundaries and its commit range.
@@ -165,8 +169,10 @@ type Comment struct {
 	ResponseRevision int                    `json:"response_revision"`
 }
 
-// Task is a task without its document and findings.
+// Task includes open defect summaries. TaskDetails adds the document and full reviews.
 type Task struct {
+	Build        int                `json:"build"`
+	Defects      []Defect           `json:"defects"`
 	Number       int                `json:"number"`
 	Title        string             `json:"title"`
 	Status       project.TaskStatus `json:"status"`
@@ -178,6 +184,14 @@ type Task struct {
 	Usage        Usage              `json:"usage"`
 	StartedAt    *time.Time         `json:"started_at"`
 	FinishedAt   *time.Time         `json:"finished_at"`
+}
+
+// Defect describes an unresolved defect without loading a task document.
+type Defect struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	File  string `json:"file"`
+	Line  int    `json:"line"`
 }
 
 // TaskDetails is the answer to GET /api/projects/{id}/tasks/{number}.
@@ -240,8 +254,9 @@ type RunDetails struct {
 	Prompt string `json:"prompt"`
 }
 
-// HistoryEntry is one exchange. Exactly one of the pointers is set.
+// HistoryEntry is one exchange. Planner identifies the source of a round or revision.
 type HistoryEntry struct {
+	Planner   *Run       `json:"planner"`
 	At        time.Time  `json:"at"`
 	Round     *Round     `json:"round"`
 	Revision  *Revision  `json:"revision"`

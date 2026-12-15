@@ -18,14 +18,16 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
 )
 
 // fakeHosting keeps pull requests in memory, one for each branch.
 type fakeHosting struct {
-	mu      sync.Mutex
-	open    []hosting.PullRequest
-	nextErr error // returned once
+	mu        sync.Mutex
+	open      []hosting.PullRequest
+	targetErr error
+	nextErr   error // returned once
 }
 
 func (*fakeHosting) Name() string { return "fake" }
@@ -34,6 +36,9 @@ func (*fakeHosting) Match(url string) (hosting.Repo, bool) {
 }
 func (*fakeHosting) CheckPush(context.Context, hosting.Repo) error { return nil }
 
+func (h *fakeHosting) CheckTarget(context.Context, hosting.Repo, string, string) error {
+	return h.targetErr
+}
 func (h *fakeHosting) OpenPR(_ context.Context, _ hosting.Repo, pr hosting.PullRequest) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -45,6 +50,8 @@ func (h *fakeHosting) OpenPR(_ context.Context, _ hosting.Repo, pr hosting.PullR
 	if i < 0 {
 		i = len(h.open)
 		h.open = append(h.open, pr)
+	} else {
+		h.open[i] = pr
 	}
 	return fmt.Sprintf("https://example.com/pr/%d", i+1), nil
 }
@@ -110,7 +117,7 @@ const allCommits = "Task 3: Finishing touches\nTask 2: Interface\nTask 1: Storag
 func TestWholeProject(t *testing.T) {
 	b := newBench(t)
 	conversations := map[string][]string{} // the ids that each role and task resumed
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
 		if h.Task > 0 {
 			k := fmt.Sprintf("%s %d", h.Kind, h.Task)
 			if h.Kind == "review" {
@@ -220,7 +227,7 @@ func TestFailureDirectives(t *testing.T) {
 func TestForbiddenChanges(t *testing.T) {
 	b := newBench(t)
 	const overview = "docs/architecture/todo-app/overview.md"
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
 		var err error
 		write := func(name, content string) {
 			path := filepath.Join(turn.WorkDir, name)
@@ -267,7 +274,7 @@ func TestForbiddenChanges(t *testing.T) {
 // A task without changes adds no commit.
 func TestNoChanges(t *testing.T) {
 	b := newBench(t)
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
 		r, err := run(ctx, turn)
 		if h.Kind == "implement" && h.Task == 2 {
 			err = cmp.Or(err, os.Remove(filepath.Join(turn.WorkDir, "simulated/task-2.md")))
@@ -466,7 +473,7 @@ func stoppedReview(t *testing.T, request project.Request) (b *bench, id string) 
 	b = newBench(t)
 	reviewing := make(chan string)
 	var reviewed atomic.Bool
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind != "review" || reviewed.Swap(true) {
 			return run(ctx, turn)
 		}
@@ -523,7 +530,7 @@ func (b *bench) startWithout(id string) {
 
 // Undoing a review is tried at each start until it succeeds.
 func TestReviewIsUndoneLater(t *testing.T) {
-	for name, request := range map[string]project.Request{"cancel": project.Cancel{}, "pause": project.Pause{}} {
+	for name, request := range map[string]project.Request{"cancel": project.Cancel{Build: 1}, "pause": project.Pause{}} {
 		t.Run(name, func(t *testing.T) {
 			b, id := stoppedReview(t, request)
 			b.startWithout(id)
@@ -579,7 +586,7 @@ func TestRecovery(t *testing.T) {
 			}
 		}
 	}
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h roles.Header, run runFunc) (*agent.Result, error) {
 		if h.Task > 0 {
 			_, err := os.Stat(filepath.Join(turn.WorkDir, stray))
 			text, readErr := os.ReadFile(filepath.Join(turn.WorkDir, tracked))

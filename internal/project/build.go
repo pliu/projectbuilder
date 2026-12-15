@@ -21,10 +21,13 @@ func (s Snapshot) Previous() Build {
 	return s.PreviousBuilds[len(s.PreviousBuilds)-1]
 }
 
+// BuildNumber identifies the current brief, including before its first revision.
+func (s Snapshot) BuildNumber() int { return len(s.PreviousBuilds) + 1 }
+
 // Build returns the current build, including the end commit only after delivery.
 func (s Snapshot) Build() Build {
 	p := s.Project
-	b := Build{Number: len(s.PreviousBuilds) + 1, Brief: p.Brief, StartSHA: p.BaseSHA,
+	b := Build{Number: s.BuildNumber(), Brief: p.Brief, StartSHA: p.BaseSHA,
 		Revision: p.CurrentRevision, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody, FinishedAt: p.FinishedAt}
 	if s.Round != nil {
 		b.LastRound = s.Round.Number
@@ -59,7 +62,7 @@ func (s Snapshot) TaskBuild(number int) int {
 			return b.Number
 		}
 	}
-	return len(s.PreviousBuilds) + 1
+	return s.BuildNumber()
 }
 
 func (s Snapshot) RevisionBuild(number int) int {
@@ -68,5 +71,5 @@ func (s Snapshot) RevisionBuild(number int) int {
 			return b.Number
 		}
 	}
-	return len(s.PreviousBuilds) + 1
+	return s.BuildNumber()
 }

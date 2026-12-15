@@ -137,6 +137,13 @@ func (e *Engine) Wake(projectID string) {
 	e.wg.Go(func() { e.work(projectID, w) })
 }
 
+// Busy reports whether a worker may still touch the project's checkout.
+func (e *Engine) Busy(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.workers[id] != nil
+}
+
 // Interrupt ends whatever the engine is doing for a project and makes it look
 // again. Call it after changing the state, or the same work starts over.
 func (e *Engine) Interrupt(projectID string) {
@@ -233,6 +240,7 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	if err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {
 		// Repeating the action could fail in the same way and cost another
 		// turn each time, so a human decides.
+		e.tryReset(ctx, s.Project)
 		failed := project.Failed{Kind: project.FailureFatal, Message: "The result could not be saved: " + err.Error()}
 		for err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {
 			act.log.Error("cannot save the result", "error", err)

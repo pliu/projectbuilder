@@ -629,11 +629,12 @@ func testList(t *testing.T, s store.Store) {
 	}
 	current := run("current", "old")
 	current.NotBefore = at(9)
+	current.TaskID = "2"
 	ok(t, s.CreateRun(ctx, current, event("old", project.EventRunChanged, 1)))
 
 	equal(t, "list", get[[]project.Summary](t)(s.ListProjects(ctx)), []project.Summary{
 		{Project: recent},
-		{Project: c.Project, TasksTotal: 3, TasksFinished: 2, HasIssues: true, CurrentRun: &current,
+		{Project: c.Project, Progress: project.Progress{TasksTotal: 3, TasksFinished: 2, HasIssues: true}, CurrentTask: 2, CurrentRun: &current,
 			Usage: project.UsageTotals{Turns: 2, Duration: 2 * time.Second, CostUSD: 1, UnknownCost: 1, Simulated: true}},
 	})
 }
@@ -745,7 +746,7 @@ func testHistory(t *testing.T, s store.Store) {
 		{At: at(16), Iteration: &project.TaskIteration{Task: task, Stage: project.StageCleanup, Iteration: 1,
 			Reviewer: new(runs["clean"]), Findings: []project.Finding{dup}}},
 	})
-	equal(t, "findings", get[[]project.Finding](t)(s.Findings(ctx, "t")), []project.Finding{defect, defect2, dup})
+	equal(t, "findings", get[project.Records](t)(s.Records(ctx, "p")).Findings, []project.Finding{defect, defect2, dup})
 }
 
 func testNotFound(t *testing.T, s store.Store) {

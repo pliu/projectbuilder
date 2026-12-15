@@ -27,7 +27,7 @@ export const dropDraft = (key: string) => write(key, undefined);
 
 /** State that survives a reload until it is cleared. Use a new key for new content. Clear
  * a draft with the function from when it was sent. */
-export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, () => void] {
+export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, () => void, () => void] {
   const [state, setState] = useState<{ key: string; value: T | undefined }>(() => ({ key, value: readDraft<T>(key) }));
   let value = state.value;
   if (state.key !== key) {
@@ -55,5 +55,6 @@ export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, ()
     cleared.addEventListener(key, forget);
     return () => cleared.removeEventListener(key, forget);
   }, [key]);
-  return [value ?? initial, set, clear];
+  const reload = useCallback(() => setState({ key, value: readDraft<T>(key) }), [key]);
+  return [value ?? initial, set, clear, reload];
 }

@@ -158,7 +158,7 @@ An append-only timeline, written in the same transaction as the change it descri
 
 ## History view
 
-The history shown in the UI is assembled from `question_rounds`, `design_revisions`, `design_comments`, `findings`, `runs`, and the events for failures and retries, ordered by time. It is not stored separately, so it can't disagree with the records it describes.
+The history shown in the UI is assembled from `question_rounds`, `design_revisions`, `design_comments`, `findings`, `runs`, and the events for failures and retries, ordered by time. Each successful planning turn commits a question round or design revision and the corresponding event together. History pairs successful planning turns in creation order with those events in ID order before sorting for display. If the counts disagree, the planner links stay empty.
 
 ## Concurrent changes
 

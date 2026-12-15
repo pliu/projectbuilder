@@ -20,8 +20,7 @@ func newGate(slots int) *gate { return &gate{free: slots, changed: make(chan str
 // acquire waits for a slot, which the caller must release. While it waits for a
 // limit, it calls held with the time each time that becomes known or changes,
 // or zero when only capacity is still blocking the turn.
-func (g *gate) acquire(ctx context.Context, held func(until time.Time)) error {
-	var reported time.Time
+func (g *gate) acquire(ctx context.Context, reported time.Time, held func(until time.Time)) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -73,10 +72,10 @@ func (g *gate) hold(until time.Time) {
 	}
 }
 
-func (g *gate) held() bool {
+func (g *gate) holdUntil() time.Time {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return time.Now().Before(g.until)
+	return g.until
 }
 
 func (g *gate) notify() {

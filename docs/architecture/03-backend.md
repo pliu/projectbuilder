@@ -14,15 +14,17 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/markdown` | Put untrusted text into Markdown documents | |
 | `internal/safefile` | Open files that agents wrote, refusing links, and create files next to them | |
 | `internal/workspace` | Project folders, documents, run directories | `project`, `safefile` |
-| `internal/gitops` | Git commands | |
-| `internal/hosting` | GitHub: match URLs, check access, open pull requests | |
-| `internal/agent` | Agent interface, registry, limits; `agent/pricing` (token prices), `agent/cli` (runs the CLIs), `agent/claude`, `agent/codex`, `agent/simulated` | `safefile`, `markdown` |
-| `internal/roles` | Prompts and output checks for each role | `project`, `agent`, `safefile`, `markdown` |
-| `internal/engine` | Carry out the next action for every active project | All of the above except `config`, `datadir` and `markdown` |
+| `internal/githuburl` | Recognize GitHub HTTPS and SSH addresses | |
+| `internal/gitops` | Git commands | `githuburl` |
+| `internal/hosting` | Match repositories, check access and reconcile pull requests | `githuburl` |
+| `internal/agent` | Generic agent interface, registry and limits | |
+| `internal/agent/simulated` | Run a simulated turn from a prompt header | `agent`, `roles`, `project`, `safefile`, `markdown` |
+| `internal/roles` | Prompts, simulator directives and output checks | `project`, `safefile`, `markdown` |
+| `internal/engine` | Carry out the next action for every active project | `agent`, `project`, `store`, `workspace`, `gitops`, `hosting`, `roles` |
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent` |
 | `internal/server` | HTTP, live updates, embedded UI | `control`, `project`, `agent` |
 
-`control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine.
+`control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine. It also checks the worker through `Busy` when reporting pending recovery.
 
 ## project
 
@@ -66,9 +68,11 @@ type Store interface {
     CreateProject(ctx context.Context, p project.Project, ev project.Event) error
     ListProjects(ctx context.Context) ([]project.Summary, error)
     Snapshot(ctx context.Context, id string) (project.Snapshot, error)
+    Records(ctx context.Context, id string) (project.Records, error) // snapshot inputs and runs together
     ActiveProjectIDs(ctx context.Context) ([]string, error)
 
     // Commit applies a workflow change and its events in one transaction.
+    // Archiving a build also ends its planner conversation.
     // It returns ErrStale if the project's state_version is not c.BaseVersion.
     Commit(ctx context.Context, id string, c project.Change) error
 
@@ -91,7 +95,6 @@ type Store interface {
     Rounds(ctx context.Context, projectID string) ([]project.QuestionRound, error)
     Revisions(ctx context.Context, projectID string) ([]project.DesignRevision, error) // with comments
     History(ctx context.Context, projectID string) ([]project.HistoryEntry, error)     // oldest first
-    Findings(ctx context.Context, taskID string) ([]project.Finding, error)
     Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
     LastEventID(ctx context.Context) (int64, error)
     RunFolder(ctx context.Context, runID string) (string, error)
@@ -111,7 +114,12 @@ Live updates read the latest event ID with one indexed maximum query. Each log p
 ```go
 type Workspace interface {
     Create(p project.Project) error
+    ProjectDir(p project.Project) string
     RepoDir(p project.Project) string
+    PlannerDir(p project.Project) (string, func(), error)
+    MarkReset(p project.Project, sha string) error
+    PendingReset(p project.Project) (bool, error)
+    ClearReset(p project.Project) error
 
     // RunDir names a run's directory. Prompts contain its output path, so it is
     // known before NewRun. It also gives access to the saved prompt.
@@ -119,9 +127,9 @@ type Workspace interface {
     // NewRun creates a run directory and saves the prompt.
     NewRun(p project.Project, runID, prompt string) (RunDir, error)
 
-    // Import functions check the agent's files and copy them into place.
-    ImportDesign(p project.Project, run RunDir, revision int, files []string) error
-    ImportTasks(p project.Project, run RunDir, build int, files []string) error
+    // Use the same RunDir.Files() for validation and import to keep the checked bytes.
+    ImportDesign(p project.Project, output OutputFiles, revision int, files []string) error
+    ImportTasks(p project.Project, output OutputFiles, build int, files []string) error
     SaveApproval(p project.Project, build int, revision project.DesignRevision) error
     PublishDesign(p project.Project, build int, revision project.DesignRevision) error
 
@@ -143,7 +151,7 @@ func Init(ctx context.Context, dir string) (sha string, err error)
 func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseSHA string, err error)
 func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error
 func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string) error
-func CheckContinuation(ctx context.Context, dir, branch, sha string) error
+func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error
 func CommitDesign(ctx context.Context, dir, message string) (string, error)
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
 func Stage(ctx context.Context, dir, path string) error          // checkpoint it even if it is ignored
@@ -157,7 +165,7 @@ func Push(ctx context.Context, dir string, dst Source, branch, sha string) error
 `Source` is a URL plus an optional token. Safety rules:
 
 - **The token never touches disk or a command line.** It is passed as an HTTP header through git's environment-based config, limited to `https://github.com/`. A push with a token uses https even if the repo was given with an ssh URL, so it has the access that was checked when the project was created.
-- **Commands using the token never run in a repo that agents can write to**, since an agent could plant hooks or config there. Cloning happens before any agent runs. `Push` first makes a temporary bare clone, which carries over neither hooks nor config, and pushes from that.
+- **Commands using the token never run in a repo that agents can write to**, since an agent could plant hooks or config there. Cloning happens before any agent runs. `Push` leaves the checkout untouched and makes a temporary bare clone, which carries over neither hooks nor config, and pushes from that.
 - **Every other git command** runs with hooks disabled and without the token in its environment.
 - **With a token, git contacts the address that was checked.** The user's own `insteadOf` settings don't apply, and redirects are not followed with the token. If a repo on GitHub was renamed, git is given its new address, as long as that is on GitHub too.
 - **Only** `https`, `ssh` and local paths are accepted as sources.
@@ -171,7 +179,8 @@ type Provider interface {
     Name() string
     Match(repoURL string) (Repo, bool)
     CheckPush(ctx context.Context, r Repo) error
-    // OpenPR returns the existing pull request if the repository, head and base match.
+    CheckTarget(ctx context.Context, r Repo, head, base string) error
+    // Recheck the base and update an existing pull request or create one.
     OpenPR(ctx context.Context, r Repo, pr PullRequest) (url string, err error)
 }
 ```

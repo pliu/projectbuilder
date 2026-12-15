@@ -9,7 +9,6 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/markdown"
 	"github.com/pliu/projectbuilder/internal/project"
 )
@@ -70,9 +69,9 @@ func Prompt(in Input) (string, error) {
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile,
 	}
-	h := agent.Header{
+	h := Header{
 		Project: p.Name, Brief: markdown.Shorten(p.Brief, 500), Revision: p.CurrentRevision, Guidance: p.Guidance != "",
-		Directives: agent.Directives(p.Brief), PreviousTasks: previous.LastTask, PreviousRevision: previous.Revision,
+		Directives: Directives(p.Brief), PreviousTasks: previous.LastTask, PreviousRevision: previous.Revision,
 	}
 
 	kind := in.Action.RunKind()
@@ -124,7 +123,7 @@ func Prompt(in Input) (string, error) {
 	return b.String(), err
 }
 
-func (d *promptData) planning(in Input, h *agent.Header) {
+func (d *promptData) planning(in Input, h *Header) {
 	for _, r := range in.Rounds {
 		if d.Previous.Number == 0 || r.Number > d.Previous.LastRound {
 			d.Rounds = append(d.Rounds, r)
@@ -139,7 +138,7 @@ func (d *promptData) planning(in Input, h *agent.Header) {
 		return
 	}
 	for _, c := range d.Revision.Comments {
-		h.Comments = append(h.Comments, agent.HeaderComment{ID: c.ID, Document: c.Document, Body: c.Body})
+		h.Comments = append(h.Comments, HeaderComment{ID: c.ID, Document: c.Document, Body: c.Body})
 	}
 	for _, r := range in.Revisions {
 		if r.Number == d.Revision.Number || r.Number <= d.Previous.Revision {

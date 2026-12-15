@@ -49,7 +49,7 @@ type (
 	Pause    struct{}
 	Resume   struct{}
 	Retry    struct{ Guidance string }
-	Cancel   struct{}
+	Cancel   struct{ Build int }
 	Continue struct {
 		Revision int
 		Brief    string
@@ -71,6 +71,17 @@ func (Resume) name() ActionName         { return ActionResume }
 func (Retry) name() ActionName          { return ActionRetry }
 func (Continue) name() ActionName       { return ActionContinue }
 func (Cancel) name() ActionName         { return ActionCancel }
+
+// RequiresCleanCheckout guards local edits before a follow-up takes over the repo.
+func (s Snapshot) RequiresCleanCheckout(r Request) bool {
+	switch r.(type) {
+	case Continue:
+		return true
+	case Approve:
+		return s.BuildNumber() > 1
+	}
+	return false
+}
 
 type rule struct {
 	action  ActionName
@@ -180,6 +191,9 @@ func Apply(s Snapshot, c Command) (Change, error) {
 			b.event(EventRetried, "Retried with guidance: %s", p.Guidance)
 		}
 	case Cancel:
+		if r.Build != s.BuildNumber() {
+			return Change{}, fmt.Errorf("%w: build %d is not current", ErrConflict, r.Build)
+		}
 		b.event(EventCancelled, "Cancelled during %s", p.Phase)
 		p.Error = ""
 		b.finish(PhaseCancelled)

@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/pliu/projectbuilder/internal/githuburl"
 )
 
 // workRef is a symbolic ref to the work branch. It records the branch in the
@@ -330,10 +333,19 @@ func Push(ctx context.Context, dir string, dst Source, branch, sha string) error
 	if err := dst.validate(); err != nil {
 		return err
 	}
-	r, err := open(ctx, dir)
+	// Export the named branch without repairing the caller's checkout.
+	// In particular, a delivery retry may happen after a user switched branches.
+	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return fmt.Errorf("%w: missing project checkout", ErrNotFound)
+	}
+	if _, _, err := inspect(filepath.Join(dir, ".git")); err != nil {
+		return err
+	}
+	r := repo{dir: dir}
 	ref := "refs/heads/" + branch
 	if _, err := r.resolve(ctx, ref); err != nil {
 		return err
@@ -362,7 +374,9 @@ func Push(ctx context.Context, dir string, dst Source, branch, sha string) error
 		return fmt.Errorf("%w: saved commit %s is unavailable in %s", ErrNotFound, sha, branch)
 	}
 	if dst.Token != "" {
-		dst.URL = githubSSH.ReplaceAllLiteralString(dst.URL, tokenScope)
+		if path, ok := githuburl.Path(dst.URL); ok {
+			dst.URL = tokenScope + (&url.URL{Path: path}).EscapedPath()
+		}
 	}
 	_, err = dst.run(ctx, bare, func(url string) []string {
 		return []string{"push", "--quiet", "--no-follow-tags", "--no-signed", "--recurse-submodules=no", "--", url, sha + ":" + ref}
@@ -434,7 +448,7 @@ func identity(ctx context.Context) ([]string, error) {
 
 // CheckContinuation inspects a completed checkout without running open, which
 // would change HEAD and clean up Git state before we know whose edits are there.
-func CheckContinuation(ctx context.Context, dir, branch, sha string) error {
+func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error {
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 		return errors.New("the project checkout is missing or has moved")
 	}
@@ -463,7 +477,41 @@ func CheckContinuation(ctx context.Context, dir, branch, sha string) error {
 		return err
 	}
 	if status != "" {
-		return errors.New("the project checkout has local changes. Save them elsewhere or stash them, including untracked files, before continuing")
+		return fmt.Errorf("the project checkout has local changes. Save them elsewhere or stash them, including untracked files, before continuing: %s", status)
+	}
+	// Reset removes local Git configuration and info/exclude. Only count
+	// ignore rules supplied by the checkout itself. The design is replaced
+	// in full, so even files ignored there by the project would be lost.
+	for _, args := range [][]string{
+		// Reset removes untracked ignore files outside ignored folders,
+		// even when a rule hides the ignore file itself.
+		{"--exclude-per-directory=.gitignore", "--exclude=!.gitignore", "--directory", "--no-empty-directory"},
+		{"--", design},
+	} {
+		files, err := c.run(ctx, append([]string{"ls-files", "--others", "-z"}, args...)...)
+		if err != nil {
+			return err
+		}
+		if first, _, _ := strings.Cut(files, "\x00"); first != "" {
+			return fmt.Errorf("continuing would remove %q. Save it elsewhere first", first)
+		}
+	}
+	// Reset empties submodules, including ignored files inside them.
+	links, err := (repo{dir: dir}).links(ctx)
+	if err != nil {
+		return err
+	}
+	for _, name := range links {
+		entries, err := os.ReadDir(filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if len(entries) > 0 {
+			return fmt.Errorf("continuing would empty submodule %q. Save its contents and deinitialize it first", name)
+		}
 	}
 	return nil
 }

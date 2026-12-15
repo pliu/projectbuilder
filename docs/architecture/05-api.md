@@ -56,9 +56,11 @@ Each action returns the updated project. [01-workflow.md](01-workflow.md#human-a
 | `POST /api/projects/{id}/pause` | `{}` |
 | `POST /api/projects/{id}/resume` | `{}` |
 | `POST /api/projects/{id}/retry` | `guidance` (optional) |
-| `POST /api/projects/{id}/cancel` | `{}` |
+| `POST /api/projects/{id}/cancel` | `build` number from the confirmation |
 
-Feedback is sent as one batch:
+Cancel requires the current `build` number. A missing or stale number returns HTTP 409. If `recovery_pending` is true, wait before editing files. The UI polls the project until the worker exits and cleanup has finished.
+
+Feedback is sent as one batch
 
 ```json
 {
@@ -106,7 +108,7 @@ The request checks access to the repo before it returns, which can take a few se
 
 When `allowed_actions` includes `continue`, send the completed revision and a nonblank brief to `POST /api/projects/{id}/continue`. The response contains the same project in its new build. A stale revision, non-completed project, or changed checkout returns HTTP 409. A blank brief returns HTTP 400.
 
-The project’s `builds` array is ordered oldest first and includes the current build. Each entry has a `number`, `brief`, `start_sha`, `end_sha`, `last_round`, `revision`, `last_task`, PR fields and `finished_at`. The end commit is empty until delivery succeeds. Round, revision and task numbers are cumulative boundaries. The project list reports progress for the current build and usage across all builds.
+The project’s `builds` array is ordered oldest first and includes the current build. Each entry has a `number`, `brief`, `start_sha`, `end_sha`, `last_round`, `revision`, `last_task`, PR fields and `finished_at`. The end commit is empty until delivery succeeds. Round, revision and task numbers are cumulative boundaries. The list and project detail report `tasks_total`, `tasks_finished` and `has_issues` for the current build and usage across all builds. Each task identifies its `build` and includes a `defects` list containing the ID, title, file and line of each open defect. History entries for rounds and revisions include the corresponding `planner` run when available.
 
 ## Project response
 
@@ -125,10 +127,14 @@ An excerpt; `web/src/api/types.ts` has every field:
   "run_state": "active",
   "error": "",
   "allowed_actions": ["pause", "cancel"],
+  "recovery_pending": false,
+  "tasks_total": 2,
+  "tasks_finished": 1,
+  "has_issues": false,
   "current_run": { "id": "...", "kind": "review", "agent": "simulated", "status": "running", "task": 2, "stage": "correctness", "iteration": 1, "not_before": null },
   "rounds": [],
   "revisions": [{ "number": 1, "decision": "approved", "...": "..." }],
-  "tasks": [{ "number": 1, "title": "Storage module", "status": "done", "stage": "cleanup", "iteration": 1, "open_defects": 0, "open_cleanups": 0, "usage": { "...": "same shape as below" } }, { "number": 2, "...": "..." }],
+  "tasks": [{ "build": 1, "defects": [], "number": 1, "title": "Storage module", "status": "done", "stage": "cleanup", "iteration": 1, "open_defects": 0, "open_cleanups": 0, "usage": { "...": "same shape as below" } }, { "number": 2, "...": "..." }],
   "usage": { "turns": 9, "duration_ms": 412000, "cost_usd": 1.84, "unknown_duration": 0, "unknown_cost": 1, "simulated": true, "estimated": false },
   "usage_by_role": { "planner": { "...": "same shape" } },
   "usage_by_agent": { "simulated": { "...": "same shape" } },

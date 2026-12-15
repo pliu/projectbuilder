@@ -40,6 +40,7 @@ const cleanup = iteration({
 const entry = (at: string, change: Partial<HistoryEntry>): HistoryEntry => ({
   at,
   round: null,
+  planner: null,
   revision: null,
   iteration: null,
   event: null,
@@ -131,6 +132,7 @@ test("an unknown task", async () => {
 
 const history: HistoryEntry[] = [
   entry("2026-12-03T10:00:00Z", {
+    planner: run({ id: "first", cost_usd: 0.1, cost_source: "reported", ...ended }),
     round: {
       number: 1,
       questions: [
@@ -143,6 +145,7 @@ const history: HistoryEntry[] = [
     },
   }),
   entry("2026-12-03T10:10:00Z", {
+    planner: run({ id: "second", summary: "", cost_usd: 0.2, cost_source: "calculated", ...ended }),
     revision: revision({
       comments: [comment({ document: "overview.md", body: "Use SQLite", response_action: "changed", response_note: "Done so", response_revision: 2 })],
       decision: "changes_requested",
@@ -150,23 +153,15 @@ const history: HistoryEntry[] = [
       decided_by: "local",
     }),
   }),
-  entry("2026-12-03T10:15:00Z", { revision: revision({ number: 2, decision: "approved" }) }),
+  entry("2026-12-03T10:15:00Z", { planner: run({ id: "third", ...ended }), revision: revision({ number: 2, decision: "approved" }) }),
   entry("2026-12-03T10:20:00Z", { iteration: iteration() }),
   entry("2026-12-03T10:25:00Z", { event: event(8, { type: "failed", message: "The agent is blocked", task: 2 }) }),
   entry("2026-12-03T10:26:00Z", { event: event(9, { type: "retried", message: "Retried with guidance: use port 80", actor: "local", task: 2 }) }),
   entry("2026-12-03T10:30:00Z", { iteration: iteration({ task: 2, task_title: "Interface", findings: [] }) }),
 ];
 
-const planned = [
-  run({ id: "third", ...ended }),
-  run({ id: "second", summary: "", cost_usd: 0.2, cost_source: "calculated", ...ended }),
-  run({ id: "lost", status: "failed" }),
-  run({ id: "first", cost_usd: 0.1, cost_source: "reported", ...ended }),
-];
-
 const withHistory = {
   "GET /projects/p1/history": () => history,
-  "GET /projects/p1/runs": () => planned,
 };
 
 test("the history has every exchange with its turn", async () => {
@@ -203,10 +198,11 @@ test("the history can be filtered by kind and by task", async () => {
   expect(entries()).toEqual(["Stopped by a problem (task 2)", "Retried (task 2)", "Task 2, Interface: correctness, iteration 1"]);
 });
 
-test("the history says so if the turns can't be loaded", async () => {
-  await open("history", {}, { ...withHistory, "GET /projects/p1/runs": () => new Failure(500, "Something went wrong.") });
-  expect(await screen.findByRole("alert")).toHaveTextContent("The planner's turns can't be shown: Something went wrong.");
-  expect(screen.getByRole("heading", { name: "Questions, round 1" })).toBeInTheDocument();
+test("the history does not depend on a second request for turns", async () => {
+  const runs = vi.fn(() => new Failure(500, "Unavailable"));
+  await open("history", {}, { ...withHistory, "GET /projects/p1/runs": runs });
+  expect(await screen.findByRole("heading", { name: "Questions, round 1" })).toBeInTheDocument();
+  expect(runs).not.toHaveBeenCalled();
 });
 
 test("without history", async () => {

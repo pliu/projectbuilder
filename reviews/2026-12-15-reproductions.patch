@@ -1,0 +1,292 @@
+diff --git a/internal/engine/fresh_interruption_test.go b/internal/engine/fresh_interruption_test.go
+new file mode 100644
+index 0000000..7fadb3e
+--- /dev/null
++++ b/internal/engine/fresh_interruption_test.go
+@@ -0,0 +1,75 @@
++package engine
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"time"
++
++	"github.com/pliu/projectbuilder/internal/project"
++	"github.com/pliu/projectbuilder/internal/store"
++)
++
++type interruptedWriter struct {
++	store.Store
++	failed int
++}
++
++func (w *interruptedWriter) UpdateRun(ctx context.Context, r project.Run, ev project.Event) error {
++	if r.Status == project.RunInterrupted && w.failed < storeAttempts {
++		w.failed++
++		return errors.New("temporary failure")
++	}
++	return w.Store.UpdateRun(ctx, r, ev)
++}
++
++func TestFreshLostInterruption(t *testing.T) {
++	b := newSerialBench(t)
++	b.engine.Store = &interruptedWriter{Store: b.store}
++	begun := b.blockOnce()
++	b.start()
++	id := b.create("x")
++	<-begun
++	b.command(id, project.Pause{})
++	b.eventually("worker exits", func() bool {
++		b.engine.mu.Lock()
++		defer b.engine.mu.Unlock()
++		return b.engine.workers[id] == nil
++	})
++	b.command(id, project.Resume{})
++	b.expect(id, project.PhasePlanning, project.StateWaiting)
++	runs := b.runs(id)
++	if runs[0].Status != project.RunInterrupted {
++		t.Fatalf("earlier run is %s, duration %v, %d of %d turns counted", runs[0].Status, runs[0].Duration, project.NewUsageReport(runs).Total.Turns, len(runs))
++	}
++}
++
++// Simulate a stop between refusing the slot and waiting for another one.
++func TestFreshHoldBeforeStart(t *testing.T) {
++	b := newSerialBench(t)
++	id := b.create("x")
++	r := project.Run{ID: project.NewID(), ProjectID: id, Kind: project.RunPlan, Agent: b.agent.Name(), Status: project.RunQueued, CreatedAt: time.Now()}
++	if err := b.store.CreateRun(t.Context(), r, runEvent(r)); err != nil {
++		t.Fatal(err)
++	}
++	g := newGate(1)
++	if err := g.acquire(t.Context(), func(time.Time) {}); err != nil {
++		t.Fatal(err)
++	}
++	b.engine.Store = failingStore{Store: b.store, updated: func(r project.Run) {
++		if r.Status == project.RunRunning {
++			g.hold(time.Now().Add(time.Hour))
++		}
++	}}
++	a := action{Engine: b.engine, run: &r, log: b.engine.Log}
++	started, err := a.tryBegin(t.Context(), b.agent, g)
++	if started || err != nil {
++		t.Fatalf("started %v, error %v", started, err)
++	}
++	if err := b.store.InterruptOpenRuns(t.Context()); err != nil {
++		t.Fatal(err)
++	}
++	if n := project.NewUsageReport(b.runs(id)).Total.Turns; n != 0 {
++		t.Errorf("counted %d turns when none ran", n)
++	}
++}
+diff --git a/internal/engine/fresh_test.go b/internal/engine/fresh_test.go
+new file mode 100644
+index 0000000..303cff4
+--- /dev/null
++++ b/internal/engine/fresh_test.go
+@@ -0,0 +1,52 @@
++package engine
++
++import (
++	"context"
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/pliu/projectbuilder/internal/agent"
++	"github.com/pliu/projectbuilder/internal/hosting"
++	"github.com/pliu/projectbuilder/internal/project"
++)
++
++func TestFreshCancelImplement(t *testing.T) {
++	b := newSerialBench(t)
++	editing := make(chan struct{})
++	b.agent.hook = func(ctx context.Context, turn agent.Turn, h agent.Header, run runFunc) (*agent.Result, error) {
++		if h.Kind != "implement" {
++			return run(ctx, turn)
++		}
++		if err := os.WriteFile(filepath.Join(turn.WorkDir, "partial.txt"), []byte("incomplete"), 0644); err != nil {
++			t.Error(err)
++		}
++		close(editing)
++		<-ctx.Done()
++		return nil, ctx.Err()
++	}
++	id := b.approved(scratch, "x")
++	<-editing
++	b.command(id, project.Cancel{})
++	b.eventually("turn stops", func() bool { return b.lastRun(id).Ended() })
++	b.stopAndRestart()
++	b.expectCleanRepo(id)
++}
++
++// Model an existing PR on the work branch with a different base. The provider
++// detects this in OpenPR, as covered by hosting.TestAuditBase.
++func TestFreshTargetConflict(t *testing.T) {
++	dir, d := remote(t)
++	d.GitHub, d.DeliverSimulated = true, true
++	b := newSerialBench(t)
++	b.hosting.nextErr = hosting.ErrRejected
++	b.start()
++	id := b.createFrom(d, "x")
++	p := b.untilDesign(id).Project
++	runGit(t, dir, "branch", p.WorkBranch, p.BaseSHA)
++	b.command(id, project.Approve{Revision: p.CurrentRevision})
++	b.expect(id, project.PhaseDelivery, project.StateFailed)
++	if got := runGit(t, dir, "rev-parse", p.WorkBranch); got != p.BaseSHA {
++		t.Errorf("rejected delivery still moved the remote branch from %s to %s", p.BaseSHA, got)
++	}
++}
+diff --git a/internal/gitops/fresh_test.go b/internal/gitops/fresh_test.go
+new file mode 100644
+index 0000000..a357de8
+--- /dev/null
++++ b/internal/gitops/fresh_test.go
+@@ -0,0 +1,45 @@
++package gitops
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestFreshLocalExclude(t *testing.T) {
++	r, base := clone(t)
++	write(t, r.Dir, map[string]string{".git/info/exclude": "local-notes.txt\n", "local-notes.txt": "my notes"})
++	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base))
++	ok(t, ResetTo(t.Context(), r.Dir, base))
++	if _, err := os.Stat(filepath.Join(r.Dir, "local-notes.txt")); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func TestFreshPushPreservesCheckout(t *testing.T) {
++	r, base := clone(t)
++	dst := t.TempDir()
++	git(t, dst, "init", "-q", "--bare")
++	git(t, r.Dir, "switch", "-c", "experiment")
++	write(t, r.Dir, map[string]string{"try.txt": "experiment"})
++	git(t, r.Dir, "add", "try.txt")
++	git(t, r.Dir, "commit", "-qm", "experiment")
++	ok(t, Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch, base))
++	if git(t, dst, "rev-parse", r.Branch) != base {
++		t.Fatal("unexpected push")
++	}
++	if got := git(t, r.Dir, "branch", "--show-current"); got != "experiment" {
++		t.Fatalf("now on %s with status %s", got, git(t, r.Dir, "status", "--porcelain"))
++	}
++}
++
++func TestFreshOtherHostRedirectPolicy(t *testing.T) {
++	src := Source{URL: "https://other.example/repo", Token: "fixture"}
++	got, err := src.run(t.Context(), command{settings: []setting{{"http.followRedirects", "initial"}}}, func(string) []string {
++		return []string{"config", "--get", "http.followRedirects"}
++	})
++	ok(t, err)
++	if got != "initial" {
++		t.Errorf("non-GitHub redirect setting changed to %q", got)
++	}
++}
+diff --git a/internal/hosting/fresh_test.go b/internal/hosting/fresh_test.go
+new file mode 100644
+index 0000000..aa7845e
+--- /dev/null
++++ b/internal/hosting/fresh_test.go
+@@ -0,0 +1,25 @@
++package hosting
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestFreshReusedPR(t *testing.T) {
++	f := newFake(t)
++	f.addPR("me/x", pr.Head, false)
++	f.prs[0]["body"] = "First build"
++	next := pr
++	next.Draft = true
++	next.Body = "Follow-up with unresolved defects"
++	url, err := f.OpenPR(t.Context(), repo, next)
++	if err != nil {
++		return
++	} // declining reuse is a safe outcome
++	for _, req := range f.requests {
++		if !strings.HasPrefix(req, "GET ") {
++			return
++		}
++	}
++	t.Fatalf("reused %s without reconciling the old description or draft flag. Requests %v", url, f.requests)
++}
+diff --git a/web/src/project/fresh.test.tsx b/web/src/project/fresh.test.tsx
+new file mode 100644
+index 0000000..c7e95eb
+--- /dev/null
++++ b/web/src/project/fresh.test.tsx
+@@ -0,0 +1,50 @@
++import { MemoryRouter } from "react-router";
++import type { Iteration } from "../api/types";
++import { IterationView } from "./Iteration";
++import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
++import { expect, test } from "vitest";
++import { fakeProject, finding, renderApp, revision, run } from "../testing";
++import { useComments } from "./comments";
++
++test("two editors can keep comments on different parts of the design", () => {
++  const r = revision();
++  const open = () => renderHook(() => useComments("fresh", [r], r));
++  const first = open();
++  const second = open();
++  act(() => first.result.current.replace("overview.md", [{ document: "overview.md", body: "a" }]));
++  act(() => second.result.current.replace("", [{ document: "", body: "b" }]));
++  const reopened = open();
++  expect(reopened.result.current.unsent.map(c => c.body).sort()).toEqual(["a", "b"]);
++});
++
++test("a cancel confirmation expires when a later build appears", async () => {
++  const first = {
++    number: 1, brief: "a", start_sha: "abc", end_sha: "", last_round: 1, revision: 1, last_task: 1,
++    pr_url: "", pr_body: "", pr_title: "", finished_at: null,
++  };
++  const server = fakeProject({ builds: [first], phase: "delivery" });
++  renderApp("/projects/p1");
++  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
++  expect(screen.getByRole("button", { name: "Cancel the project" })).toBeInTheDocument();
++  server.change({ builds: [
++    { ...first, end_sha: "def", finished_at: "2026-12-14T12:00:00Z" },
++    { ...first, number: 2, brief: "b", start_sha: "def" },
++  ] });
++  await screen.findByText("Build 2");
++  expect(screen.queryByRole("button", { name: "Cancel the project" })).toBeNull();
++});
++
++test("an exhausted review stage has no further response pending", () => {
++  const it: Iteration = {
++    task: 1, task_title: "Storage", stage: "correctness", iteration: 5,
++    implementer: null, reviewer: run({ kind: "review", status: "succeeded" }),
++    findings: [finding({ title: "Unresolved" })],
++  };
++  render(
++    <MemoryRouter>
++      <IterationView projectId="p1" iteration={it} all={[it]} finished={false} />
++    </MemoryRouter>,
++  );
++  expect(screen.queryByText("No response yet")).toBeNull();
++  expect(screen.getByText("Still open")).toBeInTheDocument();
++});
+--- a/internal/engine/reset_test.go
++++ b/internal/engine/reset_test.go
+@@ -265,6 +265,12 @@
+ 			b.stop()
+ 			if !exists("finished") {
+ 				t.Error("git was killed")
++			}
++			b.restart()
++			b.start()
++			b.stop()
++			if got, want := b.git(id, "rev-parse", "HEAD"), savedCommit(b.snapshot(id)); got != want {
++				t.Errorf("discarded commit %s still checked out after restart, want %s", got, want)
+ 			}
+ 		})
+ 	}

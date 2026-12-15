@@ -71,6 +71,7 @@ func answer(status int, v any) http.HandlerFunc {
 func (f *fake) addPR(repo, branch string, draft bool) {
 	n := len(f.prs) + 1
 	f.prs = append(f.prs, map[string]any{
+		"number": n, "node_id": "PR_1", "title": pr.Title, "body": pr.Body,
 		"html_url": fmt.Sprintf("https://github.com/me/x/pull/%d", n), "draft": draft,
 		"base": map[string]any{"ref": "main"},
 		"head": map[string]any{"ref": branch, "repo": map[string]any{"full_name": repo}},
@@ -99,6 +100,27 @@ func newFake(t *testing.T) *fake {
 	f := &fake{}
 	f.handlers = map[string]http.HandlerFunc{
 		getRepo: answer(200, repoInfo),
+		"POST /graphql": func(w http.ResponseWriter, r *http.Request) {
+			if f.noDrafts {
+				reply(w, 200, map[string]any{"errors": []any{map[string]string{"message": "Draft pull requests are not supported in this repository."}}})
+				return
+			}
+			var payload struct {
+				Query     string
+				Variables map[string]string
+			}
+			if json.NewDecoder(r.Body).Decode(&payload) != nil || payload.Variables["id"] != "PR_1" || !strings.Contains(payload.Query, "convertPullRequestToDraft") {
+				t.Error("invalid draft request")
+			}
+			f.prs[0]["draft"] = true
+			reply(w, 200, map[string]any{"data": map[string]any{"convertPullRequestToDraft": map[string]any{"pullRequest": map[string]bool{"isDraft": true}}}})
+		},
+		"PATCH /repos/me/x/pulls/1": func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&f.prs[0]); err != nil {
+				t.Error(err)
+			}
+			reply(w, 200, f.prs[0])
+		},
 		pushCheck: func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.RawQuery != "service=git-receive-pack" {
 				t.Errorf("unexpected query %q", r.URL.RawQuery)

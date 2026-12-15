@@ -118,7 +118,8 @@ func (s *simulation) turn(a project.Action) (*project.Run, project.Result) {
 	s.t.Helper()
 	run := new(project.NewRun(s.snapshot, a, s.now))
 	run.StartedAt = s.now
-	output := s.workspace.RunDir(s.snapshot.Project, run.ID).Output()
+	dir := s.workspace.RunDir(s.snapshot.Project, run.ID)
+	output := dir.Output()
 	if err := os.MkdirAll(output, 0o755); err != nil {
 		s.t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func (s *simulation) turn(a project.Action) (*project.Run, project.Result) {
 	if err != nil {
 		return run, project.Failed{Kind: project.FailureRetryable, Message: err.Error()}
 	}
-	result, err := roles.ReadOutput(a, s.snapshot, output)
+	result, err := roles.ReadOutput(a, s.snapshot, dir.Files().Read)
 	if _, ok := errors.AsType[*roles.OutputError](err); ok {
 		return run, project.Failed{Kind: project.FailureRetryable, Message: err.Error()}
 	}
@@ -423,14 +424,14 @@ func TestNames(t *testing.T) {
 	}
 }
 
-func newTurn(t *testing.T, h agent.Header) agent.Turn {
+func newTurn(t *testing.T, h roles.Header) agent.Turn {
 	return agent.Turn{WorkDir: t.TempDir(), OutputDir: t.TempDir(), Prompt: h.String() + "\n", Log: &bytes.Buffer{}}
 }
 
 func TestSameHeaderSameFiles(t *testing.T) {
 	for kind := range turns {
-		h := agent.Header{Kind: kind, Project: "P", Brief: "B", Round: 2, Revision: 1, Task: 2, Stage: "correctness", Iteration: 1, Attempt: 1,
-			Findings: []string{"f1", "f2"}, Comments: []agent.HeaderComment{{ID: "c1", Body: "x"}}}
+		h := roles.Header{Kind: kind, Project: "P", Brief: "B", Round: 2, Revision: 1, Task: 2, Stage: "correctness", Iteration: 1, Attempt: 1,
+			Findings: []string{"f1", "f2"}, Comments: []roles.HeaderComment{{ID: "c1", Body: "x"}}}
 		var all []map[string]string
 		for range 2 {
 			turn := newTurn(t, h)
@@ -449,7 +450,7 @@ func TestSameHeaderSameFiles(t *testing.T) {
 
 func TestDelayAndCancel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h := agent.Header{Kind: "implement", Task: 1, Stage: "correctness", Iteration: 1, Attempt: 1}
+		h := roles.Header{Kind: "implement", Task: 1, Stage: "correctness", Iteration: 1, Attempt: 1}
 		start := time.Now()
 		if _, err := New(2*time.Second).Run(t.Context(), newTurn(t, h)); err != nil || time.Since(start) != 2*time.Second {
 			t.Errorf("took %v: %v", time.Since(start), err)
@@ -472,7 +473,7 @@ func TestDelayAndCancel(t *testing.T) {
 }
 
 func TestBadTurns(t *testing.T) {
-	turn := newTurn(t, agent.Header{Kind: "dance"})
+	turn := newTurn(t, roles.Header{Kind: "dance"})
 	turn.SessionID = "known"
 	if r, err := New(0).Run(t.Context(), turn); err == nil || r == nil || r.SessionID != "known" {
 		t.Errorf("unknown kind: %+v, %v", r, err)
@@ -484,9 +485,9 @@ func TestBadTurns(t *testing.T) {
 }
 
 func TestLinkedFolders(t *testing.T) {
-	plan := newTurn(t, agent.Header{Kind: "plan"})
+	plan := newTurn(t, roles.Header{Kind: "plan"})
 	plan.OutputDir = filepath.Join(t.TempDir(), "output")
-	implement := newTurn(t, agent.Header{Kind: "implement", Task: 1})
+	implement := newTurn(t, roles.Header{Kind: "implement", Task: 1})
 	outside := t.TempDir()
 	inside := filepath.Join(implement.WorkDir, "other")
 	if err := errors.Join(os.Symlink(outside, plan.OutputDir), os.Mkdir(inside, 0o755), os.Symlink("other", filepath.Join(implement.WorkDir, "simulated"))); err != nil {
@@ -512,7 +513,7 @@ func TestReplacesSpecialFiles(t *testing.T) {
 		"link":      func(path string) error { return os.Symlink(outside, path) },
 		"pipe":      func(path string) error { return syscall.Mkfifo(path, 0o644) },
 	} {
-		turn := newTurn(t, agent.Header{Kind: "implement", Task: 1})
+		turn := newTurn(t, roles.Header{Kind: "implement", Task: 1})
 		path := filepath.Join(turn.WorkDir, placeholder(1))
 		if err := errors.Join(os.Mkdir(filepath.Dir(path), 0o755), plant(path)); err != nil {
 			t.Fatal(err)

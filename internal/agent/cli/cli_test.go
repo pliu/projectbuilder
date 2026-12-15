@@ -159,8 +159,8 @@ func TestStopLeftovers(t *testing.T) {
 	pid := pidIn(t, file)
 	_ = server.Process.Kill()
 	_ = server.Wait()
-	StopLeftovers(filepath.Join(data, "proj")) // another server's
-	StopLeftovers(filepath.Dir(data) + "/projects")
+	StopLeftovers(filepath.Join(data, "proj"), []string{"repo", "planner"}) // another server's
+	StopLeftovers(filepath.Dir(data)+"/projects", []string{"repo", "planner"})
 	if !running(pid) {
 		t.Fatal("the agent of another server was stopped")
 	}
@@ -168,7 +168,7 @@ func TestStopLeftovers(t *testing.T) {
 	if err := os.Symlink(data, link); err != nil {
 		t.Fatal(err)
 	}
-	StopLeftovers(filepath.Join(link, "projects"))
+	StopLeftovers(filepath.Join(link, "projects"), []string{"repo", "planner"})
 	eventually(t, "the leftover ends", func() bool { return !running(pid) })
 }
 

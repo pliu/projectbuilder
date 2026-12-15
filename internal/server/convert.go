@@ -50,6 +50,7 @@ func newSummary(p control.Summary) ProjectSummary {
 
 func newProject(p control.Project) Project {
 	out := Project{
+		RecoveryPending: p.RecoveryPending, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
 		Builds: each(p.Builds, func(b project.Build) Build {
 			return Build{Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
 				LastRound: b.LastRound, Revision: b.Revision, LastTask: b.LastTask, PRURL: b.PRURL, PRTitle: b.PRTitle, PRBody: b.PRBody, FinishedAt: optional(b.FinishedAt)}
@@ -98,6 +99,7 @@ func newRevision(r project.DesignRevision) Revision {
 
 func newTask(t control.Task) Task {
 	return Task{
+		Build: t.Build, Defects: each(t.Defects, func(f project.Finding) Defect { return Defect{ID: f.ID, Title: f.Title, File: f.File, Line: f.Line} }),
 		Number: t.Number, Title: t.Title, Status: t.Status, Stage: t.Stage, Iteration: t.Iteration,
 		OpenDefects: t.OpenDefects, OpenCleanups: t.OpenCleanups, Commit: t.CommitSHA, Usage: newUsage(t.Usage),
 		StartedAt: optional(t.StartedAt), FinishedAt: optional(t.FinishedAt),
@@ -141,7 +143,8 @@ func newRun(r control.Run) Run {
 
 func newHistoryEntry(h project.HistoryEntry) HistoryEntry {
 	return HistoryEntry{
-		At: h.At, Round: maybe(h.Round, newRound), Revision: maybe(h.Revision, newRevision),
+		Planner: maybe(h.Planner, func(r project.Run) Run { return newRun(control.Run{Run: r}) }),
+		At:      h.At, Round: maybe(h.Round, newRound), Revision: maybe(h.Revision, newRevision),
 		Iteration: maybe(h.Iteration, newIteration), Event: maybe(h.Event, newEvent),
 	}
 }

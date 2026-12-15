@@ -70,6 +70,10 @@ export interface ProjectSummary {
  * Project is everything the project page needs except document text.
  */
 export interface Project {
+  recovery_pending: boolean;
+  tasks_total: number /* int */;
+  tasks_finished: number /* int */;
+  has_issues: boolean;
   builds: Build[];
   id: string;
   name: string;
@@ -184,9 +188,11 @@ export interface Comment {
   response_revision: number /* int */;
 }
 /**
- * Task is a task without its document and findings.
+ * Task includes open defect summaries. TaskDetails adds the document and full reviews.
  */
 export interface Task {
+  build: number /* int */;
+  defects: Defect[];
   number: number /* int */;
   title: string;
   status: TaskStatus;
@@ -198,6 +204,15 @@ export interface Task {
   usage: Usage;
   started_at: string | null;
   finished_at: string | null;
+}
+/**
+ * Defect describes an unresolved defect without loading a task document.
+ */
+export interface Defect {
+  id: string;
+  title: string;
+  file: string;
+  line: number /* int */;
 }
 /**
  * TaskDetails is the answer to GET /api/projects/{id}/tasks/{number}.
@@ -261,9 +276,10 @@ export interface RunDetails extends Run {
   prompt: string;
 }
 /**
- * HistoryEntry is one exchange. Exactly one of the pointers is set.
+ * HistoryEntry is one exchange. Planner identifies the source of a round or revision.
  */
 export interface HistoryEntry {
+  planner: Run | null;
   at: string;
   round: Round | null;
   revision: Revision | null;
@@ -355,6 +371,9 @@ export interface FeedbackRequest {
 export interface CommentRequest {
   document?: string;
   body: string;
+}
+export interface CancelRequest {
+  build: number /* int */;
 }
 export interface RetryRequest {
   guidance?: string;

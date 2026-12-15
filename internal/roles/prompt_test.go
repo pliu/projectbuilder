@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
@@ -106,13 +105,13 @@ func retried(in Input, kind project.RunKind) Input {
 	return in
 }
 
-func prompt(t *testing.T, in Input) (string, agent.Header) {
+func prompt(t *testing.T, in Input) (string, Header) {
 	t.Helper()
 	text, err := Prompt(in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := agent.ParseHeader(text)
+	h, err := ParseHeader(text)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,14 +221,14 @@ func TestHeaders(t *testing.T) {
 	sim := []string{"crash", "no-cost"}
 	for name, c := range map[string]struct {
 		in   Input
-		want agent.Header
+		want Header
 	}{
-		"plan": {afterFeedback(), agent.Header{Kind: "plan", Round: 2, Revision: 2, Comments: []agent.HeaderComment{
+		"plan": {afterFeedback(), Header{Kind: "plan", Round: 2, Revision: 2, Comments: []HeaderComment{
 			{ID: "c1", Document: "modules/storage.md", Body: "Use SQLite.\n\n```\ncode\n```"}, {ID: "c2", Body: "Simpler, please."},
 		}}},
-		"breakdown": {breakdown(), agent.Header{Kind: "breakdown", Revision: 1}},
-		"implement": {withFindings(onTask(project.DoImplement, project.StageCleanup, 3)), agent.Header{Kind: "implement", Revision: 1, Task: 2, Stage: "cleanup", Iteration: 3, Findings: []string{"f1", "f2"}}},
-		"review":    {withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), agent.Header{Kind: "review", Revision: 1, Task: 2, Stage: "correctness", Iteration: 2}},
+		"breakdown": {breakdown(), Header{Kind: "breakdown", Revision: 1}},
+		"implement": {withFindings(onTask(project.DoImplement, project.StageCleanup, 3)), Header{Kind: "implement", Revision: 1, Task: 2, Stage: "cleanup", Iteration: 3, Findings: []string{"f1", "f2"}}},
+		"review":    {withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), Header{Kind: "review", Revision: 1, Task: 2, Stage: "correctness", Iteration: 2}},
 	} {
 		_, got := prompt(t, c.in)
 		c.want.Project, c.want.Brief, c.want.Attempt, c.want.Directives = "Todo app", brief, 1, sim

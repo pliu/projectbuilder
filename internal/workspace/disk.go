@@ -26,11 +26,11 @@ var _ Workspace = Disk{}
 // NewDisk returns a workspace that keeps projects in a data directory.
 func NewDisk(dataDir string) Disk { return Disk{dir: filepath.Join(dataDir, "projects")} }
 
-func (d Disk) projectDir(p project.Project) string { return filepath.Join(d.dir, p.DirName) }
+func (d Disk) ProjectDir(p project.Project) string { return filepath.Join(d.dir, p.DirName) }
 
 // Create implements Workspace.
 func (d Disk) Create(p project.Project) error {
-	dir := d.projectDir(p)
+	dir := d.ProjectDir(p)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -51,11 +51,11 @@ func (d Disk) Create(p project.Project) error {
 }
 
 // RepoDir implements Workspace.
-func (d Disk) RepoDir(p project.Project) string { return filepath.Join(d.projectDir(p), "repo") }
+func (d Disk) RepoDir(p project.Project) string { return filepath.Join(d.ProjectDir(p), repoName) }
 
 // RunDir implements Workspace.
 func (d Disk) RunDir(p project.Project, runID string) RunDir {
-	return RunDir{project: d.projectDir(p), id: runID}
+	return RunDir{project: d.ProjectDir(p), id: runID}
 }
 
 // NewRun implements Workspace.
@@ -90,21 +90,22 @@ func (d Disk) OpenLog(p project.Project, runID string) (io.ReadSeekCloser, error
 }
 
 // ImportDesign implements Workspace.
-func (d Disk) ImportDesign(p project.Project, run RunDir, revision int, files []string) error {
-	return d.importFrom(p, run, files, designDir(revision))
+func (d Disk) ImportDesign(p project.Project, output OutputFiles, revision int, files []string) error {
+	return d.importFrom(p, output, files, designDir(revision))
 }
 
 // ImportTasks implements Workspace.
-func (d Disk) ImportTasks(p project.Project, run RunDir, build int, files []string) error {
-	return d.importFrom(p, run, files, buildDir(tasksDir, build))
+func (d Disk) ImportTasks(p project.Project, output OutputFiles, build int, files []string) error {
+	return d.importFrom(p, output, files, buildDir(tasksDir, build))
 }
 
-func (d Disk) importFrom(p project.Project, run RunDir, files []string, to string) error {
-	dir, err := run.path()
+func (d Disk) importFrom(p project.Project, output OutputFiles, files []string, to string) error {
+	run := output.run
+	_, err := run.path()
 	if err != nil {
 		return err
 	}
-	if run.project != d.projectDir(p) {
+	if run.project != d.ProjectDir(p) {
 		return fmt.Errorf("run %s belongs to another project", run.id)
 	}
 	f, err := open(run.project)
@@ -112,7 +113,7 @@ func (d Disk) importFrom(p project.Project, run RunDir, files []string, to strin
 		return err
 	}
 	defer f.Close()
-	return f.copyDocuments(path.Join(dir, "output"), files, to, nil)
+	return f.copyDocuments(output.document, files, to, nil)
 }
 
 // Each digest includes the path, so the ordered list binds approval to
@@ -142,12 +143,19 @@ func (d Disk) SaveApproval(p project.Project, build int, r project.DesignRevisio
 	return d.copyRevision(p, r, designDir(r.Number), buildDir(approvedDir, build))
 }
 
+// ErrFrozen identifies a permanent mismatch in an already approved copy.
+var ErrFrozen = errors.New("the frozen design changed")
+
 func (d Disk) PublishDesign(p project.Project, build int, r project.DesignRevision) error {
-	return d.copyRevision(p, r, revisionDir(build, r), path.Join("repo", p.DocsDir()))
+	err := d.copyRevision(p, r, revisionDir(build, r), path.Join(repoName, p.DocsDir()))
+	if errors.Is(err, project.ErrConflict) {
+		return fmt.Errorf("%w: %w", ErrFrozen, err)
+	}
+	return err
 }
 
 func (d Disk) copyRevision(p project.Project, r project.DesignRevision, from, to string) error {
-	f, err := open(d.projectDir(p))
+	f, err := open(d.ProjectDir(p))
 	if err != nil {
 		return err
 	}
@@ -156,7 +164,7 @@ func (d Disk) copyRevision(p project.Project, r project.DesignRevision, from, to
 	for i, doc := range r.Documents {
 		files[i] = doc.Path
 	}
-	return f.copyDocuments(from, files, to, r.Hashes)
+	return f.copyDocuments(func(name string) ([]byte, error) { return f.document(from, name) }, files, to, r.Hashes)
 }
 
 func (d Disk) ReadDesign(p project.Project, build int, r project.DesignRevision, name string) ([]byte, error) {
@@ -176,7 +184,7 @@ func (d Disk) ReadTask(p project.Project, build int, name string) ([]byte, error
 }
 
 func (d Disk) read(p project.Project, dir, name string) ([]byte, error) {
-	f, err := open(d.projectDir(p))
+	f, err := open(d.ProjectDir(p))
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +194,7 @@ func (d Disk) read(p project.Project, dir, name string) ([]byte, error) {
 
 // copyDocuments replaces a folder with the named documents from another one.
 // Everything is read and checked first.
-func (f folder) copyDocuments(from string, files []string, to string, hashes []string) error {
+func (f folder) copyDocuments(read func(string) ([]byte, error), files []string, to string, hashes []string) error {
 	if len(files) == 0 {
 		return fmt.Errorf("%w: there are no documents", ErrInvalidFile)
 	}
@@ -206,7 +214,7 @@ func (f folder) copyDocuments(from string, files []string, to string, hashes []s
 		}
 		seen[key] = true
 		var err error
-		contents[i], err = f.document(from, name)
+		contents[i], err = read(name)
 		if len(hashes) > 0 && (err != nil || hashes[i] != DocumentHash(name, contents[i])) {
 			changed = append(changed, name)
 		}

@@ -187,17 +187,30 @@ type Conversation struct {
 
 // Summary is a project as shown in the list.
 type Summary struct {
-	Project       Project
-	PreviousTasks int // already finished before the current brief
-	TasksTotal    int
-	TasksFinished int
-	HasIssues     bool // a task ended with open defects
-	CurrentRun    *Run // queued or running
-	Usage         UsageTotals
+	Project Project
+	Progress
+	CurrentRun  *Run
+	CurrentTask int // task number of CurrentRun, zero for a planner
+	Usage       UsageTotals
 }
 
-// HistoryEntry is one exchange in a project. Exactly one pointer is set.
+// Progress counts tasks in one build.
+type Progress struct {
+	TasksTotal, TasksFinished int
+	HasIssues                 bool
+}
+
+func (p *Progress) Add(t Task) {
+	p.TasksTotal++
+	if t.Finished() {
+		p.TasksFinished++
+	}
+	p.HasIssues = p.HasIssues || t.Status == TaskDoneWithIssues
+}
+
+// HistoryEntry contains one exchange and, for planning, the turn that produced it.
 type HistoryEntry struct {
+	Planner   *Run
 	At        time.Time
 	Round     *QuestionRound
 	Revision  *DesignRevision

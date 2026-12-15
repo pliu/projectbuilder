@@ -1,10 +1,10 @@
 import { Link, useSearchParams } from "react-router";
-import { useHistory, useRuns } from "../api/queries";
-import type { HistoryEntry, Iteration, Project, Revision, Round, Run } from "../api/types";
-import { ErrorNotice, Loading } from "../components/Notice";
+import { useHistory } from "../api/queries";
+import type { HistoryEntry, Iteration, Project, Revision, Round } from "../api/types";
+import { Loading } from "../components/Notice";
 import { formatTime } from "../format";
 import { CommentList } from "./CommentList";
-import { designPath } from "./DesignTab";
+import { designPath } from "../routes";
 import { IterationView, TurnLink } from "./Iteration";
 
 const groups = {
@@ -21,24 +21,11 @@ function groupOf(e: HistoryEntry): Group {
   return e.iteration ? "implementation" : "retries";
 }
 
-/** An entry with the planner's turn it came from. */
-interface Item {
-  entry: HistoryEntry;
-  planner: Run | undefined;
-}
-
-/** Each successful planning turn made one question round or one revision, in order. */
-function withPlanner(history: HistoryEntry[], runs: Run[]): Item[] {
-  const turns = runs.filter((r) => r.kind === "plan" && r.status === "succeeded").reverse();
-  let next = 0;
-  return history.map((entry) => ({ entry, planner: entry.round || entry.revision ? turns[next++] : undefined }));
-}
-
 /** Entries of the same kind that follow each other. */
-function sections(items: Item[]): { group: Group; items: Item[] }[] {
-  const out: { group: Group; items: Item[] }[] = [];
+function sections(items: HistoryEntry[]): { group: Group; items: HistoryEntry[] }[] {
+  const out: { group: Group; items: HistoryEntry[] }[] = [];
   for (const item of items) {
-    const group = groupOf(item.entry);
+    const group = groupOf(item);
     const last = out.at(-1);
     if (last?.group === group) last.items.push(item);
     else out.push({ group, items: [item] });
@@ -48,16 +35,15 @@ function sections(items: Item[]): { group: Group; items: Item[] }[] {
 
 export function HistoryTab({ project: p }: { project: Project }) {
   const history = useHistory(p.id);
-  const runs = useRuns(p.id);
   const [query, setQuery] = useSearchParams();
   const shown = query.get("show") ?? "";
 
   if (!history.data) return <Loading error={history.error} />;
   if (history.data.length === 0) return <p>Questions, reviews and their answers appear here.</p>;
-  const all = withPlanner(history.data, runs.data ?? []);
+  const all = history.data;
   const iterations = history.data.flatMap((entry) => entry.iteration ?? []);
 
-  const matches = ({ entry }: Item) =>
+  const matches = (entry: HistoryEntry) =>
     shown === "" || shown === groupOf(entry) || shown === `task-${entry.iteration?.task ?? entry.event?.task}`;
   return (
     <div className="history">
@@ -77,7 +63,6 @@ export function HistoryTab({ project: p }: { project: Project }) {
           ))}
         </select>
       </label>
-      {runs.error && <ErrorNotice>The planner's turns can't be shown: {runs.error.message}</ErrorNotice>}
       {sections(all.filter(matches)).map((s, i) => (
         // A new choice starts with everything open.
         <details key={`${shown} ${i}`} open>
@@ -95,13 +80,13 @@ export function HistoryTab({ project: p }: { project: Project }) {
 
 interface EntryProps {
   project: Project;
-  item: Item;
-  all: Item[];
+  item: HistoryEntry;
+  all: HistoryEntry[];
   iterations: Iteration[];
 }
 
-function Entry({ project: p, item: { entry, planner }, all, iterations }: EntryProps) {
-  const { round, revision, iteration, event } = entry;
+function Entry({ project: p, item: entry, all, iterations }: EntryProps) {
+  const { round, revision, iteration, event, planner } = entry;
   const finished = iteration && p.tasks.some((t) => t.number === iteration.task && t.finished_at);
   return (
     <section className="entry">
@@ -138,9 +123,9 @@ function RoundView({ round }: { round: Round }) {
   );
 }
 
-function RevisionView({ project: p, revision: r, all }: { project: Project; revision: Revision; all: Item[] }) {
+function RevisionView({ project: p, revision: r, all }: { project: Project; revision: Revision; all: HistoryEntry[] }) {
   const answer = r.comments.find((c) => c.response_revision > 0)?.response_revision;
-  const planner = all.find(({ entry }) => entry.revision?.number === answer)?.planner;
+  const planner = all.find((entry) => entry.revision?.number === answer)?.planner;
   return (
     <>
       <p className="text">{r.summary}</p>

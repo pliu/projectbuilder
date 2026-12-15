@@ -54,11 +54,15 @@ type Store interface {
 	ListProjects(ctx context.Context) ([]project.Summary, error)
 	// Snapshot returns a consistent view of a project, with all its findings.
 	Snapshot(ctx context.Context, id string) (project.Snapshot, error)
+	// Records reads the workflow, documents' metadata and all runs in one
+	// transaction. Only History needs events.
+	Records(ctx context.Context, id string) (project.Records, error)
 	ActiveProjectIDs(ctx context.Context) ([]string, error)
 
 	// Commit applies a workflow change and its events in one transaction. It
 	// returns ErrStale if the project's version is not c.BaseVersion. It does
-	// not write the project's details or the usage of c.Run.
+	// not write the project's details or the usage of c.Run. Archiving a
+	// build also ends its planner conversation in this same transaction.
 	Commit(ctx context.Context, id string, c project.Change) error
 	// UpdateDetails changes the name and notes, and when the project was updated,
 	// without affecting the workflow. It also records the event.
@@ -87,8 +91,6 @@ type Store interface {
 	Revisions(ctx context.Context, projectID string) ([]project.DesignRevision, error)
 	// History returns the project's exchanges, oldest first.
 	History(ctx context.Context, projectID string) ([]project.HistoryEntry, error)
-	// Findings returns all findings of a task, oldest first.
-	Findings(ctx context.Context, taskID string) ([]project.Finding, error)
 	// Conversation returns ErrNotFound if there is none yet.
 	Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
 	// LastEventID returns zero for an empty timeline.

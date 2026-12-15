@@ -20,7 +20,7 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 1. Choose **New project**, and enter a name and what should be built. Start from scratch, or from an existing git repo by URL or folder.
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
-4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. If the project stops on a problem, you can retry it with guidance.
+4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing or cancelling restores the last saved checkpoint and discards unfinished edits from the interrupted turn. Wait for the checkout recovery notice to clear before editing files. If the project stops on a problem, you can retry it with guidance.
 
 The other tabs keep everything that was said and done:
 
@@ -41,11 +41,11 @@ What you get in the end depends on where the project started:
 
 Open a completed project, choose **Continue building**, describe the next change, and choose **Start next build**. For example, after building a todo list, ask for email reminders. The planner reads the existing code and approved design. Review the updated design before implementation starts.
 
-Each build starts at the previous build’s final commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start and when you approve. Save local work elsewhere before continuing. Changes made upstream are never pulled automatically.
+Each build starts at the previous build’s final commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local work elsewhere before continuing, including files hidden by local Git exclusions or stored in the design folder. Changes made upstream are never pulled automatically.
 
 **Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files. Questions, revisions and tasks keep their numbers across builds.
 
-On GitHub, delivery pushes to the same branch. This updates the code in a matching open pull request or opens a new pull request if needed. Local and dry-run projects stay local.
+On GitHub, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
 
 ## Trying the less common paths
 

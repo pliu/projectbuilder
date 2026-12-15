@@ -11,7 +11,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
-	"github.com/pliu/projectbuilder/internal/safefile"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
@@ -54,12 +53,12 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	}
 	turn.Prompt, turn.Log = prompt, log
 	if run.Role() == project.RolePlanner {
-		root, err := safefile.OpenDir(filepath.Dir(a.repo()))
+		dir, cleanup, err := a.Workspace.PlannerDir(p)
 		if err != nil {
 			return nil, err
 		}
-		defer root.Close()
-		turn.WorkDir = filepath.Join(root.Name(), "planner")
+		defer cleanup()
+		turn.WorkDir = dir
 		docs := ""
 		if p.DesignCommit != "" || len(a.snapshot.PreviousBuilds) > 0 {
 			docs = p.DocsDir()
@@ -67,7 +66,6 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 		if err := gitops.PlannerCheckout(ctx, a.repo(), turn.WorkDir, savedCommit(a.snapshot), docs); err != nil {
 			return nil, err
 		}
-		defer root.RemoveAll("planner")
 	}
 
 	g := a.gates[run.Agent]
@@ -125,7 +123,7 @@ func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, err
 // the caller must release the gate.
 func (a *action) begin(ctx context.Context, ag agent.Agent, g *gate) error {
 	for {
-		err := g.acquire(ctx, func(until time.Time) {
+		err := g.acquire(ctx, a.run.NotBefore, func(until time.Time) {
 			a.run.NotBefore = until
 			a.updateRun(ctx)
 		})
@@ -157,7 +155,12 @@ func (a *action) tryBegin(ctx context.Context, ag agent.Agent, g *gate) (started
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	return !g.held(), nil
+	if until := g.holdUntil(); time.Now().Before(until) {
+		// A limit arrived during the write. Undo it before releasing the slot.
+		a.run.Status, a.run.StartedAt, a.run.NotBefore = project.RunQueued, time.Time{}, until
+		return false, a.persist(ctx, func() error { return a.Store.UpdateRun(ctx, *a.run, runEvent(*a.run)) })
+	}
+	return true, nil
 }
 
 // available trusts a positive answer from the last check, but not a negative one,
@@ -249,16 +252,17 @@ func usage(r *agent.Result, d time.Duration) project.RunUsage {
 
 // readOutput checks what the agent wrote and copies documents into place.
 func (a *action) readOutput(dir workspace.RunDir) (project.Result, error) {
-	result, err := roles.ReadOutput(a.Action, a.snapshot, dir.Output())
+	files := dir.Files()
+	result, err := roles.ReadOutput(a.Action, a.snapshot, files.Read)
 	if err != nil {
 		return nil, err
 	}
 	p := a.snapshot.Project
 	switch r := result.(type) {
 	case project.DesignWritten:
-		err = a.Workspace.ImportDesign(p, dir, p.CurrentRevision+1, paths(r.Documents))
+		err = a.Workspace.ImportDesign(p, files, p.CurrentRevision+1, paths(r.Documents))
 	case project.TasksWritten:
-		err = a.Workspace.ImportTasks(p, dir, len(a.snapshot.PreviousBuilds)+1, paths(r.Tasks))
+		err = a.Workspace.ImportTasks(p, files, a.snapshot.BuildNumber(), paths(r.Tasks))
 	}
 	if errors.Is(err, workspace.ErrInvalidFile) {
 		err = &roles.OutputError{Problems: []string{err.Error()}}
@@ -281,7 +285,19 @@ func (a *action) interrupted(ctx context.Context) {
 		return
 	}
 	a.run.Status, a.run.FinishedAt = project.RunInterrupted, time.Now()
-	a.updateRun(ctx)
+	// While the server is live, a terminal write must finish before another
+	// turn can start. On shutdown the startup sweep is the fallback.
+	for delay := a.storeDelay; ; delay = min(2*delay, 10*a.storeDelay) {
+		err := a.Store.UpdateRun(ctx, *a.run, runEvent(*a.run))
+		if err == nil || errors.Is(err, store.ErrNotFound) {
+			return
+		}
+		a.log.Error("cannot finish interrupted turn", "error", err)
+		if !sleep(a.Engine.ctx, delay) {
+			return
+		}
+		ctx = a.Engine.ctx
+	}
 }
 
 // updateRun saves changes that the turn doesn't depend on.

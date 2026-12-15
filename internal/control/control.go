@@ -36,6 +36,7 @@ type Deps struct {
 
 	// The engine's functions, called after a change has been saved.
 	Wake, Interrupt func(projectID string)
+	Busy            func(projectID string) bool
 }
 
 // Service carries out commands and queries.
@@ -102,8 +103,8 @@ func (s *Service) Continue(ctx context.Context, id string, revision int, brief s
 }
 
 // Cancel ends a project and keeps its folder.
-func (s *Service) Cancel(ctx context.Context, id string) error {
-	return s.command(ctx, id, project.Cancel{})
+func (s *Service) Cancel(ctx context.Context, id string, build int) error {
+	return s.command(ctx, id, project.Cancel{Build: build})
 }
 
 // command applies a request to the project's current state. If the engine changes
@@ -123,16 +124,29 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		_, approving := r.(project.Approve)
 		// Planning uses a separate checkout. Check again on approval in case
 		// someone edited the project while the design was under review.
-		if change.Archive != nil || (approving && len(snapshot.PreviousBuilds) > 0) {
+		if snapshot.RequiresCleanCheckout(r) {
 			p := change.Project
-			if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, p.BaseSHA); err != nil {
+			if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
 				return fmt.Errorf("%w: %v", project.ErrConflict, err)
+			}
+		}
+		// A completed build owns no unfinished changes. Never let a leftover
+		// marker authorize a reset of the human's checkout during planning.
+		if change.Archive != nil {
+			pending, err := s.Workspace.PendingReset(snapshot.Project)
+			if err != nil {
+				return err
+			}
+			if pending {
+				if err := s.Workspace.ClearReset(snapshot.Project); err != nil {
+					return err
+				}
 			}
 		}
 		// The lock covers the frozen copy and the decision. A crash before
 		// commit leaves a copy that the next approval can safely replace.
 		if approving {
-			if err := s.Workspace.SaveApproval(snapshot.Project, len(snapshot.PreviousBuilds)+1, change.Revisions[0]); err != nil {
+			if err := s.Workspace.SaveApproval(snapshot.Project, snapshot.BuildNumber(), change.Revisions[0]); err != nil {
 				return err
 			}
 		}

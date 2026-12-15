@@ -73,7 +73,7 @@ test("asks within the page before it cancels", async () => {
   click("Cancel");
   click("Cancel the project");
   expect(await screen.findByRole("heading", { name: "Cancelled" })).toBeInTheDocument();
-  expect(sent()).toEqual([["/projects/p1/cancel", {}]]);
+  expect(sent()).toEqual([["/projects/p1/cancel", { build: 1 }]]);
   expect(screen.queryByRole("button", { name: /Cancel|Pause|Resume/ })).not.toBeInTheDocument();
 });
 
@@ -311,4 +311,12 @@ test("the tabs are in the address", async () => {
   expect(screen.getByText("There is no design yet.")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "Overview" }));
   expect(screen.getByRole("heading", { name: "Brief" })).toBeInTheDocument();
+});
+
+test("rechecks the checkout after cancellation even without another workflow event", async () => {
+  const stopped = { phase: "cancelled", run_state: "finished", allowed_actions: [] } satisfies Partial<Project>;
+  const server = await open({ ...stopped, recovery_pending: true });
+  expect(screen.getByText(/Checkout recovery is pending/)).toBeInTheDocument();
+  server.handlers["GET /projects/p1"] = () => project(stopped);
+  await waitFor(() => expect(screen.queryByText(/Checkout recovery is pending/)).toBeNull(), { timeout: 3000 });
 });

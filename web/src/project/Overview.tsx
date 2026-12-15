@@ -6,6 +6,7 @@ import type { Project } from "../api/types";
 import { Field } from "../components/Field";
 import { ErrorNotice } from "../components/Notice";
 import { useDraft } from "../draft";
+import { tasksOfBuild } from "../status";
 import { formatTime } from "../format";
 
 export function Overview({ project: p }: { project: Project }) {
@@ -20,7 +21,7 @@ export function Overview({ project: p }: { project: Project }) {
         <section>
           <h2>Previous builds</h2>
           {p.builds.slice(0, -1).reverse().map((build) => {
-            const firstTask = (p.builds[build.number - 2]?.last_task ?? 0) + 1;
+            const firstTask = tasksOfBuild(p, build.number)[0]?.number;
             return (
               <details className="previous-build" key={build.number}>
                 <summary>
@@ -30,9 +31,9 @@ export function Overview({ project: p }: { project: Project }) {
                 <CommitRange build={build} />
                 <div className="buttons">
                   <Link to={`/projects/${p.id}/design?revision=${build.revision}`}>Design revision {build.revision}</Link>
-                  <Link to={`/projects/${p.id}/tasks#build-${build.number}`}>
+                  {firstTask && <Link to={`/projects/${p.id}/tasks#build-${build.number}`}>
                     {firstTask === build.last_task ? `Task ${firstTask}` : `Tasks ${firstTask}–${build.last_task}`}
-                  </Link>
+                  </Link>}
                   {build.pr_url && <a href={build.pr_url} target="_blank" rel="noreferrer">Pull request</a>}
                 </div>
               </details>

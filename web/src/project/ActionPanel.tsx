@@ -10,14 +10,14 @@ import { useDraft } from "../draft";
 import { count, formatTime } from "../format";
 import { currentTasks, isHeld } from "../status";
 import { useComments } from "./comments";
-import { Decision } from "./Decision";
-import { turnsPath } from "./Iteration";
+import { Decision, type ReviewActions } from "./Decision";
+import { turnsPath } from "../routes";
 import { OpenDefects } from "./OpenDefects";
 import { QuestionForm } from "./QuestionForm";
 
 interface Props {
   project: Project;
-  actions: ProjectActions;
+  actions: ReviewActions;
 }
 
 /** Says what happens now and offers what the user can do about it. */
@@ -58,7 +58,7 @@ export function ActionPanel({ project: p, actions }: Props) {
     case "paused":
       return (
         <Panel title="Paused">
-          <p>Nothing happens until you resume. A turn that was cut off starts again from its beginning.</p>
+          <p>When you resume, an interrupted turn starts again from the beginning.</p>
         </Panel>
       );
     case "finished":
@@ -129,7 +129,7 @@ function Cancelled({ project: p }: { project: Project }) {
   return (
     <Panel title="Cancelled">
       <p>
-        Everything done so far is kept in <code>{p.folder}</code>.
+        Saved work is kept in <code>{p.folder}</code>.
       </p>
     </Panel>
   );
@@ -145,7 +145,7 @@ function Completed({ project: p, actions }: Props) {
           <h3>Open issues</h3>
           <ul>
             {issues.map((t) => (
-              <OpenDefects key={t.number} projectId={p.id} task={t} />
+              <OpenDefects key={t.number} task={t} />
             ))}
           </ul>
         </>

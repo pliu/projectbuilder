@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -24,32 +23,18 @@ var (
 	taskDoc  = doc("Goal", "Context", "Scope", "Expected behavior", "Acceptance criteria", "Verification")
 )
 
-// newOutput returns a new output directory in a project's folder.
-func newOutput(t *testing.T) string {
-	t.Helper()
-	dir := filepath.Join(t.TempDir(), "project", "runs", "r1", "output")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
-
-// read writes the files to a new output directory and reads the result.
 func read(t *testing.T, in Input, files map[string]string) (project.Result, []string) {
 	t.Helper()
-	dir := newOutput(t)
-	for name, content := range files {
-		path := filepath.Join(dir, name)
-		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(content), 0o644)); err != nil {
-			t.Fatal(err)
+	r, err := ReadOutput(in.Action, in.Snapshot, func(name string) ([]byte, error) {
+		data, ok := files[name]
+		if !ok {
+			return nil, os.ErrNotExist
 		}
-	}
-	return readDir(t, in, dir)
-}
-
-func readDir(t *testing.T, in Input, dir string) (project.Result, []string) {
-	t.Helper()
-	r, err := ReadOutput(in.Action, in.Snapshot, dir)
+		if len(data) > safefile.MaxSize {
+			return nil, errors.New("larger than 1 MB")
+		}
+		return []byte(data), nil
+	})
 	if err == nil {
 		return r, nil
 	}
@@ -91,24 +76,6 @@ func TestResultFile(t *testing.T) {
 		}
 	}
 
-	// No part of the path may be a link, even if it leads to a valid result.
-	for _, linked := range []string{"project", "project/runs", "project/runs/r1", "project/runs/r1/output", "project/runs/r1/output/result.json"} {
-		dir := newOutput(t)
-		projects := filepath.Join(dir, "../../../..")
-		path := filepath.Join(projects, linked)
-		if err := errors.Join(os.WriteFile(filepath.Join(dir, "result.json"), []byte(`{"summary":"x","findings":[]}`), 0o644),
-			os.Rename(path, filepath.Join(projects, "moved")), os.Symlink(filepath.Join(projects, "moved"), path)); err != nil {
-			t.Fatal(err)
-		}
-		_, problems := readDir(t, first, dir)
-		expect(t, linked, problems, "is a link")
-	}
-	dir := newOutput(t)
-	if err := os.Remove(dir); err != nil {
-		t.Fatal(err)
-	}
-	_, problems = readDir(t, first, dir)
-	expect(t, "missing folder", problems, "no longer exists")
 }
 
 func TestRepeatedFields(t *testing.T) {
@@ -325,7 +292,7 @@ func TestHeadings(t *testing.T) {
 func TestReadOutputErrors(t *testing.T) {
 	in := onTask(project.DoReview, project.StageCorrectness, 1)
 	for _, a := range []project.Action{{Kind: project.Deliver}, {Kind: project.DoReview, TaskID: "t3"}} {
-		if r, err := ReadOutput(a, in.Snapshot, newOutput(t)); err == nil || r != nil {
+		if r, err := ReadOutput(a, in.Snapshot, nil); err == nil || r != nil {
 			t.Errorf("%+v: got %v, %v", a, r, err)
 		}
 	}

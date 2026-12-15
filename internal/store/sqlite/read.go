@@ -35,23 +35,20 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 		if err != nil {
 			return err
 		}
+		previous := map[string]int{}
 		for _, b := range ends {
-			index[b.id].PreviousTasks = b.last
+			previous[b.id] = b.last
 		}
 		tasks, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks`)
 		if err != nil {
 			return err
 		}
+		numbers := map[string]int{}
 		for _, t := range tasks {
-			sum := index[t.ProjectID]
-			if t.Number <= sum.PreviousTasks {
-				continue
+			numbers[t.ID] = t.Number
+			if t.Number > previous[t.ProjectID] {
+				index[t.ProjectID].Progress.Add(t)
 			}
-			sum.TasksTotal++
-			if t.Finished() {
-				sum.TasksFinished++
-			}
-			sum.HasIssues = sum.HasIssues || t.Status == project.TaskDoneWithIssues
 		}
 		runs, err := list(ctx, q, scanRun, `SELECT `+allRunColumns+` FROM runs ORDER BY seq`)
 		if err != nil {
@@ -62,6 +59,7 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 			sum.Usage.Add(r)
 			if !r.Ended() {
 				sum.CurrentRun = &r
+				sum.CurrentTask = numbers[r.TaskID]
 			}
 		}
 		return nil
@@ -69,36 +67,42 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 	return out, err
 }
 
-func (s *Store) Snapshot(ctx context.Context, id string) (snap project.Snapshot, err error) {
-	err = s.tx(ctx, func(q querier) error {
-		if snap.Project, err = getProject(ctx, q, id); err != nil {
+func workflow(ctx context.Context, q querier, id string, r *project.Records) (err error) {
+	if r.Project, err = getProject(ctx, q, id); err != nil {
+		return err
+	}
+	if r.PreviousBuilds, err = list(ctx, q, scanBuild, "SELECT "+buildColumns+" FROM previous_builds WHERE project_id=? ORDER BY number", id); err != nil {
+		return err
+	}
+	if r.Rounds, err = roundsOf(ctx, q, id); err != nil {
+		return err
+	}
+	if r.Revisions, err = revisionsOf(ctx, q, id); err != nil {
+		return err
+	}
+	if r.Tasks, err = tasksOf(ctx, q, id); err != nil {
+		return err
+	}
+	r.Findings, err = findingsOf(ctx, q, id)
+	return err
+}
+
+func (s *Store) Snapshot(ctx context.Context, id string) (project.Snapshot, error) {
+	var r project.Records
+	err := s.tx(ctx, func(q querier) error { return workflow(ctx, q, id, &r) })
+	return r.Snapshot(), err
+}
+
+func (s *Store) Records(ctx context.Context, id string) (project.Records, error) {
+	var r project.Records
+	err := s.tx(ctx, func(q querier) (err error) {
+		if err = workflow(ctx, q, id, &r); err != nil {
 			return err
 		}
-		snap.PreviousBuilds, err = list(ctx, q, scanBuild, "SELECT "+buildColumns+" FROM previous_builds WHERE project_id=? ORDER BY number", id)
-		if err != nil {
-			return err
-		}
-		rounds, err := roundsOf(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		if n := len(rounds); n > 0 {
-			snap.Round = &rounds[n-1]
-		}
-		revisions, err := revisionsOf(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		if n := len(revisions); n > 0 {
-			snap.Revision = &revisions[n-1]
-		}
-		if snap.Tasks, err = tasksOf(ctx, q, id); err != nil {
-			return err
-		}
-		snap.Findings, err = findingsOf(ctx, q, id)
+		r.Runs, err = runsOf(ctx, q, id)
 		return err
 	})
-	return snap, err
+	return r, err
 }
 
 func (s *Store) ActiveProjectIDs(ctx context.Context) ([]string, error) {
@@ -158,10 +162,6 @@ func (s *Store) History(ctx context.Context, projectID string) ([]project.Histor
 		return nil, err
 	}
 	return r.History(), nil
-}
-
-func (s *Store) Findings(ctx context.Context, taskID string) ([]project.Finding, error) {
-	return list(ctx, s.db, scanFinding, `SELECT `+findingColumns+` FROM findings WHERE task_id = ?`+findingOrder, taskID)
 }
 
 func (s *Store) Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error) {

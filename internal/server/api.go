@@ -14,7 +14,6 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
 const (
@@ -77,8 +76,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("POST /api/projects/{id}/retry", action(a, func(ctx context.Context, id string, b RetryRequest) error {
 		return a.Control.Retry(ctx, id, b.Guidance)
 	}))
-	handle("POST /api/projects/{id}/cancel", action(a, func(ctx context.Context, id string, _ struct{}) error {
-		return a.Control.Cancel(ctx, id)
+	handle("POST /api/projects/{id}/cancel", action(a, func(ctx context.Context, id string, b CancelRequest) error {
+		return a.Control.Cancel(ctx, id, b.Build)
 	}))
 	handle("GET /api/projects/{id}/designs/{revision}/{path...}", a.design)
 	handle("GET /api/projects/{id}/tasks/{number}", a.task)
@@ -155,8 +154,8 @@ func (a *api) design(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	w.Header().Set("X-Document-Hash", workspace.DocumentHash(r.PathValue("path"), text))
-	respondText(w, text)
+	w.Header().Set("X-Document-Hash", text.Hash)
+	respondText(w, text.Text)
 	return nil
 }
 

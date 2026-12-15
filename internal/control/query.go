@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path/filepath"
 	"slices"
 	"unicode/utf8"
 
@@ -56,10 +55,7 @@ func (s *Service) Projects(ctx context.Context) ([]Summary, error) {
 	for _, p := range all {
 		summary := Summary{Summary: p}
 		if r := p.CurrentRun; r != nil {
-			summary.CurrentRun = &Run{Run: *r}
-			if r.TaskID != "" {
-				summary.CurrentRun.TaskNumber = p.PreviousTasks + p.TasksFinished + 1 // tasks are done in order
-			}
+			summary.CurrentRun = &Run{Run: *r, TaskNumber: p.CurrentTask}
 		}
 		out = append(out, summary)
 	}
@@ -69,61 +65,46 @@ func (s *Service) Projects(ctx context.Context) ([]Summary, error) {
 // Project is everything about a project except its documents and history.
 type Project struct {
 	project.Project
-	Folder         string
-	Builds         []project.Build
-	AllowedActions []project.ActionName
-	CurrentRun     *Run // queued or running
-	Rounds         []project.QuestionRound
-	Revisions      []project.DesignRevision
-	Tasks          []Task
-	Usage          project.UsageReport
+	project.Progress
+	RecoveryPending bool
+	Folder          string
+	Builds          []project.Build
+	AllowedActions  []project.ActionName
+	CurrentRun      *Run // queued or running
+	Rounds          []project.QuestionRound
+	Revisions       []project.DesignRevision
+	Tasks           []Task
+	Usage           project.UsageReport
 }
 
 // Task is a task with what can be derived about it.
 type Task struct {
 	project.Task
+	Build                     int
+	Defects                   []project.Finding
 	OpenDefects, OpenCleanups int
 	Usage                     project.UsageTotals
 }
 
-// consistent reads records that belong to a snapshot. If the workflow moves on in
-// the meantime, it starts over, so that the result never mixes two states.
-func consistent[T any](ctx context.Context, s *Service, id string, read func(project.Snapshot) (T, error)) (T, error) {
-	var none T
-	before, err := s.Store.Snapshot(ctx, id)
-	if err != nil {
-		return none, err
-	}
-	for {
-		out, err := read(before)
-		if err != nil {
-			return none, err
-		}
-		after, err := s.Store.Snapshot(ctx, id)
-		if err != nil {
-			return none, err
-		}
-		if after.Project.Version == before.Project.Version {
-			return out, nil
-		}
-		before = after
-	}
-}
-
 // Project returns a project.
 func (s *Service) Project(ctx context.Context, id string) (Project, error) {
-	return consistent(ctx, s, id, func(snapshot project.Snapshot) (Project, error) { return s.project(ctx, snapshot) })
-}
-
-func (s *Service) project(ctx context.Context, snapshot project.Snapshot) (Project, error) {
-	id := snapshot.Project.ID
-	p := Project{
-		Project: snapshot.Project, Builds: append(snapshot.PreviousBuilds, snapshot.Build()), Folder: filepath.Dir(s.Workspace.RepoDir(snapshot.Project)), AllowedActions: project.AllowedActions(snapshot),
-	}
-	runs, err := s.Store.Runs(ctx, id)
+	records, err := s.Store.Records(ctx, id)
 	if err != nil {
 		return Project{}, err
 	}
+	snapshot := records.Snapshot()
+	p := Project{
+		Project: snapshot.Project, Builds: append(snapshot.PreviousBuilds, snapshot.Build()), Folder: s.Workspace.ProjectDir(snapshot.Project), AllowedActions: project.AllowedActions(snapshot),
+	}
+	if p.State == project.StatePaused || p.State == project.StateFailed || p.Phase == project.PhaseCancelled {
+		busy := s.Busy != nil && s.Busy(id)
+		pending, err := s.Workspace.PendingReset(p.Project)
+		p.RecoveryPending = busy || pending || err != nil
+	}
+	for _, t := range snapshot.BuildTasks() {
+		p.Progress.Add(t)
+	}
+	runs := records.Runs
 	for _, r := range runs {
 		if !r.Ended() {
 			p.CurrentRun = new(newRun(r, snapshot.Tasks))
@@ -133,11 +114,8 @@ func (s *Service) project(ctx context.Context, snapshot project.Snapshot) (Proje
 	for _, t := range snapshot.Tasks {
 		p.Tasks = append(p.Tasks, newTask(snapshot, t, p.Usage))
 	}
-	if p.Rounds, err = s.Store.Rounds(ctx, id); err != nil {
-		return Project{}, err
-	}
-	p.Revisions, err = s.Store.Revisions(ctx, id)
-	if err == nil && len(p.Revisions) > 0 && slices.Contains(p.AllowedActions, project.ActionApprove) {
+	p.Rounds, p.Revisions = records.Rounds, records.Revisions
+	if len(p.Revisions) > 0 && slices.Contains(p.AllowedActions, project.ActionApprove) {
 		r := &p.Revisions[len(p.Revisions)-1]
 		r.Hashes = make([]string, len(r.Documents))
 		for i, doc := range r.Documents {
@@ -147,13 +125,14 @@ func (s *Service) project(ctx context.Context, snapshot project.Snapshot) (Proje
 			}
 		}
 	}
-	return p, err
+	return p, nil
 }
 
 func newTask(s project.Snapshot, t project.Task, u project.UsageReport) Task {
-	out := Task{Task: t, Usage: u.ByTask[t.ID]}
+	out := Task{Task: t, Build: s.TaskBuild(t.Number), Usage: u.ByTask[t.ID]}
 	for _, f := range s.OpenFindings(t) {
 		if f.Kind == project.KindDefect {
+			out.Defects = append(out.Defects, f)
 			out.OpenDefects++
 		} else {
 			out.OpenCleanups++
@@ -171,50 +150,47 @@ type TaskDetails struct {
 
 // Task returns a project's task by number.
 func (s *Service) Task(ctx context.Context, id string, number int) (TaskDetails, error) {
-	return consistent(ctx, s, id, func(snapshot project.Snapshot) (TaskDetails, error) { return s.task(ctx, snapshot, number) })
-}
-
-func (s *Service) task(ctx context.Context, snapshot project.Snapshot, number int) (TaskDetails, error) {
-	id := snapshot.Project.ID
+	r, err := s.Store.Records(ctx, id)
+	if err != nil {
+		return TaskDetails{}, err
+	}
+	snapshot := r.Snapshot()
 	i := slices.IndexFunc(snapshot.Tasks, func(t project.Task) bool { return t.Number == number })
 	if i < 0 {
 		return TaskDetails{}, fmt.Errorf("task %d: %w", number, ErrNotFound)
 	}
-	runs, err := s.Store.Runs(ctx, id)
-	if err != nil {
-		return TaskDetails{}, err
-	}
-	t := TaskDetails{Task: newTask(snapshot, snapshot.Tasks[i], project.NewUsageReport(runs))}
-	history, err := s.Store.History(ctx, id)
-	if err != nil {
-		return TaskDetails{}, err
-	}
-	for _, h := range history {
-		if h.Iteration != nil && h.Iteration.Task.ID == t.ID {
-			t.Iterations = append(t.Iterations, *h.Iteration)
-		}
-	}
-	document, err := s.Workspace.ReadTask(snapshot.Project, snapshot.TaskBuild(number), t.Path)
+	t := TaskDetails{Task: newTask(snapshot, snapshot.Tasks[i], project.NewUsageReport(r.Runs))}
+	t.Iterations = r.TaskIterations(t.ID)
+	document, err := s.Workspace.ReadTask(snapshot.Project, t.Build, t.Path)
 	t.Document = string(document)
 	return t, missing(err)
 }
 
+// Document carries the exact bytes and identity shown for approval.
+type Document struct {
+	Text []byte
+	Hash string
+}
+
 // Design returns a document of a design revision.
-func (s *Service) Design(ctx context.Context, id string, revision int, path string) ([]byte, error) {
+func (s *Service) Design(ctx context.Context, id string, revision int, path string) (Document, error) {
 	snapshot, err := s.Store.Snapshot(ctx, id)
 	if err != nil {
-		return nil, err
+		return Document{}, err
 	}
 	revisions, err := s.Store.Revisions(ctx, id)
 	if err != nil {
-		return nil, err
+		return Document{}, err
 	}
 	i := slices.IndexFunc(revisions, func(r project.DesignRevision) bool { return r.Number == revision })
 	if i < 0 || !slices.ContainsFunc(revisions[i].Documents, func(d project.Document) bool { return d.Path == path }) {
-		return nil, fmt.Errorf("document %q of revision %d: %w", path, revision, ErrNotFound)
+		return Document{}, fmt.Errorf("document %q of revision %d: %w", path, revision, ErrNotFound)
 	}
 	b, err := s.Workspace.ReadDesign(snapshot.Project, snapshot.RevisionBuild(revision), revisions[i], path)
-	return b, missing(err)
+	if err != nil {
+		return Document{}, missing(err)
+	}
+	return Document{Text: b, Hash: workspace.DocumentHash(path, b)}, nil
 }
 
 // History returns a project's exchanges, oldest first.
@@ -224,14 +200,20 @@ func (s *Service) History(ctx context.Context, id string) ([]project.HistoryEntr
 
 // Runs returns a project's runs, newest first.
 func (s *Service) Runs(ctx context.Context, id string) ([]Run, error) {
-	return consistent(ctx, s, id, func(snapshot project.Snapshot) ([]Run, error) {
-		runs, err := s.Store.Runs(ctx, id)
-		var out []Run
-		for _, r := range slices.Backward(runs) {
-			out = append(out, newRun(r, snapshot.Tasks))
-		}
-		return out, err
-	})
+	runs, err := s.Store.Runs(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	// A run's task was created before the run and its number never changes.
+	snapshot, err := s.Store.Snapshot(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var out []Run
+	for _, r := range slices.Backward(runs) {
+		out = append(out, newRun(r, snapshot.Tasks))
+	}
+	return out, nil
 }
 
 // Events returns a project's timeline, newest first, starting before an event. A

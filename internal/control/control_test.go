@@ -44,6 +44,7 @@ func (h *fakeHosting) CheckPush(_ context.Context, r hosting.Repo) error {
 	}
 	return h.checkErr
 }
+func (*fakeHosting) CheckTarget(context.Context, hosting.Repo, string, string) error { return nil }
 func (*fakeHosting) OpenPR(context.Context, hosting.Repo, hosting.PullRequest) (string, error) {
 	return "", errors.New("not expected")
 }
@@ -380,7 +381,7 @@ func TestCommands(t *testing.T) {
 			b.advance(id, project.Failed{Kind: project.FailureFatal, Message: "x"})
 			return id
 		}, func(b *bench, id string) error { return b.Retry(ctx, id, "try this") }, nil, project.EventRetried, []string{"wake active"}, project.StateActive},
-		"cancel": {(*bench).create, func(b *bench, id string) error { return b.Cancel(ctx, id) }, nil,
+		"cancel": {(*bench).create, func(b *bench, id string) error { return b.Cancel(ctx, id, 1) }, nil,
 			project.EventCancelled, []string{"interrupt finished", "wake finished"}, project.StateFinished},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -497,13 +498,13 @@ type readingStore struct {
 	during func()
 }
 
-func (r *readingStore) Runs(ctx context.Context, id string) ([]project.Run, error) {
-	runs, err := r.Store.Runs(ctx, id)
+func (r *readingStore) Records(ctx context.Context, id string) (project.Records, error) {
+	records, err := r.Store.Records(ctx, id)
 	if f := r.during; f != nil {
 		r.during = nil
 		f()
 	}
-	return runs, err
+	return records, err
 }
 
 func TestQueriesDoNotMixStates(t *testing.T) {
@@ -513,6 +514,10 @@ func TestQueriesDoNotMixStates(t *testing.T) {
 	b.Store = &readingStore{Store: b.Store, during: func() {
 		b.advance(id, project.QuestionsAsked{Questions: []project.Question{{Text: "Q"}}})
 	}}
+	before := b.get(id)
+	if before.State != project.StateActive || len(before.Rounds) != 0 || before.Usage.Total.Turns != 0 || slices.Contains(before.AllowedActions, project.ActionAnswers) {
+		t.Fatalf("mixed project state before the commit: %+v", before)
+	}
 	p := b.get(id)
 	if p.State != project.StateWaiting || len(p.Rounds) != 1 || p.Usage.Total.Turns != 1 || !slices.Contains(p.AllowedActions, project.ActionAnswers) {
 		t.Errorf("the project is %s with %d rounds, %+v and %v", p.State, len(p.Rounds), p.Usage.Total, p.AllowedActions)
@@ -566,7 +571,7 @@ func TestQueries(t *testing.T) {
 	ctx := t.Context()
 	b := newBench(t)
 	id := b.reviewing()
-	if text, err := b.Design(ctx, id, 1, "overview.md"); err != nil || string(text) != "# Overview" {
+	if text, err := b.Design(ctx, id, 1, "overview.md"); err != nil || string(text.Text) != "# Overview" {
 		t.Errorf("design: %q, %v", text, err)
 	}
 	if err := b.Approve(ctx, id, 1, b.get(id).Revisions[0].Hashes); err != nil {
@@ -593,6 +598,12 @@ func TestQueries(t *testing.T) {
 	task, err := b.Service.Task(ctx, id, 1)
 	if err != nil || task.Document != "# One" || len(task.Iterations) != 1 || len(task.Iterations[0].Findings) != 1 || task.OpenDefects != 1 || task.Usage.Turns != 2 {
 		t.Errorf("task %+v, %v", task, err)
+	}
+	if err := os.Remove(workspace.TaskFile(b.Workspace, p.Project, 1, "001.md")); err != nil {
+		t.Fatal(err)
+	}
+	if defects := b.get(id).Tasks[0].Defects; len(defects) != 1 || defects[0].Title != "F" {
+		t.Fatalf("missing document hid defects: %+v", defects)
 	}
 	runs, err := b.Runs(ctx, id)
 	if err != nil || len(runs) != 4 || runs[0].Kind != project.RunReview || runs[0].TaskNumber != 1 || runs[3].TaskNumber != 0 || runs[3].Kind != project.RunPlan {
@@ -725,7 +736,7 @@ func TestApprovalUsesReviewedBytes(t *testing.T) {
 	b.write(file, "changed after approval")
 	p = b.get(id)
 	r := p.Revisions[0]
-	if got, err := b.Design(t.Context(), id, 1, doc); err != nil || string(got) != "edited" {
+	if got, err := b.Design(t.Context(), id, 1, doc); err != nil || string(got.Text) != "edited" {
 		t.Fatalf("reader got %q, %v", got, err)
 	}
 	if err := b.Workspace.PublishDesign(p.Project, 1, r); err != nil {
@@ -822,5 +833,34 @@ func TestLiveReadCounts(t *testing.T) {
 		if db.cursors != 1 || db.folders != 1 {
 			t.Fatalf("read counts: %d cursors, %d folders", db.cursors, db.folders)
 		}
+	}
+}
+
+func TestCheckoutRecoveryNotice(t *testing.T) {
+	b := newBench(t)
+	id := b.reviewing()
+	if err := b.Cancel(t.Context(), id, 1); err != nil {
+		t.Fatal(err)
+	}
+	p := b.get(id)
+	if p.RecoveryPending {
+		t.Fatal("clean stopped project needs recovery")
+	}
+	b.Busy = func(string) bool { return true }
+	if !b.get(id).RecoveryPending {
+		t.Fatal("worker still stopping")
+	}
+	b.Busy = nil
+	if err := b.Workspace.MarkReset(p.Project, p.BaseSHA); err != nil {
+		t.Fatal(err)
+	}
+	if !b.get(id).RecoveryPending {
+		t.Fatal("missing pending marker")
+	}
+	if err := b.Workspace.ClearReset(p.Project); err != nil {
+		t.Fatal(err)
+	}
+	if b.get(id).RecoveryPending {
+		t.Fatal("cleanup is complete")
 	}
 }

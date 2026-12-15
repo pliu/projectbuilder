@@ -26,6 +26,9 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 	if err := a.reset(ctx, a.snapshot.Project, t.CheckpointSHA); err != nil {
 		return nil, err
 	}
+	if err := a.Workspace.MarkReset(a.snapshot.Project, t.CheckpointSHA); err != nil {
+		return nil, err
+	}
 	result, err := a.turn(ctx)
 	done, ok := result.(project.Implemented)
 	if err != nil || !ok {
@@ -48,7 +51,7 @@ func (a *action) review(ctx context.Context) (_ project.Result, err error) {
 	if err := a.reset(ctx, p, sha); err != nil {
 		return nil, err
 	}
-	if err := a.needsReset(p, sha); err != nil {
+	if err := a.Workspace.MarkReset(p, sha); err != nil {
 		return nil, err
 	}
 	// Reviewers can't change code, also when they are stopped.
@@ -83,14 +86,33 @@ func (a *action) deliver(ctx context.Context) (project.Result, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %s can't open a pull request for %s", hosting.ErrRejected, a.Hosting.Name(), p.RepoURL)
 	}
-	if err := gitops.Push(ctx, a.repo(), gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, p.WorkBranch, savedCommit(a.snapshot)); err != nil {
+	previous := a.snapshot.Previous()
+	pr := hosting.PullRequest{
+		Title: text.Title, Body: text.Body, Head: p.WorkBranch, Base: p.BaseBranch, Draft: text.HasDefects,
+		PreviousTitle: previous.PRTitle, PreviousBody: previous.PRBody,
+	}
+	url, err := a.publish(ctx, repo, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, savedCommit(a.snapshot), pr)
+	if err != nil {
 		return nil, err
 	}
-	var err error
-	result.PRURL, err = a.Hosting.OpenPR(ctx, repo, hosting.PullRequest{
-		Title: text.Title, Body: text.Body, Head: p.WorkBranch, Base: p.BaseBranch, Draft: text.HasDefects,
-	})
-	return result, err
+	result.PRURL = url
+	return result, nil
+}
+
+// publish preflights the destination, exports only the saved commit, and
+// reports whether a failure happened after the branch was already updated.
+func (a *action) publish(ctx context.Context, repo hosting.Repo, dst gitops.Source, sha string, pr hosting.PullRequest) (string, error) {
+	if err := a.Hosting.CheckTarget(ctx, repo, pr.Head, pr.Base); err != nil {
+		return "", err
+	}
+	if err := gitops.Push(ctx, a.repo(), dst, pr.Head, sha); err != nil {
+		return "", err
+	}
+	url, err := a.Hosting.OpenPR(ctx, repo, pr)
+	if err != nil {
+		return "", fmt.Errorf("branch %s was pushed, but the pull request could not be updated: %w", pr.Head, err)
+	}
+	return url, nil
 }
 
 func (a *action) repo() string { return a.Workspace.RepoDir(a.snapshot.Project) }

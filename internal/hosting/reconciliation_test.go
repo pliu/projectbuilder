@@ -1,0 +1,84 @@
+package hosting
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+)
+
+func TestReconcileFollowup(t *testing.T) {
+	f := newFake(t)
+	f.addPR("me/x", pr.Head, false)
+	f.prs[0]["body"] = "My notes\nFirst build"
+	f.prs[0]["title"] = "Edited by hand"
+	next := pr
+	next.PreviousTitle, next.PreviousBody = "First title", "First build"
+	next.Draft, next.Body = true, "Follow-up with unresolved defects"
+	for range 2 {
+		if _, err := f.OpenPR(t.Context(), repo, next); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.prs[0]; got["draft"] != true || got["body"] != "My notes\n"+next.Body || got["title"] != "Edited by hand" {
+			t.Fatal(got)
+		}
+	}
+	if len(f.requests) != 6 {
+		t.Fatal(f.requests)
+	}
+	next.Draft = false
+	if _, err := f.OpenPR(t.Context(), repo, next); err != nil || f.prs[0]["draft"] != true {
+		t.Fatal(err, f.prs)
+	}
+}
+
+func TestTargetPreflightAndRetarget(t *testing.T) {
+	f := newFake(t)
+	f.addPR("me/x", pr.Head, false)
+	if err := f.CheckTarget(t.Context(), repo, pr.Head, pr.Base); err != nil {
+		t.Fatal(err)
+	}
+	f.prs[0]["base"] = map[string]any{"ref": "other"}
+	if err := f.CheckTarget(t.Context(), repo, pr.Head, pr.Base); !errors.Is(err, ErrRejected) {
+		t.Fatal(err)
+	}
+	if _, err := f.OpenPR(t.Context(), repo, pr); !errors.Is(err, ErrRejected) {
+		t.Fatal(err)
+	}
+}
+
+func TestReportDraftFailure(t *testing.T) {
+	f := newFake(t)
+	f.addPR("me/x", pr.Head, false)
+	f.handlers["POST /graphql"] = answer(http.StatusOK, map[string]any{"errors": []any{map[string]string{"message": "refused"}}})
+	next := pr
+	next.Draft = true
+	if _, err := f.OpenPR(t.Context(), repo, next); !errors.Is(err, ErrRejected) {
+		t.Fatal(err)
+	}
+}
+
+func TestSummaryReplacement(t *testing.T) {
+	for _, tc := range []struct{ previous, body, old, want string }{
+		{"summary\ndefects", "summary", "note\nsummary\ndefects", "note\nsummary"},
+		{"summary", "summary\ndefects", "note\nsummary", "note\nsummary\ndefects"},
+		{"summary", "updated", "new summary by hand", "updated\n\n---\n\nnew summary by hand"},
+		{"summary", "updated", "manual summary\nsummary\nmore", "manual summary\nupdated\nmore"},
+	} {
+		p := PullRequest{PreviousBody: tc.previous, Body: tc.body}
+		got := p.updatedBody(tc.old)
+		if got != tc.want || p.updatedBody(got) != got {
+			t.Errorf("update %q => %q => %q, want %q", tc.old, got, p.updatedBody(got), tc.want)
+		}
+	}
+}
+
+func TestExistingPRWithoutDraftSupport(t *testing.T) {
+	f := newFake(t)
+	f.addPR("me/x", pr.Head, false)
+	f.handlers["POST /graphql"] = answer(http.StatusOK, map[string]any{"errors": []any{map[string]string{"message": "Draft pull requests are not supported in this repository"}}})
+	next := pr
+	next.Draft, next.Body, next.PreviousBody = true, "Open defects", pr.Body
+	if _, err := f.OpenPR(t.Context(), repo, next); err != nil || f.prs[0]["body"] != next.Body {
+		t.Fatal(err, f.prs)
+	}
+}

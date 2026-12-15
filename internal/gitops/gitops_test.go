@@ -936,7 +936,7 @@ func TestTokenIsSentOnlyToItsHost(t *testing.T) {
 	}
 	for i, prefix := range []string{
 		"git@github.com:", "git@GitHub.COM:", "git@github.com:/", "github.com:",
-		"ssh://git@github.com/", "ssh://git@GitHub.com:22/", "ssh://github.com/", "ssh://git@ssh.github.com:443/",
+		"ssh://git@github.com/", "ssh://git@GitHub.com:22/", "ssh://github.com/", "ssh://git@ssh.github.com:443/", "ssh://git@github.com:/",
 	} {
 		write(t, r.Dir, map[string]string{"new": prefix})
 		sha := checkpoint(t, r)
@@ -1092,11 +1092,11 @@ func TestContinuationKeepsLocalWork(t *testing.T) {
 	r, base := clone(t)
 	check := func() {
 		t.Helper()
-		if err := CheckContinuation(t.Context(), r.Dir, r.Branch, base); err == nil {
+		if err := CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"); err == nil {
 			t.Fatal("accepted a changed checkout")
 		}
 	}
-	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base))
+	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"))
 	git(t, r.Dir, "switch", "-c", "experiment")
 	check()
 	if branch := git(t, r.Dir, "branch", "--show-current"); branch != "experiment" {

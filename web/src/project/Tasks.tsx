@@ -5,7 +5,7 @@ import type { Project, Stage, TaskDetails } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { Loading } from "../components/Notice";
 import { UsageTotal } from "../components/UsageTotal";
-import { taskStatus } from "../status";
+import { tasksOfBuild, taskStatus } from "../status";
 import { IterationView } from "./Iteration";
 
 export function TaskList({ project: p }: { project: Project }) {
@@ -15,7 +15,7 @@ export function TaskList({ project: p }: { project: Project }) {
       {p.builds.slice().reverse().map((build) => (
         <section key={build.number} id={`build-${build.number}`}>
           <h2>Build {build.number}</h2>
-          <Tasks project={p} tasks={p.tasks.slice(p.builds[build.number - 2]?.last_task ?? 0, build.last_task)} />
+          <Tasks project={p} tasks={tasksOfBuild(p, build.number)} />
         </section>
       ))}
     </div>
