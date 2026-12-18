@@ -54,13 +54,23 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		}
 	}
 	switch a.Kind {
-	case project.InspectProduct, project.RankProposals, project.PrepareCandidate, project.CheckScope, project.MeasureCandidate, project.EvaluateCandidate, project.PromoteCandidate, project.PublishAccepted:
-		result, err = a.improvement(ctx)
+	case project.PrepareCandidate:
+		result, err = a.prepareCandidate(ctx)
+	case project.CheckScope:
+		result, err = a.checkScope(ctx)
+	case project.MeasureCandidate:
+		result, err = a.measureCandidate(ctx)
+	case project.PromoteCandidate:
+		result, err = a.promoteCandidate(ctx)
+	case project.PublishAccepted:
+		var delivered project.Delivered
+		delivered, err = a.deliver(ctx)
+		result = project.ImprovementResult{Action: a.Kind, Published: delivered, Summary: "Prepared accepted improvements for delivery"}
 	case project.PrepareRepo:
 		result, err = a.prepareRepo(ctx)
 	case project.PublishDesign:
 		result, err = a.publishDesign(ctx)
-	case project.RunPlanner, project.DoBreakdown:
+	case project.RunPlanner, project.DoBreakdown, project.InspectProduct, project.RankProposals, project.EvaluateCandidate:
 		result, err = a.turn(ctx)
 	case project.StartTask:
 		result, err = a.startTask(ctx)

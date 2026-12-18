@@ -155,13 +155,9 @@ func Apply(s Snapshot, c Command) (Change, error) {
 		p.State = StateActive
 		b.event(EventAnswered, "Answered question round %d", r.Round)
 	case Approve:
-		rev, err := decide(s, r.Revision, DecisionApproved, c)
-		if err != nil {
+		if err := b.approve(s, r.Revision, r.Hashes); err != nil {
 			return Change{}, err
 		}
-		rev.Hashes = slices.Clone(r.Hashes)
-		b.Revisions = []DesignRevision{rev}
-		p.Phase, p.State = PhaseBreakdown, StateActive
 		b.event(EventApproved, "Approved design revision %d", r.Revision)
 	case RequestChanges:
 		rev, err := decide(s, r.Revision, DecisionChangesRequested, c)
@@ -218,6 +214,18 @@ func answer(current *QuestionRound, r SubmitAnswers, c Command) (*QuestionRound,
 	}
 	round.AnsweredAt, round.AnsweredBy = c.Now, c.Actor
 	return &round, v.orNil()
+}
+
+// Both owner and delegated approvals freeze the same revision and hashes.
+func (b *builder) approve(s Snapshot, number int, hashes []string) error {
+	rev, err := decide(s, number, DecisionApproved, Command{Actor: b.actor, Now: b.now})
+	if err != nil {
+		return err
+	}
+	rev.Hashes = slices.Clone(hashes)
+	b.Revisions = []DesignRevision{rev}
+	b.Project.Phase, b.Project.State = PhaseBreakdown, StateActive
+	return nil
 }
 
 func decide(s Snapshot, number int, d Decision, c Command) (DesignRevision, error) {

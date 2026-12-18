@@ -51,7 +51,16 @@ func (d Disk) Create(p project.Project) error {
 }
 
 // RepoDir implements Workspace.
-func (d Disk) RepoDir(p project.Project) string { return filepath.Join(d.ProjectDir(p), repoFolder(p)) }
+func (d Disk) RepoDir(p project.Project) string {
+	return filepath.Join(d.ProjectDir(p), repoFolder(p))
+}
+
+func repoFolder(p project.Project) string {
+	if p.Candidate() {
+		return candidateName
+	}
+	return repoName
+}
 
 // RunDir implements Workspace.
 func (d Disk) RunDir(p project.Project, runID string) RunDir {

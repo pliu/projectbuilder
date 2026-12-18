@@ -248,7 +248,7 @@ export const summary = (change: Partial<ProjectSummary> = {}): ProjectSummary =>
 const simulated = { planner: "simulated", implementer: "simulated", reviewer: "simulated" };
 
 export const project = (change: Partial<Project> = {}): Project => ({
-  improvement: null, spent: 0, unknown: false, accepted: 1, version: 1,
+  improvement: null, allowed_improvements: [], spent: 0, unknown: false, accepted: 1, version: 1,
   ...common(),
   builds: [],
   recovery_pending: false,

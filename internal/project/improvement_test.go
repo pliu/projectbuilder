@@ -2,6 +2,7 @@ package project
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -156,5 +157,44 @@ func TestImportNeedsGitAndOneMode(t *testing.T) {
 	w.must(Improve{Operation: "start", Version: w.s.Project.Version, Settings: settings})
 	if w.s.Project.Improvement.Current().Base != "release" || w.s.Accepted().Number != 0 {
 		t.Fatal("new session lost imported baseline")
+	}
+}
+
+func TestImprovementActions(t *testing.T) {
+	w := newSession(t)
+	send := func(op ImprovementOperation) error {
+		return w.apply(Improve{Operation: op, Version: w.s.Project.Version})
+	}
+	allowed := func(op ImprovementOperation) bool {
+		return slices.Contains(w.s.AllowedImprovements(), op)
+	}
+	if !allowed(SteerNextCycle) || !allowed(StopAfterCycle) || allowed(AcceptImprovement) {
+		t.Fatal("unexpected assessment actions", w.s.AllowedImprovements())
+	}
+	if err := send(StopAfterCycle); err != nil || allowed(SteerNextCycle) || allowed(StopAfterCycle) {
+		t.Fatal("still offering another cycle", err, w.s.AllowedImprovements())
+	}
+	i := w.s.Project.Improvement
+	i.Stage, w.s.Project.State = "decision", StateWaiting
+	c := i.Current()
+	c.Verdict, c.After = "pass", &Measurement{Exit: 1}
+	if allowed(AcceptImprovement) || !errors.Is(send(AcceptImprovement), ErrConflict) || !allowed(RerunEvaluation) {
+		t.Fatal("failed verification must block acceptance")
+	}
+	c.After.Exit = 0
+	if !allowed(AcceptImprovement) || send(AcceptImprovement) != nil || allowed(DiscardImprovement) {
+		t.Fatal("promotion should lock the decision")
+	}
+}
+
+func TestFailedPublicationCanBeAbandonedAndRetried(t *testing.T) {
+	w := newSession(t)
+	i := w.s.Project.Improvement
+	i.Stage, i.Unpublished, w.s.Project.State = "publish", []int{1}, StateFailed
+	w.must(Improve{Version: w.s.Project.Version, Operation: DiscardImprovement})
+	w.must(Improve{Version: w.s.Project.Version, Operation: PublishImprovements})
+	w.expect(PhaseCompleted, StateActive, PublishAccepted)
+	if !slices.Equal(w.s.Project.Improvement.Unpublished, []int{1}) {
+		t.Fatal("abandoning publication lost accepted work")
 	}
 }

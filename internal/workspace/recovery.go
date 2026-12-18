@@ -10,13 +10,16 @@ import (
 )
 
 const (
-	repoName    = "repo"
-	plannerName = "planner"
+	repoName       = "repo"
+	plannerName    = "planner"
+	candidateName  = "candidate"
+	candidateReset = "reset-candidate"
+	resetNote      = "reset-to"
 )
 
 // Checkouts gives startup cleanup the root and names of turn working directories.
 func (d Disk) Checkouts() (string, []string) {
-	return d.dir, []string{repoName, plannerName, "candidate"}
+	return d.dir, []string{repoName, plannerName, candidateName}
 }
 
 // PlannerDir holds a disposable checkout. Remove it through the same project root.
@@ -28,17 +31,9 @@ func (d Disk) PlannerDir(p project.Project) (string, func(), error) {
 	return filepath.Join(root.Name(), plannerName), func() { defer root.Close(); root.RemoveAll(plannerName) }, nil
 }
 
-const resetNote = "reset-to"
-
-func repoFolder(p project.Project) string {
-	if p.Candidate() {
-		return "candidate"
-	}
-	return repoName
-}
 func note(p project.Project) string {
 	if p.Candidate() {
-		return "reset-candidate"
+		return candidateReset
 	}
 	return resetNote
 }
@@ -80,6 +75,7 @@ func (d Disk) PendingReset(p project.Project) (bool, error) {
 func (d Disk) ClearReset(p project.Project) error {
 	return clearNote(d.ProjectDir(p), note(p))
 }
+
 func clearNote(dir, name string) error {
 	root, err := open(dir)
 	if err != nil {

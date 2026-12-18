@@ -28,13 +28,10 @@ function running(run: Run): string {
   const iteration = run.stage && `iteration ${run.iteration} of ${maxIterations[run.stage]}`;
   switch (run.kind) {
     case "inspect":
-      return "Inspecting the product";
     case "rank":
-      return "Ranking improvement proposals";
     case "scope":
-      return "Checking the proposed scope";
     case "evaluate":
-      return "Evaluating the candidate";
+      return runTitle(run);
     case "plan":
       return "Planner is working on the design";
     case "breakdown":

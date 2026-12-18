@@ -1,6 +1,9 @@
 package project
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Build records a brief and the work it produced. Round, revision and task
 // numbers keep increasing so old links and decisions stay unambiguous.
@@ -81,4 +84,41 @@ func (s Snapshot) RevisionBuild(number int) int {
 		}
 	}
 	return s.BuildNumber()
+}
+
+// Accepted skips all abandoned attempts, including those stopped before breakdown.
+func (s Snapshot) Accepted() Build {
+	return s.acceptedFrom(s.Build())
+}
+
+func (s Snapshot) AcceptedPrevious() Build {
+	return s.acceptedFrom(s.Previous())
+}
+
+func (s Snapshot) acceptedFrom(b Build) Build {
+	if i := s.Project.Improvement; i != nil {
+		for _, c := range slices.Backward(i.Cycles) {
+			if c.Build == b.Number && c.Decision != "accepted" && b.Number > 0 {
+				if b.Number == 1 {
+					return Build{EndSHA: c.Base}
+				}
+				b = s.PreviousBuilds[b.Number-2]
+			}
+		}
+	}
+	return b
+}
+
+// LastPublication supplies the previous PR text even when intervening builds
+// were kept local or rejected. A publish can update the current build in place.
+func (s Snapshot) LastPublication() Build {
+	if s.Project.PRBody != "" {
+		return s.Build()
+	}
+	for _, b := range slices.Backward(s.PreviousBuilds) {
+		if b.PRBody != "" {
+			return b
+		}
+	}
+	return Build{}
 }

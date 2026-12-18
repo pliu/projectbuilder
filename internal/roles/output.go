@@ -528,10 +528,8 @@ func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.
 		}
 		r.Verdict = v.Verdict
 		if kind == project.EvaluateCandidate {
-			for _, p := range c.Proposals {
-				if p.ID == c.Selected && len(v.Evidence) != len(p.Criteria) {
-					o.problem("give one observation per criterion")
-				}
+			if p := c.SelectedProposal(); p == nil || len(v.Evidence) != len(p.Criteria) {
+				o.problem("give one observation per criterion")
 			}
 			for _, x := range v.Evidence {
 				o.require(x, "evidence")

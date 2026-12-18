@@ -71,7 +71,7 @@ On GitHub, delivery pushes to the same branch. Projectbuilder checks for a confl
 
 ## Improve a completed project
 
-Choose **Improve automatically** on a completed project. Describe a mission and
+Choose **Improve this project** on a completed project. Describe a mission and
 the changes you allow. For example, use “Reduce the steps to enter a task on
 a phone” and “Change the task form and its tests. Preserve validation and
 storage.” Choose Balanced, Polish, Expand, Harden, Optimize or Simplify and
@@ -90,6 +90,19 @@ The session can finish immediately if nothing looks worth changing.
   For real projects, automatic acceptance needs a verification command.
   A failed check, empty product diff or unresolved candidate defect blocks
   acceptance even if the evaluator recommends it.
+
+Each proposal has one to eight criteria. A fresh evaluator checks the code
+and diff against the baseline and reports an observation for each criterion.
+It considers both check results and looks for regressions and changes outside
+the allowed scope. The verdict is **pass**, **fail** or **inconclusive**.
+Missing or subjective evidence calls for a human decision.
+
+A passing command alone does not establish improvement. For example, if
+the goal is to reduce task entry from six steps to four, have the command
+print the step count and fail if the flow takes more than four steps or
+creates a duplicate task. A failing baseline can then become a passing
+candidate. ProjectBuilder records elapsed time and logs, but applies no
+automatic performance threshold.
 
 The optional verification command runs via `/bin/sh` in fresh local clones
 of both commits, with a five-minute timeout on each side. Include dependency
@@ -110,7 +123,8 @@ becomes the next baseline. A later manual build also starts from the last
 accepted commit.
 
 **Steer the next cycle** changes the mission for the next assessment.
-**Stop after cycle** lets the current decision finish. **Discard and stop**
+**Stop after cycle** drops any queued mission and lets the current decision finish.
+Both controls appear only when another cycle is possible. **Discard and stop**
 keeps prior accepted work. Two consecutive rejections end the session.
 Limits are checked before starting more turns. A turn in progress can
 exceed the deadline or spending threshold. Unknown costs pause a session
@@ -119,7 +133,7 @@ with a dollar limit. Remove the limit and resume, or discard the attempt.
 GitHub projects keep accepted changes local until **Publish accepted
 changes** or delivery of a later manual build. Dry runs only preview the
 pull request. The Overview shows cycle history, and Turns includes the
-assessments, scope checks and evaluations.
+assessments, scope checks and evaluations. See the [workflow](docs/architecture/01-workflow.md#improvement-sessions) for how these stages fit together.
 
 ## Trying the less common paths
 

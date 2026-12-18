@@ -3,21 +3,28 @@ import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { useUpdateDetails } from "../api/queries";
 import type { Project } from "../api/types";
-import { ImprovementHistory } from "./Improvements";
+import { ImprovementHistory } from "./ImprovementHistory";
 import { Field } from "../components/Field";
 import { ErrorNotice } from "../components/Notice";
 import { useDraft } from "../draft";
 import { tasksOfBuild } from "../status";
 import { formatTime } from "../format";
 
+function briefHeading(p: Project) {
+  if (p.improvement && !p.builds.length) return "Repository assessment";
+  if (p.improvement && p.phase === "completed" && p.accepted < p.builds.length) return "Last attempted brief";
+  return p.builds.length > 1 ? "Current brief" : "Brief";
+}
+
 export function Overview({ project: p }: { project: Project }) {
+  const latest = p.builds.at(-1);
   return (
     <div className="overview">
       <ImprovementHistory project={p} />
       <section>
-        <h2>{p.improvement && !p.builds.length ? "Repository assessment" : p.improvement && p.accepted < p.builds.length && p.phase === "completed" ? "Last attempted brief" : p.builds.length > 1 ? "Current brief" : "Brief"}</h2>
+        <h2>{briefHeading(p)}</h2>
         <p className="text">{p.brief || p.improvement?.cycles.at(-1)?.settings.mission}</p>
-        {p.builds.at(-1)?.end_sha && <CommitRange build={p.builds.at(-1)!} />}
+        {latest?.end_sha && <CommitRange build={latest} />}
       </section>
       {p.builds.length > 1 && (
         <section>

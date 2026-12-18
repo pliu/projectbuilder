@@ -14,11 +14,11 @@ type ImprovementSettings struct {
 }
 
 type Improve struct {
-	Version   int                 `json:"version"`
-	Operation string              `json:"operation"`
-	Settings  ImprovementSettings `json:"settings"`
-	Proposal  string              `json:"proposal"`
-	Text      string              `json:"text"`
+	Version   int                  `json:"version"`
+	Operation ImprovementOperation `json:"operation"`
+	Settings  ImprovementSettings  `json:"settings"`
+	Proposal  string               `json:"proposal"`
+	Text      string               `json:"text"`
 }
 
 type Proposal struct {

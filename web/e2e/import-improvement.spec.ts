@@ -35,6 +35,7 @@ async function importProject(page: Page, app: App, mission: string) {
 test("assesses an imported branch before creating the first design", async ({ page, app }) => {
   const {repo, base, refs, get} = await importProject(page, app, "Simplify input");
   await expect(page.getByRole("heading", {name: "Choose an improvement"})).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop after cycle" })).toHaveCount(0);
   const start = await get();
   expect(start.builds).toEqual([]);
   expect(start.revisions).toEqual([]);

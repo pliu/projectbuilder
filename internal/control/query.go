@@ -11,7 +11,6 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/safefile"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
@@ -70,15 +69,16 @@ type Project struct {
 	Accepted int
 	project.Project
 	project.Progress
-	RecoveryPending bool
-	Folder          string
-	Builds          []project.Build
-	AllowedActions  []project.ActionName
-	CurrentRun      *Run // queued or running
-	Rounds          []project.QuestionRound
-	Revisions       []project.DesignRevision
-	Tasks           []Task
-	Usage           project.UsageReport
+	RecoveryPending     bool
+	Folder              string
+	Builds              []project.Build
+	AllowedActions      []project.ActionName
+	AllowedImprovements []project.ImprovementOperation
+	CurrentRun          *Run // queued or running
+	Rounds              []project.QuestionRound
+	Revisions           []project.DesignRevision
+	Tasks               []Task
+	Usage               project.UsageReport
 }
 
 // Task is a task with what can be derived about it.
@@ -98,7 +98,8 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	}
 	snapshot := records.Snapshot()
 	p := Project{
-		Project: snapshot.Project, Builds: snapshot.PreviousBuilds, Folder: s.Workspace.ProjectDir(snapshot.Project), AllowedActions: project.AllowedActions(snapshot),
+		Project: snapshot.Project, Builds: snapshot.PreviousBuilds, Folder: s.Workspace.ProjectDir(snapshot.Project),
+		AllowedActions: project.AllowedActions(snapshot), AllowedImprovements: snapshot.AllowedImprovements(),
 	}
 	if !p.ImportOnly() {
 		p.Builds = append(p.Builds, snapshot.Build())
@@ -321,21 +322,6 @@ func (s *Service) Screenshot(ctx context.Context, id, name string) ([]byte, erro
 	if err != nil {
 		return nil, missing(err)
 	}
-	p := snapshot.Project
-	if p.Improvement != nil {
-		for _, c := range p.Improvement.Cycles {
-			for _, m := range []*project.Measurement{c.Before, c.After} {
-				if m == nil || m.Screenshot == "" || m.Screenshot != name {
-					continue
-				}
-				root, err := safefile.OpenDir(s.Workspace.ProjectDir(p))
-				if err != nil {
-					return nil, err
-				}
-				defer root.Close()
-				return safefile.Read(root, name)
-			}
-		}
-	}
-	return nil, ErrNotFound
+	data, err := s.Workspace.ReadScreenshot(snapshot.Project, name)
+	return data, missing(err)
 }

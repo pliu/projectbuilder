@@ -2,7 +2,7 @@
 
 ## State
 
-A project's state has two parts:
+Every build tracks two independent values.
 
 - **Phase**: where it is in the process.
 - **Run state**: whether anything is happening.
@@ -10,12 +10,14 @@ A project's state has two parts:
 | Run state | Meaning |
 |---|---|
 | `active` | The engine has work to do |
-| `waiting` | A human must answer questions or review the design |
-| `paused` | A human paused it |
+| `waiting` | The owner must answer questions, review a design, choose a proposal or evaluate a result |
+| `paused` | The owner paused work or a budgeted session encountered an unknown cost |
 | `failed` | It stopped on a problem and needs a human to retry or cancel |
 | `finished` | The build has completed or was cancelled |
 
 Keeping these separate avoids a status for every combination, such as "paused during planning".
+
+An optional improvement session tracks its own stage. During assessment the build phase is `completed` while the run state can be `active` or `waiting`. Use the [available operations](05-api.md#improvement-commands) to decide which controls to show.
 
 ## Phases
 
@@ -32,7 +34,7 @@ Keeping these separate avoids a status for every combination, such as "paused du
 |---|---|---|
 | `setup` | Create the project folder, then initialize or clone the repo | The repo is ready |
 | `planning` | The planner asks questions or writes the design | A valid design revision exists |
-| `approval` | A human reviews the design | Approved, or feedback returns it to `planning` |
+| `approval` | The owner or delegated reviewer checks the design | Approved, or feedback returns it to `planning` |
 | `breakdown` | Commit the approved design, then the planner writes the task documents | Valid task documents exist |
 | `implementation` | Implement and review each task in order | Every task is finished |
 | `delivery` | Push and open a pull request, if applicable | The outcome is recorded |
@@ -57,7 +59,29 @@ After cloning, `setup` fails if the design has no place in the repo: if `docs/ar
 
 A new brief goes straight to planning. The project keeps its ID, checkout, work branch, original delivery target and agents. The server checks that the request names the completed revision and that the checkout is clean at its saved final commit. It checks again at approval and immediately before publishing the design. Branch changes, local commits, files hidden only by local exclusions, populated submodules and any local files in the design directory require attention. Ignored dependency folders elsewhere can stay.
 
-The planner begins a new conversation with the new brief, the previous brief and access to the completed code and design. It writes a full replacement design. Breakdown plans only the requested changes. Question, revision and task numbers keep increasing. The approval creates a commit even when the design text is identical. The first task starts from this design commit. Earlier tasks stay in history and are excluded from the current progress and delivery summary.
+The planner begins a new conversation with the new brief, the last accepted brief and access to the accepted code and design when available. It writes a full replacement design. Breakdown plans only the requested changes. Question, revision and task numbers keep increasing. The approval creates a commit even when the design text is identical. The first task starts from this design commit. Earlier tasks stay in history and are excluded from the current progress and delivery summary.
+
+## Improvement sessions
+
+The [owner guide](../../README.md#improve-a-completed-project) covers strategies, limits and verification. Two entry points share the same cycle.
+
+- A completed project begins at `Snapshot.Accepted()`. Rejected and discarded attempts keep their build numbers but never supply the next baseline.
+- A Git import with a mission runs normal repository setup first. Its checked-out commit is the baseline until the first acceptance. An assessment alone creates no build, tasks or design. Selecting the first proposal starts Build 1.
+
+| Stage | What happens | Next step |
+|---|---|---|
+| Inspect and rank | The reviewer inspects the baseline and the planner ranks proposals | End if none qualify. Otherwise the owner chooses, or delegation picks the first proposal |
+| Prepare | Run the owner's check in a fresh clone and create `candidate/` from the baseline | Turn the proposal into a brief |
+| Build | Reuse planning, design approval, breakdown, implementation and task reviews | The last task leads to measurement. Ordinary builds go to delivery |
+| Measure and evaluate | Compare the candidate with the baseline, excluding the design directory | Review evidence, rerun checks, reject or accept. A failed check, empty diff or unresolved defect blocks acceptance |
+| Promote | Fast-forward the clean accepted checkout in `repo/` to the candidate commit | Reassess from the new baseline or finish |
+| Publish | An explicit request delivers outstanding accepted changes to GitHub or previews the PR | A later manual delivery also includes pending changes |
+
+### Where decisions live
+
+- `internal/project` owns the rules. `AllowedImprovements` lists the operations that `Apply` accepts for the current version. `Next` chooses one engine action and `Advance` records its outcome. A cycle stores the evidence and decision. A build stores the work and its history boundaries.
+- `internal/engine` runs the chosen action. `workspace` owns checkout paths, recovery markers and screenshots. `gitops` checks and moves commits. `roles` prepares prompts, parses agent output and formats the pull request.
+- `internal/control` loads the snapshot and commits versioned changes. SQLite stores session history with the project and links runs to cycles for cost accounting. Steering and stopping after a cycle leave the current turn valid. Pausing or discarding invalidates it.
 
 ## Planning
 

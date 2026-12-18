@@ -1,24 +1,15 @@
 package engine
 
 import (
-	"bytes"
-	"fmt"
-	"image"
-	"image/png"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
-
-	"github.com/pliu/projectbuilder/internal/gitops"
 
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-func (b *bench) improve(id, op string) project.Snapshot {
+func (b *bench) improve(id string, op project.ImprovementOperation) project.Snapshot {
 	s := b.snapshot(id)
 	r := project.Improve{Version: s.Project.Version, Operation: op}
-	if op == "select" {
+	if op == project.SelectProposal {
 		r.Proposal = s.Project.Improvement.Current().Proposals[0].ID
 	}
 	b.command(id, r)
@@ -27,24 +18,6 @@ func (b *bench) improve(id, op string) project.Snapshot {
 		b.Fatal(result.Project.Error)
 	}
 	return result
-}
-
-func TestImprovementCycles(t *testing.T) {
-	b := newBench(t)
-	id, s := b.build(scratch, "Todo")
-	base := s.Build().EndSHA
-	b.command(id, project.Improve{Operation: "start", Version: s.Project.Version, Settings: project.ImprovementSettings{Mission: "Simplify [sim:reject-second]", Scope: "User journeys", Strategy: "simplify", Automatic: true, MaxCycles: 2, Minutes: 30, Check: "git rev-parse HEAD"}})
-	done := b.expect(id, project.PhaseCompleted, project.StateFinished)
-	i := done.Project.Improvement
-	if len(i.Cycles) != 2 || i.Cycles[0].Decision != "accepted" || i.Cycles[1].Decision != "rejected" || i.Cycles[0].Base != base ||
-		i.Cycles[1].Base != i.Cycles[0].Candidate || b.git(id, "rev-parse", "HEAD") != i.Cycles[0].Candidate || done.Accepted().Number != 2 {
-		t.Fatalf("unexpected cycles %+v", i)
-	}
-	b.command(id, project.Continue{Revision: done.Project.CurrentRevision, Brief: "More changes"})
-	next := b.untilDesign(id)
-	if next.Project.BaseSHA != i.Cycles[0].Candidate || next.BuildNumber() != 4 {
-		t.Fatal("continued the wrong build")
-	}
 }
 
 func TestAssistedImprovement(t *testing.T) {
@@ -74,7 +47,10 @@ func TestImprovementPublication(t *testing.T) {
 	id, s := b.build(d, "Todo")
 	head := func() string { return runGit(t, remoteDir, "rev-parse", s.Project.WorkBranch) }
 	original := head()
-	session := project.Improve{Operation: "start", Version: s.Project.Version, Settings: project.ImprovementSettings{Mission: "Improve input", Scope: "Input only", Strategy: "polish", Automatic: true, MaxCycles: 1, Minutes: 30, Check: "test -f simulated/task-3.md"}}
+	session := project.Improve{Operation: project.StartImprovement, Version: s.Project.Version, Settings: project.ImprovementSettings{
+		Mission: "Improve input", Scope: "Input only", Strategy: "polish",
+		Automatic: true, MaxCycles: 1, Minutes: 30, Check: "test -f simulated/task-3.md",
+	}}
 	b.command(id, session)
 	done := b.expect(id, project.PhaseCompleted, project.StateFinished)
 	if head() != original || len(b.hosting.open) != 1 || done.Accepted().Number != 2 {
@@ -94,6 +70,14 @@ func TestImprovementPublication(t *testing.T) {
 	if len(b.hosting.open) != 1 || head() != done.Build().EndSHA || len(published.Project.Improvement.Unpublished) != 0 || b.hosting.open[0].PreviousBody != s.Project.PRBody {
 		t.Fatal("did not publish just the accepted commit")
 	}
+
+	// The latest attempt was rejected. Continuation must use the published
+	// commit while still counting the rejected build in the history.
+	b.command(id, project.Continue{Revision: published.Project.CurrentRevision, Brief: "More changes"})
+	next := b.untilDesign(id)
+	if next.Project.BaseSHA != done.Build().EndSHA || next.BuildNumber() != 4 {
+		t.Fatal("continued the wrong build")
+	}
 }
 
 func TestImprovementNoOpAndBudget(t *testing.T) {
@@ -112,41 +96,6 @@ func TestImprovementNoOpAndBudget(t *testing.T) {
 		if s.BuildNumber() != 1 || s.Project.Improvement.StopReason != test.reason || b.git(id, "rev-parse", "HEAD") != s.Build().EndSHA {
 			t.Fatal("unexpected stop", s.Project.Improvement)
 		}
-	}
-}
-
-func TestImprovementCheckArtifacts(t *testing.T) {
-	b := newBench(t)
-	p := project.Project{DirName: "sample", Slug: "sample", Improvement: &project.Improvement{Stage: "prepare", Cycles: []project.Cycle{{Number: 1}}}}
-	if err := b.workspace.Create(p); err != nil {
-		t.Fatal(err)
-	}
-	sha, err := gitops.Init(t.Context(), b.workspace.RepoDir(p))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var data bytes.Buffer
-	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
-		t.Fatal(err)
-	}
-	var check strings.Builder
-	check.WriteString("printf '")
-	for _, v := range data.Bytes() {
-		fmt.Fprintf(&check, "\\%03o", v)
-	}
-	check.WriteString("' > \"$PB_SCREENSHOT\"; printf '%10000s' x; exit 7")
-	p.Improvement.Current().Settings.Check = check.String()
-	a := action{Engine: b.engine, snapshot: project.Snapshot{Project: p}}
-	m, err := a.measure(t.Context(), sha)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.Exit != 7 || len(m.Log) != 8192 || m.Screenshot == "" {
-		t.Fatalf("check exit %d, log bytes %d, image %q", m.Exit, len(m.Log), m.Screenshot)
-	}
-	got, err := os.ReadFile(filepath.Join(b.workspace.ProjectDir(p), m.Screenshot))
-	if err != nil || !bytes.Equal(got, data.Bytes()) {
-		t.Fatal("screenshot lost", err)
 	}
 }
 

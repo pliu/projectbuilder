@@ -56,11 +56,7 @@ func Next(s Snapshot) Action {
 		case "publish":
 			return Action{Kind: PublishAccepted}
 		case "build":
-			if p.Phase == PhaseImplementation {
-				if _, ok := s.CurrentTask(); !ok {
-					return Action{Kind: MeasureCandidate}
-				}
-			}
+			// Use the normal build workflow up to delivery.
 		default:
 			return Action{Kind: Wait}
 		}
@@ -78,6 +74,9 @@ func Next(s Snapshot) Action {
 	case PhaseImplementation:
 		t, ok := s.CurrentTask()
 		if !ok {
+			if p.Candidate() {
+				return Action{Kind: MeasureCandidate}
+			}
 			return Action{Kind: StartDelivery}
 		}
 		return Action{Kind: taskActions[t.Status], TaskID: t.ID}

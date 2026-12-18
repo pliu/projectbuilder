@@ -2,7 +2,7 @@
 
 Status: **approved 2026-12-03**
 
-projectbuilder takes a project from an idea to working code by orchestrating coding agents. A human answers the planner's questions and approves the design. Agents do everything else.
+ProjectBuilder coordinates coding agents to build from a brief or improve an existing project. By default the owner answers planning questions and approves designs. [Improvement sessions](01-workflow.md#improvement-sessions) also let the owner choose a proposal and review the result, or delegate those decisions.
 
 ## Documents
 
@@ -61,7 +61,7 @@ The central idea: **the next action is always computed from stored state.** The 
 | Cleanup review | After a task passes its review, a second review looks for duplication and needless complexity |
 | Time and cost | Recorded for every agent turn, including failed ones; calculated from tokens when the agent reports no cost, if the tokens and their price are known |
 | Diagrams | Mermaid diagrams in documents are drawn in the UI |
-| Follow-up work | Continue a completed project with a new brief and new commits on its work branch |
+| Follow-up work | Start a manual build or assess the accepted commit for improvements |
 
 ## Assumptions I made
 

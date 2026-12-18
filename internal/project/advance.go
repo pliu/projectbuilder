@@ -133,10 +133,6 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error) {
 		if err := b.succeed(s, o.Result); err != nil {
 			return Change{}, err
 		}
-		if i := b.Project.Improvement; a.Kind == RunPlanner && i.Live() && i.Stage == "build" && b.Project.Phase == PhaseApproval && i.Current().Settings.Automatic {
-			i.Stage = "scope"
-			b.Project.State = StateActive
-		}
 		b.Project.Attempt, b.Project.Error = 0, ""
 		if a.IsTurn() {
 			// Guidance is meant for an agent, so other steps don't use it up.
@@ -216,13 +212,9 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		p.Phase = PhaseDelivery
 		b.event(EventDeliveryStarted, "All tasks are finished")
 	case Delivered:
-		if p.Improvement != nil {
-			p.Improvement.Unpublished = nil
-		}
-		if err := r.check(p.Delivery); err != nil {
+		if err := p.recordDelivery(r); err != nil {
 			return err
 		}
-		p.PRURL, p.PRTitle, p.PRBody = r.PRURL, r.PRTitle, r.PRBody
 		b.finish(PhaseCompleted)
 		b.event(EventCompleted, "%s", completions[p.Delivery])
 	case TaskStarted, Implemented, Reviewed, TaskFinalized:
@@ -231,6 +223,17 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			return err
 		}
 		b.Tasks = []Task{t}
+	}
+	return nil
+}
+
+func (p *Project) recordDelivery(r Delivered) error {
+	if err := r.check(p.Delivery); err != nil {
+		return err
+	}
+	p.PRURL, p.PRTitle, p.PRBody = r.PRURL, r.PRTitle, r.PRBody
+	if p.Improvement != nil {
+		p.Improvement.Unpublished = nil
 	}
 	return nil
 }
@@ -309,6 +312,9 @@ func (b *builder) design(s Snapshot, r DesignWritten) error {
 		CreatedAt: b.now, Decision: DecisionPending,
 	})
 	p.Phase, p.State = PhaseApproval, StateWaiting
+	if p.Candidate() && p.Improvement.Current().Settings.Automatic {
+		p.Improvement.Stage, p.State = "scope", StateActive
+	}
 	b.event(EventDesignReady, "Design revision %d is ready for review", p.CurrentRevision)
 	return nil
 }

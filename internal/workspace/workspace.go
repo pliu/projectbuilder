@@ -50,6 +50,9 @@ type Workspace interface {
 
 	ReadDesign(p project.Project, build int, revision project.DesignRevision, path string) ([]byte, error)
 	ReadTask(p project.Project, build int, path string) ([]byte, error)
+	// ImportScreenshot keeps an optional PNG from the disposable check directory.
+	ImportScreenshot(p project.Project, dir, name string) (string, error)
+	ReadScreenshot(p project.Project, name string) ([]byte, error)
 	OpenLog(p project.Project, runID string) (io.ReadSeekCloser, error)
 }
 
@@ -80,11 +83,17 @@ func ResetFile(w Workspace, p project.Project) string {
 	return filepath.Join(w.ProjectDir(p), note(p))
 }
 
-func CandidateDir(w Workspace, p project.Project) string {
-	return filepath.Join(w.ProjectDir(p), "candidate")
+// AcceptedDir is the permanent checkout, including while a candidate is active.
+func AcceptedDir(w Workspace, p project.Project) string {
+	return filepath.Join(w.ProjectDir(p), repoName)
 }
+
+func CandidateDir(w Workspace, p project.Project) string {
+	return filepath.Join(w.ProjectDir(p), candidateName)
+}
+
 func ClearCandidateReset(w Workspace, p project.Project) error {
-	err := clearNote(w.ProjectDir(p), "reset-candidate")
+	err := clearNote(w.ProjectDir(p), candidateReset)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
