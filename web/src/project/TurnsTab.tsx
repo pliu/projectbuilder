@@ -41,6 +41,9 @@ export function TurnsTab({ project: p }: { project: Project }) {
 }
 
 const roles: Record<string, string> = {
+  manager: "Product manager",
+  critic: "Product critic",
+  evaluator: "Evaluator",
   planner: "Planner",
   implementer: "Implementer",
   reviewer: "Reviewer",
@@ -99,7 +102,7 @@ function Row({ projectId, run: r, open }: { projectId: string; run: Run; open: b
       <tr>
         <td>
           <Link to={turnsPath(projectId, open ? undefined : r.id)} aria-expanded={open}>
-            {runTitle(r)}
+            {r.cycle > 0 && "Cycle " + r.cycle + " · "}{runTitle(r)}
           </Link>
         </td>
         <td>

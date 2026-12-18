@@ -47,6 +47,58 @@ Each build starts at the previous build’s final commit on the same branch. The
 
 On GitHub, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
 
+## Improve a completed project
+
+Choose **Improve automatically** on a completed project. Describe a mission and
+the changes you allow. For example, use “Reduce the steps to enter a task on
+a phone” and “Change the task form and its tests. Preserve validation and
+storage.” Choose Balanced, Polish, Expand, Harden, Optimize or Simplify and
+set time, cycle and optional dollar limits. Choose **Assess project**.
+
+The reviewer inspects the working product. The planner ranks up to five
+proposals with supporting evidence, expected benefit and acceptance criteria.
+The session can finish immediately if nothing looks worth changing.
+
+- **Assisted** is the default. Choose an improvement, edit the brief if
+  needed, answer questions and review the design. After implementation,
+  compare both versions and accept, reject or rerun the evaluation.
+- **Delegated** uses the highest-ranked proposal, a separate scope review
+  for design approval and a fresh evaluator after the task reviews. Material
+  questions, uncertain scope or inconclusive results still come to you.
+  For real projects, automatic acceptance needs a verification command.
+  A failed check, empty product diff or unresolved candidate defect blocks
+  acceptance even if the evaluator recommends it.
+
+The optional verification command runs via `/bin/sh` in fresh local clones
+of both commits, with a five-minute timeout on each side. Include dependency
+setup and fixtures, for example `npm ci && npm test`. Use a repeatable
+browser journey for UI work. It can write a PNG up to 1 MiB to
+`$PB_SCREENSHOT` for a side-by-side comparison. The first 8 KiB of
+combined output, elapsed time and exit status are recorded for each run.
+Commands and logs can appear in agent prompts, so keep credentials out of
+them. Use only trusted projects and commands. Agents and checks run with
+your account's permissions, even in a disposable checkout.
+
+Each cycle works in `candidate/`, which is replaced for the next attempt.
+Your accepted version stays in `repo/`. Promotion checks the branch and
+working tree before a fast-forward. If you changed the checkout during a
+cycle, save your edits elsewhere and restore the recorded commit before
+retrying. Rejected work stays in the history with its comparison and never
+becomes the next baseline. A later manual build also starts from the last
+accepted commit.
+
+**Steer the next cycle** changes the mission for the next assessment.
+**Stop after cycle** lets the current decision finish. **Discard and stop**
+keeps prior accepted work. Two consecutive rejections end the session.
+Limits are checked before starting more turns. A turn in progress can
+exceed the deadline or spending threshold. Unknown costs pause a session
+with a dollar limit. Remove the limit and resume, or discard the attempt.
+
+GitHub projects keep accepted changes local until **Publish accepted
+changes** or delivery of a later manual build. Dry runs only preview the
+pull request. The Overview shows cycle history, and Turns includes the
+assessments, scope checks and evaluations.
+
 ## Trying the less common paths
 
 The simulator runs the full workflow with real files, commits and reviews. It writes placeholders and uses no model credits. The standalone server leaves it disabled by default. To try it after `make build`, run the following command and select **simulated** for all three roles.
@@ -69,6 +121,11 @@ Add any of these directives to a test brief to exercise less common paths.
 | `[sim:blocked]` | Task 1 is blocked until you retry with guidance |
 | `[sim:no-cost]` | Review turns report no cost |
 | `[sim:limit]` | The first review hits a usage limit for 30 seconds |
+
+In an improvement mission, use `[sim:no-op]`, `[sim:reject]`,
+`[sim:reject-second]`, `[sim:inconclusive]`, `[sim:scope]` or
+`[sim:questions]` to exercise the decision paths. Fully simulated projects
+can exercise automatic acceptance without a verification command.
 
 ## Configuration
 
@@ -98,7 +155,8 @@ Set these as environment variables:
   projectbuilder.db        everything except the documents and the code
   projects/<project>/
     repo/                  the code
-    planner/               disposable checkout during planning and breakdown
+    planner/               disposable checkout for planning, checks and evaluation
+    candidate/             temporary improvement build
     design/rev-001/        each revision of the design
     design/approved/       files frozen at the first approval
     design/approved-002/   files frozen for build 2

@@ -53,7 +53,7 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	turn.Prompt, turn.Log = prompt, log
-	if run.Role() == project.RolePlanner {
+	if run.Role() == project.RolePlanner || run.Independent() {
 		dir, cleanup, err := a.Workspace.PlannerDir(p)
 		if err != nil {
 			return nil, err
@@ -64,16 +64,34 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 		if p.DesignCommit != "" || len(a.snapshot.PreviousBuilds) > 0 {
 			docs = p.DocsDir()
 		}
-		if err := gitops.PlannerCheckout(ctx, a.repo(), turn.WorkDir, savedCommit(a.snapshot), docs); err != nil {
+		sha := savedCommit(a.snapshot)
+		if a.Kind == project.InspectProduct || a.Kind == project.RankProposals {
+			sha = p.Improvement.Current().Base
+			docs = p.DocsDir()
+		}
+		if err := gitops.PlannerCheckout(ctx, a.repo(), turn.WorkDir, sha, docs); err != nil {
 			return nil, err
 		}
 	}
 
 	g := a.gates[run.Agent]
-	if err := a.begin(ctx, ag, g); err != nil {
+	queue := ctx
+	if i := p.Improvement; i.Live() {
+		var cancel context.CancelFunc
+		queue, cancel = context.WithDeadline(ctx, i.Deadline)
+		defer cancel()
+	}
+	if err := a.begin(queue, ag, g); err != nil {
+		if ctx.Err() == nil && errors.Is(queue.Err(), context.DeadlineExceeded) {
+			return project.ImprovementResult{Action: a.Kind, Limit: "Deadline reached"}, nil
+		}
 		return nil, err
 	}
 	defer g.release()
+	if i := p.Improvement; i.Live() && !time.Now().Before(i.Deadline) {
+		a.run.StartedAt = time.Time{}
+		return project.ImprovementResult{Action: a.Kind, Limit: "Deadline reached"}, nil
+	}
 	err = a.runAgent(ctx, ag, g, turn)
 	if _, limited := errors.AsType[*agent.LimitError](err); limited {
 		return project.Failed{Kind: project.FailureLimited, Message: err.Error(), RetryAt: a.run.NotBefore}, nil
@@ -88,7 +106,7 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 func (a *action) promptInput(ctx context.Context, run project.Run) (roles.Input, error) {
 	p := a.snapshot.Project
 	in := roles.Input{Action: a.Action, Snapshot: a.snapshot, OutputDir: a.Workspace.RunDir(p, run.ID).Output()}
-	if p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" {
+	if p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" && (a.Kind == project.RunPlanner || a.Kind == project.CheckScope) {
 		in.DesignDir = workspace.DesignDir(a.Workspace, p, p.CurrentRevision)
 	}
 	if t, ok := a.snapshot.CurrentTask(); ok {
@@ -210,6 +228,9 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	}
 	conversation := project.Conversation{
 		ConversationKey: a.run.Conversation(), Agent: a.run.Agent, SessionID: result.SessionID, ResumeState: result.ResumeState,
+	}
+	if a.run.Independent() {
+		conversation.SessionID = ""
 	}
 	saveCtx := context.WithoutCancel(ctx)
 	saveErr := a.persist(saveCtx, func() error { return a.Store.RecordUsage(saveCtx, a.run.ID, a.run.RunUsage, conversation) })

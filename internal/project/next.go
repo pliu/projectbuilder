@@ -4,17 +4,25 @@ package project
 type ActionKind string
 
 const (
-	Wait          ActionKind = "wait"
-	PrepareRepo   ActionKind = "prepare_repo"
-	RunPlanner    ActionKind = "run_planner"
-	PublishDesign ActionKind = "publish_design"
-	DoBreakdown   ActionKind = "run_breakdown"
-	StartTask     ActionKind = "start_task"
-	DoImplement   ActionKind = "run_implementer"
-	DoReview      ActionKind = "run_reviewer"
-	FinalizeTask  ActionKind = "finalize_task"
-	StartDelivery ActionKind = "start_delivery"
-	Deliver       ActionKind = "deliver"
+	InspectProduct    ActionKind = "inspect_product"
+	RankProposals     ActionKind = "rank_proposals"
+	PrepareCandidate  ActionKind = "prepare_candidate"
+	CheckScope        ActionKind = "check_scope"
+	MeasureCandidate  ActionKind = "measure_candidate"
+	EvaluateCandidate ActionKind = "evaluate_candidate"
+	PromoteCandidate  ActionKind = "promote_candidate"
+	PublishAccepted   ActionKind = "publish_accepted"
+	Wait              ActionKind = "wait"
+	PrepareRepo       ActionKind = "prepare_repo"
+	RunPlanner        ActionKind = "run_planner"
+	PublishDesign     ActionKind = "publish_design"
+	DoBreakdown       ActionKind = "run_breakdown"
+	StartTask         ActionKind = "start_task"
+	DoImplement       ActionKind = "run_implementer"
+	DoReview          ActionKind = "run_reviewer"
+	FinalizeTask      ActionKind = "finalize_task"
+	StartDelivery     ActionKind = "start_delivery"
+	Deliver           ActionKind = "deliver"
 )
 
 // Action is the next step for a project. TaskID is set for steps on a task.
@@ -28,6 +36,34 @@ func Next(s Snapshot) Action {
 	p := s.Project
 	if p.State != StateActive {
 		return Action{Kind: Wait}
+	}
+	if i := p.Improvement; i.Live() {
+		switch i.Stage {
+		case "inspect":
+			return Action{Kind: InspectProduct}
+		case "rank":
+			return Action{Kind: RankProposals}
+		case "prepare":
+			return Action{Kind: PrepareCandidate}
+		case "scope":
+			return Action{Kind: CheckScope}
+		case "measure":
+			return Action{Kind: MeasureCandidate}
+		case "evaluate":
+			return Action{Kind: EvaluateCandidate}
+		case "promote":
+			return Action{Kind: PromoteCandidate}
+		case "publish":
+			return Action{Kind: PublishAccepted}
+		case "build":
+			if p.Phase == PhaseImplementation {
+				if _, ok := s.CurrentTask(); !ok {
+					return Action{Kind: MeasureCandidate}
+				}
+			}
+		default:
+			return Action{Kind: Wait}
+		}
 	}
 	switch p.Phase {
 	case PhaseSetup:
@@ -68,6 +104,14 @@ func (a Action) IsTurn() bool {
 // agent is involved.
 func (a Action) RunKind() RunKind {
 	switch a.Kind {
+	case InspectProduct:
+		return RunInspect
+	case RankProposals:
+		return RunRank
+	case CheckScope:
+		return RunScope
+	case EvaluateCandidate:
+		return RunEvaluate
 	case RunPlanner:
 		return RunPlan
 	case DoBreakdown:

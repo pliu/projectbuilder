@@ -34,6 +34,7 @@ export function ActionPanel({ project: p, actions }: Props) {
   }
   switch (p.run_state) {
     case "waiting":
+      if (!can("approve")) return null;
       return <Review project={p} actions={actions} />;
     case "failed":
       return (
@@ -136,7 +137,7 @@ function Cancelled({ project: p }: { project: Project }) {
 }
 
 function Completed({ project: p, actions }: Props) {
-  const issues = currentTasks(p).filter((t) => t.status === "done_with_issues");
+  const issues = (p.improvement ? p.tasks.filter(t => t.build === p.accepted) : currentTasks(p)).filter((t) => t.status === "done_with_issues");
   return (
     <Panel title={issues.length > 0 ? "Completed with open issues" : "Completed"}>
       <Result project={p} />
@@ -208,6 +209,7 @@ function Result({ project: p }: { project: Project }) {
       The work is on the branch <code>{source.work_branch}</code> in <code>{p.folder}/repo</code>.
     </p>
   );
+  if (p.improvement && !delivery.pr_body && !delivery.pr_url) return place;
   switch (delivery.kind) {
     case "pull_request":
       return (

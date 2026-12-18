@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/hosting"
+	"github.com/pliu/projectbuilder/internal/markdown"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
 )
@@ -77,7 +80,31 @@ func (a *action) deliver(ctx context.Context) (project.Result, error) {
 	if p.Delivery != project.DeliveryDryRun && p.Delivery != project.DeliveryPullRequest {
 		return project.Delivered{}, nil
 	}
+	if p.Candidate() {
+		return nil, fmt.Errorf("unaccepted improvement cannot be delivered")
+	}
 	text := roles.DescribePullRequest(a.snapshot)
+	sha := savedCommit(a.snapshot)
+	if i := p.Improvement; i != nil && len(i.Unpublished) > 0 {
+		if i.Stage == "publish" {
+			sha = a.snapshot.Accepted().EndSHA
+			text.Body = ""
+			text.HasDefects = false
+		}
+		var lines []string
+		for _, n := range i.Unpublished {
+			for _, c := range i.Cycles {
+				if c.Build == n && c.Decision == "accepted" {
+					for _, v := range c.Proposals {
+						if v.ID == c.Selected {
+							lines = append(lines, fmt.Sprintf("- Build %d · %s (%s)", n, markdown.Escape(markdown.OneLine(v.Title)), c.Candidate))
+						}
+					}
+				}
+			}
+		}
+		text.Body = markdown.Shorten("## Accepted improvements\n\n"+strings.Join(lines, "\n")+"\n\n"+text.Body, 60000)
+	}
 	result := project.Delivered{PRTitle: text.Title, PRBody: text.Body}
 	if p.Delivery == project.DeliveryDryRun {
 		return result, nil
@@ -87,11 +114,23 @@ func (a *action) deliver(ctx context.Context) (project.Result, error) {
 		return nil, fmt.Errorf("%w: %s can't open a pull request for %s", hosting.ErrRejected, a.Hosting.Name(), p.RepoURL)
 	}
 	previous := a.snapshot.Previous()
+	if p.Improvement != nil {
+		if p.PRBody != "" {
+			previous = a.snapshot.Build()
+		} else {
+			for _, b := range slices.Backward(a.snapshot.PreviousBuilds) {
+				if b.PRBody != "" {
+					previous = b
+					break
+				}
+			}
+		}
+	}
 	pr := hosting.PullRequest{
 		Title: text.Title, Body: text.Body, Head: p.WorkBranch, Base: p.BaseBranch, Draft: text.HasDefects,
 		PreviousTitle: previous.PRTitle, PreviousBody: previous.PRBody,
 	}
-	url, err := a.publish(ctx, repo, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, savedCommit(a.snapshot), pr)
+	url, err := a.publish(ctx, repo, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, sha, pr)
 	if err != nil {
 		return nil, err
 	}

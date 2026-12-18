@@ -57,6 +57,8 @@ func ReadOutput(a project.Action, s project.Snapshot, read func(string) ([]byte,
 	o := &output{read: read}
 	var result project.Result
 	switch a.Kind {
+	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
+		result = o.improvement(a.Kind, s.Project.Improvement.Current())
 	case project.RunPlanner:
 		result = o.plan(s)
 	case project.DoBreakdown:
@@ -281,7 +283,7 @@ func (o *output) plan(s project.Snapshot) project.Result {
 			o.problem(`"documents" must list at least one modules/<name>.md`)
 		}
 		var comments []string
-		if s.Revision != nil {
+		if s.Revision != nil && s.Revision.Number > s.Previous().Revision {
 			for _, c := range s.Revision.Comments {
 				comments = append(comments, c.ID)
 			}
@@ -486,4 +488,56 @@ func headings(source []byte) map[string]bool {
 		found[strings.ToLower(strings.TrimRight(title, ": "))] = true
 	}
 	return found
+}
+
+func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.ImprovementResult {
+	var v struct {
+		Summary, Verdict string
+		Proposals        []project.Proposal
+		Evidence         []string
+	}
+	r := project.ImprovementResult{Action: kind}
+	if !o.load(&v) {
+		return r
+	}
+	r.Summary = o.require(v.Summary, "summary")
+	if len(v.Summary) > 16000 {
+		o.problem("summary exceeds 16000 bytes")
+	}
+	switch kind {
+	case project.RankProposals:
+		if v.Proposals == nil || len(v.Proposals) > 5 {
+			o.problem("supply zero to five proposals")
+		}
+		for _, p := range v.Proposals {
+			o.require(p.Title, "title")
+			o.require(p.Evidence, "evidence")
+			o.require(p.Benefit, "benefit")
+			o.require(p.Effort, "effort")
+			if len(p.Criteria) == 0 || len(p.Criteria) > 8 || len(p.Title) > 200 {
+				o.problem("each title needs at most 200 bytes and one to eight criteria")
+			}
+			for _, x := range p.Criteria {
+				o.require(x, "criterion")
+			}
+		}
+		r.Proposals = v.Proposals
+	case project.CheckScope, project.EvaluateCandidate:
+		if !slices.Contains([]string{"pass", "fail", "inconclusive"}, v.Verdict) {
+			o.problem("invalid verdict")
+		}
+		r.Verdict = v.Verdict
+		if kind == project.EvaluateCandidate {
+			for _, p := range c.Proposals {
+				if p.ID == c.Selected && len(v.Evidence) != len(p.Criteria) {
+					o.problem("give one observation per criterion")
+				}
+			}
+			for _, x := range v.Evidence {
+				o.require(x, "evidence")
+			}
+			r.Evidence = v.Evidence
+		}
+	}
+	return r
 }

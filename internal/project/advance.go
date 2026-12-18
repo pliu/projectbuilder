@@ -70,6 +70,8 @@ const (
 // listed above give Wait, which no result can come from.
 func origin(r Result) ActionKind {
 	switch r.(type) {
+	case ImprovementResult:
+		return r.(ImprovementResult).Action
 	case RepoPrepared:
 		return PrepareRepo
 	case QuestionsAsked, DesignWritten:
@@ -97,6 +99,8 @@ func origin(r Result) ActionKind {
 // summary describes a turn's result for its run record.
 func summary(r Result) string {
 	switch r := r.(type) {
+	case ImprovementResult:
+		return r.Summary
 	case QuestionsAsked:
 		return "Asked " + count(len(r.Questions), "question")
 	case DesignWritten:
@@ -128,6 +132,10 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error) {
 		}
 		if err := b.succeed(s, o.Result); err != nil {
 			return Change{}, err
+		}
+		if i := b.Project.Improvement; a.Kind == RunPlanner && i.Live() && i.Stage == "build" && b.Project.Phase == PhaseApproval && i.Current().Settings.Automatic {
+			i.Stage = "scope"
+			b.Project.State = StateActive
 		}
 		b.Project.Attempt, b.Project.Error = 0, ""
 		if a.IsTurn() {
@@ -175,6 +183,8 @@ func (b *builder) endRun(o Outcome, f Failed) {
 func (b *builder) succeed(s Snapshot, result Result) error {
 	p := &b.Project
 	switch r := result.(type) {
+	case ImprovementResult:
+		return b.advanceImprovement(s, r)
 	case RepoPrepared:
 		p.BaseSHA, p.Phase = r.BaseSHA, PhasePlanning
 		b.event(EventRepoReady, "Repository ready")
@@ -201,6 +211,9 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		p.Phase = PhaseDelivery
 		b.event(EventDeliveryStarted, "All tasks are finished")
 	case Delivered:
+		if p.Improvement != nil {
+			p.Improvement.Unpublished = nil
+		}
 		if err := r.check(p.Delivery); err != nil {
 			return err
 		}
@@ -263,7 +276,7 @@ func (b *builder) ask(s Snapshot, r QuestionsAsked) error {
 func (b *builder) design(s Snapshot, r DesignWritten) error {
 	p := &b.Project
 	p.CurrentRevision++
-	if s.Revision != nil && len(s.Revision.Comments) > 0 {
+	if s.Revision != nil && s.Revision.Number > s.Previous().Revision && len(s.Revision.Comments) > 0 {
 		previous := *s.Revision
 		answers, err := byID(r.Responses)
 		if err != nil {

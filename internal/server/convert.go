@@ -49,7 +49,7 @@ func newSummary(p control.Summary) ProjectSummary {
 }
 
 func newProject(p control.Project) Project {
-	out := Project{
+	out := Project{Version: p.Version, Improvement: p.Improvement, Spent: p.Spent, Unknown: p.Unknown, Accepted: p.Accepted,
 		RecoveryPending: p.RecoveryPending, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
 		Builds: each(p.Builds, func(b project.Build) Build {
 			return Build{Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
@@ -126,7 +126,7 @@ func newFinding(f project.Finding) Finding {
 }
 
 func newRun(r control.Run) Run {
-	out := Run{
+	out := Run{Cycle: r.Cycle, Session: r.Session,
 		ID: r.ID, Kind: r.Kind, Agent: r.Agent, Status: r.Status, Task: r.TaskNumber, Stage: r.Stage, Iteration: r.Iteration,
 		NotBefore: optional(r.NotBefore), Summary: r.Summary, Error: r.Error,
 		CreatedAt: r.CreatedAt, StartedAt: optional(r.StartedAt), FinishedAt: optional(r.FinishedAt),

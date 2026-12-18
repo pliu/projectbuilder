@@ -53,6 +53,11 @@ type ProjectSummary struct {
 
 // Project is everything the project page needs except document text.
 type Project struct {
+	Version         int                  `json:"version"`
+	Improvement     *project.Improvement `json:"improvement"`
+	Spent           float64              `json:"spent"`
+	Unknown         bool                 `json:"unknown"`
+	Accepted        int                  `json:"accepted"`
 	RecoveryPending bool                 `json:"recovery_pending"`
 	TasksTotal      int                  `json:"tasks_total"`
 	TasksFinished   int                  `json:"tasks_finished"`
@@ -226,6 +231,8 @@ type Finding struct {
 
 // Run is one attempt at an agent turn. What is unknown is null.
 type Run struct {
+	Cycle             int                `json:"cycle"`
+	Session           string             `json:"session"`
 	ID                string             `json:"id"`
 	Kind              project.RunKind    `json:"kind"`
 	Agent             string             `json:"agent"`

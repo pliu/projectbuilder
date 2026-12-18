@@ -1,0 +1,128 @@
+package project
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func newSession(t *testing.T) *world {
+	w := newWorld(t)
+	w.s.Project.Phase = PhaseCompleted
+	w.s.Project.State = StateFinished
+	w.s.Project.CurrentRevision = 1
+	w.s.Tasks = []Task{{Number: 1, Status: TaskDone, CommitSHA: "good"}}
+	w.must(Improve{Version: w.s.Project.Version, Operation: "start", Settings: ImprovementSettings{
+		Mission: "Simplify entry", Scope: "Entry form only", Strategy: "simplify", MaxCycles: 3, Minutes: 90, Budget: 5,
+	}})
+	return w
+}
+
+func TestImprovementOwnershipAndStaleCommands(t *testing.T) {
+	w := newSession(t)
+	before := w.s.Project
+	if err := w.apply(Continue{Revision: 1, Brief: "Other changes"}); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	w.must(Improve{Operation: "steer", Text: "Accessibility", Version: before.Version})
+	if !w.s.Project.OnlySteeredSince(before) || before.Improvement.NextMission != "" {
+		t.Fatal("steering mutated the snapshot or invalidated active work")
+	}
+	if err := w.apply(Improve{Operation: "discard", Version: before.Version}); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	w.must(Pause{})
+	w.must(Resume{})
+	if w.s.Project.OnlySteeredSince(before) {
+		t.Fatal("an interrupted result remains valid")
+	}
+	w.must(Improve{Operation: "discard", Version: w.s.Project.Version})
+	w.must(Continue{Revision: 1, Brief: "New work"})
+	if w.s.Project.BaseSHA != "good" {
+		t.Fatal("lost baseline")
+	}
+}
+
+func TestImprovementLimits(t *testing.T) {
+	i := newSession(t).s.Project.Improvement
+	known := 2.5
+	r := Run{Session: i.Current().Session, StartedAt: t0, Status: RunInterrupted, RunUsage: RunUsage{CostUSD: &known}}
+	if i.Limit(i.Deadline, nil) != "Deadline reached" {
+		t.Fatal("deadline ignored")
+	}
+	if i.Limit(t0, []Run{r}) != "" {
+		t.Fatal("stopped too early")
+	}
+	if i.Limit(t0, []Run{r, r}) != "Spending threshold reached" {
+		t.Fatal("interrupted turns not accounted for")
+	}
+	r.Status = RunFailed
+	r.CostUSD = nil
+	if i.Limit(t0, []Run{r}) != "Unknown turn cost" {
+		t.Fatal("unpriced failure ignored")
+	}
+}
+
+func TestImprovementScopeAndDecision(t *testing.T) {
+	w := newSession(t)
+	i := w.s.Project.Improvement
+	i.Stage = "scope"
+	i.Current().Settings.Automatic = true
+	w.s.Project.Phase = PhaseApproval
+	w.advance(ImprovementResult{Action: CheckScope, Verdict: "inconclusive"})
+	w.expect(PhaseApproval, StateWaiting, Wait)
+	if w.s.Project.Improvement.Stage != "build" {
+		t.Fatal("did not escalate to owner")
+	}
+	w.s.Project.Phase = PhaseImplementation
+	w.s.Project.State = StateActive
+	i = w.s.Project.Improvement
+	i.Stage = "evaluate"
+	i.Current().Diff = "diff"
+	i.Current().After = &Measurement{}
+	w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: "pass"})
+	w.expect(PhaseImplementation, StateWaiting, Wait)
+	if w.s.Project.Improvement.Stage != "decision" {
+		t.Fatal("automatically accepted without verification")
+	}
+}
+
+func TestAbandonedRevision(t *testing.T) {
+	w := newWorld(t)
+	w.s.Project.Phase = PhasePlanning
+	w.s.Project.CurrentRevision = 2
+	w.s.Revision = &DesignRevision{Number: 2, Comments: []Comment{{ID: "abandoned"}}}
+	w.s.PreviousBuilds = []Build{{Number: 1, Revision: 1, EndSHA: "good"}, {Number: 2, Revision: 2}}
+	w.s.Project.Improvement = &Improvement{Stage: "finished", Cycles: []Cycle{{Build: 2, Decision: "discarded"}}}
+	if w.s.AcceptedPrevious().EndSHA != "good" {
+		t.Fatal("lost accepted baseline")
+	}
+	w.advance(DesignWritten{Summary: "Fresh design", Documents: []Document{{Path: "overview.md"}}})
+	w.expect(PhaseApproval, StateWaiting, Wait)
+	if w.s.Project.CurrentRevision != 3 {
+		t.Fatal("reused a revision")
+	}
+}
+
+func TestImprovementStopsAfterTwoRejections(t *testing.T) {
+	w := newSession(t)
+	i := w.s.Project.Improvement
+	i.Current().Decision = "rejected"
+	i.Cycles = append(i.Cycles, Cycle{Settings: i.Current().Settings, Number: 2})
+	i.Stage = "decision"
+	w.s.Project.State = StateWaiting
+	w.must(Improve{Operation: "reject", Version: w.s.Project.Version})
+	if w.s.Project.Improvement.Live() {
+		t.Fatal("rejections did not end session")
+	}
+}
+
+func TestImprovementNoOp(t *testing.T) {
+	w := newSession(t)
+	w.advance(ImprovementResult{Action: InspectProduct, Summary: "No issue"})
+	w.advance(ImprovementResult{Action: RankProposals, Summary: "No opportunities"})
+	w.expect(PhaseCompleted, StateFinished, Wait)
+	if w.s.BuildNumber() != 1 || w.s.Accepted().EndSHA != "good" || !w.s.Project.Improvement.Deadline.Equal(t0.Add(91*time.Minute)) {
+		t.Fatal("unexpected no-op state")
+	}
+}

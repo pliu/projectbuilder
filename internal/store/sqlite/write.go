@@ -14,10 +14,14 @@ import (
 
 func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project.Event) error {
 	return s.tx(ctx, func(q querier) error {
-		_, err := q.ExecContext(ctx, insertSQL("projects", projectColumns),
+		data, err := json.Marshal(p.Improvement)
+		if err != nil {
+			return err
+		}
+		_, err = q.ExecContext(ctx, insertSQL("projects", projectColumns),
 			p.ID, p.Slug, p.DirName, p.Name, p.Notes, p.Brief, p.Source, p.RepoURL, p.BaseBranch, p.BaseSHA, p.WorkBranch,
 			p.Agents.Planner, p.Agents.Implementer, p.Agents.Reviewer, p.Phase, p.State, p.Error, p.Guidance, p.Attempt, p.CurrentRevision,
-			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt))
+			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt), string(data))
 		if err != nil {
 			return fmt.Errorf("insert project: %w", err)
 		}
@@ -82,10 +86,14 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 // version is the one the change is based on.
 func updateProject(ctx context.Context, q querier, id string, c project.Change) error {
 	p := c.Project
-	err := execOne(ctx, q, `UPDATE projects SET base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
+	data, err := json.Marshal(p.Improvement)
+	if err != nil {
+		return err
+	}
+	err = execOne(ctx, q, `UPDATE projects SET improvement=?,base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
 			current_revision = ?, design_commit = ?, pr_url = ?, pr_title = ?, pr_body = ?, state_version = ?, updated_at = max(updated_at, ?), finished_at = ?
 		WHERE id = ? AND state_version = ?`,
-		p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
+		string(data), p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
 		p.CurrentRevision, p.DesignCommit, p.PRURL, p.PRTitle, p.PRBody, p.Version, ts(p.UpdatedAt), ts(p.FinishedAt),
 		id, c.BaseVersion)
 	if !errors.Is(err, store.ErrNotFound) {

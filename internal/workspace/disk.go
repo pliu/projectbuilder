@@ -51,7 +51,7 @@ func (d Disk) Create(p project.Project) error {
 }
 
 // RepoDir implements Workspace.
-func (d Disk) RepoDir(p project.Project) string { return filepath.Join(d.ProjectDir(p), repoName) }
+func (d Disk) RepoDir(p project.Project) string { return filepath.Join(d.ProjectDir(p), repoFolder(p)) }
 
 // RunDir implements Workspace.
 func (d Disk) RunDir(p project.Project, runID string) RunDir {
@@ -147,7 +147,7 @@ func (d Disk) SaveApproval(p project.Project, build int, r project.DesignRevisio
 var ErrFrozen = errors.New("the frozen design changed")
 
 func (d Disk) PublishDesign(p project.Project, build int, r project.DesignRevision) error {
-	err := d.copyRevision(p, r, revisionDir(build, r), path.Join(repoName, p.DocsDir()))
+	err := d.copyRevision(p, r, revisionDir(build, r), path.Join(repoFolder(p), p.DocsDir()))
 	if errors.Is(err, project.ErrConflict) {
 		return fmt.Errorf("%w: %w", ErrFrozen, err)
 	}

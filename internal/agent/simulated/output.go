@@ -132,6 +132,9 @@ func newDesign(h Header) design {
 func document(file, title string) object { return object{"file": file, "title": title} }
 
 func plan(h Header) written {
+	if h.Cycle > 0 && !directed(h, "questions") {
+		h.Round = 2
+	}
 	if h.Revision == h.PreviousRevision && h.Round == 0 {
 		return written{message: "Asked three questions", result: object{"kind": "questions", "questions": []object{
 			{"text": "Who will use " + shorten(h.Project, 200) + "?", "why": "This decides whether accounts and permissions are needed.", "options": []string{"Only me", "A small team", "Anyone"}},
@@ -251,4 +254,35 @@ func review(h Header) written {
 		summary = "The simulated reviewer found something to fix."
 	}
 	return written{message: summary, result: object{"summary": summary, "findings": findings}}
+}
+
+func assessment(h Header) written {
+	v := object{"summary": "The simulated workflow can be simplified."}
+	switch h.Kind {
+	case "rank":
+		v["proposals"] = []object{{"title": fmt.Sprintf("Simplify workflow %d", h.Cycle), "evidence": fmt.Sprintf("An extra simulated step is required after task %d.", h.PreviousTasks), "benefit": "Fewer steps", "effort": "small", "criteria": []string{"Remove one step"}}}
+		if directed(h, "no-op") {
+			v["proposals"] = []object{}
+			v["summary"] = "No useful change remains."
+		}
+	case "scope", "evaluate":
+		v["verdict"] = "pass"
+		v["summary"] = "The change meets the goal."
+		v["evidence"] = []string{"The simulated journey takes one fewer step."}
+		if h.Kind == "scope" && directed(h, "scope") {
+			v["verdict"] = "inconclusive"
+			v["summary"] = "Review the proposed scope."
+		}
+		if h.Kind == "evaluate" {
+			if directed(h, "reject") || (directed(h, "reject-second") && h.Cycle == 2) {
+				v["verdict"] = "fail"
+				v["summary"] = "The simulated journey regressed."
+			}
+			if directed(h, "inconclusive") {
+				v["verdict"] = "inconclusive"
+				v["summary"] = "The result needs owner review."
+			}
+		}
+	}
+	return written{result: v, message: v["summary"].(string)}
 }

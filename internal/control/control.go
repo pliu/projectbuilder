@@ -97,6 +97,11 @@ func (s *Service) Retry(ctx context.Context, id, guidance string) error {
 	return s.command(ctx, id, project.Retry{Guidance: guidance})
 }
 
+// Improve applies a versioned command to the improvement session.
+func (s *Service) Improve(ctx context.Context, id string, r project.Improve) error {
+	return s.command(ctx, id, r)
+}
+
 // Continue starts a new brief at the result of the completed build.
 func (s *Service) Continue(ctx context.Context, id string, revision int, brief string) error {
 	return s.command(ctx, id, project.Continue{Revision: revision, Brief: brief})
@@ -157,7 +162,8 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		if err != nil {
 			return err
 		}
-		if snapshot.Project.State == project.StateActive {
+		adjustment, _ := r.(project.Improve)
+		if snapshot.Project.State == project.StateActive && !adjustment.Adjustment() {
 			s.Interrupt(id) // it was working
 		}
 		s.Wake(id)

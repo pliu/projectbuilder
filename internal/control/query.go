@@ -11,6 +11,7 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/safefile"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
@@ -64,6 +65,9 @@ func (s *Service) Projects(ctx context.Context) ([]Summary, error) {
 
 // Project is everything about a project except its documents and history.
 type Project struct {
+	Spent    float64
+	Unknown  bool
+	Accepted int
 	project.Project
 	project.Progress
 	RecoveryPending bool
@@ -105,6 +109,8 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 		p.Progress.Add(t)
 	}
 	runs := records.Runs
+	p.Accepted = snapshot.Accepted().Number
+	p.Spent, p.Unknown = p.Improvement.Spend(runs)
 	for _, r := range runs {
 		if !r.Ended() {
 			p.CurrentRun = new(newRun(r, snapshot.Tasks))
@@ -305,4 +311,28 @@ func wholeCharacters(b []byte) []byte {
 		}
 	}
 	return b
+}
+
+func (s *Service) Screenshot(ctx context.Context, id, name string) ([]byte, error) {
+	snapshot, err := s.Store.Snapshot(ctx, id)
+	if err != nil {
+		return nil, missing(err)
+	}
+	p := snapshot.Project
+	if p.Improvement != nil {
+		for _, c := range p.Improvement.Cycles {
+			for _, m := range []*project.Measurement{c.Before, c.After} {
+				if m == nil || m.Screenshot == "" || m.Screenshot != name {
+					continue
+				}
+				root, err := safefile.OpenDir(s.Workspace.ProjectDir(p))
+				if err != nil {
+					return nil, err
+				}
+				defer root.Close()
+				return safefile.Read(root, name)
+			}
+		}
+	}
+	return nil, ErrNotFound
 }

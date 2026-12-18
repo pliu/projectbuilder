@@ -39,7 +39,7 @@ func generate() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	mappings := map[string]string{"time.Time": "string"}
+	mappings := map[string]string{"time.Time": "string", "project.Improvement": "Improvement"}
 	var unions strings.Builder
 	for _, name := range names {
 		mappings["project."+name] = name
@@ -54,12 +54,17 @@ func generate() ([]byte, error) {
 	defer os.RemoveAll(dir)
 	var out []byte
 	for _, part := range []struct{ source, optional, start string }{
-		{"types.go", "null", unions.String()}, // responses have all fields, and nil is null
+		{"improvement_types.go", "null", unions.String()},
+		{"types.go", "null", ""}, // responses have all fields, and nil is null
 		{"requests.go", "undefined", ""},
 	} {
+		pkg := serverPackage
+		if part.source == "improvement_types.go" {
+			pkg = projectPackage
+		}
 		file := filepath.Join(dir, part.source+".ts")
 		err := tygo.New(&tygo.Config{Packages: []*tygo.PackageConfig{{
-			Path: serverPackage, IncludeFiles: []string{part.source}, OutputPath: file,
+			Path: pkg, IncludeFiles: []string{part.source}, OutputPath: file,
 			TypeMappings: mappings, Frontmatter: part.start, OptionalType: part.optional, PreserveComments: "types",
 		}}}).Generate()
 		if err != nil {

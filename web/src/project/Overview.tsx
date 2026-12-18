@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { useUpdateDetails } from "../api/queries";
 import type { Project } from "../api/types";
+import { ImprovementHistory } from "./Improvements";
 import { Field } from "../components/Field";
 import { ErrorNotice } from "../components/Notice";
 import { useDraft } from "../draft";
@@ -12,8 +13,9 @@ import { formatTime } from "../format";
 export function Overview({ project: p }: { project: Project }) {
   return (
     <div className="overview">
+      <ImprovementHistory project={p} />
       <section>
-        <h2>{p.builds.length > 1 ? "Current brief" : "Brief"}</h2>
+        <h2>{p.improvement && p.accepted < p.builds.length && p.phase === "completed" ? "Last attempted brief" : p.builds.length > 1 ? "Current brief" : "Brief"}</h2>
         <p className="text">{p.brief}</p>
         {p.builds.at(-1)?.end_sha && <CommitRange build={p.builds.at(-1)!} />}
       </section>
@@ -25,10 +27,10 @@ export function Overview({ project: p }: { project: Project }) {
             return (
               <details className="previous-build" key={build.number}>
                 <summary>
-                  Build {build.number} · {formatTime(build.finished_at!)}
+                  Build {build.number} · {formatTime(build.finished_at!)} {p.improvement?.cycles.find(c => c.build === build.number)?.decision}
                 </summary>
                 <p className="text">{build.brief}</p>
-                <CommitRange build={build} />
+                {build.end_sha && <CommitRange build={build} />}
                 <div className="buttons">
                   <Link to={`/projects/${p.id}/design?revision=${build.revision}`}>Design revision {build.revision}</Link>
                   {firstTask && <Link to={`/projects/${p.id}/tasks#build-${build.number}`}>

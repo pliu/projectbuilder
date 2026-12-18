@@ -21,6 +21,7 @@ type Request interface{ name() ActionName }
 type ActionName string
 
 const (
+	ActionImprove  ActionName = "improve"
 	ActionAnswers  ActionName = "answers"
 	ActionApprove  ActionName = "approve"
 	ActionFeedback ActionName = "feedback"
@@ -69,6 +70,7 @@ func (RequestChanges) name() ActionName { return ActionFeedback }
 func (Pause) name() ActionName          { return ActionPause }
 func (Resume) name() ActionName         { return ActionResume }
 func (Retry) name() ActionName          { return ActionRetry }
+func (Improve) name() ActionName        { return ActionImprove }
 func (Continue) name() ActionName       { return ActionContinue }
 func (Cancel) name() ActionName         { return ActionCancel }
 
@@ -107,7 +109,7 @@ func awaitingApproval(p Project) bool { return p.Phase == PhaseApproval && p.Sta
 func AllowedActions(s Snapshot) []ActionName {
 	var out []ActionName
 	for _, r := range rules {
-		if r.allowed(s.Project) {
+		if r.allowed(s.Project) && allowedDuringImprovement(s.Project, r.action) {
 			out = append(out, r.action)
 		}
 	}
@@ -118,13 +120,16 @@ func AllowedActions(s Snapshot) []ActionName {
 // change. It returns ErrConflict if the command is not allowed now, and an
 // *InvalidError if its content is bad.
 func Apply(s Snapshot, c Command) (Change, error) {
+	if r, ok := c.Request.(Improve); ok {
+		return s.improve(c, r)
+	}
 	switch c.Request.(type) {
 	case SubmitAnswers, Approve, RequestChanges, Pause, Resume, Retry, Cancel, Continue:
 	default: // nil, or a pointer to one of these types
 		return Change{}, &InvalidError{Fields: map[string]string{"request": "is missing or not supported"}}
 	}
 	i := slices.IndexFunc(rules, func(r rule) bool { return r.action == c.Request.name() })
-	if !rules[i].allowed(s.Project) {
+	if !rules[i].allowed(s.Project) || !allowedDuringImprovement(s.Project, c.Request.name()) {
 		return Change{}, fmt.Errorf("%w: cannot %s a project that is %s in %s",
 			ErrConflict, rules[i].verb, s.Project.State, s.Project.Phase)
 	}
@@ -138,16 +143,9 @@ func Apply(s Snapshot, c Command) (Change, error) {
 		if strings.TrimSpace(r.Brief) == "" {
 			return Change{}, &InvalidError{Fields: map[string]string{"brief": "describe what to change next"}}
 		}
-		last := s.Build()
-		if last.EndSHA == "" || last.LastTask <= s.Previous().LastTask {
-			return Change{}, fmt.Errorf("%w: the completed build has no saved commit", ErrConflict)
+		if err := b.continueBuild(s, r.Brief); err != nil {
+			return Change{}, err
 		}
-		b.Archive = &last
-		p.Brief, p.BaseSHA, p.DesignCommit = r.Brief, last.EndSHA, ""
-		p.PRURL, p.PRTitle, p.PRBody = "", "", ""
-		p.Error, p.Guidance, p.Attempt = "", "", 0
-		p.Phase, p.State, p.FinishedAt = PhasePlanning, StateActive, time.Time{}
-		b.event(EventContinued, "Started build %d from %s", last.Number+1, last.EndSHA)
 	case SubmitAnswers:
 		round, err := answer(s.Round, r, c)
 		if err != nil {
@@ -266,6 +264,7 @@ func begin(s Snapshot, actor string, now time.Time) *builder {
 	b := &builder{actor: actor, now: now}
 	b.BaseVersion = s.Project.Version
 	b.Project = s.Project
+	b.Project.Improvement = s.Project.Improvement.clone()
 	b.Project.Version++
 	b.Project.UpdatedAt = now
 	if t, ok := s.CurrentTask(); ok {
@@ -282,4 +281,20 @@ func (b *builder) event(t EventType, format string, args ...any) {
 
 func (b *builder) finish(p Phase) {
 	b.Project.Phase, b.Project.State, b.Project.FinishedAt = p, StateFinished, b.now
+}
+
+func (b *builder) continueBuild(s Snapshot, brief string) error {
+	p := &b.Project
+	last := s.Build()
+	baseline := s.Accepted()
+	if baseline.EndSHA == "" || baseline.LastTask == 0 {
+		return fmt.Errorf("%w: the completed build has no saved commit", ErrConflict)
+	}
+	b.Archive = &last
+	p.Brief, p.BaseSHA, p.DesignCommit = brief, baseline.EndSHA, ""
+	p.PRURL, p.PRTitle, p.PRBody = "", "", ""
+	p.Error, p.Guidance, p.Attempt = "", "", 0
+	p.Phase, p.State, p.FinishedAt = PhasePlanning, StateActive, time.Time{}
+	b.event(EventContinued, "Started build %d from %s", last.Number+1, baseline.EndSHA)
+	return nil
 }

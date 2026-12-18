@@ -4,6 +4,7 @@ package roles
 
 import (
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -41,6 +42,7 @@ type Prefixer interface {
 // Context contains the current turn's data after selecting the relevant
 // build, task and earlier attempts.
 type Context struct {
+	Improvement     string
 	Kind            project.RunKind
 	Attempt         int
 	Limited         bool
@@ -74,6 +76,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	p := in.Snapshot.Project
 	p.Notes = "" // private even when an agent supplies its own prefix
 	previous := in.Snapshot.Previous()
+	previous.Brief = in.Snapshot.AcceptedPrevious().Brief
 	d := Context{
 		Kind: in.Action.RunKind(), Attempt: 1,
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
@@ -81,6 +84,30 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	}
 	name := string(d.Kind)
 	switch in.Action.Kind {
+	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
+		i := p.Improvement
+		c := *i.Current()
+		// Keep reruns independent of the previous evaluator's conclusion.
+		c.Verdict, c.Evidence, c.Reason = "", nil, ""
+		accepted := in.Snapshot.Accepted()
+		var history []project.Proposal
+		for _, old := range slices.Backward(i.Cycles[:len(i.Cycles)-1]) {
+			history = append(history, old.Proposals...)
+			if len(history) >= 20 {
+				break
+			}
+		}
+		var defects []project.Finding
+		for _, t := range in.Snapshot.Tasks {
+			if in.Snapshot.TaskBuild(t.Number) == accepted.Number {
+				defects = append(defects, in.Snapshot.OpenFindings(t)...)
+			}
+		}
+		data, err := json.Marshal(map[string]any{"cycle": c, "recent_backlog": history, "open_findings": defects, "accepted_brief": accepted.Brief})
+		if err != nil {
+			return "", err
+		}
+		d.Improvement = string(data)
 	case project.RunPlanner:
 		d.planning(in)
 	case project.DoBreakdown:
@@ -100,6 +127,9 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	}
 
 	for _, r := range in.Runs {
+		if i := p.Improvement; i.Live() && (r.Session != i.Current().Session || r.Cycle != i.Current().Number) {
+			continue
+		}
 		if r.Kind != d.Kind || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
 			continue
 		}

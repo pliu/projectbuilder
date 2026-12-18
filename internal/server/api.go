@@ -57,6 +57,16 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("POST /api/projects/{id}/answers", action(a, func(ctx context.Context, id string, b AnswersRequest) error {
 		return a.Control.SubmitAnswers(ctx, id, b.Round, b.Answers)
 	}))
+	handle("POST /api/projects/{id}/improve", action(a, func(ctx context.Context, id string, b project.Improve) error { return a.Control.Improve(ctx, id, b) }))
+	handle("GET /api/projects/{id}/screenshots/{name}", func(w http.ResponseWriter, r *http.Request) error {
+		data, err := a.Control.Screenshot(r.Context(), r.PathValue("id"), r.PathValue("name"))
+		if err != nil {
+			return err
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, err = w.Write(data)
+		return err
+	})
 	handle("POST /api/projects/{id}/continue", action(a, func(ctx context.Context, id string, b ContinueRequest) error {
 		return a.Control.Continue(ctx, id, b.Revision, b.Brief)
 	}))

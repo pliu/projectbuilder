@@ -16,7 +16,7 @@ const (
 
 // Checkouts gives startup cleanup the root and names of turn working directories.
 func (d Disk) Checkouts() (string, []string) {
-	return d.dir, []string{repoName, plannerName}
+	return d.dir, []string{repoName, plannerName, "candidate"}
 }
 
 // PlannerDir holds a disposable checkout. Remove it through the same project root.
@@ -30,9 +30,22 @@ func (d Disk) PlannerDir(p project.Project) (string, func(), error) {
 
 const resetNote = "reset-to"
 
+func repoFolder(p project.Project) string {
+	if p.Candidate() {
+		return "candidate"
+	}
+	return repoName
+}
+func note(p project.Project) string {
+	if p.Candidate() {
+		return "reset-candidate"
+	}
+	return resetNote
+}
+
 // MarkReset writes the note.
 func (d Disk) MarkReset(p project.Project, sha string) error {
-	name := resetNote
+	name := note(p)
 	root, err := safefile.OpenDir(d.ProjectDir(p))
 	if err != nil {
 		return err
@@ -56,7 +69,7 @@ func (d Disk) PendingReset(p project.Project) (bool, error) {
 	root, err := open(d.ProjectDir(p))
 	if err == nil {
 		defer root.Close()
-		_, err = root.Lstat(resetNote)
+		_, err = root.Lstat(note(p))
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -65,13 +78,16 @@ func (d Disk) PendingReset(p project.Project) (bool, error) {
 }
 
 func (d Disk) ClearReset(p project.Project) error {
-	root, err := open(d.ProjectDir(p))
+	return clearNote(d.ProjectDir(p), note(p))
+}
+func clearNote(dir, name string) error {
+	root, err := open(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	if info, err := root.Lstat(resetNote); err == nil && info.IsDir() {
-		return root.Rename(resetNote, resetNote+"-"+project.NewID())
+	if info, err := root.Lstat(name); err == nil && info.IsDir() {
+		return root.Rename(name, name+"-"+project.NewID())
 	}
-	return root.Remove(resetNote)
+	return root.Remove(name)
 }

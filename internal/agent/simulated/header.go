@@ -19,6 +19,10 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 		PreviousTasks: d.Previous.LastTask, PreviousRevision: d.Previous.Revision, Round: len(d.Rounds),
 		Task: d.Task.Number, Stage: string(d.Task.Stage), Iteration: d.Task.Iteration, Attempt: d.Attempt, Limited: d.Limited,
 	}
+	if i := d.Project.Improvement; i.Live() {
+		h.Cycle = i.Current().Number
+		h.Directives = Directives(i.Current().Settings.Mission)
+	}
 	if d.Revision != nil {
 		for _, c := range d.Revision.Comments {
 			h.Comments = append(h.Comments, HeaderComment{ID: c.ID, Document: c.Document, Body: c.Body})
@@ -34,6 +38,7 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 
 // Header is the first line of a simulated turn's prompt.
 type Header struct {
+	Cycle            int             `json:"cycle,omitempty"`
 	PreviousTasks    int             `json:"previous_tasks,omitempty"` // task numbers continue across builds
 	PreviousRevision int             `json:"previous_revision,omitempty"`
 	Kind             string          `json:"kind"` // as in project.RunKind

@@ -64,6 +64,9 @@ const (
 type Role string
 
 const (
+	RoleManager         Role = "manager"
+	RoleCritic          Role = "critic"
+	RoleEvaluator       Role = "evaluator"
 	RolePlanner         Role = "planner"
 	RoleImplementer     Role = "implementer"
 	RoleReviewer        Role = "reviewer"
@@ -78,7 +81,7 @@ type Agents struct {
 // For returns the agent that plays a role.
 func (a Agents) For(r Role) string {
 	switch r {
-	case RolePlanner:
+	case RolePlanner, RoleManager:
 		return a.Planner
 	case RoleImplementer:
 		return a.Implementer
@@ -95,9 +98,10 @@ type Details struct {
 
 // Project is one project's workflow state. A zero time means "not yet".
 type Project struct {
-	ID      string
-	Slug    string
-	DirName string // folder name, unique
+	Improvement *Improvement
+	ID          string
+	Slug        string
+	DirName     string // folder name, unique
 	Details
 	Brief string
 
@@ -296,6 +300,7 @@ const ActorSystem = "system"
 type EventType string
 
 const (
+	EventImprovement      EventType = "improvement"
 	EventCreated          EventType = "created"
 	EventRepoReady        EventType = "repo_ready"
 	EventQuestionsAsked   EventType = "questions_asked"
@@ -335,7 +340,10 @@ type Snapshot struct {
 
 // CurrentTask returns the first unfinished task.
 func (s Snapshot) CurrentTask() (Task, bool) {
-	for _, t := range s.Tasks {
+	if s.Project.Phase == PhaseCompleted {
+		return Task{}, false
+	}
+	for _, t := range s.BuildTasks() {
 		if !t.Finished() {
 			return t, true
 		}

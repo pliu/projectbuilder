@@ -15,6 +15,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
@@ -43,7 +44,18 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		}
 	}
 	var err error
+	if i := a.snapshot.Project.Improvement; i.Live() && (a.IsTurn() || a.Kind == project.PrepareCandidate || a.Kind == project.MeasureCandidate) {
+		runs, e := a.Store.Runs(ctx, a.snapshot.Project.ID)
+		if e != nil {
+			return project.Failed{Kind: project.FailureFatal, Message: e.Error()}
+		}
+		if reason := i.Limit(time.Now(), runs); reason != "" {
+			return project.ImprovementResult{Action: a.Kind, Limit: reason}
+		}
+	}
 	switch a.Kind {
+	case project.InspectProduct, project.RankProposals, project.PrepareCandidate, project.CheckScope, project.MeasureCandidate, project.EvaluateCandidate, project.PromoteCandidate, project.PublishAccepted:
+		result, err = a.improvement(ctx)
 	case project.PrepareRepo:
 		result, err = a.prepareRepo(ctx)
 	case project.PublishDesign:
@@ -99,22 +111,32 @@ func failureKind(err error) project.FailureKind {
 // save writes the outcome of the action. When the context ends, it finishes a
 // write but does not start one.
 func (a *action) save(ctx context.Context, result project.Result) error {
-	change, err := project.Advance(a.snapshot, a.Action, project.Outcome{Now: time.Now(), Run: a.run, Result: result})
-	if err != nil {
-		return err
-	}
-	err = a.persist(ctx, func() error {
-		return a.Store.Commit(context.WithoutCancel(ctx), a.snapshot.Project.ID, change)
-	})
-	if err == nil {
-		switch result.(type) {
-		case project.DesignPublished, project.Implemented, project.TaskFinalized:
-			if clearErr := a.Workspace.ClearReset(a.snapshot.Project); clearErr != nil {
-				a.log.Error("cannot clear reset marker", "error", clearErr)
+	outcome := project.Outcome{Now: time.Now(), Run: a.run, Result: result}
+	for {
+		change, err := project.Advance(a.snapshot, a.Action, outcome)
+		if err != nil {
+			return err
+		}
+		err = a.persist(ctx, func() error {
+			return a.Store.Commit(context.WithoutCancel(ctx), a.snapshot.Project.ID, change)
+		})
+		if errors.Is(err, store.ErrStale) && a.snapshot.Project.Improvement.Live() {
+			fresh, e := a.Store.Snapshot(ctx, a.snapshot.Project.ID)
+			if e == nil && fresh.Project.OnlySteeredSince(a.snapshot.Project) {
+				a.snapshot = fresh
+				continue
 			}
 		}
+		if err == nil {
+			switch result.(type) {
+			case project.DesignPublished, project.Implemented, project.TaskFinalized:
+				if clearErr := a.Workspace.ClearReset(a.snapshot.Project); clearErr != nil {
+					a.log.Error("cannot clear reset marker", "error", clearErr)
+				}
+			}
+		}
+		return err
 	}
-	return err
 }
 
 func (a *action) prepareRepo(ctx context.Context) (project.Result, error) {

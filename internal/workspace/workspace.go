@@ -4,8 +4,10 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 
 	"github.com/pliu/projectbuilder/internal/project"
@@ -75,5 +77,16 @@ func TaskFile(w Workspace, p project.Project, build int, path string) string {
 
 // ResetFile is where the engine notes that the repo must be reset.
 func ResetFile(w Workspace, p project.Project) string {
-	return filepath.Join(w.ProjectDir(p), resetNote)
+	return filepath.Join(w.ProjectDir(p), note(p))
+}
+
+func CandidateDir(w Workspace, p project.Project) string {
+	return filepath.Join(w.ProjectDir(p), "candidate")
+}
+func ClearCandidateReset(w Workspace, p project.Project) error {
+	err := clearNote(w.ProjectDir(p), "reset-candidate")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
