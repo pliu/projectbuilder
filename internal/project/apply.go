@@ -80,7 +80,7 @@ func (s Snapshot) RequiresCleanCheckout(r Request) bool {
 	case Continue:
 		return true
 	case Approve:
-		return s.BuildNumber() > 1
+		return s.BuildNumber() > 1 || s.Project.Improvement != nil
 	}
 	return false
 }
@@ -287,10 +287,12 @@ func (b *builder) continueBuild(s Snapshot, brief string) error {
 	p := &b.Project
 	last := s.Build()
 	baseline := s.Accepted()
-	if baseline.EndSHA == "" || baseline.LastTask == 0 {
+	if baseline.EndSHA == "" || (baseline.Number != 0 && baseline.LastTask == 0) {
 		return fmt.Errorf("%w: the completed build has no saved commit", ErrConflict)
 	}
-	b.Archive = &last
+	if last.Number > 0 {
+		b.Archive = &last
+	}
 	p.Brief, p.BaseSHA, p.DesignCommit = brief, baseline.EndSHA, ""
 	p.PRURL, p.PRTitle, p.PRBody = "", "", ""
 	p.Error, p.Guidance, p.Attempt = "", "", 0

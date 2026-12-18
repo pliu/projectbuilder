@@ -98,7 +98,10 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	}
 	snapshot := records.Snapshot()
 	p := Project{
-		Project: snapshot.Project, Builds: append(snapshot.PreviousBuilds, snapshot.Build()), Folder: s.Workspace.ProjectDir(snapshot.Project), AllowedActions: project.AllowedActions(snapshot),
+		Project: snapshot.Project, Builds: snapshot.PreviousBuilds, Folder: s.Workspace.ProjectDir(snapshot.Project), AllowedActions: project.AllowedActions(snapshot),
+	}
+	if !p.ImportOnly() {
+		p.Builds = append(p.Builds, snapshot.Build())
 	}
 	if p.State == project.StatePaused || p.State == project.StateFailed || p.Phase == project.PhaseCancelled {
 		busy := s.Busy != nil && s.Busy(id)

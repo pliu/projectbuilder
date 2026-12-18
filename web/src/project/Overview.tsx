@@ -15,8 +15,8 @@ export function Overview({ project: p }: { project: Project }) {
     <div className="overview">
       <ImprovementHistory project={p} />
       <section>
-        <h2>{p.improvement && p.accepted < p.builds.length && p.phase === "completed" ? "Last attempted brief" : p.builds.length > 1 ? "Current brief" : "Brief"}</h2>
-        <p className="text">{p.brief}</p>
+        <h2>{p.improvement && !p.builds.length ? "Repository assessment" : p.improvement && p.accepted < p.builds.length && p.phase === "completed" ? "Last attempted brief" : p.builds.length > 1 ? "Current brief" : "Brief"}</h2>
+        <p className="text">{p.brief || p.improvement?.cycles.at(-1)?.settings.mission}</p>
         {p.builds.at(-1)?.end_sha && <CommitRange build={p.builds.at(-1)!} />}
       </section>
       {p.builds.length > 1 && (
@@ -32,7 +32,7 @@ export function Overview({ project: p }: { project: Project }) {
                 <p className="text">{build.brief}</p>
                 {build.end_sha && <CommitRange build={build} />}
                 <div className="buttons">
-                  <Link to={`/projects/${p.id}/design?revision=${build.revision}`}>Design revision {build.revision}</Link>
+                  {build.revision > (p.builds[build.number - 2]?.revision ?? 0) && <Link to={`/projects/${p.id}/design?revision=${build.revision}`}>Design revision {build.revision}</Link>}
                   {firstTask && <Link to={`/projects/${p.id}/tasks#build-${build.number}`}>
                     {firstTask === build.last_task ? `Task ${firstTask}` : `Tasks ${firstTask}–${build.last_task}`}
                   </Link>}

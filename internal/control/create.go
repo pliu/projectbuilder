@@ -19,6 +19,7 @@ const checkTimeout = 30 * time.Second
 
 // NewProject is what a user enters to create a project.
 type NewProject struct {
+	Improvement *project.ImprovementSettings
 	project.Details
 	Brief            string
 	Source           project.SourceKind
@@ -40,7 +41,7 @@ func (s *Service) Preview(source project.SourceKind, url string, agents project.
 func (s *Service) draft(n NewProject) (project.Draft, hosting.Repo) {
 	var repo hosting.Repo
 	d := project.Draft{
-		Details: n.Details, Brief: n.Brief, Source: n.Source, Agents: n.Agents,
+		Improvement: n.Improvement, Details: n.Details, Brief: n.Brief, Source: n.Source, Agents: n.Agents,
 	}
 	if n.Source == project.SourceGit {
 		d.RepoURL, d.BaseBranch = strings.TrimSpace(n.RepoURL), strings.TrimSpace(n.BaseBranch)

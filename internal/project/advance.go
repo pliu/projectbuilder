@@ -188,6 +188,11 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 	case RepoPrepared:
 		p.BaseSHA, p.Phase = r.BaseSHA, PhasePlanning
 		b.event(EventRepoReady, "Repository ready")
+		if i := p.Improvement; i != nil && i.Stage == "setup" {
+			p.Phase = PhaseCompleted
+			p.startImprovement(i.Current().Settings, r.BaseSHA, b.now)
+			b.event(EventImprovement, "Assessing the imported repository at %s", r.BaseSHA)
+		}
 	case QuestionsAsked:
 		return b.ask(s, r)
 	case DesignWritten:

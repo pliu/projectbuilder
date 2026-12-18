@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func (i *Improvement) Live() bool      { return i != nil && i.Stage != "finished" }
+func (i *Improvement) Live() bool      { return i != nil && i.Stage != "finished" && i.Stage != "setup" }
 func (i *Improvement) Current() *Cycle { return &i.Cycles[len(i.Cycles)-1] }
 func (i *Improvement) clone() *Improvement {
 	if i == nil {
@@ -39,7 +39,10 @@ func (s Snapshot) AcceptedPrevious() Build {
 func (s Snapshot) acceptedFrom(b Build) Build {
 	if i := s.Project.Improvement; i != nil {
 		for _, c := range slices.Backward(i.Cycles) {
-			if c.Build == b.Number && c.Decision != "accepted" && b.Number > 1 {
+			if c.Build == b.Number && c.Decision != "accepted" && b.Number > 0 {
+				if b.Number == 1 {
+					return Build{EndSHA: c.Base}
+				}
 				b = s.PreviousBuilds[b.Number-2]
 			}
 		}
@@ -62,6 +65,40 @@ func allowedDuringImprovement(p Project, a ActionName) bool {
 		return i.Stage == "build"
 	}
 	return true
+}
+
+func (v ImprovementSettings) validate(errs *InvalidError) {
+	errs.require("improvement.mission", v.Mission)
+	errs.require("improvement.scope", v.Scope)
+	if len(v.Mission)+len(v.Scope)+len(v.Check) > 16000 {
+		errs.add("improvement", "Use at most 16000 bytes for the mission, scope and check together")
+	}
+	if !slices.Contains([]string{"balanced", "polish", "expand", "harden", "optimize", "simplify"}, v.Strategy) {
+		errs.add("improvement.strategy", "Choose a strategy")
+	}
+	if v.MaxCycles < 1 || v.MaxCycles > 100 {
+		errs.add("improvement.max_cycles", "Choose 1–100 cycles")
+	}
+	if v.Minutes < 1 || v.Minutes > 43200 {
+		errs.add("improvement.minutes", "Choose 1–43200 minutes")
+	}
+	if v.Budget < 0 {
+		errs.add("improvement.budget", "Enter a nonnegative budget")
+	}
+}
+
+func (p *Project) startImprovement(v ImprovementSettings, base string, now time.Time) {
+	v.Check = strings.TrimSpace(v.Check)
+	if p.Improvement == nil || p.Improvement.Stage == "setup" {
+		p.Improvement = &Improvement{}
+	}
+	i := p.Improvement
+	i.Stage = "inspect"
+	i.StopReason = ""
+	i.StopAfter = false
+	i.NextMission = ""
+	i.Deadline = now.Add(time.Duration(v.Minutes) * time.Minute)
+	i.Cycles = append(i.Cycles, Cycle{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: base, Settings: v})
 }
 
 func invalidImprovement(msg string) error {
@@ -101,23 +138,12 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 			}
 			i.Stage = "publish"
 		} else {
-			v := r.Settings
-			v.Check = strings.TrimSpace(v.Check)
-			if strings.TrimSpace(v.Mission) == "" || strings.TrimSpace(v.Scope) == "" || len(v.Mission)+len(v.Scope)+len(v.Check) > 16000 ||
-				!slices.Contains([]string{"balanced", "polish", "expand", "harden", "optimize", "simplify"}, v.Strategy) ||
-				v.MaxCycles < 1 || v.MaxCycles > 100 || v.Minutes < 1 || v.Minutes > 43200 || v.Budget < 0 {
-				return Change{}, invalidImprovement("Provide a mission, scope, strategy, 1–100 cycles, 1–43200 minutes and a nonnegative budget")
+			var validation InvalidError
+			r.Settings.validate(&validation)
+			if err := validation.orNil(); err != nil {
+				return Change{}, err
 			}
-			if i == nil {
-				i = &Improvement{}
-				p.Improvement = i
-			}
-			i.Stage = "inspect"
-			i.StopReason = ""
-			i.StopAfter = false
-			i.NextMission = ""
-			i.Deadline = cmd.Now.Add(time.Duration(v.Minutes) * time.Minute)
-			i.Cycles = append(i.Cycles, Cycle{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: s.Accepted().EndSHA, Settings: v})
+			p.startImprovement(r.Settings, s.Accepted().EndSHA, cmd.Now)
 		}
 		p.State = StateActive
 	default:
@@ -226,7 +252,7 @@ func (b *builder) finishCycle(decision, reason string, stop bool) {
 		}
 	}
 	p.Attempt, p.Guidance, p.Error = 0, "", ""
-	if c.Build != 0 {
+	if c.Build != 0 || p.FinishedAt.IsZero() {
 		b.finish(PhaseCompleted)
 	} else {
 		p.State = StateFinished
@@ -318,7 +344,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		if err := b.continueBuild(s, c.Brief); err != nil {
 			return err
 		}
-		c.Build = s.BuildNumber() + 1
+		c.Build = s.Build().Number + 1
 		i.Stage = "build"
 	case CheckScope:
 		i.Stage = "build"

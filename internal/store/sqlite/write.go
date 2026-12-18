@@ -46,9 +46,6 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 			if _, err := q.ExecContext(ctx, "DELETE FROM conversations WHERE project_id=? AND role=?", id, project.RolePlanner); err != nil {
 				return err
 			}
-			if _, err := q.ExecContext(ctx, "UPDATE projects SET brief=? WHERE id=?", c.Project.Brief, id); err != nil {
-				return err
-			}
 		}
 		if c.Round != nil {
 			if err := saveRound(ctx, q, *c.Round); err != nil {
@@ -90,10 +87,10 @@ func updateProject(ctx context.Context, q querier, id string, c project.Change) 
 	if err != nil {
 		return err
 	}
-	err = execOne(ctx, q, `UPDATE projects SET improvement=?,base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
+	err = execOne(ctx, q, `UPDATE projects SET brief=?, improvement=?,base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
 			current_revision = ?, design_commit = ?, pr_url = ?, pr_title = ?, pr_body = ?, state_version = ?, updated_at = max(updated_at, ?), finished_at = ?
 		WHERE id = ? AND state_version = ?`,
-		string(data), p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
+		p.Brief, string(data), p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
 		p.CurrentRevision, p.DesignCommit, p.PRURL, p.PRTitle, p.PRBody, p.Version, ts(p.UpdatedAt), ts(p.FinishedAt),
 		id, c.BaseVersion)
 	if !errors.Is(err, store.ErrNotFound) {

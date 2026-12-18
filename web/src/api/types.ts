@@ -400,9 +400,10 @@ export interface ErrorDetails {
  * CreateProjectRequest is the body of POST /api/projects.
  */
 export interface CreateProjectRequest {
+  improvement?: ImprovementSettings;
   expected_delivery?: DeliveryKind;
   name: string;
-  brief: string;
+  brief?: string;
   notes?: string;
   source: SourceRequest;
   agents: Agents;

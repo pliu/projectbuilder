@@ -42,6 +42,8 @@ type Prefixer interface {
 // Context contains the current turn's data after selecting the relevant
 // build, task and earlier attempts.
 type Context struct {
+	Imported        bool // no accepted design yet
+	Discovery       string
 	Improvement     string
 	Kind            project.RunKind
 	Attempt         int
@@ -76,11 +78,16 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	p := in.Snapshot.Project
 	p.Notes = "" // private even when an agent supplies its own prefix
 	previous := in.Snapshot.Previous()
-	previous.Brief = in.Snapshot.AcceptedPrevious().Brief
+	acceptedPrevious := in.Snapshot.AcceptedPrevious()
+	previous.Brief = acceptedPrevious.Brief
 	d := Context{
 		Kind: in.Action.RunKind(), Attempt: 1,
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile,
+	}
+	d.Imported = p.Source == project.SourceGit && p.Improvement != nil && acceptedPrevious.Number == 0
+	if d.Imported && p.Candidate() {
+		d.Discovery = p.Improvement.Current().Critique
 	}
 	name := string(d.Kind)
 	switch in.Action.Kind {
@@ -90,6 +97,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		// Keep reruns independent of the previous evaluator's conclusion.
 		c.Verdict, c.Evidence, c.Reason = "", nil, ""
 		accepted := in.Snapshot.Accepted()
+		d.Imported = accepted.Number == 0
 		var history []project.Proposal
 		for _, old := range slices.Backward(i.Cycles[:len(i.Cycles)-1]) {
 			history = append(history, old.Proposals...)

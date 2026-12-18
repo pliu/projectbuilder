@@ -17,7 +17,7 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 
 ## A first project
 
-1. Choose **New project**, and enter a name and what should be built. Start from scratch, or from an existing git repo by URL or folder.
+1. Choose **New project** and enter a name. Start from scratch or choose **Existing git repo** and supply a URL or folder. Describe what should be built, or [start by assessing an existing project](#improve-an-existing-repository).
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
 4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing or cancelling restores the last saved checkpoint and discards unfinished edits from the interrupted turn. Wait for the checkout recovery notice to clear before editing files. If the project stops on a problem, you can retry it with guidance.
@@ -37,11 +37,33 @@ What you get in the end depends on where the project started:
 | A repo on GitHub | A branch and a pull request. With a simulated agent in any role this is a dry run: it shows the pull request, and nothing is pushed unless `ALLOW_SIMULATED_DELIVERY=true` |
 | Any other repo | A branch in the project's own clone. The original is not changed |
 
+## Improve an existing repository
+
+In **New project**, choose **Existing git repo**. Enter the address and an
+optional base branch, then choose how to begin.
+
+- **Build from a brief** is the default. Describe the change you already have in mind.
+- **Improve existing project** starts with a mission and allowed scope. Leave
+  delegation off to choose which proposal to build and review the design
+  and result yourself. The [same limits and checks](#improve-a-completed-project)
+  apply as for a completed project.
+
+ProjectBuilder clones the selected branch and uses its current commit as
+the baseline. Agents inspect the code, conventions, documentation and tests
+before proposing work. No prior ProjectBuilder design is needed. The first
+selected proposal starts Build 1 and creates the first design for review.
+
+If the assessment finds no work, you can run another assessment or choose
+**Continue building** to supply a first brief. If you reject the first
+candidate, the next attempt still starts from the imported commit.
+Accepted changes stay local until publication or a later manual delivery.
+The original local folder stays untouched.
+
 ## Continue building
 
 Open a completed project, choose **Continue building**, describe the next change, and choose **Start next build**. For example, after building a todo list, ask for email reminders. The planner reads the existing code and approved design. Review the updated design before implementation starts.
 
-Each build starts at the previous build’s final commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local work elsewhere before continuing, including files hidden by local Git exclusions or stored in the design folder. Changes made upstream are never pulled automatically.
+Each build starts at the latest accepted commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local work elsewhere before continuing, including files hidden by local Git exclusions or stored in the design folder. Changes made upstream are never pulled automatically.
 
 **Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files. Questions, revisions and tasks keep their numbers across builds.
 

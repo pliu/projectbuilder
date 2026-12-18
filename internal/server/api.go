@@ -137,7 +137,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id, err := a.Control.Create(r.Context(), control.NewProject{
-		ExpectedDelivery: b.ExpectedDelivery, Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
+		Improvement: b.Improvement, ExpectedDelivery: b.ExpectedDelivery, Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
 		Source: b.Source.Kind, RepoURL: b.Source.URL, BaseBranch: b.Source.BaseBranch, Agents: project.Agents(b.Agents),
 	})
 	if err != nil {

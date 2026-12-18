@@ -186,7 +186,7 @@ func roomForDesign(repo, docsDir string) error {
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	// Approval and publication can be separated by a pause or shutdown.
-	if a.snapshot.BuildNumber() > 1 {
+	if a.snapshot.RequiresCleanCheckout(project.Approve{}) {
 		// A rapid pause and resume can skip the stopped worker's cleanup.
 		if err := a.finishReset(ctx, p); err != nil {
 			return nil, err
@@ -208,7 +208,7 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 			return err
 		}
 		message := "Add the architecture of " + p.Name
-		if len(a.snapshot.PreviousBuilds) > 0 {
+		if a.snapshot.AcceptedPrevious().Number > 0 {
 			message = fmt.Sprintf("Update the architecture of %s for build %d", p.Name, a.snapshot.BuildNumber())
 		}
 		done.Commit, err = gitops.CommitDesign(ctx, dir, message)

@@ -6,6 +6,7 @@ import type { Agents, Meta, SourceKind } from "../api/types";
 import { Field } from "../components/Field";
 import { ErrorNotice, Loading } from "../components/Notice";
 import { useDraft } from "../draft";
+import { ImprovementFields, initialSettings, settingsFrom, type SettingsDraft } from "../project/ImprovementFields";
 import { outcome } from "../outcome";
 
 const roles: { role: keyof Agents; label: string }[] = [
@@ -15,6 +16,8 @@ const roles: { role: keyof Agents; label: string }[] = [
 ];
 
 interface Draft {
+  improve?: boolean;
+  settings?: SettingsDraft;
   name: string;
   brief: string;
   notes: string;
@@ -46,6 +49,8 @@ function Form({ meta }: { meta: Meta }) {
   const set = (change: Partial<Draft>) => setDraft({ ...draft, ...change });
   const agents: Agents = { ...meta.defaults, ...draft.agents };
   const isGit = draft.kind === "git";
+  const improving = isGit && draft.improve === true;
+  const settings = draft.settings ?? initialSettings;
   const url = isGit ? draft.url.trim() : "";
   const preview = useDeliveryPreview(url, agents);
   const waiting = url !== "" && (!preview.data || preview.isFetching || preview.isError);
@@ -55,7 +60,9 @@ function Form({ meta }: { meta: Meta }) {
   const testing = selected.some((agent) => agent?.test_only);
   const marked = error instanceof ApiError ? Object.entries(error.fields) : [];
   // Without a repo, its fields and what was wrong with them are gone.
-  const fields = Object.fromEntries(marked.filter(([name]) => isGit || !name.startsWith("source.")));
+  const fields = Object.fromEntries(marked.filter(([name]) =>
+    (isGit || !name.startsWith("source.")) && (improving ? name !== "brief" : !name.startsWith("improvement")),
+  ));
   const problem =
     marked.length === 0
       ? error?.message
@@ -75,7 +82,7 @@ function Form({ meta }: { meta: Meta }) {
     create({
       ...(url && preview.data && { expected_delivery: preview.data.kind }),
       name: draft.name,
-      brief: draft.brief,
+      ...(improving ? { improvement: settingsFrom(settings) } : { brief: draft.brief }),
       notes: draft.notes,
       source: { kind: draft.kind, url: isGit ? draft.url : "", base_branch: isGit ? draft.branch : "" },
       agents,
@@ -90,16 +97,17 @@ function Form({ meta }: { meta: Meta }) {
         <Field label="Name" error={fields["name"]}>
           {(control) => <input {...control} value={draft.name} onChange={(e) => set({ name: e.target.value })} />}
         </Field>
-        <Field
-          label="What should be built?"
-          hint="Say what it is for, what it must do, and what you already know about how. The planner asks about the rest."
-          error={fields["brief"]}
-        >
-          {(control) => (
-            <textarea {...control} rows={10} value={draft.brief} onChange={(e) => set({ brief: e.target.value })} />
-          )}
-        </Field>
-
+        {!improving && (
+          <Field
+            label="What should be built?"
+            hint="Say what it is for, what it must do, and what you already know about how. The planner asks about the rest."
+            error={fields["brief"]}
+          >
+            {(control) => (
+              <textarea {...control} rows={10} value={draft.brief} onChange={(e) => set({ brief: e.target.value })} />
+            )}
+          </Field>
+        )}
         <fieldset>
           <legend>Start from</legend>
           <label className="choice">
@@ -125,6 +133,27 @@ function Form({ meta }: { meta: Meta }) {
             </div>
           )}
         </fieldset>
+
+        {isGit && (
+          <fieldset>
+            <legend>How should work begin?</legend>
+            <label className="choice">
+              <input type="radio" name="mode" checked={!improving} onChange={() => set({ improve: false })} />
+              Build from a brief
+            </label>
+            <label className="choice">
+              <input type="radio" name="mode" checked={improving} onChange={() => set({ improve: true })} />
+              Improve existing project
+            </label>
+          </fieldset>
+        )}
+        {improving && (
+          <>
+            <p className="quiet">Inspect the selected branch and suggest improvements. You choose what to build unless you delegate approval.</p>
+            {fields["improvement"] && <ErrorNotice>{fields["improvement"]}</ErrorNotice>}
+            <ImprovementFields draft={settings} onChange={settings => set({ settings })} errors={fields} />
+          </>
+        )}
 
         <fieldset>
           <legend>Agents</legend>
@@ -179,7 +208,9 @@ function Form({ meta }: { meta: Meta }) {
               : !preview.data ? "Checking delivery…"
               : <>
                   {testing && preview.data.kind === "pull_request" && <strong>Simulated delivery is enabled. </strong>}
-                  {outcome(preview.data)}
+                  {improving && preview.data.kind === "pull_request"
+                    ? "Accepted changes stay local until you publish to " + preview.data.repository + " or deliver a later manual build."
+                    : outcome(preview.data)}
                 </>}
           </p>
         )}

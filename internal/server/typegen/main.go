@@ -39,7 +39,7 @@ func generate() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	mappings := map[string]string{"time.Time": "string", "project.Improvement": "Improvement"}
+	mappings := map[string]string{"time.Time": "string", "project.Improvement": "Improvement", "project.ImprovementSettings": "ImprovementSettings"}
 	var unions strings.Builder
 	for _, name := range names {
 		mappings["project."+name] = name

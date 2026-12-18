@@ -260,3 +260,42 @@ func TestContinuationPrompt(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+func TestImportedRepositoryDiscovery(t *testing.T) {
+	p := newProject(project.PhaseCompleted)
+	p.Source = project.SourceGit
+	p.Brief = ""
+	p.BaseSHA = "import"
+	p.Improvement = &project.Improvement{Stage: "inspect", Cycles: []project.Cycle{{Number: 1, Base: "import"}}}
+	s := project.Snapshot{Project: p}
+	render := func(k project.ActionKind) string {
+		t.Helper()
+		text, err := Prompt(Input{Action: project.Action{Kind: k}, Snapshot: s}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	if text := render(project.InspectProduct); !strings.Contains(text, "architecture, conventions and verification commands") || strings.Contains(text, "Read its accepted design") {
+		t.Fatal(text)
+	}
+	s.Project.Improvement.Stage = "build"
+	c := s.Project.Improvement.Current()
+	c.Build = 1
+	c.Critique = "Observed a custom verification command"
+	s.Project.Brief = "Polish input"
+	s.Project.Phase = project.PhasePlanning
+	if text := render(project.RunPlanner); !strings.Contains(text, c.Critique) || !strings.Contains(text, "first ProjectBuilder design") {
+		t.Fatal(text)
+	}
+	c.Decision = "rejected"
+	s.PreviousBuilds = []project.Build{{Number: 1, Revision: 1, Brief: "Rejected proposal", LastTask: 3}}
+	s.Project.CurrentRevision = 1
+	s.Project.Improvement.Cycles = append(s.Project.Improvement.Cycles, project.Cycle{Number: 2, Build: 2, Base: "import"})
+	if text := render(project.RunPlanner); strings.Contains(text, "previous approved design") || strings.Contains(text, "Rejected proposal") {
+		t.Fatal(text)
+	}
+	if text := render(project.DoBreakdown); !strings.Contains(text, "after task 3") || !strings.Contains(text, s.Project.Brief) {
+		t.Fatal(text)
+	}
+}

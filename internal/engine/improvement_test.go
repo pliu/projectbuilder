@@ -149,3 +149,66 @@ func TestImprovementCheckArtifacts(t *testing.T) {
 		t.Fatal("screenshot lost", err)
 	}
 }
+
+func TestImproveImportedRepository(t *testing.T) {
+	b := newBench(t)
+	origin, d := remote(t)
+	d.GitHub = true
+	d.Improvement = &project.ImprovementSettings{Mission: "Improve usability", Scope: "Input only", Strategy: "polish", MaxCycles: 2, Minutes: 30, Check: "git rev-parse HEAD"}
+	b.start()
+	id := b.createFrom(d, "")
+	s := b.expect(id, project.PhaseCompleted, project.StateWaiting)
+	base := runGit(t, origin, "rev-parse", "trunk")
+	if !s.Project.ImportOnly() || s.Accepted().EndSHA != base || s.Accepted().Number != 0 || s.Project.Improvement.Stage != "select" || len(s.Tasks) != 0 || s.Revision != nil {
+		t.Fatalf("not an imported baseline: %+v", s)
+	}
+	if runs := b.runs(id); len(runs) != 2 || runs[0].Kind != project.RunInspect || runs[1].Kind != project.RunRank {
+		t.Fatal("unexpected assessment", runs)
+	}
+	b.stopAndRestart()
+	design := b.improve(id, "select")
+	if design.Project.Phase != project.PhaseApproval || design.Project.Brief == "" || len(design.PreviousBuilds) != 0 || design.Project.Improvement.Current().Build != 1 || design.Project.BaseSHA != base {
+		t.Fatal("first proposal is not build one", design)
+	}
+	b.command(id, project.Approve{Revision: 1})
+	first := b.expect(id, project.PhaseImplementation, project.StateWaiting)
+	if first.Project.Improvement.Stage != "decision" || first.Tasks[0].Number != 1 || len(b.hosting.open) != 0 {
+		t.Fatal("expected a decision before delivery")
+	}
+	second := b.improve(id, "reject")
+	if second.Accepted().EndSHA != base || second.Project.Improvement.Current().Base != base || b.git(id, "rev-parse", "HEAD") != base {
+		t.Fatal("rejected code became baseline")
+	}
+	next := b.improve(id, "select")
+	if next.Project.BaseSHA != base || next.BuildNumber() != 2 || next.Project.CurrentRevision != 2 {
+		t.Fatal("second attempt lost numbering or baseline")
+	}
+	b.command(id, project.Approve{Revision: 2})
+	b.expect(id, project.PhaseImplementation, project.StateWaiting)
+	accepted := b.improve(id, "accept")
+	if accepted.Accepted().Number != 2 || len(b.hosting.open) != 0 || branches(t, origin) != "trunk Theirs" {
+		t.Fatal("unexpected delivery")
+	}
+	published := b.improve(id, "publish")
+	if len(b.hosting.open) != 1 || runGit(t, origin, "rev-parse", published.Project.WorkBranch) != accepted.Build().EndSHA || runGit(t, origin, "rev-parse", "trunk") != base {
+		t.Fatal("wrong publication")
+	}
+}
+
+func TestImportedAssessmentWithoutChanges(t *testing.T) {
+	b := newBench(t)
+	_, d := remote(t)
+	d.Improvement = &project.ImprovementSettings{Mission: "Inspect [sim:no-op]", Scope: "Input", Strategy: "balanced", MaxCycles: 1, Minutes: 30}
+	b.start()
+	id := b.createFrom(d, "")
+	s := b.expect(id, project.PhaseCompleted, project.StateFinished)
+	if s.Accepted().Number != 0 || s.Accepted().EndSHA == "" || len(s.Tasks) > 0 || s.Revision != nil || s.Project.FinishedAt.IsZero() {
+		t.Fatal("assessment created a build", s)
+	}
+	b.stopAndRestart()
+	b.command(id, project.Continue{Brief: "Manual first build"})
+	first := b.untilDesign(id)
+	if first.Project.BaseSHA != s.Accepted().EndSHA || first.Project.Brief != "Manual first build" || first.BuildNumber() != 1 || first.Project.CurrentRevision != 1 {
+		t.Fatal("lost imported baseline", first)
+	}
+}

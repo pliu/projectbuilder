@@ -137,7 +137,7 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		}
 		// A completed build owns no unfinished changes. Never let a leftover
 		// marker authorize a reset of the human's checkout during planning.
-		if change.Archive != nil {
+		if _, continuing := r.(project.Continue); continuing {
 			pending, err := s.Workspace.PendingReset(snapshot.Project)
 			if err != nil {
 				return err

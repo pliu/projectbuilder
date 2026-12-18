@@ -2,6 +2,9 @@
 
 Implemented on `self-improving` · [Using the feature](../README.md#improve-a-completed-project)
 
+You can also [start from an existing repository](../README.md#improve-an-existing-repository).
+The imported commit serves as the baseline until a build is accepted.
+
 The plan below records the rollout and acceptance criteria. The implementation
 stores session and cycle history as a versioned part of the project row in
 SQLite, with separate run links for accounting. Every assessment, ranking,

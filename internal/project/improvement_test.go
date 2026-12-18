@@ -126,3 +126,35 @@ func TestImprovementNoOp(t *testing.T) {
 		t.Fatal("unexpected no-op state")
 	}
 }
+
+func TestImportNeedsGitAndOneMode(t *testing.T) {
+	settings := ImprovementSettings{Mission: "Improve accessibility", Scope: "Navigation", Strategy: "polish", MaxCycles: 1, Minutes: 30}
+	d := Draft{Details: Details{Name: "Website"}, Agents: Agents{"planner", "implementer", "reviewer"}, Source: SourceNew, Improvement: &settings}
+	invalid(t, d.Validate(), "improvement")
+	d.Source, d.RepoURL, d.Brief = SourceGit, "/repo", "Build from brief"
+	invalid(t, d.Validate(), "improvement")
+	d.Brief = ""
+	settings.Mission = ""
+	invalid(t, d.Validate(), "improvement.mission")
+	settings.Mission = "Improve navigation"
+	p, _, err := New(d, "owner", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWorld(t)
+	w.s.Project = p
+	w.expect(PhaseSetup, StateActive, PrepareRepo)
+	w.must(Pause{})
+	w.must(Resume{})
+	w.advance(RepoPrepared{BaseSHA: "release"})
+	w.expect(PhaseCompleted, StateActive, InspectProduct)
+	i := w.s.Project.Improvement
+	if !i.Deadline.Equal(w.now.Add(30*time.Minute)) || i.Current().Base != "release" || i.Current().Settings != settings {
+		t.Fatalf("lost import settings: %+v", i)
+	}
+	w.must(Improve{Operation: "discard", Version: w.s.Project.Version})
+	w.must(Improve{Operation: "start", Version: w.s.Project.Version, Settings: settings})
+	if w.s.Project.Improvement.Current().Base != "release" || w.s.Accepted().Number != 0 {
+		t.Fatal("new session lost imported baseline")
+	}
+}
