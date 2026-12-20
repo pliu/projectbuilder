@@ -3,6 +3,7 @@ package sqlite
 import (
 	"cmp"
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,13 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/store"
 )
+
+type reviewValue struct{ review *project.ProductReview }
+
+func (v reviewValue) Value() (driver.Value, error) {
+	data, err := json.Marshal(v.review)
+	return string(data), err
+}
 
 func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project.Event) error {
 	return s.tx(ctx, func(q querier) error {
@@ -21,7 +29,7 @@ func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project
 		_, err = q.ExecContext(ctx, insertSQL("projects", projectColumns),
 			p.ID, p.Slug, p.DirName, p.Name, p.Notes, p.Brief, p.Source, p.RepoURL, p.BaseBranch, p.BaseSHA, p.WorkBranch,
 			p.Agents.Planner, p.Agents.Implementer, p.Agents.Reviewer, p.Phase, p.State, p.Error, p.Guidance, p.Attempt, p.CurrentRevision,
-			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt), string(data))
+			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt), string(data), reviewValue{p.ProductReview})
 		if err != nil {
 			return fmt.Errorf("insert project: %w", err)
 		}
@@ -49,7 +57,7 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 			}
 		}
 		if b := c.Archive; b != nil {
-			if _, err := q.ExecContext(ctx, insertSQL("previous_builds", "project_id, "+buildColumns), id, b.Number, b.Brief, b.StartSHA, b.EndSHA, b.LastRound, b.Revision, b.LastTask, b.PRURL, b.PRTitle, b.PRBody, ts(b.FinishedAt)); err != nil {
+			if _, err := q.ExecContext(ctx, insertSQL("previous_builds", "project_id, "+buildColumns), id, b.Number, b.Brief, b.StartSHA, b.EndSHA, b.LastRound, b.Revision, b.LastTask, b.PRURL, b.PRTitle, b.PRBody, ts(b.FinishedAt), reviewValue{b.ProductReview}); err != nil {
 				return fmt.Errorf("archive build: %w", err)
 			}
 			// Task conversations have unique IDs. The planner is shared across
@@ -98,10 +106,10 @@ func updateProject(ctx context.Context, q querier, id string, c project.Change) 
 	if err != nil {
 		return err
 	}
-	err = execOne(ctx, q, `UPDATE projects SET brief=?, improvement=?,base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
+	err = execOne(ctx, q, `UPDATE projects SET brief=?, improvement=?,product_review=?,base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
 			current_revision = ?, design_commit = ?, pr_url = ?, pr_title = ?, pr_body = ?, state_version = ?, updated_at = max(updated_at, ?), finished_at = ?
 		WHERE id = ? AND state_version = ?`,
-		p.Brief, string(data), p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
+		p.Brief, string(data), reviewValue{p.ProductReview}, p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
 		p.CurrentRevision, p.DesignCommit, p.PRURL, p.PRTitle, p.PRBody, p.Version, ts(p.UpdatedAt), ts(p.FinishedAt),
 		id, c.BaseVersion)
 	if !errors.Is(err, store.ErrNotFound) {

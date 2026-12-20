@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { useUpdateDetails } from "../api/queries";
 import type { Project } from "../api/types";
+import { ReviewReport } from "./ProductReview";
 import { ImprovementHistory } from "./improvement/ImprovementHistory";
 import { Field } from "../components/Field";
 import { ErrorNotice } from "../components/Notice";
@@ -25,6 +26,9 @@ export function Overview({ project: p }: { project: Project }) {
         <h2>{briefHeading(p)}</h2>
         <p className="text">{p.brief || p.improvement?.cycles.at(-1)?.settings.mission}</p>
         {latest?.end_sha && <CommitRange build={latest} />}
+        {latest?.product_review && !p.allowed_actions.includes("product_review") && (
+          <ReviewReport review={latest.product_review} />
+        )}
       </section>
       {p.builds.length > 1 && (
         <section>
@@ -38,6 +42,7 @@ export function Overview({ project: p }: { project: Project }) {
                 </summary>
                 <p className="text">{build.brief}</p>
                 {build.end_sha && <CommitRange build={build} />}
+                {build.product_review && <ReviewReport review={build.product_review} />}
                 <div className="buttons">
                   {build.revision > (p.builds[build.number - 2]?.revision ?? 0) && <Link to={`/projects/${p.id}/design?revision=${build.revision}`}>Design revision {build.revision}</Link>}
                   {firstTask && <Link to={`/projects/${p.id}/tasks#build-${build.number}`}>

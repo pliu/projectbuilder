@@ -12,7 +12,7 @@ export function runTitle(run: Run): string {
     case "scope":
       return "Checking the proposed scope";
     case "evaluate":
-      return "Evaluating the candidate";
+      return run.session ? "Evaluating the candidate" : "Reviewing the finished product";
     case "plan":
       return "Planning";
     case "breakdown":

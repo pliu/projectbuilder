@@ -226,6 +226,9 @@ func implement(h Header) written {
 
 func review(h Header) written {
 	n := h.Task - h.PreviousTasks
+	if n > 3 {
+		n = 1
+	} // owner-requested repair after the three simulated tasks
 	findings := []object{}
 	report := func(kind, title, body string) {
 		f := object{"title": title, "body": body, "file": placeholder(h.Task), "line": 1}
@@ -266,6 +269,21 @@ func assessment(h Header) written {
 			v["summary"] = "No useful change remains."
 		}
 	case "scope", "evaluate":
+		if h.Product {
+			v["verdict"] = "pass"
+			v["summary"] = "The simulated product matches the approved design."
+			v["evidence"] = []string{"Simulated the main journey across all tasks."}
+			if !h.Repaired && directed(h, "product-fail") {
+				v["verdict"] = "fail"
+				v["summary"] = "The simulated workflow loses saved changes."
+				v["evidence"] = []string{"Saved an item and reopened it. The item was missing."}
+			} else if !h.Repaired && directed(h, "product-inconclusive") {
+				v["verdict"] = "inconclusive"
+				v["summary"] = "The simulated journey needs owner verification."
+				v["evidence"] = []string{"Could not verify the final step."}
+			}
+			break
+		}
 		v["verdict"] = "pass"
 		v["summary"] = "The change meets the goal."
 		evidence := make([]string, max(1, h.Criteria))

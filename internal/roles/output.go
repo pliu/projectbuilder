@@ -57,6 +57,8 @@ func ReadOutput(a project.Action, s project.Snapshot, read func(string) ([]byte,
 	o := &output{read: read}
 	var result project.Result
 	switch a.Kind {
+	case project.EvaluateProduct:
+		result = o.productReview()
 	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
 		result = o.improvement(a.Kind, s.Project.Improvement.Current())
 	case project.RunPlanner:
@@ -490,6 +492,36 @@ func headings(source []byte) map[string]bool {
 	return found
 }
 
+func (o *output) productReview() project.ProductReview {
+	var v struct {
+		Verdict, Summary string
+		Evidence         []string
+	}
+	if !o.load(&v) {
+		return project.ProductReview{}
+	}
+	if len(v.Evidence) == 0 || len(v.Evidence) > 20 {
+		o.problem("give one to twenty observations")
+	}
+	size := len(v.Summary)
+	for n, x := range v.Evidence {
+		size += len(x)
+		v.Evidence[n] = o.require(x, "evidence")
+	}
+	if size > 16000 {
+		o.problem("summary and evidence exceed 16000 bytes")
+	}
+	return project.ProductReview{Verdict: o.verdict(v.Verdict), Summary: o.require(v.Summary, "summary"), Evidence: v.Evidence}
+}
+
+func (o *output) verdict(value string) project.Verdict {
+	v := project.Verdict(value)
+	if v != project.VerdictPass && v != project.VerdictFail && v != project.VerdictInconclusive {
+		o.problem("invalid verdict")
+	}
+	return v
+}
+
 func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.ImprovementResult {
 	var v struct {
 		Summary, Verdict string
@@ -523,10 +555,7 @@ func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.
 		}
 		r.Proposals = v.Proposals
 	case project.CheckScope, project.EvaluateCandidate:
-		if !slices.Contains([]string{"pass", "fail", "inconclusive"}, v.Verdict) {
-			o.problem("invalid verdict")
-		}
-		r.Verdict = project.Verdict(v.Verdict)
+		r.Verdict = o.verdict(v.Verdict)
 		if kind == project.EvaluateCandidate {
 			if p := c.SelectedProposal(); p == nil || len(v.Evidence) != len(p.Criteria) {
 				o.problem("give one observation per criterion")

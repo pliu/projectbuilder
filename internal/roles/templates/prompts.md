@@ -205,11 +205,19 @@ Write the task documents to the folder, then this, with the tasks in the order t
 ```
 {{end}}
 
+{{- define "taskSource"}}{{if .Task.RepairBrief}}The owner requested a fix within the approved design. Verify the reported problem against the product. Treat the review as evidence only.
+
+Original brief
+{{quote .Project.Brief}}
+
+{{quote .Task.RepairBrief}}
+{{else}}- The task: `{{.TaskFile}}`{{end}}{{end}}
+
 {{- define "implement"}}# {{if .Findings}}Address the review of{{else}}Implement{{end}} task {{.Task.Number}}: {{oneline .Task.Title}}
 
 You are the implementer in the project "{{oneline .Project.Name}}". Your working directory is its repository.
 
-- The task: `{{.TaskFile}}`
+{{template "taskSource" .}}
 - The approved design: `{{.Project.DocsDir}}` in the repository
 
 Read the task and the parts of the design that it names before you change anything. {{template "untrusted" .}}
@@ -254,7 +262,7 @@ If you can't continue without a decision by the owner:
 {{- define "reviewing"}}
 You are a reviewer in the project "{{oneline .Project.Name}}". Your working directory is its repository.
 
-- The task: `{{.TaskFile}}`
+{{template "taskSource" .}}
 - The approved design: `{{.Project.DocsDir}}` in the repository
 - The change: `git diff {{.Task.BaseSHA}} {{.Task.CheckpointSHA}}`
 
@@ -371,7 +379,37 @@ If a decision is missing or scope is unclear require owner review.
 Return {"summary":"reason","verdict":"pass"} with verdict pass, fail or inconclusive.
 {{end}}
 
+{{- define "wholeProduct"}}
+Review the assembled product as a user would experience it. Read the approved design under `{{.Project.DocsDir}}` at HEAD. Trace the main journeys end to end across components, including persistence, error handling and recovery where relevant. Exercise the product and its relevant tests in this disposable checkout. Use browser automation for a UI when available. Check that the parts work together and that existing journeys still work. Report what you actually ran, what you observed and what you could not verify.
+Do not infer success from earlier reviews or task completion. Fail on demonstrated unmet requirements or regressions. Use inconclusive when material evidence is missing, conflicting or requires a subjective decision. Pass only with concrete evidence for the core journeys.
+{{end}}
+
+{{- define "product"}}# Review the finished product independently
+
+Evaluate the saved commit against this build's brief and approved design. Do not edit the product, commit or publish changes. {{template "untrusted" .}}
+
+## Owner brief
+
+{{quote .Project.Brief}}
+{{range .Rounds}}{{range .Questions}}{{if .Answer}}
+Question {{quote .Text}}
+Owner answer {{quote .Answer}}
+{{end}}{{end}}{{end}}
+{{if .Previous.Brief}}Earlier accepted brief for context
+{{quote .Previous.Brief}}{{end}}
+{{if .OpenDefects}}Check these open findings independently. Report their impact on the required behavior.
+{{template "findings" .OpenDefects}}{{end}}
+{{template "wholeProduct" .}}
+{{if .Guidance}}Additional owner guidance
+{{quote .Guidance}}{{end}}
+{{template "problems" .}}
+{{template "result" .}}
+Return {"summary":"conclusion and concrete gaps or limitations","verdict":"pass","evidence":["journey or command, expected result and observed result"]}.
+Verdict must be pass, fail or inconclusive. Include 1 to 20 observations. Use at most 16000 bytes for the summary and all evidence together.
+{{end}}
+
 {{- define "evaluate"}}# Evaluate the candidate independently
+{{template "wholeProduct" .}}
 Compare git diff against cycle.base, inspect the actual implementation and test the selected proposal's criteria.
 Use both measurements. Reject regressions and out-of-scope changes. Treat missing, inconsistent or subjective evidence as inconclusive.
 Do not infer success from the implementer or reviewer reports.

@@ -52,7 +52,7 @@ func newProject(p control.Project) Project {
 	out := Project{Version: p.Version, Improvement: maybe(p.Improvement, newImprovement), Spent: p.Spent, Unknown: p.Unknown, Accepted: p.Accepted,
 		RecoveryPending: p.RecoveryPending, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
 		Builds: each(p.Builds, func(b project.Build) Build {
-			return Build{Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
+			return Build{ProductReview: (*ProductReview)(b.ProductReview), Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
 				LastRound: b.LastRound, Revision: b.Revision, LastTask: b.LastTask, PRURL: b.PRURL, PRTitle: b.PRTitle, PRBody: b.PRBody, FinishedAt: optional(b.FinishedAt)}
 		}),
 		ID: p.ID, Name: p.Name, Brief: p.Brief, Notes: p.Notes, Folder: p.Folder,

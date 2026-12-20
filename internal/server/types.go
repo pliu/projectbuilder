@@ -88,19 +88,28 @@ type Project struct {
 	FinishedAt          *time.Time                     `json:"finished_at"`
 }
 
+// ProductReview is the latest whole-product evaluation of a standard build.
+type ProductReview struct {
+	Commit   string          `json:"commit"`
+	Verdict  project.Verdict `json:"verdict"`
+	Summary  string          `json:"summary"`
+	Evidence []string        `json:"evidence"`
+}
+
 // Build is one brief, its history boundaries and its commit range.
 type Build struct {
-	Number     int        `json:"number"`
-	Brief      string     `json:"brief"`
-	StartSHA   string     `json:"start_sha"`
-	EndSHA     string     `json:"end_sha"`
-	LastRound  int        `json:"last_round"`
-	Revision   int        `json:"revision"`
-	LastTask   int        `json:"last_task"`
-	PRURL      string     `json:"pr_url"`
-	PRTitle    string     `json:"pr_title"`
-	PRBody     string     `json:"pr_body"`
-	FinishedAt *time.Time `json:"finished_at"`
+	ProductReview *ProductReview `json:"product_review"`
+	Number        int            `json:"number"`
+	Brief         string         `json:"brief"`
+	StartSHA      string         `json:"start_sha"`
+	EndSHA        string         `json:"end_sha"`
+	LastRound     int            `json:"last_round"`
+	Revision      int            `json:"revision"`
+	LastTask      int            `json:"last_task"`
+	PRURL         string         `json:"pr_url"`
+	PRTitle       string         `json:"pr_title"`
+	PRBody        string         `json:"pr_body"`
+	FinishedAt    *time.Time     `json:"finished_at"`
 }
 
 type Source struct {

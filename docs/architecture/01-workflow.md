@@ -36,7 +36,7 @@ An optional improvement session tracks its own stage. During assessment the buil
 | `planning` | The planner asks questions or writes the design | A valid design revision exists |
 | `approval` | The owner or delegated reviewer checks the design | Approved, or feedback returns it to `planning` |
 | `breakdown` | Commit the approved design, then the planner writes the task documents | Valid task documents exist |
-| `implementation` | Implement and review each task in order | Every task is finished |
+| `implementation` | Implement and review each task, then evaluate the whole product | The review allows delivery or the improvement cycle takes over |
 | `delivery` | Push and open a pull request, if applicable | The outcome is recorded |
 | `completed` | The result is available | A new brief starts another build |
 | `cancelled` | Work has stopped | Terminal |
@@ -72,7 +72,7 @@ The [owner guide](../../README.md#improve-a-completed-project) covers strategies
 |---|---|---|
 | Inspect and rank | The reviewer inspects the baseline and the planner ranks proposals | End if none qualify. Otherwise the owner chooses, or delegation picks the first proposal |
 | Prepare | Run the owner's check in a fresh clone and create `candidate/` from the baseline | Turn the proposal into a brief |
-| Build | Reuse planning, design approval, breakdown, implementation and task reviews | The last task leads to measurement. Ordinary builds go to delivery |
+| Build | Reuse planning, design approval, breakdown, implementation and task reviews | The last task leads to measurement. Ordinary builds get a final product review before delivery |
 | Measure and evaluate | Compare the candidate with the baseline, excluding the design directory | Review evidence, rerun checks, reject or accept. A failed check, empty diff or unresolved defect blocks acceptance |
 | Promote | Fast-forward the clean accepted checkout in `repo/` to the candidate commit | Reassess from the new baseline or finish |
 | Publish | An explicit request delivers outstanding accepted changes to GitHub or previews the PR | A later manual delivery also includes pending changes |
@@ -162,6 +162,14 @@ The cleanup review uses the project's reviewer agent in a separate conversation,
 - **Conversations last for one task.** The implementer, the reviewer and the cleanup reviewer each keep their own conversation across iterations and start fresh on the next task.
 - **An implementer turn without changes is still reviewed**, since the task may already be satisfied or every finding disputed.
 
+## Final product review
+
+For a standard build, `Next` selects `EvaluateProduct` after the last task. This uses the configured reviewer with a fresh conversation and a disposable checkout of the saved task commit. The reviewer checks the brief, owner answers and approved design against integrated behavior and reports concrete observations. A simulated reviewer on a real build cannot grant automatic approval. A candidate uses `EvaluateCandidate` instead, combining the same journey checks with its baseline comparison and proposal criteria.
+
+A successful turn records its verdict, evidence and commit in the same transaction as the state change. A pass starts delivery. Fail and inconclusive keep the project in `implementation` with state `waiting`. The owner can ask for another review or add a repair task. Only an inconclusive verdict permits explicit delivery approval. A malformed response follows the regular retry policy.
+
+Repair instructions are saved with the task so a restart can resume it. The checkout must be clean at the reviewed commit before starting a repair. The repair goes through both task review stages, then the product is reviewed again. The latest report stays with the build when it is archived. Earlier attempts remain in Turns. Retrying delivery uses the same saved commit and does not repeat the evaluation.
+
 ## Delivery
 
 | Project | Outcome |
@@ -185,6 +193,7 @@ Delivery pushes the saved final commit by SHA, including on retries. If that com
 | Submit answers | `planning`, `waiting` | `active` |
 | Approve | `approval`, `waiting` | Phase `breakdown`, `active` |
 | Request changes | `approval`, `waiting` | Phase `planning`, `active` |
+| Decide product review | `implementation`, `waiting` with `product_review` allowed | Request a fix, rerun the review, or approve an inconclusive result |
 | Pause | `active` | Stops the current turn now; `paused` |
 | Resume | `paused` | `active` |
 | Retry, with optional guidance | `failed` | `active`; guidance is added to the next prompt |

@@ -109,7 +109,7 @@ func (a *action) promptInput(ctx context.Context, run project.Run) (roles.Input,
 	if p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" && (a.Kind == project.RunPlanner || a.Kind == project.CheckScope) {
 		in.DesignDir = workspace.DesignDir(a.Workspace, p, p.CurrentRevision)
 	}
-	if t, ok := a.snapshot.CurrentTask(); ok {
+	if t, ok := a.snapshot.CurrentTask(); ok && t.RepairBrief == "" {
 		in.TaskFile = workspace.TaskFile(a.Workspace, p, a.snapshot.TaskBuild(t.Number), t.Path)
 	}
 	var errs [3]error
@@ -121,7 +121,11 @@ func (a *action) promptInput(ctx context.Context, run project.Run) (roles.Input,
 
 // agentTurn returns what the agent is given besides the prompt and the log.
 func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, error) {
-	conversation, err := a.Store.Conversation(ctx, a.run.Conversation())
+	var conversation project.Conversation
+	var err error
+	if !a.run.Independent() {
+		conversation, err = a.Store.Conversation(ctx, a.run.Conversation())
+	}
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return agent.Turn{}, err
 	}

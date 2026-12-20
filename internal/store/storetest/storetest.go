@@ -135,7 +135,7 @@ func complete(t *testing.T, v any) {
 func fullTask(id, projectID string, number int) project.Task {
 	return project.Task{
 		ID: id, ProjectID: projectID, Number: number, Document: project.Document{Path: "p", Title: "t"}, Status: project.TaskReviewing,
-		Stage: project.StageCleanup, Iteration: 2, BaseSHA: "b", CheckpointSHA: "c", CommitSHA: "co", ImplementerSummary: "s",
+		Stage: project.StageCleanup, Iteration: 2, BaseSHA: "b", CheckpointSHA: "c", CommitSHA: "co", ImplementerSummary: "s", RepairBrief: "fix",
 		StartedAt: at(3), FinishedAt: at(4),
 	}
 }
@@ -150,6 +150,7 @@ func fullFinding(id, taskID string, st project.Stage, iteration int) project.Fin
 func testRoundTrip(t *testing.T, s store.Store) {
 	ctx := t.Context()
 	fixture := full("p")
+	fixture.ProductReview = &project.ProductReview{Commit: "abc", Verdict: project.VerdictPass, Summary: "Tested", Evidence: []string{"Saved item"}}
 	fixture.Improvement = &project.Improvement{BlockedBy: project.DeadlineReached, Adjustments: 1, Stage: "finished", Cycles: []project.Cycle{}, Deadline: at(2), StopAfter: true, NextMission: "test", StopReason: "done", Unpublished: []int{1}}
 	p := create(t, s, fixture)
 	complete(t, p)
@@ -684,7 +685,7 @@ func testEvents(t *testing.T, s store.Store) {
 func testEventTypes(t *testing.T, s store.Store) {
 	create(t, s, full("p"))
 	for i, typ := range []project.EventType{
-		project.EventCreated, project.EventRepoReady, project.EventQuestionsAsked, project.EventAnswered, project.EventDesignReady, project.EventChangesRequested, project.EventApproved, project.EventDesignPublished, project.EventTasksReady, project.EventTaskStarted, project.EventTaskImplemented, project.EventTaskReviewed, project.EventTaskFinished, project.EventDeliveryStarted, project.EventCompleted, project.EventPaused, project.EventResumed, project.EventAttemptFailed, project.EventLimited, project.EventFailed, project.EventRetried, project.EventCancelled, project.EventRunChanged, project.EventDetailsChanged,
+		project.EventCreated, project.EventRepoReady, project.EventQuestionsAsked, project.EventAnswered, project.EventDesignReady, project.EventChangesRequested, project.EventApproved, project.EventDesignPublished, project.EventTasksReady, project.EventTaskStarted, project.EventTaskImplemented, project.EventTaskReviewed, project.EventTaskFinished, project.EventDeliveryStarted, project.EventProductReview, project.EventCompleted, project.EventPaused, project.EventResumed, project.EventAttemptFailed, project.EventLimited, project.EventFailed, project.EventRetried, project.EventCancelled, project.EventRunChanged, project.EventDetailsChanged,
 	} {
 		ok(t, s.CreateRun(t.Context(), run(fmt.Sprint(i), "p"), event("p", typ, i)))
 	}

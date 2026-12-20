@@ -21,7 +21,7 @@ const (
 	DoImplement       ActionKind = "run_implementer"
 	DoReview          ActionKind = "run_reviewer"
 	FinalizeTask      ActionKind = "finalize_task"
-	StartDelivery     ActionKind = "start_delivery"
+	EvaluateProduct   ActionKind = "evaluate_product"
 	Deliver           ActionKind = "deliver"
 )
 
@@ -77,7 +77,7 @@ func Next(s Snapshot) Action {
 			if p.Candidate() {
 				return Action{Kind: MeasureCandidate}
 			}
-			return Action{Kind: StartDelivery}
+			return Action{Kind: EvaluateProduct}
 		}
 		return Action{Kind: taskActions[t.Status], TaskID: t.ID}
 	case PhaseDelivery:
@@ -109,7 +109,7 @@ func (a Action) RunKind() RunKind {
 		return RunRank
 	case CheckScope:
 		return RunScope
-	case EvaluateCandidate:
+	case EvaluateCandidate, EvaluateProduct:
 		return RunEvaluate
 	case RunPlanner:
 		return RunPlan

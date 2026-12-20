@@ -107,6 +107,10 @@ func (s *Service) Continue(ctx context.Context, id string, revision int, brief s
 	return s.command(ctx, id, project.Continue{Revision: revision, Brief: brief})
 }
 
+func (s *Service) DecideProductReview(ctx context.Context, id string, r project.DecideProductReview) error {
+	return s.command(ctx, id, r)
+}
+
 // Cancel ends a project and keeps its folder.
 func (s *Service) Cancel(ctx context.Context, id string, build int) error {
 	return s.command(ctx, id, project.Cancel{Build: build})
@@ -132,6 +136,12 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 			p := snapshot.Project
 			if err := gitops.CheckBranch(ctx, workspace.AcceptedDir(s.Workspace, p), p.WorkBranch, p.Improvement.Current().Base); err != nil {
 				return fmt.Errorf("%w: discard requires branch %s at %s. If the candidate was promoted, save any local edits and retry to record acceptance", project.ErrConflict, p.WorkBranch, p.Improvement.Current().Base)
+			}
+		}
+		if decision, ok := r.(project.DecideProductReview); ok && decision.Decision == project.RequestProductFix {
+			p := snapshot.Project
+			if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, p.ProductReview.Commit, p.DocsDir()); err != nil {
+				return fmt.Errorf("%w: %v", project.ErrConflict, err)
 			}
 		}
 		_, approving := r.(project.Approve)

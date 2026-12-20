@@ -284,3 +284,18 @@ test("continue an existing repo on the same branch across a restart", async ({ p
   await expect(page.getByRole("link", { name: "1. Storage" })).toBeVisible();
   await expect(page.getByRole("link", { name: "4. Storage" })).toBeVisible();
 });
+
+test("an owner can request fixes after a failed product review", async ({ page, app }) => {
+  test.setTimeout(150000);
+  const id = await createApprovedProject(page, app, "Save items [sim:product-fail]");
+  await expect(page.getByRole("heading", { name: "Review the finished product" })).toBeVisible({ timeout: 75000 });
+  await expect(page.getByText(/Saved an item and reopened/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve delivery" })).toHaveCount(0);
+  await page.getByLabel(/Guidance for fixes/).fill("Check persistence after reload");
+  await page.getByRole("button", { name: "Request fixes" }).click();
+  await completed(page);
+  const project = await app.get<Project>("/projects/" + id);
+  expect(project.tasks).toHaveLength(4);
+  expect(project.builds[0]?.product_review).toMatchObject({ verdict: "pass", commit: project.builds[0]?.end_sha });
+  expect((await app.runs(id)).filter(r => r.kind === "evaluate")).toHaveLength(2);
+});

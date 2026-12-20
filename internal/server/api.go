@@ -57,6 +57,9 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("POST /api/projects/{id}/answers", action(a, func(ctx context.Context, id string, b AnswersRequest) error {
 		return a.Control.SubmitAnswers(ctx, id, b.Round, b.Answers)
 	}))
+	handle("POST /api/projects/{id}/product_review", action(a, func(ctx context.Context, id string, b ProductReviewRequest) error {
+		return a.Control.DecideProductReview(ctx, id, project.DecideProductReview(b))
+	}))
 	handle("POST /api/projects/{id}/improve", action(a, func(ctx context.Context, id string, b Improve) error {
 		return a.Control.Improve(ctx, id, project.Improve{Version: b.Version, Operation: b.Operation, Settings: project.ImprovementSettings(b.Settings), Proposal: b.Proposal, Text: b.Text})
 	}))

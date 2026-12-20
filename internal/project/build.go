@@ -8,6 +8,7 @@ import (
 // Build records a brief and the work it produced. Round, revision and task
 // numbers keep increasing so old links and decisions stay unambiguous.
 type Build struct {
+	ProductReview                 *ProductReview
 	Number                        int
 	Brief                         string
 	StartSHA, EndSHA              string
@@ -39,7 +40,7 @@ func (s Snapshot) Build() Build {
 	if p.ImportOnly() {
 		return Build{EndSHA: p.BaseSHA}
 	}
-	b := Build{Number: s.BuildNumber(), Brief: p.Brief, StartSHA: p.BaseSHA,
+	b := Build{ProductReview: p.ProductReview, Number: s.BuildNumber(), Brief: p.Brief, StartSHA: p.BaseSHA,
 		Revision: p.CurrentRevision, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody, FinishedAt: p.FinishedAt}
 	if s.Round != nil {
 		b.LastRound = s.Round.Number

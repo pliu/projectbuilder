@@ -98,10 +98,11 @@ type Details struct {
 
 // Project is one project's workflow state. A zero time means "not yet".
 type Project struct {
-	Improvement *Improvement
-	ID          string
-	Slug        string
-	DirName     string // folder name, unique
+	ProductReview *ProductReview
+	Improvement   *Improvement
+	ID            string
+	Slug          string
+	DirName       string // folder name, unique
 	Details
 	Brief string
 
@@ -250,6 +251,7 @@ type Task struct {
 	BaseSHA            string
 	CheckpointSHA      string
 	CommitSHA          string
+	RepairBrief        string // owner-requested task recorded inline after product review
 	ImplementerSummary string
 	StartedAt          time.Time
 	FinishedAt         time.Time
@@ -300,6 +302,7 @@ const ActorSystem = "system"
 type EventType string
 
 const (
+	EventProductReview    EventType = "product_review"
 	EventImprovement      EventType = "improvement"
 	EventCreated          EventType = "created"
 	EventRepoReady        EventType = "repo_ready"

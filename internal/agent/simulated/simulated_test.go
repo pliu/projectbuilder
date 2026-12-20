@@ -104,8 +104,6 @@ func (s *simulation) step(a project.Action) {
 		o.Result = project.TaskStarted{BaseSHA: "start"}
 	case project.FinalizeTask:
 		o.Result = project.TaskFinalized{Commit: "task"}
-	case project.StartDelivery:
-		o.Result = project.DeliveryStarted{}
 	case project.Deliver:
 		o.Result = project.Delivered{}
 	default:

@@ -41,8 +41,7 @@ type (
 		Summary  string
 		Findings []Finding
 	}
-	TaskFinalized   struct{ Commit string }
-	DeliveryStarted struct{}
+	TaskFinalized struct{ Commit string }
 	// Delivered describes the pull request, if there is one. In a dry run only
 	// the title and body are set.
 	Delivered struct{ PRURL, PRTitle, PRBody string }
@@ -88,8 +87,8 @@ func origin(r Result) ActionKind {
 		return DoReview
 	case TaskFinalized:
 		return FinalizeTask
-	case DeliveryStarted:
-		return StartDelivery
+	case ProductReview:
+		return EvaluateProduct
 	case Delivered:
 		return Deliver
 	}
@@ -99,6 +98,8 @@ func origin(r Result) ActionKind {
 // summary describes a turn's result for its run record.
 func summary(r Result) string {
 	switch r := r.(type) {
+	case ProductReview:
+		return r.Report()
 	case ImprovementResult:
 		return r.Summary
 	case QuestionsAsked:
@@ -214,9 +215,8 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		}
 		p.Phase = PhaseImplementation
 		b.event(EventTasksReady, "Planned %s", count(len(r.Tasks), "task"))
-	case DeliveryStarted:
-		p.Phase = PhaseDelivery
-		b.event(EventDeliveryStarted, "All tasks are finished")
+	case ProductReview:
+		return b.reviewProduct(s, r)
 	case Delivered:
 		if err := p.recordDelivery(r); err != nil {
 			return err

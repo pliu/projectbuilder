@@ -21,6 +21,7 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
 4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing or cancelling restores the last saved checkpoint and discards unfinished edits from the interrupted turn. Wait for the checkout recovery notice to clear before editing files. If the project stops on a problem, you can retry it with guidance.
+5. After the last task, the reviewer checks the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
 
 The other tabs keep everything that was said and done:
 
@@ -36,6 +37,20 @@ What you get in the end depends on where the project started:
 | Scratch | A new repo in the project's folder, on `main` |
 | A repo on GitHub | A branch and a pull request. With a simulated agent in any role this is a dry run: it shows the pull request, and nothing is pushed unless `ALLOW_SIMULATED_DELIVERY=true` |
 | Any other repo | A branch in the project's own clone. The original is not changed |
+
+## Final product review
+
+Initial builds and **Continue building** each include a final turn by the configured reviewer. It starts a fresh conversation in a disposable copy of the saved commit, reads the brief, answers and approved design, and checks how the parts work together. It should exercise representative journeys, run relevant tests and say what it could verify. The extra turn counts toward usage.
+
+| Verdict | What happens |
+|---|---|
+| **Pass** | ProjectBuilder continues to normal delivery. |
+| **Fail** | Delivery stops. Choose **Request fixes** or **Rerun product review**. |
+| **Inconclusive** | You get the same choices. If you verify the result yourself, you can also confirm **Approve delivery**. For GitHub projects this can push the branch and open or update a PR. |
+
+**Request fixes** adds one task within the approved design. You can supply guidance. The task gets the usual implementation, correctness review and cleanup review. The reviewer then checks the whole product again. **Rerun product review** rechecks the same saved commit without changing the code. A failure cannot trigger an unlimited repair loop.
+
+The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. Each candidate gets one final evaluation.
 
 ## Improve an existing repository
 
@@ -158,6 +173,8 @@ Add any of these directives to a test brief to exercise less common paths.
 
 | Directive | Effect |
 |---|---|
+| `[sim:product-fail]` | Final product review fails until you request fixes |
+| `[sim:product-inconclusive]` | Final product review asks you to verify delivery or request fixes |
 | `[sim:never-pass]` | Task 2 never passes its correctness review and ends with open defects |
 | `[sim:never-clean]` | Task 1 keeps one cleanup suggestion |
 | `[sim:cleanup-breaks]` | The cleanup of task 2 breaks something and is never repaired |

@@ -49,6 +49,7 @@ Each action returns the updated project. [01-workflow.md](01-workflow.md#human-a
 
 | Method and path | Body |
 |---|---|
+| `POST /api/projects/{id}/product_review` | Current `version`, `decision` and optional `guidance` for a [product review](#product-review) |
 | `POST /api/projects/{id}/improve` | Current project `version`, an `operation` and its [inputs](#improvement-commands) |
 | `POST /api/projects/{id}/continue` | `revision` of the completed build and a new `brief` |
 | `POST /api/projects/{id}/answers` | `round`, `answers` (question id to text) |
@@ -109,6 +110,12 @@ For a from-scratch project, `source` is `{ "kind": "new" }`. An empty `base_bran
 The request checks access to the repo before it returns, which can take a few seconds. Cloning happens afterwards, in `setup`. The response is `201` with the project.
 
 For a Git project, replace `brief` with `improvement` to assess the selected branch first. Its value has the same shape as `settings` below.
+
+## Product review
+
+Read `builds[].product_review` for the reviewed commit, verdict, summary and evidence. The field is null when no report is available. An evaluation turn with an empty session is a standard product review. Improvement evaluations have their own session and cycle.
+
+When `allowed_actions` includes `product_review`, send the current project `version` and one `decision` to `POST /api/projects/{id}/product_review`. Use `fix` to add a repair task, `rerun` to evaluate the same commit again, or `deliver` to approve an inconclusive result. The first two can include `guidance` of up to 16000 bytes. A stale version, a request to deliver a failed result or a changed checkout before repair returns HTTP 409.
 
 ## Improvement commands
 

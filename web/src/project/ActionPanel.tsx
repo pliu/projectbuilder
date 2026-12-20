@@ -13,6 +13,7 @@ import { useComments } from "./comments";
 import { Decision, type ReviewActions } from "./Decision";
 import { turnsPath } from "../routes";
 import { OpenDefects } from "./OpenDefects";
+import { ReviewDecision as ProductDecision } from "./ProductReview";
 import { QuestionForm } from "./QuestionForm";
 
 interface Props {
@@ -24,6 +25,7 @@ interface Props {
 export function ActionPanel({ project: p, actions }: Props) {
   const can = (name: ActionName) => p.allowed_actions.includes(name);
   const round = p.rounds.at(-1);
+  const review = p.builds.at(-1)?.product_review;
   if (can("answers") && round) {
     return (
       <Panel title={count(round.questions.length, "question") + " for you"} needsYou>
@@ -34,6 +36,13 @@ export function ActionPanel({ project: p, actions }: Props) {
   }
   switch (p.run_state) {
     case "waiting":
+      if (can("product_review") && review) {
+        return (
+          <Panel title="Review the finished product" needsYou>
+            <ProductDecision key={p.version} project={p} review={review} actions={actions} />
+          </Panel>
+        );
+      }
       if (!can("approve")) return null;
       return <Review project={p} actions={actions} />;
     case "failed":

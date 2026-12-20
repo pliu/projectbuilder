@@ -372,7 +372,7 @@ func TestWholeProject(t *testing.T) {
 	}
 
 	run := get[RunDetails](b, "/api/runs/"+runs[0].ID)
-	if run.Task != 3 || run.Kind != project.RunReview || run.Prompt == "" {
+	if run.Task != 0 || run.Kind != project.RunEvaluate || run.Build != 1 || run.Prompt == "" || p.Builds[0].ProductReview == nil || p.Builds[0].ProductReview.Commit != p.Builds[0].EndSHA || p.Builds[0].ProductReview.Verdict != project.VerdictPass {
 		t.Errorf("run %+v", run)
 	}
 	resp, log := b.do("GET", "/api/runs/"+run.ID+"/log", "")

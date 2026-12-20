@@ -97,23 +97,30 @@ var (
 
 const projectColumns = `id, slug, dir_name, name, notes, brief, source_kind, repo_url, base_branch, base_sha, work_branch,
 	planner_agent, implementer_agent, reviewer_agent, phase, run_state, error, guidance, attempt, current_revision,
-	design_commit, delivery_kind, pr_url, pr_title, pr_body, state_version, created_by, created_at, updated_at, finished_at, improvement`
+	design_commit, delivery_kind, pr_url, pr_title, pr_body, state_version, created_by, created_at, updated_at, finished_at, improvement, product_review`
 
 func scanProject(r scanner) (p project.Project, err error) {
-	var improvement string
+	var improvement, review string
 	err = r.Scan(&p.ID, &p.Slug, &p.DirName, &p.Name, &p.Notes, &p.Brief, &p.Source, &p.RepoURL, &p.BaseBranch, &p.BaseSHA, &p.WorkBranch,
 		&p.Agents.Planner, &p.Agents.Implementer, &p.Agents.Reviewer, &p.Phase, &p.State, &p.Error, &p.Guidance, &p.Attempt, &p.CurrentRevision,
-		&p.DesignCommit, &p.Delivery, &p.PRURL, &p.PRTitle, &p.PRBody, &p.Version, &p.CreatedBy, timeInto{&p.CreatedAt}, timeInto{&p.UpdatedAt}, timeInto{&p.FinishedAt}, &improvement)
+		&p.DesignCommit, &p.Delivery, &p.PRURL, &p.PRTitle, &p.PRBody, &p.Version, &p.CreatedBy, timeInto{&p.CreatedAt}, timeInto{&p.UpdatedAt}, timeInto{&p.FinishedAt}, &improvement, &review)
 	if err == nil && improvement != "null" {
 		err = json.Unmarshal([]byte(improvement), &p.Improvement)
+	}
+	if err == nil && review != "null" {
+		err = json.Unmarshal([]byte(review), &p.ProductReview)
 	}
 	return p, err
 }
 
-const buildColumns = "number, brief, start_sha, end_sha, last_round, revision, last_task, pr_url, pr_title, pr_body, finished_at"
+const buildColumns = "number, brief, start_sha, end_sha, last_round, revision, last_task, pr_url, pr_title, pr_body, finished_at, product_review"
 
 func scanBuild(r scanner) (v project.Build, err error) {
-	err = r.Scan(&v.Number, &v.Brief, &v.StartSHA, &v.EndSHA, &v.LastRound, &v.Revision, &v.LastTask, &v.PRURL, &v.PRTitle, &v.PRBody, timeInto{&v.FinishedAt})
+	var review string
+	err = r.Scan(&v.Number, &v.Brief, &v.StartSHA, &v.EndSHA, &v.LastRound, &v.Revision, &v.LastTask, &v.PRURL, &v.PRTitle, &v.PRBody, timeInto{&v.FinishedAt}, &review)
+	if err == nil && review != "null" {
+		err = json.Unmarshal([]byte(review), &v.ProductReview)
+	}
 	return v, err
 }
 
@@ -157,16 +164,16 @@ func scanComment(r scanner) (c project.Comment, err error) {
 	return c, err
 }
 
-const taskColumns = "id, project_id, number, title, path, status, stage, iteration, base_sha, checkpoint_sha, commit_sha, implementer_summary, started_at, finished_at"
+const taskColumns = "id, project_id, number, title, path, status, stage, iteration, base_sha, checkpoint_sha, commit_sha, implementer_summary, started_at, finished_at, repair_brief"
 
 func taskArgs(t project.Task) []any {
 	return []any{t.ID, t.ProjectID, t.Number, t.Title, t.Path, t.Status, t.Stage, t.Iteration, t.BaseSHA, t.CheckpointSHA, t.CommitSHA,
-		t.ImplementerSummary, ts(t.StartedAt), ts(t.FinishedAt)}
+		t.ImplementerSummary, ts(t.StartedAt), ts(t.FinishedAt), t.RepairBrief}
 }
 
 func scanTask(r scanner) (t project.Task, err error) {
 	err = r.Scan(&t.ID, &t.ProjectID, &t.Number, &t.Title, &t.Path, &t.Status, &t.Stage, &t.Iteration, &t.BaseSHA, &t.CheckpointSHA, &t.CommitSHA,
-		&t.ImplementerSummary, timeInto{&t.StartedAt}, timeInto{&t.FinishedAt})
+		&t.ImplementerSummary, timeInto{&t.StartedAt}, timeInto{&t.FinishedAt}, &t.RepairBrief)
 	return t, err
 }
 

@@ -42,6 +42,7 @@ type Prefixer interface {
 // Context contains the current turn's data after selecting the relevant
 // build, task and earlier attempts.
 type Context struct {
+	Repaired        bool
 	Imported        bool // no accepted design yet
 	Discovery       string
 	Improvement     string
@@ -91,6 +92,17 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	}
 	name := string(d.Kind)
 	switch in.Action.Kind {
+	case project.EvaluateProduct:
+		name = "product"
+		d.Project.ProductReview = nil
+		d.Project.Improvement = nil
+		d.planning(in)
+		for _, t := range in.Snapshot.BuildTasks() {
+			if t.RepairBrief != "" {
+				d.Repaired = true
+			}
+			d.OpenDefects = append(d.OpenDefects, in.Snapshot.OpenFindings(t)...)
+		}
 	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
 		i := p.Improvement
 		c := *i.Current()
@@ -138,6 +150,9 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	}
 
 	for _, r := range in.Runs {
+		if in.Action.Kind == project.EvaluateProduct && (r.Session != "" || r.Build != in.Snapshot.BuildNumber()) {
+			continue
+		}
 		if i := p.Improvement; i.Live() && (r.Session != i.Current().Session || r.Cycle != i.Current().Number) {
 			continue
 		}

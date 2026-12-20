@@ -1,0 +1,81 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/simulated"
+	"github.com/pliu/projectbuilder/internal/control"
+	"github.com/pliu/projectbuilder/internal/project"
+)
+
+func TestProductReviewBeforePush(t *testing.T) {
+	b := newBench(t)
+	dir, d := remote(t)
+	d.GitHub = true
+	var copies []string
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind == "evaluate" {
+			if turn.SessionID != "" || turn.ResumeState != "" {
+				t.Error("review resumed an earlier conversation")
+			}
+			if err := os.WriteFile(filepath.Join(turn.WorkDir, "review-scratch"), []byte("temporary"), 0600); err != nil {
+				return nil, err
+			}
+			copies = append(copies, turn.WorkDir)
+		}
+		return run(ctx, turn)
+	}
+	id, s := b.build(d, "Save notes [sim:product-fail]")
+	if s.Project.State != project.StateWaiting || s.Project.ProductReview == nil || s.Project.ProductReview.Verdict != project.VerdictFail || len(b.hosting.open) != 0 || branches(t, dir) != "trunk Theirs" {
+		t.Fatalf("review did not block delivery: %+v", s.Project)
+	}
+	b.stopAndRestart()
+	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+	decide := func(decision project.ProductDecision) error {
+		return service.DecideProductReview(t.Context(), id, project.DecideProductReview{Version: s.Project.Version, Decision: decision, Guidance: "Test on reload"})
+	}
+	if err := decide(project.ApproveDelivery); !errors.Is(err, project.ErrConflict) {
+		t.Fatalf("bypassed failure: %v", err)
+	}
+	if err := decide(project.RequestProductFix); err != nil {
+		t.Fatal(err)
+	}
+	s = b.expect(id, project.PhaseCompleted, project.StateFinished)
+	b.stop()
+	if len(copies) != 2 || copies[0] == b.repo(id) || len(s.Tasks) != 4 || s.Project.ProductReview.Verdict != project.VerdictPass || s.Project.ProductReview.Commit != s.Build().EndSHA || len(b.hosting.open) != 1 {
+		t.Fatal("repair did not go through a fresh product review and delivery")
+	}
+	if _, err := os.Stat(filepath.Join(b.repo(id), "review-scratch")); !os.IsNotExist(err) {
+		t.Fatal("review affected product checkout")
+	}
+	task, err := service.Task(t.Context(), id, 4)
+	if err != nil || !strings.Contains(task.Document, "Test on reload") || !strings.Contains(task.Document, "reopened") {
+		t.Fatal("missing repair task", err)
+	}
+	if runGit(t, dir, "rev-parse", s.Project.WorkBranch) != s.Project.ProductReview.Commit {
+		t.Fatal("published a different commit")
+	}
+}
+
+func TestProductReviewContinuedBuild(t *testing.T) {
+	b := newBench(t)
+	id, first := b.build(scratch, "First")
+	b.command(id, project.Continue{Revision: first.Project.CurrentRevision, Brief: "Second [sim:product-inconclusive]"})
+	design := b.untilDesign(id)
+	b.command(id, project.Approve{Revision: design.Project.CurrentRevision})
+	s := b.expect(id, project.PhaseImplementation, project.StateWaiting)
+	if s.Project.ProductReview.Verdict != project.VerdictInconclusive || s.Previous().ProductReview.Commit != first.Build().EndSHA {
+		t.Fatal("lost review ownership")
+	}
+	b.command(id, project.DecideProductReview{Version: s.Project.Version, Decision: project.ApproveDelivery})
+	b.expect(id, project.PhaseCompleted, project.StateFinished)
+	if len(b.statuses(id, project.RunEvaluate)) != 2 {
+		t.Fatal("unexpected number of evaluations")
+	}
+}

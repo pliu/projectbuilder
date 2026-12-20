@@ -70,3 +70,9 @@ type Improve struct {
 	Proposal  string                       `json:"proposal"`
 	Text      string                       `json:"text"`
 }
+
+type ProductReviewRequest struct {
+	Version  int                     `json:"version"`
+	Decision project.ProductDecision `json:"decision"`
+	Guidance string                  `json:"guidance,omitempty"`
+}

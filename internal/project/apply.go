@@ -21,15 +21,16 @@ type Request interface{ name() ActionName }
 type ActionName string
 
 const (
-	ActionImprove  ActionName = "improve"
-	ActionAnswers  ActionName = "answers"
-	ActionApprove  ActionName = "approve"
-	ActionFeedback ActionName = "feedback"
-	ActionPause    ActionName = "pause"
-	ActionResume   ActionName = "resume"
-	ActionRetry    ActionName = "retry"
-	ActionCancel   ActionName = "cancel"
-	ActionContinue ActionName = "continue"
+	ActionProductReview ActionName = "product_review"
+	ActionImprove       ActionName = "improve"
+	ActionAnswers       ActionName = "answers"
+	ActionApprove       ActionName = "approve"
+	ActionFeedback      ActionName = "feedback"
+	ActionPause         ActionName = "pause"
+	ActionResume        ActionName = "resume"
+	ActionRetry         ActionName = "retry"
+	ActionCancel        ActionName = "cancel"
+	ActionContinue      ActionName = "continue"
 )
 
 type (
@@ -93,6 +94,9 @@ type rule struct {
 
 // rules says when each action is allowed, in the order the UI shows them.
 var rules = []rule{
+	{ActionProductReview, "decide on the product review for", func(p Project) bool {
+		return p.Phase == PhaseImplementation && p.State == StateWaiting && p.ProductReview != nil && !p.Improvement.Live()
+	}},
 	{ActionContinue, "continue", func(p Project) bool { return p.Phase == PhaseCompleted && p.State == StateFinished }},
 	{ActionAnswers, "answer questions for", func(p Project) bool { return p.Phase == PhasePlanning && p.State == StateWaiting }},
 	{ActionApprove, "approve", awaitingApproval},
@@ -124,7 +128,7 @@ func Apply(s Snapshot, c Command) (Change, error) {
 		return s.improve(c, r)
 	}
 	switch c.Request.(type) {
-	case SubmitAnswers, Approve, RequestChanges, Pause, Resume, Retry, Cancel, Continue:
+	case SubmitAnswers, Approve, RequestChanges, Pause, Resume, Retry, Cancel, Continue, DecideProductReview:
 	default: // nil, or a pointer to one of these types
 		return Change{}, &InvalidError{Fields: map[string]string{"request": "is missing or not supported"}}
 	}
@@ -136,6 +140,10 @@ func Apply(s Snapshot, c Command) (Change, error) {
 	b := begin(s, c.Actor, c.Now)
 	p := &b.Project
 	switch r := c.Request.(type) {
+	case DecideProductReview:
+		if err := b.decideProductReview(s, r); err != nil {
+			return Change{}, err
+		}
 	case Continue:
 		if r.Revision != p.CurrentRevision {
 			return Change{}, fmt.Errorf("%w: this build has already been continued", ErrConflict)
@@ -301,6 +309,7 @@ func (b *builder) continueBuild(s Snapshot, brief string) error {
 	if last.Number > 0 {
 		b.Archive = &last
 	}
+	p.ProductReview = nil
 	p.Brief, p.BaseSHA, p.DesignCommit = brief, baseline.EndSHA, ""
 	p.PRURL, p.PRTitle, p.PRBody = "", "", ""
 	p.Error, p.Guidance, p.Attempt = "", "", 0

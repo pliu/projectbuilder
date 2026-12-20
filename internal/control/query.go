@@ -176,6 +176,10 @@ func (s *Service) Task(ctx context.Context, id string, number int) (TaskDetails,
 	}
 	t := TaskDetails{Task: newTask(snapshot, snapshot.Tasks[i], project.NewUsageReport(r.Runs))}
 	t.Iterations = r.TaskIterations(t.ID)
+	if t.RepairBrief != "" {
+		t.Document = t.RepairBrief
+		return t, nil
+	}
 	document, err := s.Workspace.ReadTask(snapshot.Project, t.Build, t.Path)
 	t.Document = string(document)
 	return t, missing(err)

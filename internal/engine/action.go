@@ -83,8 +83,13 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.review(ctx)
 	case project.FinalizeTask:
 		result, err = a.finalizeTask(ctx)
-	case project.StartDelivery:
-		result = project.DeliveryStarted{}
+	case project.EvaluateProduct:
+		result, err = a.turn(ctx)
+		if r, ok := result.(project.ProductReview); ok && r.Verdict == project.VerdictPass && !a.canDelegate(true) {
+			r.Verdict = project.VerdictInconclusive
+			r.Summary = "A simulated reviewer cannot approve real work. " + r.Summary
+			result = r
+		}
 	case project.Deliver:
 		result, err = a.deliver(ctx)
 	}

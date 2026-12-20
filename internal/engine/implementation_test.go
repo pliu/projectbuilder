@@ -645,7 +645,14 @@ func TestRecovery(t *testing.T) {
 			t.Errorf("after a crash, run %+v lost its usage", r)
 		}
 		v := want.conversation
-		if got, err := b.store.Conversation(t.Context(), v.ConversationKey); err != nil || got.SessionID != v.SessionID {
+		got, err := b.store.Conversation(t.Context(), v.ConversationKey)
+		if r.Independent() {
+			if !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("independent evaluation left a conversation: %+v, %v", got, err)
+			}
+			continue
+		}
+		if err != nil || got.SessionID != v.SessionID {
 			t.Errorf("after a crash, the conversation is %+v instead of %+v, %v", got, v, err)
 		}
 	}

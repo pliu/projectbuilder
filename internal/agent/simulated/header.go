@@ -14,6 +14,7 @@ import (
 // PromptPrefix serializes only the details needed for deterministic simulation.
 func (*Agent) PromptPrefix(d roles.Context) string {
 	h := Header{
+		Product: d.Kind == project.RunEvaluate && !d.Project.Improvement.Live(), Repaired: d.Repaired,
 		Kind: string(d.Kind), Project: d.Project.Name, Brief: markdown.Shorten(d.Project.Brief, 500),
 		Revision: d.Project.CurrentRevision, Guidance: d.Guidance != "", Directives: Directives(d.Project.Brief),
 		PreviousTasks: d.Previous.LastTask, PreviousRevision: d.Previous.Revision, Round: len(d.Rounds),
@@ -41,6 +42,8 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 
 // Header is the first line of a simulated turn's prompt.
 type Header struct {
+	Product          bool            `json:"product,omitempty"`
+	Repaired         bool            `json:"repaired,omitempty"`
 	Criteria         int             `json:"criteria,omitempty"`
 	Cycle            int             `json:"cycle,omitempty"`
 	PreviousTasks    int             `json:"previous_tasks,omitempty"` // task numbers continue across builds
