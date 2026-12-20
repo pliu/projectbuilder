@@ -11,7 +11,7 @@ import { ActionPanel } from "../project/ActionPanel";
 import { ActivityTab } from "../project/ActivityTab";
 import { DesignTab } from "../project/DesignTab";
 import { HistoryTab } from "../project/HistoryTab";
-import { Improvements } from "../project/Improvements";
+import { Improvements } from "../project/improvement/Improvements";
 import { Overview } from "../project/Overview";
 import { useDropAnswered } from "../project/QuestionForm";
 import { TaskList, TaskPage } from "../project/Tasks";

@@ -23,31 +23,59 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 			out[i].Project = p
 			index[p.ID] = &out[i]
 		}
-		// Keep progress and open issue counts scoped to the current build.
 		type boundary struct {
-			id   string
-			last int
+			id string
+			b  project.Build
 		}
-		ends, err := list(ctx, q, func(r scanner) (b boundary, err error) {
-			err = r.Scan(&b.id, &b.last)
-			return b, err
-		}, "SELECT project_id, max(last_task) FROM previous_builds GROUP BY project_id")
+		ends, err := list(ctx, q, func(r scanner) (v boundary, err error) {
+			err = r.Scan(&v.id, &v.b.Number, &v.b.LastTask)
+			return v, err
+		}, "SELECT project_id, number, last_task FROM previous_builds ORDER BY project_id, number")
 		if err != nil {
 			return err
 		}
-		previous := map[string]int{}
-		for _, b := range ends {
-			previous[b.id] = b.last
+		snapshots := map[string]*project.Snapshot{}
+		for _, p := range projects {
+			snapshots[p.ID] = &project.Snapshot{Project: p}
 		}
-		tasks, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks`)
+		for _, v := range ends {
+			s := snapshots[v.id]
+			s.PreviousBuilds = append(s.PreviousBuilds, v.b)
+		}
+		// Only build ownership is needed here, never the archived diffs and logs.
+		type attempt struct {
+			id    string
+			cycle project.Cycle
+		}
+		attempts, err := list(ctx, q, func(r scanner) (v attempt, err error) {
+			err = r.Scan(&v.id, &v.cycle.Build, &v.cycle.Decision)
+			return v, err
+		}, "SELECT project_id, build, decision FROM improvement_history WHERE build>0 AND decision!='accepted' ORDER BY project_id,ordinal")
+		if err != nil {
+			return err
+		}
+		abandoned := map[string][]project.Cycle{}
+		for _, v := range attempts {
+			abandoned[v.id] = append(abandoned[v.id], v.cycle)
+		}
+		for id, cycles := range abandoned {
+			i := *snapshots[id].Project.Improvement
+			i.Cycles = append(cycles, i.Cycles...)
+			snapshots[id].Project.Improvement = &i
+		}
+		tasks, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks ORDER BY project_id, number`)
 		if err != nil {
 			return err
 		}
 		numbers := map[string]int{}
 		for _, t := range tasks {
 			numbers[t.ID] = t.Number
-			if t.Number > previous[t.ProjectID] {
-				index[t.ProjectID].Progress.Add(t)
+			s := snapshots[t.ProjectID]
+			s.Tasks = append(s.Tasks, t)
+		}
+		for id, s := range snapshots {
+			for _, t := range s.ProgressTasks() {
+				index[id].Progress.Add(t)
 			}
 		}
 		runs, err := list(ctx, q, scanRun, `SELECT `+allRunColumns+` FROM runs ORDER BY seq`)
@@ -69,6 +97,9 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 
 func workflow(ctx context.Context, q querier, id string, r *project.Records) (err error) {
 	if r.Project, err = getProject(ctx, q, id); err != nil {
+		return err
+	}
+	if err = loadCycles(ctx, q, r.Project); err != nil {
 		return err
 	}
 	if r.PreviousBuilds, err = list(ctx, q, scanBuild, "SELECT "+buildColumns+" FROM previous_builds WHERE project_id=? ORDER BY number", id); err != nil {

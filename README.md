@@ -116,9 +116,13 @@ your account's permissions, even in a disposable checkout.
 
 Each cycle works in `candidate/`, which is replaced for the next attempt.
 Your accepted version stays in `repo/`. Promotion checks the branch and
-working tree before a fast-forward. If you changed the checkout during a
-cycle, save your edits elsewhere and restore the recorded commit before
-retrying. Rejected work stays in the history with its comparison and never
+working tree before a fast-forward. If promotion fails while the branch
+still points at the baseline, **Discard and stop** leaves local edits in
+place. If the branch already points at the candidate, save local edits
+elsewhere and choose **Retry** to record acceptance. If it points elsewhere,
+preserve that work before restoring either recorded commit.
+
+Rejected work stays in the history with its comparison and never
 becomes the next baseline. A later manual build also starts from the last
 accepted commit.
 
@@ -129,6 +133,11 @@ keeps prior accepted work. Two consecutive rejections end the session.
 Limits are checked before starting more turns. A turn in progress can
 exceed the deadline or spending threshold. Unknown costs pause a session
 with a dollar limit. Remove the limit and resume, or discard the attempt.
+
+When time runs out, you can still decide on an evaluated candidate. You
+cannot start a new selection or rerun after the deadline. If the deadline
+interrupts a rerun, the previous comparison stays visible. A failed required
+check on the rerun still blocks acceptance.
 
 GitHub projects keep accepted changes local until **Publish accepted
 changes** or delivery of a later manual build. Dry runs only preview the

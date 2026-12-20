@@ -44,10 +44,13 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		}
 	}
 	var err error
+	var runs []project.Run
 	if i := a.snapshot.Project.Improvement; i.Live() && (a.IsTurn() || a.Kind == project.PrepareCandidate || a.Kind == project.MeasureCandidate) {
-		runs, e := a.Store.Runs(ctx, a.snapshot.Project.ID)
-		if e != nil {
-			return project.Failed{Kind: project.FailureFatal, Message: e.Error()}
+		if i.Current().Settings.Budget > 0 {
+			runs, err = a.Store.Runs(ctx, a.snapshot.Project.ID)
+			if err != nil {
+				return project.Failed{Kind: project.FailureFatal, Message: err.Error()}
+			}
 		}
 		if reason := i.Limit(time.Now(), runs); reason != "" {
 			return project.ImprovementResult{Action: a.Kind, Limit: reason}
@@ -87,6 +90,12 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	}
 	if err != nil {
 		return project.Failed{Kind: failureKind(err), Message: err.Error()}
+	}
+	if r, ok := result.(project.ImprovementResult); ok && a.Kind == project.EvaluateCandidate && r.Limit == "" {
+		i := a.snapshot.Project.Improvement
+		r.CanDelegate = a.canDelegate(i.Current().Settings.Check != "")
+		r.LimitAfter = i.Limit(time.Now(), append(runs, *a.run))
+		return r
 	}
 	return result
 }

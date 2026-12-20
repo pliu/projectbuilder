@@ -526,7 +526,7 @@ func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.
 		if !slices.Contains([]string{"pass", "fail", "inconclusive"}, v.Verdict) {
 			o.problem("invalid verdict")
 		}
-		r.Verdict = v.Verdict
+		r.Verdict = project.Verdict(v.Verdict)
 		if kind == project.EvaluateCandidate {
 			if p := c.SelectedProposal(); p == nil || len(v.Evidence) != len(p.Criteria) {
 				o.problem("give one observation per criterion")

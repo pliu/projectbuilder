@@ -126,6 +126,14 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		if err != nil {
 			return err
 		}
+		// A promotion can fail after Git has already fast-forwarded. Only
+		// abandon it at the recorded baseline. Leave local edits untouched.
+		if op, ok := r.(project.Improve); ok && op.Operation == project.DiscardImprovement && snapshot.Project.Improvement.Stage == project.ImprovementPromote {
+			p := snapshot.Project
+			if err := gitops.CheckBranch(ctx, workspace.AcceptedDir(s.Workspace, p), p.WorkBranch, p.Improvement.Current().Base); err != nil {
+				return fmt.Errorf("%w: discard requires branch %s at %s. If the candidate was promoted, save any local edits and retry to record acceptance", project.ErrConflict, p.WorkBranch, p.Improvement.Current().Base)
+			}
+		}
 		_, approving := r.(project.Approve)
 		// Planning uses a separate checkout. Check again on approval in case
 		// someone edited the project while the design was under review.

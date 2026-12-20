@@ -82,7 +82,7 @@ func New(d Draft, actor string, now time.Time) (Project, Event, error) {
 			// Persist the requested mode before cloning. The budget clock starts
 			// only after the exact source commit is known.
 			p.Brief = ""
-			p.Improvement = &Improvement{Stage: "setup", Cycles: []Cycle{{Settings: *d.Improvement}}}
+			p.Improvement = &Improvement{Stage: ImprovementSetup, Cycles: []Cycle{{Settings: *d.Improvement}}}
 		}
 	}
 	return p, Event{ProjectID: id, Type: EventCreated, Message: "Project created", Actor: actor, CreatedAt: now}, nil

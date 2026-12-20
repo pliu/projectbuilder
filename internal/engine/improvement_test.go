@@ -1,8 +1,18 @@
 package engine
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/simulated"
+	"github.com/pliu/projectbuilder/internal/control"
+	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
@@ -71,11 +81,16 @@ func TestImprovementPublication(t *testing.T) {
 		t.Fatal("did not publish just the accepted commit")
 	}
 
+	b.stopAndRestart()
+	published = b.snapshot(id)
+	if published.Accepted().PRURL == "" || published.Build().PRURL != "" {
+		t.Fatal("publication was not saved on the accepted build")
+	}
 	// The latest attempt was rejected. Continuation must use the published
 	// commit while still counting the rejected build in the history.
 	b.command(id, project.Continue{Revision: published.Project.CurrentRevision, Brief: "More changes"})
 	next := b.untilDesign(id)
-	if next.Project.BaseSHA != done.Build().EndSHA || next.BuildNumber() != 4 {
+	if next.Project.BaseSHA != done.Build().EndSHA || next.BuildNumber() != 4 || next.LastPublication().Number != 2 || next.Previous().PRURL != "" {
 		t.Fatal("continued the wrong build")
 	}
 }
@@ -159,5 +174,138 @@ func TestImportedAssessmentWithoutChanges(t *testing.T) {
 	first := b.untilDesign(id)
 	if first.Project.BaseSHA != s.Accepted().EndSHA || first.Project.Brief != "Manual first build" || first.BuildNumber() != 1 || first.Project.CurrentRevision != 1 {
 		t.Fatal("lost imported baseline", first)
+	}
+}
+
+func TestPromotionRecovery(t *testing.T) {
+	for _, moved := range []bool{false, true} {
+		name := "baseline"
+		if moved {
+			name = "already promoted"
+		}
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			_, d := remote(t)
+			d.Improvement = &project.ImprovementSettings{Mission: "Polish", Scope: "Input", Strategy: "polish", MaxCycles: 1, Minutes: 30}
+			b.start()
+			id := b.createFrom(d, "")
+			b.expect(id, project.PhaseCompleted, project.StateWaiting)
+			dir := b.repo(id)
+			design := b.improve(id, "select")
+			b.command(id, project.Approve{Revision: design.Project.CurrentRevision})
+			s := b.expect(id, project.PhaseImplementation, project.StateWaiting)
+			note := filepath.Join(dir, "owner-note")
+			if err := os.WriteFile(note, []byte("local work"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			b.command(id, project.Improve{Operation: "accept", Version: s.Project.Version})
+			failed := b.expect(id, project.PhaseImplementation, project.StateFailed)
+			b.stopAndRestart()
+			svc := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+			p := failed.Project
+			c := p.Improvement.Current()
+			if moved {
+				if err := os.Remove(note); err != nil {
+					t.Fatal(err)
+				}
+				if err := gitops.Promote(t.Context(), dir, b.repo(id), p.WorkBranch, c.Base, c.Candidate, p.DocsDir()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := svc.Improve(t.Context(), id, project.Improve{Operation: project.DiscardImprovement, Version: p.Version})
+			if moved {
+				if !errors.Is(err, project.ErrConflict) {
+					t.Fatalf("discard after promotion: %v", err)
+				}
+				b.command(id, project.Retry{})
+				if got := b.expect(id, project.PhaseCompleted, project.StateFinished).Accepted(); got.EndSHA != c.Candidate {
+					t.Fatal("lost promotion")
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := b.snapshot(id).Accepted(); got.EndSHA != c.Base {
+					t.Fatal("lost baseline")
+				}
+				if data, err := os.ReadFile(note); err != nil || string(data) != "local work" {
+					t.Fatal("lost owner changes")
+				}
+			}
+		})
+	}
+}
+
+func TestLatePlannerCannotResumeInManualBuild(t *testing.T) {
+	b := newBench(t)
+	_, d := remote(t)
+	d.Improvement = &project.ImprovementSettings{Mission: "Polish", Scope: "Input", Strategy: "polish", MaxCycles: 1, Minutes: 30}
+	started, release := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind == "plan" && first.CompareAndSwap(false, true) {
+			close(started)
+			<-ctx.Done()
+			<-release
+			return &agent.Result{SessionID: "discarded", Model: "late-planner"}, ctx.Err()
+		}
+		if turn.SessionID == "discarded" {
+			t.Error("resumed discarded planner")
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	id := b.createFrom(d, "")
+	s := b.expect(id, project.PhaseCompleted, project.StateWaiting)
+	b.command(id, project.Improve{Operation: "select", Version: s.Project.Version, Proposal: s.Project.Improvement.Current().Proposals[0].ID})
+	b.eventually("candidate planner", func() bool {
+		select {
+		case <-started:
+			return true
+		default:
+			return false
+		}
+	})
+	b.command(id, project.Improve{Operation: "discard", Version: b.snapshot(id).Project.Version})
+	b.command(id, project.Continue{Brief: "Manual build"})
+	close(release)
+	b.untilDesign(id)
+	for _, r := range b.runs(id) {
+		if r.Model == "late-planner" && r.Build == 1 && r.Status == project.RunInterrupted {
+			return
+		}
+	}
+	t.Fatal("lost usage of the interrupted planner")
+}
+
+func TestDesignOnlyCandidateCannotPass(t *testing.T) {
+	b := newBench(t)
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		result, err := run(ctx, turn)
+		if err == nil && h.Kind == "implement" {
+			err = os.Remove(filepath.Join(turn.WorkDir, "simulated", fmt.Sprintf("task-%d.md", h.Task)))
+		}
+		return result, err
+	}
+	_, d := remote(t)
+	d.Improvement = &project.ImprovementSettings{Mission: "Polish", Scope: "Input", Strategy: "polish", Automatic: true, Check: "true", MaxCycles: 1, Minutes: 30}
+	b.start()
+	id := b.createFrom(d, "")
+	s := b.expect(id, project.PhaseCompleted, project.StateFinished)
+	c := s.Project.Improvement.Current()
+	if c.Decision != project.CycleRejected || c.Reason != "No product changes" || s.Accepted().Number != 0 {
+		t.Fatalf("design-only result: %+v", c)
+	}
+	svc := control.New(control.Deps{Store: b.store, Workspace: b.workspace})
+	detail, err := svc.Project(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, err := svc.Projects(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Tasks) == 0 || detail.TasksTotal != 0 || summary[0].TasksTotal != 0 {
+		t.Fatal("rejected attempt leaked into baseline progress")
 	}
 }

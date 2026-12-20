@@ -10,6 +10,16 @@ import (
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
+// A test reviewer can authorize only a fully simulated workflow.
+// Real candidates also need a required check for automatic acceptance.
+func (a *action) canDelegate(checked bool) bool {
+	agents := a.snapshot.Project.Agents
+	if !a.Agents.TestOnly(agents.Reviewer) {
+		return checked
+	}
+	return a.Agents.TestOnly(agents.Planner) && a.Agents.TestOnly(agents.Implementer)
+}
+
 // checkScope freezes the design the evaluator saw only if it approved it.
 func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
@@ -24,12 +34,13 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	}
 	result, err := a.turn(ctx)
 	checked, ok := result.(project.ImprovementResult)
-	if !ok || err != nil || checked.Verdict != "pass" {
+	if !ok || err != nil || checked.Verdict != project.VerdictPass || !a.canDelegate(true) {
 		return result, err
 	}
 	if err := gitops.CheckContinuation(ctx, a.repo(), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
 		return nil, fmt.Errorf("%w: %v", errCheckout, err)
 	}
+	checked.CanDelegate = true
 	checked.Hashes = rev.Hashes
 	return checked, a.Workspace.SaveApproval(p, build, rev)
 }

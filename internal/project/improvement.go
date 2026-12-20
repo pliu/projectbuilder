@@ -1,12 +1,15 @@
 package project
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"time"
 )
 
-func (i *Improvement) Live() bool      { return i != nil && i.Stage != "finished" && i.Stage != "setup" }
+func (i *Improvement) Live() bool {
+	return i != nil && i.Stage != ImprovementFinished && i.Stage != ImprovementSetup
+}
 func (i *Improvement) Current() *Cycle { return &i.Cycles[len(i.Cycles)-1] }
 func (i *Improvement) clone() *Improvement {
 	if i == nil {
@@ -21,7 +24,7 @@ func (i *Improvement) clone() *Improvement {
 	return &v
 }
 
-func (i *Improvement) Publishing() bool { return i != nil && i.Stage == "publish" }
+func (i *Improvement) Publishing() bool { return i != nil && i.Stage == ImprovementPublish }
 
 // Candidate reports whether the active build owns a separate checkout.
 func (p Project) Candidate() bool {
@@ -36,7 +39,7 @@ func (i *Improvement) PendingPublication() []Cycle {
 	}
 	var pending []Cycle
 	for _, c := range i.Cycles {
-		if c.Decision != "accepted" {
+		if c.Decision != CycleAccepted {
 			continue
 		}
 		if _, ok := slices.BinarySearch(i.Unpublished, c.Build); ok {
@@ -69,12 +72,12 @@ func (v ImprovementSettings) validate(errs *InvalidError) {
 func (p *Project) startImprovement(v ImprovementSettings, base string, now time.Time) {
 	p.State = StateActive
 	v.Check = strings.TrimSpace(v.Check)
-	if p.Improvement == nil || p.Improvement.Stage == "setup" {
+	if p.Improvement == nil || p.Improvement.Stage == ImprovementSetup {
 		p.Improvement = &Improvement{}
 	}
 	i := p.Improvement
-	i.Stage = "inspect"
-	i.StopReason = ""
+	i.Stage = ImprovementInspect
+	i.setLimit(NoLimit)
 	i.StopAfter = false
 	i.NextMission = ""
 	i.Deadline = now.Add(time.Duration(v.Minutes) * time.Minute)
@@ -114,10 +117,49 @@ func (i *Improvement) repeated(v Proposal) bool {
 	return false
 }
 
-const unknownCost = "Unknown turn cost"
+// ImprovementLimit identifies why the next turn cannot start.
+// StopReason holds the owner-facing explanation, including free-form summaries.
+type ImprovementLimit string
+
+const (
+	NoLimit         ImprovementLimit = ""
+	DeadlineReached ImprovementLimit = "deadline"
+	SpendingReached ImprovementLimit = "budget"
+	UnknownCost     ImprovementLimit = "unknown_cost"
+)
+
+func (limit ImprovementLimit) Message() string {
+	switch limit {
+	case DeadlineReached:
+		return "Deadline reached"
+	case SpendingReached:
+		return "Spending threshold reached"
+	case UnknownCost:
+		return "Unknown turn cost"
+	}
+	return ""
+}
+
+func (i *Improvement) setLimit(limit ImprovementLimit) {
+	i.BlockedBy, i.StopReason = limit, limit.Message()
+}
+
+// Sum prices in billionths of a dollar to keep sub-cent usage while
+// comparing caps exactly. Saturate instead of overflowing on large inputs.
+func nanos(usd float64) int64 {
+	if usd >= float64(math.MaxInt64)/1e9 {
+		return math.MaxInt64
+	}
+	return max(0, int64(math.Round(usd*1e9)))
+}
 
 // Spend includes interrupted and failed turns, which may have incurred costs.
 func (i *Improvement) Spend(runs []Run) (spent float64, unknown bool) {
+	total, unknown := i.spendNanos(runs)
+	return float64(total) / 1e9, unknown
+}
+
+func (i *Improvement) spendNanos(runs []Run) (total int64, unknown bool) {
 	if i == nil || len(i.Cycles) == 0 {
 		return
 	}
@@ -128,23 +170,23 @@ func (i *Improvement) Spend(runs []Run) (spent float64, unknown bool) {
 		if r.CostUSD == nil {
 			unknown = true
 		} else {
-			spent += *r.CostUSD
+			total += min(nanos(*r.CostUSD), math.MaxInt64-total)
 		}
 	}
-	return
+	return total, unknown
 }
 
-func (i *Improvement) Limit(now time.Time, runs []Run) string {
+func (i *Improvement) Limit(now time.Time, runs []Run) ImprovementLimit {
 	if !now.Before(i.Deadline) {
-		return "Deadline reached"
+		return DeadlineReached
 	}
 	if cap := i.Current().Settings.Budget; cap > 0 {
-		spent, unknown := i.Spend(runs)
-		if spent >= cap {
-			return "Spending threshold reached"
+		spent, unknown := i.spendNanos(runs)
+		if spent >= nanos(cap) {
+			return SpendingReached
 		}
 		if unknown {
-			return unknownCost
+			return UnknownCost
 		}
 	}
 	return ""

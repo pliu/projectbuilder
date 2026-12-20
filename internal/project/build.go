@@ -68,6 +68,26 @@ func (s Snapshot) BuildTasks() []Task {
 	return nil
 }
 
+// ProgressTasks shows the accepted result between builds, including an
+// imported baseline with no tasks. While building, report current progress.
+func (s Snapshot) ProgressTasks() []Task {
+	if s.Project.Phase != PhaseCompleted {
+		return s.BuildTasks()
+	}
+	b := s.Accepted()
+	if b.Number == 0 {
+		return nil
+	}
+	if b.Number == s.BuildNumber() {
+		return s.BuildTasks()
+	}
+	first := 0
+	if b.Number > 1 {
+		first = s.PreviousBuilds[b.Number-2].LastTask
+	}
+	return s.Tasks[first:b.LastTask]
+}
+
 func (s Snapshot) TaskBuild(number int) int {
 	for _, b := range s.PreviousBuilds {
 		if number <= b.LastTask {
@@ -98,7 +118,7 @@ func (s Snapshot) AcceptedPrevious() Build {
 func (s Snapshot) acceptedFrom(b Build) Build {
 	if i := s.Project.Improvement; i != nil {
 		for _, c := range slices.Backward(i.Cycles) {
-			if c.Build == b.Number && c.Decision != "accepted" && b.Number > 0 {
+			if c.Build == b.Number && c.Decision != CycleAccepted && b.Number > 0 {
 				if b.Number == 1 {
 					return Build{EndSHA: c.Base}
 				}

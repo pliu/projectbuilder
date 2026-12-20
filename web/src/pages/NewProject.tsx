@@ -6,7 +6,7 @@ import type { Agents, Meta, SourceKind } from "../api/types";
 import { Field } from "../components/Field";
 import { ErrorNotice, Loading } from "../components/Notice";
 import { useDraft } from "../draft";
-import { ImprovementFields, initialSettings, settingsFrom, type SettingsDraft } from "../project/ImprovementFields";
+import { ImprovementFields, initialSettings, settingsFrom, type SettingsDraft } from "../project/improvement/ImprovementFields";
 import { outcome } from "../outcome";
 
 const roles: { role: keyof Agents; label: string }[] = [

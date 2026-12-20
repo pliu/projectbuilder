@@ -54,7 +54,7 @@ func TestReopen(t *testing.T) {
 	if got, err := s.Snapshot(t.Context(), p.ID); err != nil || got.Project != p {
 		t.Errorf("after reopening: %+v, %v", got.Project, err)
 	}
-	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "user_version": "5"} {
+	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "user_version": "6"} {
 		var got string
 		if err := s.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
 			t.Errorf("%s = %q, %v; want %q", pragma, got, err, want)
@@ -78,7 +78,7 @@ func TestEventMigration(t *testing.T) {
 	}
 	_, old, _ := strings.Cut(string(first), "CREATE TABLE events")
 	for _, q := range []string{
-		"ALTER TABLE projects DROP COLUMN improvement", "ALTER TABLE runs DROP COLUMN session", "ALTER TABLE runs DROP COLUMN cycle", "DROP TABLE previous_builds", "ALTER TABLE design_revisions DROP COLUMN approved_hashes", "DROP TABLE events", "CREATE TABLE events" + old, "PRAGMA user_version = 1",
+		"DROP TABLE improvement_history", "ALTER TABLE runs DROP COLUMN build", "ALTER TABLE projects DROP COLUMN improvement", "ALTER TABLE runs DROP COLUMN session", "ALTER TABLE runs DROP COLUMN cycle", "DROP TABLE previous_builds", "ALTER TABLE design_revisions DROP COLUMN approved_hashes", "DROP TABLE events", "CREATE TABLE events" + old, "PRAGMA user_version = 1",
 		"INSERT INTO events VALUES (7, '" + p.ID + "', 'retried', 'm', 'me', '2026-12-03T00:00:00.000000000Z')",
 	} {
 		if _, err := s.db.Exec(q); err != nil {

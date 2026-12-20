@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"slices"
+	"time"
 	"unicode/utf8"
 
 	"github.com/pliu/projectbuilder/internal/agent"
@@ -99,7 +100,7 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	snapshot := records.Snapshot()
 	p := Project{
 		Project: snapshot.Project, Builds: snapshot.PreviousBuilds, Folder: s.Workspace.ProjectDir(snapshot.Project),
-		AllowedActions: project.AllowedActions(snapshot), AllowedImprovements: snapshot.AllowedImprovements(),
+		AllowedActions: project.AllowedActions(snapshot), AllowedImprovements: snapshot.AllowedImprovements(time.Now()),
 	}
 	if !p.ImportOnly() {
 		p.Builds = append(p.Builds, snapshot.Build())
@@ -109,11 +110,15 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 		pending, err := s.Workspace.PendingReset(p.Project)
 		p.RecoveryPending = busy || pending || err != nil
 	}
-	for _, t := range snapshot.BuildTasks() {
+	for _, t := range snapshot.ProgressTasks() {
 		p.Progress.Add(t)
 	}
 	runs := records.Runs
-	p.Accepted = snapshot.Accepted().Number
+	accepted := snapshot.Accepted()
+	p.Accepted = accepted.Number
+	if p.Phase == project.PhaseCompleted {
+		p.PRURL, p.PRTitle, p.PRBody = accepted.PRURL, accepted.PRTitle, accepted.PRBody
+	}
 	p.Spent, p.Unknown = p.Improvement.Spend(runs)
 	for _, r := range runs {
 		if !r.Ended() {

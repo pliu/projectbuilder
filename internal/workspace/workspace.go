@@ -80,7 +80,7 @@ func TaskFile(w Workspace, p project.Project, build int, path string) string {
 
 // ResetFile is where the engine notes that the repo must be reset.
 func ResetFile(w Workspace, p project.Project) string {
-	return filepath.Join(w.ProjectDir(p), note(p))
+	return filepath.Join(w.ProjectDir(p), checkoutFor(p).reset)
 }
 
 // AcceptedDir is the permanent checkout, including while a candidate is active.

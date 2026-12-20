@@ -446,9 +446,9 @@ func identity(ctx context.Context) ([]string, error) {
 	}, nil
 }
 
-// CheckContinuation inspects a completed checkout without running open, which
+// CheckBranch inspects a completed checkout without running open, which
 // would change HEAD and clean up Git state before we know whose edits are there.
-func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error {
+func CheckBranch(ctx context.Context, dir, branch, sha string) error {
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 		return errors.New("the project checkout is missing or has moved")
 	}
@@ -467,6 +467,16 @@ func CheckContinuation(ctx context.Context, dir, branch, sha, design string) err
 	if err != nil || head != sha {
 		return fmt.Errorf("the project branch moved since completion. Save your work elsewhere and restore %s to %s before continuing", branch, sha)
 	}
+	return nil
+}
+
+// CheckContinuation additionally checks for changes before modifying the checkout.
+func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error {
+	if err := CheckBranch(ctx, dir, branch, sha); err != nil {
+		return err
+	}
+	c := (repo{dir: dir}).command()
+	c.env = []string{"GIT_OPTIONAL_LOCKS=0"}
 	if hidden, err := c.hiddenPaths(ctx); err != nil {
 		return err
 	} else if hidden != "" {

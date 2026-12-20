@@ -57,7 +57,9 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("POST /api/projects/{id}/answers", action(a, func(ctx context.Context, id string, b AnswersRequest) error {
 		return a.Control.SubmitAnswers(ctx, id, b.Round, b.Answers)
 	}))
-	handle("POST /api/projects/{id}/improve", action(a, func(ctx context.Context, id string, b project.Improve) error { return a.Control.Improve(ctx, id, b) }))
+	handle("POST /api/projects/{id}/improve", action(a, func(ctx context.Context, id string, b Improve) error {
+		return a.Control.Improve(ctx, id, project.Improve{Version: b.Version, Operation: b.Operation, Settings: project.ImprovementSettings(b.Settings), Proposal: b.Proposal, Text: b.Text})
+	}))
 	handle("GET /api/projects/{id}/screenshots/{name}", func(w http.ResponseWriter, r *http.Request) error {
 		data, err := a.Control.Screenshot(r.Context(), r.PathValue("id"), r.PathValue("name"))
 		if err != nil {
@@ -137,7 +139,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	id, err := a.Control.Create(r.Context(), control.NewProject{
-		Improvement: b.Improvement, ExpectedDelivery: b.ExpectedDelivery, Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
+		Improvement: (*project.ImprovementSettings)(b.Improvement), ExpectedDelivery: b.ExpectedDelivery, Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
 		Source: b.Source.Kind, RepoURL: b.Source.URL, BaseBranch: b.Source.BaseBranch, Agents: project.Agents(b.Agents),
 	})
 	if err != nil {

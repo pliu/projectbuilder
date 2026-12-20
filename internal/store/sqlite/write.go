@@ -14,7 +14,7 @@ import (
 
 func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project.Event) error {
 	return s.tx(ctx, func(q querier) error {
-		data, err := json.Marshal(p.Improvement)
+		data, err := currentImprovement(p.Improvement)
 		if err != nil {
 			return err
 		}
@@ -24,6 +24,9 @@ func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project
 			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt), string(data))
 		if err != nil {
 			return fmt.Errorf("insert project: %w", err)
+		}
+		if err := archiveCycles(ctx, q, p); err != nil {
+			return err
 		}
 		return insertEvent(ctx, q, p.ID, ev)
 	})
@@ -36,6 +39,14 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 	return s.tx(ctx, func(q querier) error {
 		if err := updateProject(ctx, q, id, c); err != nil {
 			return err
+		}
+		if err := archiveCycles(ctx, q, c.Project); err != nil {
+			return err
+		}
+		if b := c.Publication; b != nil {
+			if err := execOne(ctx, q, "UPDATE previous_builds SET pr_url=?, pr_title=?, pr_body=? WHERE project_id=? AND number=? AND end_sha=?", b.PRURL, b.PRTitle, b.PRBody, id, b.Number, b.EndSHA); err != nil {
+				return fmt.Errorf("publish build: %w", err)
+			}
 		}
 		if b := c.Archive; b != nil {
 			if _, err := q.ExecContext(ctx, insertSQL("previous_builds", "project_id, "+buildColumns), id, b.Number, b.Brief, b.StartSHA, b.EndSHA, b.LastRound, b.Revision, b.LastTask, b.PRURL, b.PRTitle, b.PRBody, ts(b.FinishedAt)); err != nil {
@@ -83,7 +94,7 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 // version is the one the change is based on.
 func updateProject(ctx context.Context, q querier, id string, c project.Change) error {
 	p := c.Project
-	data, err := json.Marshal(p.Improvement)
+	data, err := currentImprovement(p.Improvement)
 	if err != nil {
 		return err
 	}
@@ -226,6 +237,17 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 		}
 		if c.ConversationKey != r.Conversation() || c.Agent != r.Agent {
 			return fmt.Errorf("run %s is not part of the conversation %+v", runID, c.ConversationKey)
+		}
+		// Archive clears the planner conversation. A cancelled turn may
+		// still report its cost after the next brief has started.
+		if c.Role == project.RolePlanner && r.Build > 0 {
+			var current int
+			if err := q.QueryRowContext(ctx, "SELECT coalesce(max(number),0)+1 FROM previous_builds WHERE project_id=?", r.ProjectID).Scan(&current); err != nil {
+				return err
+			}
+			if current != r.Build {
+				return nil
+			}
 		}
 		return conversations.save(ctx, q,
 			c.ProjectID, c.Role, c.TaskID, c.Agent, c.SessionID, c.ResumeState)

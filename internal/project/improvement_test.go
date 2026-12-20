@@ -48,18 +48,18 @@ func TestImprovementLimits(t *testing.T) {
 	i := newSession(t).s.Project.Improvement
 	known := 2.5
 	r := Run{Session: i.Current().Session, StartedAt: t0, Status: RunInterrupted, RunUsage: RunUsage{CostUSD: &known}}
-	if i.Limit(i.Deadline, nil) != "Deadline reached" {
+	if i.Limit(i.Deadline, nil) != DeadlineReached {
 		t.Fatal("deadline ignored")
 	}
 	if i.Limit(t0, []Run{r}) != "" {
 		t.Fatal("stopped too early")
 	}
-	if i.Limit(t0, []Run{r, r}) != "Spending threshold reached" {
+	if i.Limit(t0, []Run{r, r}) != SpendingReached {
 		t.Fatal("interrupted turns not accounted for")
 	}
 	r.Status = RunFailed
 	r.CostUSD = nil
-	if i.Limit(t0, []Run{r}) != "Unknown turn cost" {
+	if i.Limit(t0, []Run{r}) != UnknownCost {
 		t.Fatal("unpriced failure ignored")
 	}
 }
@@ -166,13 +166,13 @@ func TestImprovementActions(t *testing.T) {
 		return w.apply(Improve{Operation: op, Version: w.s.Project.Version})
 	}
 	allowed := func(op ImprovementOperation) bool {
-		return slices.Contains(w.s.AllowedImprovements(), op)
+		return slices.Contains(w.s.AllowedImprovements(w.now), op)
 	}
 	if !allowed(SteerNextCycle) || !allowed(StopAfterCycle) || allowed(AcceptImprovement) {
-		t.Fatal("unexpected assessment actions", w.s.AllowedImprovements())
+		t.Fatal("unexpected assessment actions", w.s.AllowedImprovements(w.now))
 	}
 	if err := send(StopAfterCycle); err != nil || allowed(SteerNextCycle) || allowed(StopAfterCycle) {
-		t.Fatal("still offering another cycle", err, w.s.AllowedImprovements())
+		t.Fatal("still offering another cycle", err, w.s.AllowedImprovements(w.now))
 	}
 	i := w.s.Project.Improvement
 	i.Stage, w.s.Project.State = "decision", StateWaiting

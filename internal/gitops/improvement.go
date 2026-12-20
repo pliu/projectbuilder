@@ -3,7 +3,6 @@ package gitops
 import (
 	"context"
 	"fmt"
-	"strings"
 )
 
 // Candidate creates an independent repository and removes the upstream so
@@ -21,22 +20,21 @@ func Candidate(ctx context.Context, src, dir, branch, sha string) error {
 }
 
 func CandidateDiff(ctx context.Context, dir, base, sha, docs string) (string, error) {
-	r := repo{dir: dir}
-	names, err := r.git(ctx, "diff", "--name-only", base, sha, "--", ".", ":(exclude)"+docs)
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(names) == "" {
-		return "", nil
-	}
-	return r.git(ctx, "diff", "--no-ext-diff", "--no-textconv", base, sha, "--", ".", ":(exclude)"+docs)
+	// Only this command uses Git pathspec syntax. Keep the directory
+	// literal, even when a component contains pattern characters.
+	cmd := (repo{dir: dir}).command()
+	cmd.env = []string{"GIT_LITERAL_PATHSPECS=0"}
+	return cmd.run(ctx, "diff", "--no-ext-diff", "--no-textconv", base, sha,
+		"--", ".", ":(top,exclude,literal)"+docs)
 }
 
 // Promote only moves a clean accepted checkout forward. A restart after
 // merge and before the database commit sees the intended SHA already there.
 func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string) error {
-	if CheckContinuation(ctx, dir, branch, sha, docs) == nil {
-		return nil
+	if CheckBranch(ctx, dir, branch, sha) == nil {
+		// The fast-forward already happened. Report any new local changes
+		// against this commit so recovery never suggests rolling it back.
+		return CheckContinuation(ctx, dir, branch, sha, docs)
 	}
 	if err := CheckContinuation(ctx, dir, branch, base, docs); err != nil {
 		return err

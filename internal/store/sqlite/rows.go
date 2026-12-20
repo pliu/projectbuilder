@@ -180,7 +180,7 @@ func scanFinding(r scanner) (f project.Finding, err error) {
 // runColumns are written by CreateRun, UpdateRun and Commit. usageColumns are
 // written only by RecordUsage, so that nothing else can overwrite them.
 const (
-	runColumns   = "id, project_id, task_id, stage, iteration, kind, agent, status, not_before, summary, error, created_at, started_at, finished_at, session, cycle"
+	runColumns   = "id, project_id, task_id, stage, iteration, kind, agent, status, not_before, summary, error, created_at, started_at, finished_at, session, cycle, build"
 	usageColumns = "duration_ms, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, cost_source"
 
 	allRunColumns = runColumns + ", " + usageColumns
@@ -188,7 +188,7 @@ const (
 
 func runArgs(r project.Run) []any {
 	return []any{r.ID, r.ProjectID, optional(r.TaskID), optional(r.Stage), optional(r.Iteration), r.Kind, r.Agent, r.Status, ts(r.NotBefore),
-		r.Summary, r.Error, ts(r.CreatedAt), ts(r.StartedAt), ts(r.FinishedAt), r.Session, r.Cycle}
+		r.Summary, r.Error, ts(r.CreatedAt), ts(r.StartedAt), ts(r.FinishedAt), r.Session, r.Cycle, r.Build}
 }
 
 func scanRun(s scanner) (r project.Run, err error) {
@@ -196,7 +196,7 @@ func scanRun(s scanner) (r project.Run, err error) {
 	var iteration *int
 	var ms, input, cached, written, output *int64
 	err = s.Scan(&r.ID, &r.ProjectID, &taskID, &stage, &iteration, &r.Kind, &r.Agent, &r.Status, timeInto{&r.NotBefore},
-		&r.Summary, &r.Error, timeInto{&r.CreatedAt}, timeInto{&r.StartedAt}, timeInto{&r.FinishedAt}, &r.Session, &r.Cycle,
+		&r.Summary, &r.Error, timeInto{&r.CreatedAt}, timeInto{&r.StartedAt}, timeInto{&r.FinishedAt}, &r.Session, &r.Cycle, &r.Build,
 		&ms, &r.Model, &input, &cached, &written, &output, &r.CostUSD, &r.CostSource)
 	if err != nil {
 		return r, err

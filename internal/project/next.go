@@ -39,23 +39,23 @@ func Next(s Snapshot) Action {
 	}
 	if i := p.Improvement; i.Live() {
 		switch i.Stage {
-		case "inspect":
+		case ImprovementInspect:
 			return Action{Kind: InspectProduct}
-		case "rank":
+		case ImprovementRank:
 			return Action{Kind: RankProposals}
-		case "prepare":
+		case ImprovementPrepare:
 			return Action{Kind: PrepareCandidate}
-		case "scope":
+		case ImprovementScope:
 			return Action{Kind: CheckScope}
-		case "measure":
+		case ImprovementMeasure:
 			return Action{Kind: MeasureCandidate}
-		case "evaluate":
+		case ImprovementEvaluate:
 			return Action{Kind: EvaluateCandidate}
-		case "promote":
+		case ImprovementPromote:
 			return Action{Kind: PromoteCandidate}
-		case "publish":
+		case ImprovementPublish:
 			return Action{Kind: PublishAccepted}
-		case "build":
+		case ImprovementBuild:
 			// Use the normal build workflow up to delivery.
 		default:
 			return Action{Kind: Wait}

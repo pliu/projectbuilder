@@ -31,16 +31,19 @@ func (d Disk) PlannerDir(p project.Project) (string, func(), error) {
 	return filepath.Join(root.Name(), plannerName), func() { defer root.Close(); root.RemoveAll(plannerName) }, nil
 }
 
-func note(p project.Project) string {
+// The repo and reset marker must always belong to the same checkout.
+type checkout struct{ folder, reset string }
+
+func checkoutFor(p project.Project) checkout {
 	if p.Candidate() {
-		return candidateReset
+		return checkout{candidateName, candidateReset}
 	}
-	return resetNote
+	return checkout{repoName, resetNote}
 }
 
 // MarkReset writes the note.
 func (d Disk) MarkReset(p project.Project, sha string) error {
-	name := note(p)
+	name := checkoutFor(p).reset
 	root, err := safefile.OpenDir(d.ProjectDir(p))
 	if err != nil {
 		return err
@@ -64,7 +67,7 @@ func (d Disk) PendingReset(p project.Project) (bool, error) {
 	root, err := open(d.ProjectDir(p))
 	if err == nil {
 		defer root.Close()
-		_, err = root.Lstat(note(p))
+		_, err = root.Lstat(checkoutFor(p).reset)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -73,7 +76,7 @@ func (d Disk) PendingReset(p project.Project) (bool, error) {
 }
 
 func (d Disk) ClearReset(p project.Project) error {
-	return clearNote(d.ProjectDir(p), note(p))
+	return clearNote(d.ProjectDir(p), checkoutFor(p).reset)
 }
 
 func clearNote(dir, name string) error {

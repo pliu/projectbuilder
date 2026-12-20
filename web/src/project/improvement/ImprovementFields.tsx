@@ -1,5 +1,5 @@
-import type { ImprovementSettings } from "../api/types";
-import { Field } from "../components/Field";
+import type { ImprovementSettings } from "../../api/types";
+import { Field } from "../../components/Field";
 
 export const initialSettings = {
   mission: "", scope: "", strategy: "balanced", max_cycles: "1", minutes: "60",

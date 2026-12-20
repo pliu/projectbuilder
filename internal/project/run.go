@@ -29,6 +29,7 @@ const (
 
 // Run is one attempt at one agent turn.
 type Run struct {
+	Build      int // owning build, zero on legacy runs or before selection
 	Session    string
 	Cycle      int
 	ID         string
@@ -51,6 +52,9 @@ type Run struct {
 // NewRun returns a new attempt at an action, which must be a turn.
 func NewRun(s Snapshot, a Action, now time.Time) Run {
 	r := Run{ID: NewID(), ProjectID: s.Project.ID, TaskID: a.TaskID, Kind: a.RunKind(), Status: RunQueued, CreatedAt: now}
+	if !s.Project.ImportOnly() && a.Kind != InspectProduct && a.Kind != RankProposals {
+		r.Build = s.BuildNumber()
+	}
 	if i := s.Project.Improvement; i.Live() {
 		r.Session = i.Current().Session
 		r.Cycle = i.Current().Number

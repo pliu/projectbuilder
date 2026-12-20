@@ -81,7 +81,9 @@ The [owner guide](../../README.md#improve-a-completed-project) covers strategies
 
 - `internal/project` owns the rules. `AllowedImprovements` lists the operations that `Apply` accepts for the current version. `Next` chooses one engine action and `Advance` records its outcome. A cycle stores the evidence and decision. A build stores the work and its history boundaries.
 - `internal/engine` runs the chosen action. `workspace` owns checkout paths, recovery markers and screenshots. `gitops` checks and moves commits. `roles` prepares prompts, parses agent output and formats the pull request.
-- `internal/control` loads the snapshot and commits versioned changes. SQLite stores session history with the project and links runs to cycles for cost accounting. Steering and stopping after a cycle leave the current turn valid. Pausing or discarding invalidates it.
+- `internal/control` loads the snapshot and commits versioned changes. SQLite writes the current cycle with the project. Earlier cycles move to `improvement_history` in the same transaction. The project list uses build numbers and decisions to skip abandoned attempts without reading archived evidence. Runs carry a session and cycle for cost accounting and a build number for conversation ownership. Steering and stopping after a cycle leave the current turn valid. Pausing or discarding invalidates it.
+
+A late planner result still records its usage. SQLite only saves its conversation if that build is still current. Within one build, retries continue the same conversation. Usage and the spending cap are rounded to billionths of a dollar before summing and comparing.
 
 ## Planning
 

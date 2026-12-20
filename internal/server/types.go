@@ -54,7 +54,7 @@ type ProjectSummary struct {
 // Project is everything the project page needs except document text.
 type Project struct {
 	Version             int                            `json:"version"`
-	Improvement         *project.Improvement           `json:"improvement"`
+	Improvement         *Improvement                   `json:"improvement"`
 	Spent               float64                        `json:"spent"`
 	Unknown             bool                           `json:"unknown"`
 	Accepted            int                            `json:"accepted"`
@@ -232,6 +232,7 @@ type Finding struct {
 
 // Run is one attempt at an agent turn. What is unknown is null.
 type Run struct {
+	Build             int                `json:"build"`
 	Cycle             int                `json:"cycle"`
 	Session           string             `json:"session"`
 	ID                string             `json:"id"`
@@ -298,4 +299,67 @@ type ErrorDetails struct {
 	Code    string            `json:"code"`
 	Message string            `json:"message"`
 	Fields  map[string]string `json:"fields"`
+}
+
+type ImprovementSettings struct {
+	Mission   string  `json:"mission"`
+	Scope     string  `json:"scope"`
+	Strategy  string  `json:"strategy"`
+	Automatic bool    `json:"automatic"`
+	MaxCycles int     `json:"max_cycles"`
+	Minutes   int     `json:"minutes"`
+	Budget    float64 `json:"budget"`
+	Check     string  `json:"check"`
+}
+
+type Proposal struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Evidence string   `json:"evidence"`
+	Benefit  string   `json:"benefit"`
+	Effort   string   `json:"effort"`
+	Criteria []string `json:"criteria"`
+	Status   string   `json:"status"`
+	Reason   string   `json:"reason"`
+}
+
+type Measurement struct {
+	Exit         int    `json:"exit"`
+	Log          string `json:"log"`
+	Milliseconds int64  `json:"milliseconds"`
+	Screenshot   string `json:"screenshot"`
+}
+
+type Cycle struct {
+	Session    string                `json:"session"`
+	Number     int                   `json:"number"`
+	Settings   ImprovementSettings   `json:"settings"`
+	Base       string                `json:"base"`
+	Build      int                   `json:"build"`
+	Candidate  string                `json:"candidate"`
+	Critique   string                `json:"critique"`
+	Ranking    string                `json:"ranking"`
+	Proposals  []Proposal            `json:"proposals"`
+	Selected   string                `json:"selected"`
+	Brief      string                `json:"brief"`
+	Before     *Measurement          `json:"before"`
+	After      *Measurement          `json:"after"`
+	Diff       string                `json:"diff"`
+	Verdict    project.Verdict       `json:"verdict"`
+	Evaluation string                `json:"evaluation"`
+	Evidence   []string              `json:"evidence"`
+	Decision   project.CycleDecision `json:"decision"`
+	Reason     string                `json:"reason"`
+}
+
+type Improvement struct {
+	BlockedBy   project.ImprovementLimit `json:"blocked_by"`
+	Adjustments int                      `json:"adjustments"`
+	Stage       project.ImprovementStage `json:"stage"`
+	Cycles      []Cycle                  `json:"cycles"`
+	Deadline    time.Time                `json:"deadline"`
+	StopAfter   bool                     `json:"stop_after"`
+	NextMission string                   `json:"next_mission"`
+	StopReason  string                   `json:"stop_reason"`
+	Unpublished []int                    `json:"unpublished"`
 }

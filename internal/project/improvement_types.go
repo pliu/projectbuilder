@@ -2,6 +2,43 @@ package project
 
 import "time"
 
+type ImprovementStage string
+
+const (
+	ImprovementSetup    ImprovementStage = "setup"
+	ImprovementInspect  ImprovementStage = "inspect"
+	ImprovementRank     ImprovementStage = "rank"
+	ImprovementSelect   ImprovementStage = "select"
+	ImprovementPrepare  ImprovementStage = "prepare"
+	ImprovementBuild    ImprovementStage = "build"
+	ImprovementScope    ImprovementStage = "scope"
+	ImprovementMeasure  ImprovementStage = "measure"
+	ImprovementEvaluate ImprovementStage = "evaluate"
+	ImprovementDecision ImprovementStage = "decision"
+	ImprovementPromote  ImprovementStage = "promote"
+	ImprovementPublish  ImprovementStage = "publish"
+	ImprovementFinished ImprovementStage = "finished"
+)
+
+type CycleDecision string
+
+const (
+	CycleUndecided CycleDecision = ""
+	CycleAccepted  CycleDecision = "accepted"
+	CycleRejected  CycleDecision = "rejected"
+	CycleDiscarded CycleDecision = "discarded"
+	CycleNoChange  CycleDecision = "no_change"
+)
+
+type Verdict string
+
+const (
+	VerdictPending      Verdict = ""
+	VerdictPass         Verdict = "pass"
+	VerdictFail         Verdict = "fail"
+	VerdictInconclusive Verdict = "inconclusive"
+)
+
 type ImprovementSettings struct {
 	Mission   string  `json:"mission"`
 	Scope     string  `json:"scope"`
@@ -40,33 +77,36 @@ type Measurement struct {
 }
 
 type Cycle struct {
-	Session   string              `json:"session"`
-	Number    int                 `json:"number"`
-	Settings  ImprovementSettings `json:"settings"`
-	Base      string              `json:"base"`
-	Build     int                 `json:"build"`
-	Candidate string              `json:"candidate"`
-	Critique  string              `json:"critique"`
-	Ranking   string              `json:"ranking"`
-	Proposals []Proposal          `json:"proposals"`
-	Selected  string              `json:"selected"`
-	Brief     string              `json:"brief"`
-	Before    *Measurement        `json:"before"`
-	After     *Measurement        `json:"after"`
-	Diff      string              `json:"diff"`
-	Verdict   string              `json:"verdict"`
-	Evidence  []string            `json:"evidence"`
-	Decision  string              `json:"decision"`
-	Reason    string              `json:"reason"`
+	Session    string              `json:"session"`
+	Number     int                 `json:"number"`
+	Settings   ImprovementSettings `json:"settings"`
+	Base       string              `json:"base"`
+	Build      int                 `json:"build"`
+	Candidate  string              `json:"candidate"`
+	Critique   string              `json:"critique"`
+	Ranking    string              `json:"ranking"`
+	Proposals  []Proposal          `json:"proposals"`
+	Selected   string              `json:"selected"`
+	Brief      string              `json:"brief"`
+	Before     *Measurement        `json:"before"`
+	After      *Measurement        `json:"after"`
+	Diff       string              `json:"diff"`
+	Verdict    Verdict             `json:"verdict"`
+	Evaluation string              `json:"evaluation"`
+	Rerun      *Measurement        `json:"rerun,omitempty"`
+	Evidence   []string            `json:"evidence"`
+	Decision   CycleDecision       `json:"decision"`
+	Reason     string              `json:"reason"`
 }
 
 type Improvement struct {
-	Adjustments int       `json:"adjustments"`
-	Stage       string    `json:"stage"`
-	Cycles      []Cycle   `json:"cycles"`
-	Deadline    time.Time `json:"deadline"`
-	StopAfter   bool      `json:"stop_after"`
-	NextMission string    `json:"next_mission"`
-	StopReason  string    `json:"stop_reason"`
-	Unpublished []int     `json:"unpublished"`
+	BlockedBy   ImprovementLimit `json:"blocked_by,omitempty"`
+	Adjustments int              `json:"adjustments"`
+	Stage       ImprovementStage `json:"stage"`
+	Cycles      []Cycle          `json:"cycles"`
+	Deadline    time.Time        `json:"deadline"`
+	StopAfter   bool             `json:"stop_after"`
+	NextMission string           `json:"next_mission"`
+	StopReason  string           `json:"stop_reason"`
+	Unpublished []int            `json:"unpublished"`
 }

@@ -46,6 +46,9 @@ func (w *world) commit(c Change) {
 		w.t.Fatal("change without an event")
 	}
 	w.s.Project = c.Project
+	if b := c.Publication; b != nil {
+		w.s.PreviousBuilds[b.Number-1] = *b
+	}
 	if c.Round != nil {
 		w.s.Round = c.Round
 	}

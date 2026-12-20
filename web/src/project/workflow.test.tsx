@@ -8,7 +8,7 @@ import { useComments } from "./comments";
 
 test("two editors can keep comments on different parts of the design", () => {
   const r = revision();
-  const open = () => renderHook(() => useComments("design", [r], r));
+  const open = () => renderHook(() => useComments("design", [r], r, []));
   const first = open();
   const second = open();
   act(() => first.result.current.replace("overview.md", [{ document: "overview.md", body: "a" }]));
@@ -19,7 +19,7 @@ test("two editors can keep comments on different parts of the design", () => {
 
 test("concurrent edits to the same comment survive and storage events refresh other tabs", () => {
   const r = revision();
-  const open = () => renderHook(() => useComments("concurrent", [r], r));
+  const open = () => renderHook(() => useComments("concurrent", [r], r, []));
   const first = open();
   act(() => first.result.current.replace("", [{ document: "", body: "start" }]));
   const second = open();
@@ -31,7 +31,7 @@ test("concurrent edits to the same comment survive and storage events refresh ot
 
 test("editing a second comment does not bring back a stale first comment", () => {
   const r = revision();
-  const open = () => renderHook(() => useComments("multiple", [r], r));
+  const open = () => renderHook(() => useComments("multiple", [r], r, []));
   const pair = (...bodies: string[]) => bodies.map((body) => ({ document: "", body }));
   const first = open();
   act(() => first.result.current.replace("", pair("a", "b")));
@@ -71,4 +71,18 @@ test("an exhausted review stage has no further response pending", () => {
   );
   expect(screen.queryByText("No response yet")).toBeNull();
   expect(screen.getByText("Still open")).toBeInTheDocument();
+});
+
+test("a pending revision discarded with its build leaves no drafts in the next build", () => {
+  const first = revision({ number: 1, decision: "pending" });
+  const review = renderHook(() => useComments("audit", [first], first, [{ number: 1, revision: 1 }]));
+  act(() => review.result.current.replace("", [{ document: "", body: "only for discarded build" }]));
+  review.unmount();
+
+  // Discard leaves the previous design pending. The next build gets revision 2.
+  const second = revision({ number: 2, decision: "pending" });
+  const next = renderHook(() => useComments("audit", [first, second], second, [
+    { number: 1, revision: 1 }, { number: 2, revision: 2 },
+  ]));
+  expect(next.result.current.unsent).toEqual([]);
 });

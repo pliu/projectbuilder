@@ -388,6 +388,7 @@ func (t Task) openIteration(s Stage) int {
 // Change is the result of one workflow step, written in one transaction.
 // Records with an id that already exists replace the stored ones.
 type Change struct {
+	Publication *Build  // delivery targeting an archived accepted build
 	Archive     *Build  // saved when the next brief is accepted
 	BaseVersion int     // version the change is based on
 	Project     Project // new state; its Details are not written

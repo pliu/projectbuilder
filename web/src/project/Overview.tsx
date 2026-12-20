@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { useUpdateDetails } from "../api/queries";
 import type { Project } from "../api/types";
-import { ImprovementHistory } from "./ImprovementHistory";
+import { ImprovementHistory } from "./improvement/ImprovementHistory";
 import { Field } from "../components/Field";
 import { ErrorNotice } from "../components/Notice";
 import { useDraft } from "../draft";

@@ -102,6 +102,7 @@ function Row({ projectId, run: r, open }: { projectId: string; run: Run; open: b
       <tr>
         <td>
           <Link to={turnsPath(projectId, open ? undefined : r.id)} aria-expanded={open}>
+            {r.build > 1 && "Build " + r.build + " · "}
             {r.cycle > 0 && "Cycle " + r.cycle + " · "}{runTitle(r)}
           </Link>
         </td>

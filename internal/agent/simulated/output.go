@@ -268,7 +268,11 @@ func assessment(h Header) written {
 	case "scope", "evaluate":
 		v["verdict"] = "pass"
 		v["summary"] = "The change meets the goal."
-		v["evidence"] = []string{"The simulated journey takes one fewer step."}
+		evidence := make([]string, max(1, h.Criteria))
+		for n := range evidence {
+			evidence[n] = fmt.Sprintf("Simulated observation for criterion %d.", n+1)
+		}
+		v["evidence"] = evidence
 		if h.Kind == "scope" && directed(h, "scope") {
 			v["verdict"] = "inconclusive"
 			v["summary"] = "Review the proposed scope."

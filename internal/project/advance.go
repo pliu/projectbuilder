@@ -164,6 +164,12 @@ func (b *builder) endRun(o Outcome, f Failed) {
 		return
 	}
 	run := *o.Run
+	if result, ok := o.Result.(ImprovementResult); ok && result.Limit != "" && run.StartedAt.IsZero() {
+		run.FinishedAt, run.Status, run.Summary = o.Now, RunInterrupted, result.Limit.Message()
+		run.NotBefore = time.Time{}
+		b.Run = &run
+		return
+	}
 	run.FinishedAt, run.Summary, run.Error = o.Now, summary(o.Result), f.Message
 	switch f.Kind {
 	case "":
@@ -184,7 +190,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 	case RepoPrepared:
 		p.BaseSHA, p.Phase = r.BaseSHA, PhasePlanning
 		b.event(EventRepoReady, "Repository ready")
-		if i := p.Improvement; i != nil && i.Stage == "setup" {
+		if i := p.Improvement; i != nil && i.Stage == ImprovementSetup {
 			p.Phase = PhaseCompleted
 			p.startImprovement(i.Current().Settings, r.BaseSHA, b.now)
 			b.event(EventImprovement, "Assessing the imported repository at %s", r.BaseSHA)
@@ -313,7 +319,7 @@ func (b *builder) design(s Snapshot, r DesignWritten) error {
 	})
 	p.Phase, p.State = PhaseApproval, StateWaiting
 	if p.Candidate() && p.Improvement.Current().Settings.Automatic {
-		p.Improvement.Stage, p.State = "scope", StateActive
+		p.Improvement.Stage, p.State = ImprovementScope, StateActive
 	}
 	b.event(EventDesignReady, "Design revision %d is ready for review", p.CurrentRevision)
 	return nil

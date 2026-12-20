@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // ImprovementOperation is a versioned owner decision. AllowedImprovements
@@ -30,19 +31,19 @@ func allowedDuringImprovement(p Project, a ActionName) bool {
 	if !i.Live() {
 		return true
 	}
-	if i.Stage == "promote" || i.Stage == "publish" {
+	if i.Stage == ImprovementPromote || i.Stage == ImprovementPublish {
 		return a == ActionRetry
 	}
 	if a == ActionCancel || a == ActionContinue {
 		return false
 	}
 	if a == ActionApprove || a == ActionFeedback || a == ActionAnswers {
-		return i.Stage == "build"
+		return i.Stage == ImprovementBuild
 	}
 	return true
 }
 
-func (s Snapshot) AllowedImprovements() []ImprovementOperation {
+func (s Snapshot) AllowedImprovements(now time.Time) []ImprovementOperation {
 	p := s.Project
 	i := p.Improvement
 	if !i.Live() {
@@ -56,32 +57,35 @@ func (s Snapshot) AllowedImprovements() []ImprovementOperation {
 		return ops
 	}
 
-	// Promotion and publication must finish atomically. A failed publication
-	// can be abandoned without losing the commits waiting to be published.
+	// The controller checks the branch before abandoning a failed promotion.
 	switch i.Stage {
-	case "promote":
-		return nil
-	case "publish":
+	case ImprovementPromote, ImprovementPublish:
 		if p.State == StateFailed {
 			return []ImprovementOperation{DiscardImprovement}
 		}
 		return nil
 	}
 	ops := []ImprovementOperation{DiscardImprovement}
-	if c := i.Current(); !i.StopAfter && c.Number < c.Settings.MaxCycles {
+	canStart := now.Before(i.Deadline) && i.BlockedBy == NoLimit
+	if c := i.Current(); canStart && !i.StopAfter && c.Number < c.Settings.MaxCycles {
 		ops = append(ops, StopAfterCycle, SteerNextCycle)
 	}
-	if p.State == StatePaused && i.StopReason == unknownCost {
+	if p.State == StatePaused && i.BlockedBy == UnknownCost {
 		return append(ops, RemoveBudget)
 	}
 	if p.State == StateWaiting {
 		switch i.Stage {
-		case "select":
-			return append(ops, SelectProposal, DismissProposal, DeferProposal)
-		case "decision":
-			ops = append(ops, RerunEvaluation, RejectImprovement)
+		case ImprovementSelect:
+			if canStart {
+				return append(ops, SelectProposal, DismissProposal, DeferProposal)
+			}
+		case ImprovementDecision:
+			if canStart {
+				ops = append(ops, RerunEvaluation)
+			}
+			ops = append(ops, RejectImprovement)
 			c := i.Current()
-			if c.Verdict != "fail" && c.After != nil && c.After.Exit == 0 {
+			if (c.Verdict == VerdictPass || c.Verdict == VerdictInconclusive) && c.After != nil && c.After.Exit == 0 {
 				ops = append(ops, AcceptImprovement)
 			}
 		}
@@ -108,7 +112,10 @@ func (p Project) OnlySteeredSince(previous Project) bool {
 var errImprovementConflict = fmt.Errorf("%w: refresh the project before changing this improvement", ErrConflict)
 
 func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
-	if r.Version != s.Project.Version || !slices.Contains(s.AllowedImprovements(), r.Operation) {
+	if i := s.Project.Improvement; i.Live() && !cmd.Now.Before(i.Deadline) && (r.Operation == SelectProposal || r.Operation == RerunEvaluation) {
+		return Change{}, fmt.Errorf("%w: deadline reached. Decide on the existing result or discard this cycle and start a new session", ErrConflict)
+	}
+	if r.Version != s.Project.Version || !slices.Contains(s.AllowedImprovements(cmd.Now), r.Operation) {
 		return Change{}, errImprovementConflict
 	}
 	text := strings.TrimSpace(r.Text)
@@ -130,7 +137,7 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 		}
 		p.startImprovement(r.Settings, s.Accepted().EndSHA, cmd.Now)
 	case PublishImprovements:
-		i.Stage, p.State = "publish", StateActive
+		i.Stage, p.State = ImprovementPublish, StateActive
 	case SelectProposal, DismissProposal, DeferProposal:
 		v := i.Current().proposal(r.Proposal)
 		if v == nil || (v.Status != "open" && v.Status != "deferred") {
@@ -142,33 +149,33 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 		case DismissProposal:
 			v.Status, v.Reason = "dismissed", text
 			if !slices.ContainsFunc(i.Current().Proposals, func(v Proposal) bool { return v.Status != "dismissed" }) {
-				b.finishCycle("no_change", "All proposals dismissed", true)
+				b.finishCycle(CycleNoChange, "All proposals dismissed", true)
 			}
 		case DeferProposal:
 			v.Status, v.Reason = "deferred", text
 		}
 	case AcceptImprovement:
-		i.Stage, p.State = "promote", StateActive
+		i.Stage, p.State = ImprovementPromote, StateActive
 	case RerunEvaluation:
-		i.Stage, p.State = "measure", StateActive
+		i.Stage, p.State = ImprovementMeasure, StateActive
 	case RejectImprovement:
-		b.finishCycle("rejected", text, false)
+		b.finishCycle(CycleRejected, text, false)
 	case StopAfterCycle:
 		i.StopAfter, i.NextMission = true, ""
 	case RemoveBudget:
 		i.Current().Settings.Budget = 0
-		i.StopReason = ""
+		i.setLimit(NoLimit)
 	case SteerNextCycle:
 		if text == "" {
 			return Change{}, invalidImprovement("Enter the next mission")
 		}
 		i.NextMission = text
 	case DiscardImprovement:
-		if i.Stage == "publish" {
-			i.Stage, p.State = "finished", StateFinished
+		if i.Stage == ImprovementPublish {
+			i.Stage, p.State = ImprovementFinished, StateFinished
 			p.Error, p.Attempt = "", 0
 		} else {
-			b.finishCycle("discarded", "Stopped by owner", true)
+			b.finishCycle(CycleDiscarded, "Stopped by owner", true)
 		}
 	}
 	b.event(EventImprovement, "Improvement session · %s", r.Operation)

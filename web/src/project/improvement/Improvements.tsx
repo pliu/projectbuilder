@@ -1,10 +1,12 @@
 import { useState } from "react";
-import type { ProjectActions } from "../api/queries";
-import type { Improve, ImprovementOperation, Project, Proposal } from "../api/types";
+import { ApiError } from "../../api/client";
+import { ErrorNotice } from "../../components/Notice";
+import type { ProjectActions } from "../../api/queries";
+import type { Improve, ImprovementOperation, Project, Proposal } from "../../api/types";
 import { Evidence } from "./ImprovementHistory";
-import { ConfirmButton } from "../components/Confirm";
+import { ConfirmButton } from "../../components/Confirm";
 import { ImprovementFields, initialSettings, settingsFrom } from "./ImprovementFields";
-import { formatTime } from "../format";
+import { formatTime } from "../../format";
 
 type Props = { project: Project; actions: ProjectActions };
 type Send = (operation: ImprovementOperation, fields?: Partial<Pick<Improve, "settings" | "proposal" | "text">>) => void;
@@ -30,7 +32,7 @@ export function Improvements({ project: p, actions }: Props) {
           </button>
         </>
       )}
-      {open ? <Start pending={actions.pending} send={send} cancel={() => setOpen(false)} /> :
+      {open ? <Start actions={actions} send={send} cancel={() => setOpen(false)} /> :
         <button className="button" onClick={() => setOpen(true)}>Improve this project</button>}
     </section>
   );
@@ -43,11 +45,15 @@ export function Improvements({ project: p, actions }: Props) {
         <span>${p.spent.toFixed(2)}{cycle.settings.budget > 0 && " of $" + cycle.settings.budget}{p.unknown && " + unknown costs"}</span>
       </div>
       <p>{cycle.settings.mission}</p>
-      {cycle.selected && !can("rerun") && <p><strong>{cycle.proposals.find(v => v.id === cycle.selected)?.title}</strong></p>}
+      {cycle.selected && !can("reject") && <p><strong>{cycle.proposals.find(v => v.id === cycle.selected)?.title}</strong></p>}
       <p className="quiet">Baseline <code>{cycle.base.slice(0, 10)}</code> · Until {formatTime(i.deadline)}</p>
       {i.next_mission && <p>Next mission · {i.next_mission}</p>}
       {i.stop_after && <p>Stopping after this cycle</p>}
+      {i.stage === "promote" && can("discard") && (
+        <p>Retry if the branch already moved to the candidate. You can discard this attempt while the branch is still at the baseline. Local edits stay in place.</p>
+      )}
       <fieldset disabled={actions.pending} className="form">
+        {i.stage === "select" && p.run_state === "waiting" && !can("select") && <p>The deadline has passed. Discard this cycle to start a new assessment.</p>}
         {can("select") && (
           <div>
             <h3>Choose an improvement</h3>
@@ -56,19 +62,20 @@ export function Improvements({ project: p, actions }: Props) {
             {cycle.proposals.map(v => <Choice key={v.id} item={v} send={send} />)}
           </div>
         )}
-        {can("rerun") && (
+        {can("reject") && (
           <div>
             <h3>Compare the results</h3>
             <Evidence id={p.id} cycle={cycle} />
+            {!can("rerun") && <p>{i.stop_reason || "Deadline reached"}. You can still decide on the existing evaluation.</p>}
             <div className="buttons">
               {can("accept") && <button className="button button-primary" onClick={() => send("accept")}>Accept improvement</button>}
-              <button className="button" onClick={() => send("rerun")}>Rerun evaluation</button>
+              {can("rerun") && <button className="button" onClick={() => send("rerun")}>Rerun evaluation</button>}
               <button className="button" onClick={() => send("reject", { text: "Rejected by owner" })}>Reject improvement</button>
             </div>
           </div>
         )}
         {can("remove_budget") && (
-          <p>Paused because a turn has no price. <button className="link" onClick={() => send("remove_budget")}>Remove dollar limit</button></p>
+          <p>Paused because a turn has no price. After removing the limit, choose Resume to continue. <button className="link" onClick={() => send("remove_budget")}>Remove dollar limit</button></p>
         )}
         {can("steer") && (
           <details>
@@ -94,8 +101,9 @@ export function Improvements({ project: p, actions }: Props) {
   );
 }
 
-function Start({ pending, send, cancel }: { pending: boolean; send: Send; cancel: () => void }) {
+function Start({ actions, send, cancel }: { actions: ProjectActions; send: Send; cancel: () => void }) {
   const [draft, setDraft] = useState(initialSettings);
+  const errors = actions.error instanceof ApiError ? actions.error.fields : {};
   return (
     <form onSubmit={e => {
       e.preventDefault();
@@ -103,8 +111,9 @@ function Start({ pending, send, cancel }: { pending: boolean; send: Send; cancel
     }}>
       <h2>Improve this project</h2>
       <p>Start with an assessment. Each cycle tests one change in a separate checkout. Accepted changes stay local.</p>
-      <fieldset className="form" disabled={pending}>
-        <ImprovementFields draft={draft} onChange={setDraft} />
+      <fieldset className="form" disabled={actions.pending}>
+        {errors.improvement && <ErrorNotice>{errors.improvement}</ErrorNotice>}
+        <ImprovementFields draft={draft} onChange={setDraft} errors={errors} />
         <div className="buttons">
           <button className="button button-primary">Assess project</button>
           <button className="button" type="button" onClick={cancel}>Close</button>

@@ -1,4 +1,4 @@
-import type { Cycle, Measurement, Project } from "../api/types";
+import type { Cycle, Measurement, Project } from "../../api/types";
 
 function Check({ id, title, check }: { id: string; title: string; check: Measurement }) {
   return <div>
@@ -12,7 +12,8 @@ export function Evidence({ id, cycle: c }: { id: string; cycle: Cycle }) {
   const choice = c.proposals?.find(v => v.id === c.selected);
   return <>
     {choice && <p><strong>{choice.title}</strong> {c.verdict && "· " + c.verdict}</p>}
-    <p>{c.reason}</p>
+    {c.evaluation && <p>{c.evaluation}</p>}
+    {c.reason && c.reason !== c.evaluation && <p>{c.reason}</p>}
     {choice?.criteria.map((x, n) => <p key={n}><strong>{x}</strong> {c.evidence?.[n]}</p>)}
     <div className="agents">
       {c.before && <Check id={id} title="Before" check={c.before} />}

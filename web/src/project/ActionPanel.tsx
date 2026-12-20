@@ -99,7 +99,7 @@ function Review({ project: p, actions }: Props) {
 }
 
 function ReviewDecision({ project: p, actions, latest }: Props & { latest: Revision }) {
-  const comments = useComments(p.id, p.revisions, latest);
+  const comments = useComments(p.id, p.revisions, latest, p.builds);
   return <Decision revision={latest} comments={comments} actions={actions} />;
 }
 

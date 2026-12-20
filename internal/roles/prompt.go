@@ -95,7 +95,10 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		i := p.Improvement
 		c := *i.Current()
 		// Keep reruns independent of the previous evaluator's conclusion.
-		c.Verdict, c.Evidence, c.Reason = "", nil, ""
+		c.Verdict, c.Evidence, c.Reason, c.Evaluation = "", nil, "", ""
+		if c.Rerun != nil {
+			c.After, c.Rerun = c.Rerun, nil
+		}
 		accepted := in.Snapshot.Accepted()
 		d.Imported = accepted.Number == 0
 		var history []project.Proposal

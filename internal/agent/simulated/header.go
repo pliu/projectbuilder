@@ -21,6 +21,9 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 	}
 	if i := d.Project.Improvement; i.Live() {
 		h.Cycle = i.Current().Number
+		if v := i.Current().SelectedProposal(); d.Kind == project.RunEvaluate && v != nil {
+			h.Criteria = len(v.Criteria)
+		}
 		h.Directives = Directives(i.Current().Settings.Mission)
 	}
 	if d.Revision != nil {
@@ -38,6 +41,7 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 
 // Header is the first line of a simulated turn's prompt.
 type Header struct {
+	Criteria         int             `json:"criteria,omitempty"`
 	Cycle            int             `json:"cycle,omitempty"`
 	PreviousTasks    int             `json:"previous_tasks,omitempty"` // task numbers continue across builds
 	PreviousRevision int             `json:"previous_revision,omitempty"`
