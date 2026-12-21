@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { ProjectActions } from "../api/queries";
 import type { ProductDecision, ProductReview, Project } from "../api/types";
+import { ApiError } from "../api/client";
+import { Field } from "../components/Field";
 import { ConfirmButton } from "../components/Confirm";
 
 export function ReviewReport({ review }: { review: ProductReview }) {
@@ -34,10 +36,10 @@ export function ReviewDecision({ project, review, actions }: Props) {
         The reviewer will check the whole product again after the fixes.
       </p>
       <fieldset disabled={actions.pending} className="form">
-        <label>
-          Guidance for fixes or another review (optional)
-          <textarea rows={3} value={guidance} onChange={e => setGuidance(e.target.value)} />
-        </label>
+        <Field label="Guidance for fixes or another review (optional)"
+          error={actions.error instanceof ApiError ? actions.error.fields.guidance : undefined}>
+          {props => <textarea {...props} rows={3} value={guidance} onChange={e => setGuidance(e.target.value)} />}
+        </Field>
         <div className="buttons">
           <button className="button button-primary" onClick={() => decide("fix")}>Request fixes</button>
           <button className="button" onClick={() => decide("rerun")}>Rerun product review</button>

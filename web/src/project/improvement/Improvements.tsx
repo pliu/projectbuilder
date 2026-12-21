@@ -5,13 +5,14 @@ import type { ProjectActions } from "../../api/queries";
 import type { ImprovementOperation, Project } from "../../api/types";
 import { Comparison, ProposalSelection, type Send } from "./ImprovementDecision";
 import { ConfirmButton } from "../../components/Confirm";
-import { ImprovementFields, initialSettings, settingsFrom } from "./ImprovementFields";
+import { ImprovementFields, initialSettings, settingsErrors, settingsFrom } from "./ImprovementFields";
 import { formatTime } from "../../format";
 
 type Props = { project: Project; actions: ProjectActions };
 
 export function Improvements({ project: p, actions }: Props) {
   const [open, setOpen] = useState(false);
+  const error = actions.error instanceof ApiError ? actions.error.fields.improvement : undefined;
   const i = p.improvement;
   const cycle = i?.cycles.at(-1);
   const can = (operation: ImprovementOperation) => p.allowed_improvements.includes(operation);
@@ -52,6 +53,7 @@ export function Improvements({ project: p, actions }: Props) {
         <p>Retry if the branch already moved to the candidate. You can discard this attempt while the branch is still at the baseline. Local edits stay in place.</p>
       )}
       <fieldset key={cycle.session + "/" + cycle.number} disabled={actions.pending} className="form">
+        {error && <ErrorNotice>{error}</ErrorNotice>}
         {i.stage === "select" && p.run_state === "waiting" && !can("select") && !can("remove_budget") && <p>The deadline has passed. Discard this cycle to start a new assessment.</p>}
         {can("select") && <ProposalSelection cycle={cycle} send={send} />}
         {can("reject") && <Comparison project={p} cycle={cycle} send={send} />}
@@ -86,17 +88,19 @@ export function Improvements({ project: p, actions }: Props) {
 
 function Start({ actions, send, cancel }: { actions: ProjectActions; send: Send; cancel: () => void }) {
   const [draft, setDraft] = useState(initialSettings);
+  const invalid = settingsErrors(draft);
   const errors = actions.error instanceof ApiError ? actions.error.fields : {};
   return (
     <form onSubmit={e => {
       e.preventDefault();
+      if (Object.keys(invalid).length > 0) return;
       send("start", { settings: settingsFrom(draft) });
     }}>
       <h2>Improve this project</h2>
       <p>Start with an assessment. Each cycle tests one change in a separate checkout. Accepted changes stay local.</p>
       <fieldset className="form" disabled={actions.pending}>
         {errors.improvement && <ErrorNotice>{errors.improvement}</ErrorNotice>}
-        <ImprovementFields draft={draft} onChange={setDraft} errors={errors} />
+        <ImprovementFields draft={draft} onChange={setDraft} errors={{ ...errors, ...invalid }} />
         <div className="buttons">
           <button className="button button-primary">Assess project</button>
           <button className="button" type="button" onClick={cancel}>Close</button>

@@ -242,3 +242,19 @@ test("imports for assessment without sending the hidden brief", async () => {
     improvement: {mission: "Faster search", scope: "Search", strategy: "balanced", automatic: true, max_cycles: 2, minutes: 60},
   });
 });
+
+test("invalid limits cannot start an imported assessment", async () => {
+  const { sent } = await open();
+  fireEvent.click(screen.getByLabelText("Existing git repo"));
+  type("Address", "/tmp/existing");
+  fireEvent.click(screen.getByLabelText("Improve existing project"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
+  type("Max cycles", "1.5");
+  type("Minutes", "2.5");
+  type("Budget in USD", "9".repeat(400));
+  submit();
+  expect(sent()).toEqual([]);
+  expect(screen.getByText(/whole number of cycles/)).toBeInTheDocument();
+  expect(screen.getByText(/whole number of minutes/)).toBeInTheDocument();
+  expect(screen.getByText(/nonnegative dollar amount/)).toBeInTheDocument();
+});

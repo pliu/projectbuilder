@@ -8,6 +8,26 @@ export const initialSettings = {
 
 export type SettingsDraft = typeof initialSettings;
 
+// Preserve invalid budget text until validation. Number inputs can turn an
+// incomplete or overflowing value into an empty string, which means unlimited.
+export function settingsErrors(draft: SettingsDraft): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const cycles = Number(draft.max_cycles);
+  const minutes = Number(draft.minutes);
+  if (!Number.isInteger(cycles) || cycles < 1 || cycles > 100) {
+    errors["improvement.max_cycles"] = "Enter a whole number of cycles from 1 to 100";
+  }
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 43200) {
+    errors["improvement.minutes"] = "Enter a whole number of minutes from 1 to 43200";
+  }
+  const budget = draft.budget.trim();
+  if (budget && (!/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(budget) || !Number.isFinite(Number(budget)) ||
+      (Number(budget) === 0 && /[1-9]/.test(budget)))) {
+    errors["improvement.budget"] = "Enter a nonnegative dollar amount or leave blank for no limit";
+  }
+  return errors;
+}
+
 export function settingsFrom(draft: SettingsDraft): ImprovementSettings {
   return {
     ...draft, mission: draft.mission.trim(), scope: draft.scope.trim(), check: draft.check.trim(),
@@ -46,7 +66,7 @@ export function ImprovementFields({ draft, onChange, errors = {} }: Props) {
           {props => <input {...props} type="number" required min="1" max="43200" value={draft.minutes} onChange={e => set({ minutes: e.target.value })} />}
         </Field>
         <Field label="Budget in USD" error={errors["improvement.budget"]}>
-          {props => <input {...props} type="number" step="0.01" min="0" placeholder="No dollar limit"
+          {props => <input {...props} inputMode="decimal" placeholder="No dollar limit"
             value={draft.budget} onChange={e => set({ budget: e.target.value })} />}
         </Field>
       </div>

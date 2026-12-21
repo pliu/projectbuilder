@@ -6,7 +6,7 @@ import type { Agents, Meta, SourceKind } from "../api/types";
 import { Field } from "../components/Field";
 import { ErrorNotice, Loading } from "../components/Notice";
 import { useDraft } from "../draft";
-import { ImprovementFields, initialSettings, settingsFrom, type SettingsDraft } from "../project/improvement/ImprovementFields";
+import { ImprovementFields, initialSettings, settingsErrors, settingsFrom, type SettingsDraft } from "../project/improvement/ImprovementFields";
 import { outcome } from "../outcome";
 
 const roles: { role: keyof Agents; label: string }[] = [
@@ -63,6 +63,7 @@ function Form({ meta }: { meta: Meta }) {
   const fields = Object.fromEntries(marked.filter(([name]) =>
     (isGit || !name.startsWith("source.")) && (improving ? name !== "brief" : !name.startsWith("improvement")),
   ));
+  const invalid = improving ? settingsErrors(settings) : {};
   const problem =
     marked.length === 0
       ? error?.message
@@ -78,7 +79,7 @@ function Form({ meta }: { meta: Meta }) {
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (waiting || missing) return;
+    if (waiting || missing || Object.keys(invalid).length > 0) return;
     create({
       ...(url && preview.data && { expected_delivery: preview.data.kind }),
       name: draft.name,
@@ -151,7 +152,7 @@ function Form({ meta }: { meta: Meta }) {
           <>
             <p className="quiet">Inspect the selected branch and suggest improvements. You choose what to build unless you delegate approval.</p>
             {fields["improvement"] && <ErrorNotice>{fields["improvement"]}</ErrorNotice>}
-            <ImprovementFields draft={settings} onChange={settings => set({ settings })} errors={fields} />
+            <ImprovementFields draft={settings} onChange={settings => set({ settings })} errors={{ ...fields, ...invalid }} />
           </>
         )}
 

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { fakeServer, project, renderApp } from "../../testing";
+import { Failure, fakeProject, fakeServer, project, renderApp } from "../../testing";
 import type { Project } from "../../api/types";
 import { Improvements } from "./Improvements";
 
@@ -55,4 +55,14 @@ test("a quiet decision tab refreshes once at the deadline and keeps the owner's 
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("the session shows a rejected steering command", async () => {
+  const server = fakeProject(active("a", 1, 41));
+  server.after("improve", new Failure(400, "Check these fields", { improvement: "Enter the next mission" }));
+  renderApp("/projects/p1");
+  fireEvent.click(await screen.findByText("Steer the next cycle"));
+  fireEvent.change(screen.getByLabelText("Next mission"), { target: { value: "   " } });
+  fireEvent.click(screen.getByText("Save mission"));
+  expect(await screen.findByText("Enter the next mission")).toBeInTheDocument();
 });
