@@ -14,6 +14,15 @@ type ProductReview struct {
 	Evidence []string
 }
 
+// ForReviewer applies the same effective verdict to the turn log and delivery.
+func (r ProductReview) ForReviewer(context ReviewContext) ProductReview {
+	if r.Verdict == VerdictPass && !context.MayApprove() {
+		r.Verdict = VerdictInconclusive
+		r.Summary = "A simulated reviewer cannot approve real work. " + r.Summary
+	}
+	return r
+}
+
 func (r ProductReview) Report() string {
 	return fmt.Sprintf("Product review (%s) — %s\n\n- %s", r.Verdict, r.Summary, strings.Join(r.Evidence, "\n- "))
 }

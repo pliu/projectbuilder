@@ -71,7 +71,7 @@ func (b *builder) finishCycle(decision CycleDecision, reason string, stop bool) 
 type ImprovementResult struct {
 	Limit            ImprovementLimit
 	LimitAfter       ImprovementLimit
-	CanDelegate      bool
+	Review           ReviewContext
 	Action           ActionKind
 	Summary          string
 	Proposals        []Proposal
@@ -87,25 +87,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 	i := p.Improvement
 	c := i.Current()
 	if r.Limit != NoLimit {
-		i.setLimit(r.Limit)
-		if r.Limit == UnknownCost {
-			p.State = StatePaused
-			b.event(EventImprovement, "Paused because turn cost is unknown")
-			return nil
-		}
-		if c.Verdict != "" && (i.Stage == ImprovementMeasure || i.Stage == ImprovementEvaluate) {
-			// Keep the last complete comparison. A known failing check on
-			// the new attempt must still veto acceptance.
-			if c.Rerun != nil && c.Rerun.Exit != 0 {
-				c.Verdict = VerdictFail
-				c.Reason = fmt.Sprintf("Required check failed on rerun (exit %d). The previous comparison is shown below.", c.Rerun.Exit)
-			}
-			c.Rerun = nil
-			i.Stage, p.State = ImprovementDecision, StateWaiting
-			b.event(EventImprovement, "Kept the previous evaluation. %s", i.StopReason)
-			return nil
-		}
-		b.finishCycle(CycleDiscarded, i.StopReason, true)
+		b.stopAtLimit(r.Limit)
 		return nil
 	}
 	b.event(EventImprovement, "Cycle %d · %s", c.Number, r.Summary)
@@ -126,6 +108,12 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		}
 		if len(c.Proposals) == 0 {
 			b.finishCycle(CycleNoChange, r.Summary, true)
+		} else if r.LimitAfter == UnknownCost {
+			i.setLimit(UnknownCost)
+			i.Stage, p.State = ImprovementSelect, StateWaiting
+		} else if r.LimitAfter != NoLimit {
+			i.setLimit(r.LimitAfter)
+			b.finishCycle(CycleNoChange, i.StopReason, true)
 		} else if c.Settings.Automatic {
 			b.selectProposal(&c.Proposals[0], "")
 		} else {
@@ -141,7 +129,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		i.Stage = ImprovementBuild
 	case CheckScope:
 		i.Stage = ImprovementBuild
-		if r.Verdict != VerdictPass || !r.CanDelegate {
+		if r.Verdict != VerdictPass || !r.Review.MayApprove() || len(r.Hashes) == 0 {
 			p.State = StateWaiting
 			break
 		}
@@ -173,42 +161,4 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		p.State = StateFinished
 	}
 	return nil
-}
-
-func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
-	p := &b.Project
-	i := p.Improvement
-	c := i.Current()
-	if c.Rerun != nil {
-		c.After, c.Rerun = c.Rerun, nil
-	}
-	if r.LimitAfter != UnknownCost {
-		i.setLimit(r.LimitAfter)
-	}
-	c.Evaluation = r.Summary
-	c.Verdict = r.Verdict
-	c.Evidence = r.Evidence
-	c.Reason = r.Summary
-	if c.Diff == "" {
-		c.Verdict = VerdictFail
-		c.Reason = "No product changes"
-	}
-	if c.After.Exit != 0 {
-		c.Verdict = VerdictFail
-		c.Reason = "Required check failed"
-	}
-	for _, t := range s.BuildTasks() {
-		if t.Status == TaskDoneWithIssues {
-			c.Verdict = VerdictFail
-			c.Reason = "Unresolved defects"
-		}
-	}
-	if c.Settings.Automatic && c.Verdict == VerdictPass && r.CanDelegate {
-		i.Stage = ImprovementPromote
-	} else if c.Settings.Automatic && c.Verdict == VerdictFail {
-		b.finishCycle(CycleRejected, c.Reason, false)
-	} else {
-		i.Stage = ImprovementDecision
-		p.State = StateWaiting
-	}
 }

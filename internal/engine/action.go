@@ -85,10 +85,8 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.finalizeTask(ctx)
 	case project.EvaluateProduct:
 		result, err = a.turn(ctx)
-		if r, ok := result.(project.ProductReview); ok && r.Verdict == project.VerdictPass && !a.canDelegate(true) {
-			r.Verdict = project.VerdictInconclusive
-			r.Summary = "A simulated reviewer cannot approve real work. " + r.Summary
-			result = r
+		if r, ok := result.(project.ProductReview); ok {
+			result = r.ForReviewer(a.reviewContext())
 		}
 	case project.Deliver:
 		result, err = a.deliver(ctx)
@@ -96,9 +94,9 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	if err != nil {
 		return project.Failed{Kind: failureKind(err), Message: err.Error()}
 	}
-	if r, ok := result.(project.ImprovementResult); ok && a.Kind == project.EvaluateCandidate && r.Limit == "" {
+	if r, ok := result.(project.ImprovementResult); ok && (a.Kind == project.EvaluateCandidate || a.Kind == project.RankProposals) && r.Limit == project.NoLimit {
 		i := a.snapshot.Project.Improvement
-		r.CanDelegate = a.canDelegate(i.Current().Settings.Check != "")
+		r.Review = a.reviewContext()
 		r.LimitAfter = i.Limit(time.Now(), append(runs, *a.run))
 		return r
 	}

@@ -53,7 +53,7 @@ export function Improvements({ project: p, actions }: Props) {
         <p>Retry if the branch already moved to the candidate. You can discard this attempt while the branch is still at the baseline. Local edits stay in place.</p>
       )}
       <fieldset disabled={actions.pending} className="form">
-        {i.stage === "select" && p.run_state === "waiting" && !can("select") && <p>The deadline has passed. Discard this cycle to start a new assessment.</p>}
+        {i.stage === "select" && p.run_state === "waiting" && !can("select") && !can("remove_budget") && <p>The deadline has passed. Discard this cycle to start a new assessment.</p>}
         {can("select") && (
           <div>
             <h3>Choose an improvement</h3>
@@ -75,7 +75,9 @@ export function Improvements({ project: p, actions }: Props) {
           </div>
         )}
         {can("remove_budget") && (
-          <p>Paused because a turn has no price. After removing the limit, choose Resume to continue. <button className="link" onClick={() => send("remove_budget")}>Remove dollar limit</button></p>
+          <p>A turn has no price. {p.run_state === "paused" ? "After removing the limit, choose Resume to continue." :
+            i.stage === "select" && cycle.settings.automatic ? "Removing the limit starts the top proposal." :
+            "Remove the limit to allow more turns."} <button className="link" onClick={() => send("remove_budget")}>Remove dollar limit</button></p>
         )}
         {can("steer") && (
           <details>

@@ -70,8 +70,8 @@ func (s Snapshot) AllowedImprovements(now time.Time) []ImprovementOperation {
 	if c := i.Current(); canStart && !i.StopAfter && c.Number < c.Settings.MaxCycles {
 		ops = append(ops, StopAfterCycle, SteerNextCycle)
 	}
-	if p.State == StatePaused && i.BlockedBy == UnknownCost {
-		return append(ops, RemoveBudget)
+	if (p.State == StatePaused || p.State == StateWaiting) && i.BlockedBy == UnknownCost && now.Before(i.Deadline) {
+		ops = append(ops, RemoveBudget)
 	}
 	if p.State == StateWaiting {
 		switch i.Stage {
@@ -165,6 +165,9 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 	case RemoveBudget:
 		i.Current().Settings.Budget = 0
 		i.setLimit(NoLimit)
+		if i.Stage == ImprovementSelect && i.Current().Settings.Automatic {
+			b.selectProposal(&i.Current().Proposals[0], "")
+		}
 	case SteerNextCycle:
 		if text == "" {
 			return Change{}, invalidImprovement("Enter the next mission")

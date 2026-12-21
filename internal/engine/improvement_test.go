@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
@@ -307,5 +309,24 @@ func TestDesignOnlyCandidateCannotPass(t *testing.T) {
 	}
 	if len(detail.Tasks) == 0 || detail.TasksTotal != 0 || summary[0].TasksTotal != 0 {
 		t.Fatal("rejected attempt leaked into baseline progress")
+	}
+}
+
+func TestRankingCap(t *testing.T) {
+	b := newBench(t)
+	id, s := b.build(scratch, "Todo")
+	settings := project.ImprovementSettings{Mission: "Simplify", Scope: "Entry form", Strategy: "simplify", MaxCycles: 1, Minutes: 30, Budget: 0.10}
+	start := func() {
+		b.command(id, project.Improve{Operation: project.StartImprovement, Version: s.Project.Version, Settings: settings})
+		s = b.settle(id)
+	}
+	start()
+	if s.Project.State != project.StateFinished || s.Project.Improvement.BlockedBy != project.SpendingReached || s.Project.Improvement.Current().Selected != "" {
+		t.Fatal("offered or selected work at the ranking cap")
+	}
+	settings.Budget = 10
+	start()
+	if !slices.Contains(s.AllowedImprovements(time.Now()), project.SelectProposal) {
+		t.Fatal("proposal suppressed even with larger budget")
 	}
 }

@@ -198,3 +198,78 @@ func TestFailedPublicationCanBeAbandonedAndRetried(t *testing.T) {
 		t.Fatal("abandoning publication lost accepted work")
 	}
 }
+
+func TestUnknownEvaluationCostKeepsDecision(t *testing.T) {
+	for _, duringRerun := range []bool{false, true} {
+		w := newSession(t)
+		p := &w.s.Project
+		p.Phase = PhaseImplementation
+		i := p.Improvement
+		i.Stage = ImprovementEvaluate
+		c := i.Current()
+		c.Build, c.Diff, c.After = 2, "change", &Measurement{}
+		if duringRerun {
+			c.Verdict = VerdictPass
+			w.advance(ImprovementResult{Action: EvaluateCandidate, Limit: UnknownCost})
+		} else {
+			w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: VerdictPass, LimitAfter: UnknownCost})
+		}
+		ops := w.s.AllowedImprovements(w.now)
+		if !slices.Contains(ops, AcceptImprovement) || !slices.Contains(ops, RejectImprovement) || slices.Contains(ops, RerunEvaluation) {
+			t.Fatal(ops)
+		}
+		w.must(Improve{Version: p.Version, Operation: RemoveBudget})
+		if !slices.Contains(w.s.AllowedImprovements(w.now), RerunEvaluation) {
+			t.Fatal("rerun unavailable after lifting cap")
+		}
+	}
+}
+
+func TestRankedProposalsAtLimit(t *testing.T) {
+	for _, automatic := range []bool{true, false} {
+		for _, limit := range []ImprovementLimit{SpendingReached, DeadlineReached, UnknownCost} {
+			w := newSession(t)
+			p := &w.s.Project
+			p.Improvement.Current().Settings.Automatic = automatic
+			w.advance(ImprovementResult{Action: InspectProduct})
+			suggestion := Proposal{Title: "Simplify"}
+			w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{suggestion}, LimitAfter: limit})
+			if p.Improvement.Current().Selected != "" || slices.Contains(w.s.AllowedImprovements(w.now), SelectProposal) {
+				t.Fatal("selection at limit", limit)
+			}
+			if limit == UnknownCost {
+				w.must(Improve{Version: p.Version, Operation: RemoveBudget})
+				if automatic {
+					w.expect(PhaseCompleted, StateActive, PrepareCandidate)
+				} else if !slices.Contains(w.s.AllowedImprovements(w.now), SelectProposal) {
+					t.Fatal("lost ranking")
+				}
+			} else {
+				w.expect(PhaseCompleted, StateFinished, Wait)
+				w.must(Improve{Version: p.Version, Operation: StartImprovement, Settings: p.Improvement.Current().Settings})
+				if p.Improvement.repeated(suggestion) {
+					t.Fatal("unattempted work suppressed")
+				}
+			}
+		}
+	}
+}
+
+func TestReviewAuthority(t *testing.T) {
+	for _, tc := range []struct {
+		review                      ReviewContext
+		approve, unchecked, checked bool
+	}{
+		{ReviewContext{}, true, false, true},
+		{ReviewContext{SimulatedReviewer: true}, false, false, false},
+		{ReviewContext{SimulatedReviewer: true, SimulatedAuthors: true}, true, true, true},
+	} {
+		if tc.review.MayApprove() != tc.approve || tc.review.canPromote(ImprovementSettings{}) != tc.unchecked || tc.review.canPromote(ImprovementSettings{Check: "test"}) != tc.checked {
+			t.Error(tc)
+		}
+		r := ProductReview{Verdict: VerdictPass}.ForReviewer(tc.review)
+		if (r.Verdict == VerdictPass) != tc.approve {
+			t.Error(r)
+		}
+	}
+}

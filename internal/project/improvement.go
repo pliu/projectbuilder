@@ -106,7 +106,7 @@ func (i *Improvement) repeated(v Proposal) bool {
 	for n, c := range i.Cycles {
 		for _, old := range c.Proposals {
 			// Deferred and unchosen suggestions may return in a later cycle.
-			if old.Status == "deferred" || (old.Status == "open" && n < len(i.Cycles)-1) {
+			if old.Status == "deferred" || (old.Status == "discarded" && c.Build == 0) || (old.Status == "open" && n < len(i.Cycles)-1) {
 				continue
 			}
 			if old.Evidence == v.Evidence && strings.EqualFold(strings.TrimSpace(old.Title), title) {
