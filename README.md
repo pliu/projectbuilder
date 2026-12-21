@@ -50,7 +50,7 @@ Initial builds and **Continue building** each include a final turn by the config
 
 **Request fixes** adds one task within the approved design. You can supply guidance. The task gets the usual implementation, correctness review and cleanup review. The reviewer then checks the whole product again. **Rerun product review** rechecks the same saved commit without changing the code. A failure cannot trigger an unlimited repair loop.
 
-The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. Each candidate gets one final evaluation.
+The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. Each candidate gets one combined evaluation unless you request a rerun.
 
 ## Improve an existing repository
 
@@ -102,13 +102,15 @@ The session can finish immediately if nothing looks worth changing.
 - **Delegated** uses the highest-ranked proposal, a separate scope review
   for design approval and a fresh evaluator after the task reviews. Material
   questions, uncertain scope or inconclusive results still come to you.
+  A delegated rerun can automatically accept or reject the candidate.
   For real projects, automatic acceptance needs a verification command.
   A failed check, empty product diff or unresolved candidate defect blocks
   acceptance even if the evaluator recommends it.
 
 Each proposal has one to eight criteria. A fresh evaluator checks the code
 and diff against the baseline and reports an observation for each criterion.
-It considers both check results and looks for regressions and changes outside
+The scope reviewer and the evaluator both receive your answers for this build.
+The evaluator considers both check results and looks for regressions and changes outside
 the allowed scope. The verdict is **pass**, **fail** or **inconclusive**.
 Missing or subjective evidence calls for a human decision.
 
@@ -125,6 +127,9 @@ setup and fixtures, for example `npm ci && npm test`. Use a repeatable
 browser journey for UI work. It can write a PNG up to 1 MiB to
 `$PB_SCREENSHOT` for a side-by-side comparison. The first 8 KiB of
 combined output, elapsed time and exit status are recorded for each run.
+If a command fails and its screenshot is invalid, the failure still counts.
+A timeout follows the usual retry policy. ProjectBuilder stops background
+helpers when the command exits.
 Commands and logs can appear in agent prompts, so keep credentials out of
 them. Use only trusted projects and commands. Agents and checks run with
 your account's permissions, even in a disposable checkout.
@@ -146,8 +151,15 @@ accepted commit.
 Both controls appear only when another cycle is possible. **Discard and stop**
 keeps prior accepted work. Two consecutive rejections end the session.
 Limits are checked before starting more turns. A turn in progress can
-exceed the deadline or spending threshold. Unknown costs pause a session
-with a dollar limit. Remove the limit and resume, or discard the attempt.
+exceed the deadline or spending threshold. If ranking reaches either limit,
+the session ends before selection. Unbuilt proposals can return later.
+
+With a dollar limit, a missing price blocks new turns. If ranking has
+finished, **Remove dollar limit** unlocks the proposals. In delegated mode
+this starts the top proposal. If evaluation has finished, you can decide
+on its result with the limit in place. Remove the limit to allow a rerun.
+If the session is paused, remove the limit and choose **Resume**.
+You can also discard the attempt.
 
 When time runs out, you can still decide on an evaluated candidate. You
 cannot start a new selection or rerun after the deadline. If the deadline

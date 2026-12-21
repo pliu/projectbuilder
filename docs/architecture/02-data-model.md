@@ -97,7 +97,7 @@ Each row holds an earlier cycle in full, including its comparison. The project I
 
 Starting another build archives the completed build here. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields, product review and completion time. Build numbers start at 1. The current build uses the project’s brief and base SHA. Its end SHA is the final task commit when delivery completes.
 
-The transaction that accepts a follow-up brief archives the previous build, clears the planner session, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. All builds use the same Git checkout.
+The transaction that accepts a follow-up brief archives the previous build, clears the planner session, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. Manual builds use the accepted checkout. Each improvement attempt uses a separate candidate checkout until promotion.
 
 ### design_revisions, design_documents and design_comments
 

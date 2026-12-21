@@ -140,6 +140,10 @@ Read `allowed_improvements` from the project response. Send one of those operati
 
 The `select`, `defer` and `dismiss` operations take a `proposal` ID from the current cycle. Use `text` for an edited brief, a decision reason or a new mission with `steer`. The [workflow](01-workflow.md#improvement-sessions) describes when the other controls apply.
 
+The UI refreshes the project at the deadline even when the server sends no event. A discard confirmation expires on any version change. The next mission draft survives refreshes within one session and cycle.
+
+With `blocked_by` set to `unknown_cost`, `remove_budget` is available while waiting or paused before the deadline. At delegated selection it starts the highest-ranked proposal. A completed comparison remains available until the owner decides or discards it.
+
 The server checks the deadline again when it receives a selection or rerun. A late request returns 409 and leaves the current comparison available. The session's `blocked_by` value is empty, `deadline`, `budget` or `unknown_cost`. Use `stop_reason` for display. A cycle's `evaluation` records the evaluator's explanation and `reason` records the effective outcome or owner decision.
 
 ## Continuing a project
