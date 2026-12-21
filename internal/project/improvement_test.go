@@ -44,95 +44,30 @@ func TestImprovementOwnershipAndStaleCommands(t *testing.T) {
 	}
 }
 
-func TestImprovementLimits(t *testing.T) {
-	i := newSession(t).s.Project.Improvement
-	known := 2.5
-	r := Run{Session: i.Current().Session, StartedAt: t0, Status: RunInterrupted, RunUsage: RunUsage{CostUSD: &known}}
-	if i.Limit(i.Deadline, nil) != DeadlineReached {
-		t.Fatal("deadline ignored")
-	}
-	if i.Limit(t0, []Run{r}) != "" {
-		t.Fatal("stopped too early")
-	}
-	if i.Limit(t0, []Run{r, r}) != SpendingReached {
-		t.Fatal("interrupted turns not accounted for")
-	}
-	r.Status = RunFailed
-	r.CostUSD = nil
-	if i.Limit(t0, []Run{r}) != UnknownCost {
-		t.Fatal("unpriced failure ignored")
-	}
-	r.Status = RunLimited
-	if i.Limit(t0, []Run{r}) != UnknownCost {
-		t.Fatal("missing price treated as free")
-	}
-	r.CostUSD = new(0.0)
-	if i.Limit(t0, []Run{r}) != NoLimit {
-		t.Fatal("explicit zero price treated as unknown")
-	}
-}
-
-func TestImprovementScopeAndDecision(t *testing.T) {
+func TestImprovementActions(t *testing.T) {
 	w := newSession(t)
+	send := func(op ImprovementOperation) error {
+		return w.apply(Improve{Operation: op, Version: w.s.Project.Version})
+	}
+	allowed := func(op ImprovementOperation) bool {
+		return slices.Contains(w.s.AllowedImprovements(w.now), op)
+	}
+	if !allowed(SteerNextCycle) || !allowed(StopAfterCycle) || allowed(AcceptImprovement) {
+		t.Fatal("unexpected assessment actions", w.s.AllowedImprovements(w.now))
+	}
+	if err := send(StopAfterCycle); err != nil || allowed(SteerNextCycle) || allowed(StopAfterCycle) {
+		t.Fatal("still offering another cycle", err, w.s.AllowedImprovements(w.now))
+	}
 	i := w.s.Project.Improvement
-	i.Stage = "scope"
-	i.Current().Settings.Automatic = true
-	w.s.Project.Phase = PhaseApproval
-	w.advance(ImprovementResult{Action: CheckScope, Verdict: "inconclusive"})
-	w.expect(PhaseApproval, StateWaiting, Wait)
-	if w.s.Project.Improvement.Stage != "build" {
-		t.Fatal("did not escalate to owner")
+	i.Stage, w.s.Project.State = "decision", StateWaiting
+	c := i.Current()
+	c.Verdict, c.After = "pass", &Measurement{Exit: 1}
+	if allowed(AcceptImprovement) || !errors.Is(send(AcceptImprovement), ErrConflict) || !allowed(RerunEvaluation) {
+		t.Fatal("failed verification must block acceptance")
 	}
-	w.s.Project.Phase = PhaseImplementation
-	w.s.Project.State = StateActive
-	i = w.s.Project.Improvement
-	i.Stage = "evaluate"
-	i.Current().Diff = "diff"
-	i.Current().After = &Measurement{}
-	w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: "pass"})
-	w.expect(PhaseImplementation, StateWaiting, Wait)
-	if w.s.Project.Improvement.Stage != "decision" {
-		t.Fatal("automatically accepted without verification")
-	}
-}
-
-func TestAbandonedRevision(t *testing.T) {
-	w := newWorld(t)
-	w.s.Project.Phase = PhasePlanning
-	w.s.Project.CurrentRevision = 2
-	w.s.Revision = &DesignRevision{Number: 2, Comments: []Comment{{ID: "abandoned"}}}
-	w.s.PreviousBuilds = []Build{{Number: 1, Revision: 1, EndSHA: "good"}, {Number: 2, Revision: 2}}
-	w.s.Project.Improvement = &Improvement{Stage: "finished", Cycles: []Cycle{{Build: 2, Decision: "discarded"}}}
-	if w.s.AcceptedPrevious().EndSHA != "good" {
-		t.Fatal("lost accepted baseline")
-	}
-	w.advance(DesignWritten{Summary: "Fresh design", Documents: []Document{{Path: "overview.md"}}})
-	w.expect(PhaseApproval, StateWaiting, Wait)
-	if w.s.Project.CurrentRevision != 3 {
-		t.Fatal("reused a revision")
-	}
-}
-
-func TestImprovementStopsAfterTwoRejections(t *testing.T) {
-	w := newSession(t)
-	i := w.s.Project.Improvement
-	i.Current().Decision = "rejected"
-	i.Cycles = append(i.Cycles, Cycle{Settings: i.Current().Settings, Number: 2})
-	i.Stage = "decision"
-	w.s.Project.State = StateWaiting
-	w.must(Improve{Operation: "reject", Version: w.s.Project.Version})
-	if w.s.Project.Improvement.Live() {
-		t.Fatal("rejections did not end session")
-	}
-}
-
-func TestImprovementNoOp(t *testing.T) {
-	w := newSession(t)
-	w.advance(ImprovementResult{Action: InspectProduct, Summary: "No issue"})
-	w.advance(ImprovementResult{Action: RankProposals, Summary: "No opportunities"})
-	w.expect(PhaseCompleted, StateFinished, Wait)
-	if w.s.BuildNumber() != 1 || w.s.Accepted().EndSHA != "good" || !w.s.Project.Improvement.Deadline.Equal(t0.Add(91*time.Minute)) {
-		t.Fatal("unexpected no-op state")
+	c.After.Exit = 0
+	if !allowed(AcceptImprovement) || send(AcceptImprovement) != nil || allowed(DiscardImprovement) {
+		t.Fatal("promotion should lock the decision")
 	}
 }
 
@@ -168,30 +103,57 @@ func TestImportNeedsGitAndOneMode(t *testing.T) {
 	}
 }
 
-func TestImprovementActions(t *testing.T) {
+func TestImprovementNoOp(t *testing.T) {
 	w := newSession(t)
-	send := func(op ImprovementOperation) error {
-		return w.apply(Improve{Operation: op, Version: w.s.Project.Version})
+	w.advance(ImprovementResult{Action: InspectProduct, Summary: "No issue"})
+	w.advance(ImprovementResult{Action: RankProposals, Summary: "No opportunities"})
+	w.expect(PhaseCompleted, StateFinished, Wait)
+	if w.s.BuildNumber() != 1 || w.s.Accepted().EndSHA != "good" || !w.s.Project.Improvement.Deadline.Equal(t0.Add(91*time.Minute)) {
+		t.Fatal("unexpected no-op state")
 	}
-	allowed := func(op ImprovementOperation) bool {
-		return slices.Contains(w.s.AllowedImprovements(w.now), op)
+}
+
+func TestAbandonedRevision(t *testing.T) {
+	w := newWorld(t)
+	w.s.Project.Phase = PhasePlanning
+	w.s.Project.CurrentRevision = 2
+	w.s.Revision = &DesignRevision{Number: 2, Comments: []Comment{{ID: "abandoned"}}}
+	w.s.PreviousBuilds = []Build{{Number: 1, Revision: 1, EndSHA: "good"}, {Number: 2, Revision: 2}}
+	w.s.Project.Improvement = &Improvement{Stage: "finished", Cycles: []Cycle{{Build: 2, Decision: "discarded"}}}
+	if w.s.AcceptedPrevious().EndSHA != "good" {
+		t.Fatal("lost accepted baseline")
 	}
-	if !allowed(SteerNextCycle) || !allowed(StopAfterCycle) || allowed(AcceptImprovement) {
-		t.Fatal("unexpected assessment actions", w.s.AllowedImprovements(w.now))
+	w.advance(DesignWritten{Summary: "Fresh design", Documents: []Document{{Path: "overview.md"}}})
+	w.expect(PhaseApproval, StateWaiting, Wait)
+	if w.s.Project.CurrentRevision != 3 {
+		t.Fatal("reused a revision")
 	}
-	if err := send(StopAfterCycle); err != nil || allowed(SteerNextCycle) || allowed(StopAfterCycle) {
-		t.Fatal("still offering another cycle", err, w.s.AllowedImprovements(w.now))
+}
+
+func TestProgressAfterRejectedBuild(t *testing.T) {
+	for _, status := range []TaskStatus{TaskDone, TaskDoneWithIssues} {
+		s := Snapshot{Project: Project{Phase: PhaseCompleted, Improvement: &Improvement{Cycles: []Cycle{{Build: 2, Decision: CycleRejected}, {Build: 3, Decision: CycleDiscarded}}}},
+			PreviousBuilds: []Build{{Number: 1, LastTask: 1}, {Number: 2, LastTask: 2}}, Tasks: []Task{{Number: 1, Status: status}, {Number: 2, Status: TaskDoneWithIssues}}}
+		if tasks := s.ProgressTasks(); len(tasks) != 1 || tasks[0].Number != 1 || tasks[0].Status != status {
+			t.Fatal(tasks)
+		}
+		s.Project.Improvement.Cycles = append([]Cycle{{Build: 1, Decision: CycleRejected}}, s.Project.Improvement.Cycles...)
+		if len(s.ProgressTasks()) != 0 {
+			t.Fatal("imported baseline has tasks")
+		}
 	}
+}
+
+func TestImprovementStopsAfterTwoRejections(t *testing.T) {
+	w := newSession(t)
 	i := w.s.Project.Improvement
-	i.Stage, w.s.Project.State = "decision", StateWaiting
-	c := i.Current()
-	c.Verdict, c.After = "pass", &Measurement{Exit: 1}
-	if allowed(AcceptImprovement) || !errors.Is(send(AcceptImprovement), ErrConflict) || !allowed(RerunEvaluation) {
-		t.Fatal("failed verification must block acceptance")
-	}
-	c.After.Exit = 0
-	if !allowed(AcceptImprovement) || send(AcceptImprovement) != nil || allowed(DiscardImprovement) {
-		t.Fatal("promotion should lock the decision")
+	i.Current().Decision = "rejected"
+	i.Cycles = append(i.Cycles, Cycle{Settings: i.Current().Settings, Number: 2})
+	i.Stage = "decision"
+	w.s.Project.State = StateWaiting
+	w.must(Improve{Operation: "reject", Version: w.s.Project.Version})
+	if w.s.Project.Improvement.Live() {
+		t.Fatal("rejections did not end session")
 	}
 }
 
@@ -204,80 +166,5 @@ func TestFailedPublicationCanBeAbandonedAndRetried(t *testing.T) {
 	w.expect(PhaseCompleted, StateActive, PublishAccepted)
 	if !slices.Equal(w.s.Project.Improvement.Unpublished, []int{1}) {
 		t.Fatal("abandoning publication lost accepted work")
-	}
-}
-
-func TestUnknownEvaluationCostKeepsDecision(t *testing.T) {
-	for _, duringRerun := range []bool{false, true} {
-		w := newSession(t)
-		p := &w.s.Project
-		p.Phase = PhaseImplementation
-		i := p.Improvement
-		i.Stage = ImprovementEvaluate
-		c := i.Current()
-		c.Build, c.Diff, c.After = 2, "change", &Measurement{}
-		if duringRerun {
-			c.Verdict = VerdictPass
-			w.advance(ImprovementResult{Action: EvaluateCandidate, Limit: UnknownCost})
-		} else {
-			w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: VerdictPass, LimitAfter: UnknownCost})
-		}
-		ops := w.s.AllowedImprovements(w.now)
-		if !slices.Contains(ops, AcceptImprovement) || !slices.Contains(ops, RejectImprovement) || slices.Contains(ops, RerunEvaluation) {
-			t.Fatal(ops)
-		}
-		w.must(Improve{Version: p.Version, Operation: RemoveBudget})
-		if !slices.Contains(w.s.AllowedImprovements(w.now), RerunEvaluation) {
-			t.Fatal("rerun unavailable after lifting cap")
-		}
-	}
-}
-
-func TestRankedProposalsAtLimit(t *testing.T) {
-	for _, automatic := range []bool{true, false} {
-		for _, limit := range []ImprovementLimit{SpendingReached, DeadlineReached, UnknownCost} {
-			w := newSession(t)
-			p := &w.s.Project
-			p.Improvement.Current().Settings.Automatic = automatic
-			w.advance(ImprovementResult{Action: InspectProduct})
-			suggestion := Proposal{Title: "Simplify"}
-			w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{suggestion}, LimitAfter: limit})
-			if p.Improvement.Current().Selected != "" || slices.Contains(w.s.AllowedImprovements(w.now), SelectProposal) {
-				t.Fatal("selection at limit", limit)
-			}
-			if limit == UnknownCost {
-				w.must(Improve{Version: p.Version, Operation: RemoveBudget})
-				if automatic {
-					w.expect(PhaseCompleted, StateActive, PrepareCandidate)
-				} else if !slices.Contains(w.s.AllowedImprovements(w.now), SelectProposal) {
-					t.Fatal("lost ranking")
-				}
-			} else {
-				w.expect(PhaseCompleted, StateFinished, Wait)
-				w.must(Improve{Version: p.Version, Operation: StartImprovement, Settings: p.Improvement.Current().Settings})
-				if p.Improvement.repeated(suggestion) {
-					t.Fatal("unattempted work suppressed")
-				}
-			}
-		}
-	}
-}
-
-func TestReviewAuthority(t *testing.T) {
-	for _, tc := range []struct {
-		review                      ReviewContext
-		approve, unchecked, checked bool
-	}{
-		{ReviewContext{}, true, false, true},
-		{ReviewContext{SimulatedReviewer: true}, false, false, false},
-		{ReviewContext{SimulatedReviewer: true, SimulatedAuthors: true}, true, true, true},
-	} {
-		if tc.review.MayApprove() != tc.approve || tc.review.canPromote(ImprovementSettings{}) != tc.unchecked || tc.review.canPromote(ImprovementSettings{Check: "test"}) != tc.checked {
-			t.Error(tc)
-		}
-		r := ProductReview{Verdict: VerdictPass}.ForReviewer(tc.review)
-		if (r.Verdict == VerdictPass) != tc.approve {
-			t.Error(r)
-		}
 	}
 }

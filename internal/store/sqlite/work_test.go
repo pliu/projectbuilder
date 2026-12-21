@@ -25,25 +25,17 @@ func historyFixture(t testing.TB, n int) (*Store, string, string) {
 	p.Phase = project.PhaseCompleted
 	p.Improvement = &project.Improvement{Stage: project.ImprovementRank}
 	for j := 1; j <= n; j++ {
-		p.Improvement.Cycles = append(p.Improvement.Cycles, project.Cycle{Number: j, Build: j, Decision: project.CycleAccepted, Base: "base", Candidate: "head", Selected: "selected", Proposals: []project.Proposal{{ID: "selected", Title: "Keep this"}}, Diff: strings.Repeat("a", 24000), After: &project.Measurement{Log: strings.Repeat("b", 8192)}})
+		p.Improvement.Cycles = append(p.Improvement.Cycles, project.Cycle{
+			Number: j, Build: j, Decision: project.CycleAccepted, Base: "base", Candidate: "head",
+			Selected: "selected", Proposals: []project.Proposal{{ID: "selected", Title: "Keep this"}},
+			Diff: strings.Repeat("a", 24000), After: &project.Measurement{Log: strings.Repeat("b", 8192)},
+		})
 	}
 	p.Improvement.Cycles = append(p.Improvement.Cycles, project.Cycle{Session: "new", Number: 1})
 	if err := db.CreateProject(t.Context(), p, ev); err != nil {
 		t.Fatal(err)
 	}
 	return db, p.ID, path
-}
-
-func TestWorkKeepsProposalsWithoutEvidence(t *testing.T) {
-	db, id, _ := historyFixture(t, 1)
-	r, err := db.Work(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := r.Project.Improvement.Cycles[0]
-	if c.Build != 1 || c.Base != "base" || c.Candidate != "head" || c.Decision != project.CycleAccepted || c.SelectedProposal() == nil || c.SelectedProposal().Title != "Keep this" || c.Diff != "" || c.After != nil {
-		t.Fatal(c)
-	}
 }
 
 func TestWorkerCommitsPreserveArchivedEvidence(t *testing.T) {
@@ -54,6 +46,12 @@ func TestWorkerCommitsPreserveArchivedEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := r.Project
+		c := p.Improvement.Cycles[0]
+		proposal := c.SelectedProposal()
+		if c.Build != 1 || c.Base != "base" || c.Candidate != "head" || c.Decision != project.CycleAccepted ||
+			proposal == nil || proposal.Title != "Keep this" || c.Diff != "" || c.After != nil {
+			t.Fatalf("worker history: %+v", c)
+		}
 		p.Version++
 		if err := db.Commit(t.Context(), id, project.Change{Project: p, BaseVersion: p.Version - 1}); err != nil {
 			t.Fatal(err)

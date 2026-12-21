@@ -11,7 +11,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/store"
 )
 
-func TestAuditDiscardedPlanner(t *testing.T) {
+func TestDiscardedPlannerCannotResumeAfterContinue(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "race.db"))
 	ctx := t.Context()
 	must := func(err error) {

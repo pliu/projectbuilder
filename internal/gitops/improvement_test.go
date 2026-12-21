@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestAuditProductDiff(t *testing.T) {
+func TestCandidateDiffExcludesDesign(t *testing.T) {
 	r, base := clone(t)
 	const docs = "docs/architecture/app"
 	commit := func(name string) string {

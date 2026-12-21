@@ -1,6 +1,7 @@
 package simulated
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -67,5 +68,19 @@ func TestHeaderIncludesOnlyFindingsForImplementation(t *testing.T) {
 		if !reflect.DeepEqual(h.Findings, want) {
 			t.Fatalf("findings %v, want %v", h.Findings, want)
 		}
+	}
+}
+
+func TestEvaluationHeaderPreservesAllCriteria(t *testing.T) {
+	c := project.Cycle{Selected: "p", Proposals: []project.Proposal{{ID: "p", Criteria: []string{"Save once", "Preserve validation"}}}}
+	s := project.Snapshot{Project: project.Project{Improvement: &project.Improvement{Stage: "evaluate", Cycles: []project.Cycle{c}}}}
+	header, err := ParseHeader(New(0).PromptPrefix(roles.Context{Kind: project.RunEvaluate, Project: s.Project}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := assessment(header)
+	_, err = roles.ReadOutput(project.Action{Kind: project.EvaluateCandidate}, s, func(string) ([]byte, error) { return json.Marshal(output.result) })
+	if err != nil {
+		t.Error(err)
 	}
 }

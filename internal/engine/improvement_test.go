@@ -97,22 +97,37 @@ func TestImprovementPublication(t *testing.T) {
 	}
 }
 
-func TestImprovementNoOpAndBudget(t *testing.T) {
+func TestAssessmentStopsBeforeBuilding(t *testing.T) {
 	b := newBench(t)
-	id, s := b.build(scratch, "Todo")
-	for _, test := range []struct {
+	id, baseline := b.build(scratch, "Todo")
+	settings := project.ImprovementSettings{Scope: "Input", Strategy: "balanced", MaxCycles: 2, Minutes: 30}
+	start := func(mission string, budget float64) project.Snapshot {
+		t.Helper()
+		settings.Mission, settings.Budget = mission, budget
+		b.command(id, project.Improve{Operation: project.StartImprovement, Version: b.snapshot(id).Project.Version, Settings: settings})
+		return b.settle(id)
+	}
+	for _, tc := range []struct {
 		mission string
 		budget  float64
 		reason  string
 	}{
-		{"No changes [sim:no-op]", 0, "No useful change remains."},
-		{"Small budget", 0.01, "Spending threshold reached"},
+		{"Inspect [sim:no-op]", 0, "No useful change remains."},
+		{"Simplify", 0.01, "Spending threshold reached"}, // after inspection
+		{"Simplify", 0.10, "Spending threshold reached"}, // after ranking
 	} {
-		b.command(id, project.Improve{Operation: "start", Version: s.Project.Version, Settings: project.ImprovementSettings{Mission: test.mission, Scope: "Input", Strategy: "balanced", Budget: test.budget, MaxCycles: 2, Minutes: 30}})
-		s = b.expect(id, project.PhaseCompleted, project.StateFinished)
-		if s.BuildNumber() != 1 || s.Project.Improvement.StopReason != test.reason || b.git(id, "rev-parse", "HEAD") != s.Build().EndSHA {
-			t.Fatal("unexpected stop", s.Project.Improvement)
+		s := start(tc.mission, tc.budget)
+		i := s.Project.Improvement
+		if s.Project.State != project.StateFinished || i.StopReason != tc.reason || i.Current().Selected != "" ||
+			s.BuildNumber() != 1 || b.git(id, "rev-parse", "HEAD") != baseline.Build().EndSHA {
+			t.Fatalf("unexpected stop at $%.2f: %+v", tc.budget, i)
 		}
+		if tc.budget == 0.10 && (i.BlockedBy != project.SpendingReached || len(i.Current().Proposals) == 0) {
+			t.Fatal("lost ranking at the spending cap")
+		}
+	}
+	if !slices.Contains(start("Simplify", 10).AllowedImprovements(time.Now()), project.SelectProposal) {
+		t.Fatal("unattempted proposal suppressed in a new session")
 	}
 }
 
@@ -202,6 +217,10 @@ func TestPromotionRecovery(t *testing.T) {
 			}
 			b.command(id, project.Improve{Operation: "accept", Version: s.Project.Version})
 			failed := b.expect(id, project.PhaseImplementation, project.StateFailed)
+			if !slices.Contains(project.AllowedActions(failed), project.ActionRetry) ||
+				!slices.Contains(failed.AllowedImprovements(time.Now()), project.DiscardImprovement) {
+				t.Fatal("failed promotion must offer retry and discard")
+			}
 			b.stopAndRestart()
 			svc := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
 			p := failed.Project
@@ -309,24 +328,5 @@ func TestDesignOnlyCandidateCannotPass(t *testing.T) {
 	}
 	if len(detail.Tasks) == 0 || detail.TasksTotal != 0 || summary[0].TasksTotal != 0 {
 		t.Fatal("rejected attempt leaked into baseline progress")
-	}
-}
-
-func TestRankingCap(t *testing.T) {
-	b := newBench(t)
-	id, s := b.build(scratch, "Todo")
-	settings := project.ImprovementSettings{Mission: "Simplify", Scope: "Entry form", Strategy: "simplify", MaxCycles: 1, Minutes: 30, Budget: 0.10}
-	start := func() {
-		b.command(id, project.Improve{Operation: project.StartImprovement, Version: s.Project.Version, Settings: settings})
-		s = b.settle(id)
-	}
-	start()
-	if s.Project.State != project.StateFinished || s.Project.Improvement.BlockedBy != project.SpendingReached || s.Project.Improvement.Current().Selected != "" {
-		t.Fatal("offered or selected work at the ranking cap")
-	}
-	settings.Budget = 10
-	start()
-	if !slices.Contains(s.AllowedImprovements(time.Now()), project.SelectProposal) {
-		t.Fatal("proposal suppressed even with larger budget")
 	}
 }
