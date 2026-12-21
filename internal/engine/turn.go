@@ -61,7 +61,7 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 
 	g := a.gates[run.Agent]
 	queue := ctx
-	if i := p.Improvement; i.Live() {
+	if i := p.Improvement; i.Live() && !i.Deadline.IsZero() {
 		var cancel context.CancelFunc
 		queue, cancel = context.WithDeadline(ctx, i.Deadline)
 		defer cancel()
@@ -73,7 +73,7 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	defer g.release()
-	if i := p.Improvement; i.Live() && !time.Now().Before(i.Deadline) {
+	if i := p.Improvement; i.Live() && i.Expired(time.Now()) {
 		a.run.StartedAt = time.Time{}
 		return project.ImprovementResult{Action: a.Kind, Limit: project.DeadlineReached}, nil
 	}

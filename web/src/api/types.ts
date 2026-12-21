@@ -393,7 +393,7 @@ export interface Improvement {
   adjustments: number /* int */;
   stage: ImprovementStage;
   cycles: Cycle[];
-  deadline: string;
+  deadline: string | null;
   stop_after: boolean;
   next_mission: string;
   stop_reason: string;

@@ -50,7 +50,7 @@ func (b *builder) finishCycle(decision CycleDecision, reason string, stop bool) 
 		i.StopReason = "Stopped after this cycle"
 	case c.Number >= c.Settings.MaxCycles:
 		i.StopReason = "Cycle limit reached"
-	case !b.now.Before(i.Deadline):
+	case i.Expired(b.now):
 		i.setLimit(DeadlineReached)
 	case decision == CycleRejected && c.Number > 1 && i.Cycles[len(i.Cycles)-2].Decision == CycleRejected:
 		i.StopReason = "Two consecutive rejections"

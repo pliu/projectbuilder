@@ -71,7 +71,7 @@ test("a quiet decision tab refreshes once at the deadline and keeps the owner's 
     p.run_state = "waiting";
     p.improvement!.stage = "decision";
     const read = vi.fn(() => ({
-      ...p, allowed_improvements: Date.now() < Date.parse(p.improvement!.deadline)
+      ...p, allowed_improvements: Date.now() < Date.parse(p.improvement!.deadline!)
         ? ["rerun", "accept", "reject"] : ["accept", "reject"],
     }));
     fakeServer({ "GET /projects/p1": read });
@@ -85,6 +85,23 @@ test("a quiet decision tab refreshes once at the deadline and keeps the owner's 
     expect(screen.getByText("Reject improvement")).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(120_000));
     expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a session without a deadline shows no time limit and schedules no deadline refresh", async () => {
+  vi.useFakeTimers();
+  try {
+    const p = active();
+    p.improvement!.deadline = null;
+    const read = vi.fn(() => p);
+    fakeServer({ "GET /projects/p1": read });
+    renderApp("/projects/p1");
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByText(/No time limit/)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(read).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();
   }

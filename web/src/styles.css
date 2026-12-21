@@ -215,6 +215,19 @@ fieldset {
   margin-top: 0.5rem;
 }
 
+.time-limit {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.time-limit input {
+  min-width: 0;
+}
+
+.time-limit select {
+  min-width: 6.25rem;
+}
+
 .outcome {
   margin: 0 0 -0.75rem;
 }

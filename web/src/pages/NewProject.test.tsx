@@ -268,7 +268,7 @@ test("imports for assessment without sending the hidden brief", async () => {
   expect(sent()[0]).not.toHaveProperty("brief");
   expect(sent()[0]).toMatchObject({
     source: {kind: "git", url: "/tmp/existing"},
-    improvement: {mission: "Faster search", scope: "Search", strategy: "balanced", automatic: true, max_cycles: 2, minutes: 60},
+    improvement: {mission: "Faster search", scope: "Search", strategy: "balanced", automatic: true, max_cycles: 2, minutes: 1440},
   });
 });
 
@@ -279,11 +279,27 @@ test("invalid limits cannot start an imported assessment", async () => {
   fireEvent.click(screen.getByLabelText("Improve existing project"));
   await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
   type("Max cycles", "1.5");
-  type("Minutes", "2.5");
+  type("Hours", "2.5");
   type("Budget in USD", "9".repeat(400));
   submit();
   expect(sent()).toEqual([]);
   expect(screen.getByText(/whole number of cycles/)).toBeInTheDocument();
-  expect(screen.getByText(/whole number of minutes/)).toBeInTheDocument();
+  expect(screen.getByText(/whole number of hours/)).toBeInTheDocument();
   expect(screen.getByText(/nonnegative dollar amount/)).toBeInTheDocument();
+});
+
+test("a saved draft keeps its minutes until the owner changes units", async () => {
+  localStorage.setItem("draft:new-project", JSON.stringify({
+    name: "Saved", brief: "", notes: "", kind: "git", url: "/tmp/existing", branch: "", agents: {}, improve: true,
+    settings: { mission: "Simplify", scope: "UI", strategy: "balanced", max_cycles: "2", minutes: "180",
+      budget: "", check: "", automatic: false },
+  }));
+  const { sent } = await open();
+  expect(screen.getByLabelText("Minutes")).toHaveValue(180);
+  type("Time limit", "days");
+  expect(screen.getByText(/whole number of days from 1 to 30/)).toBeInTheDocument();
+  type("Days", "3");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
+  submit();
+  await waitFor(() => expect(sent()).toMatchObject([{ improvement: { minutes: 4320 } }]));
 });

@@ -1,24 +1,35 @@
 import type { ImprovementSettings } from "../../api/types";
 import { Field } from "../../components/Field";
 
+const units = {
+  minutes: { label: "Minutes", minutes: 1 },
+  hours: { label: "Hours", minutes: 60 },
+  days: { label: "Days", minutes: 1440 },
+};
+type TimeUnit = keyof typeof units | "none";
+
 export const initialSettings = {
-  mission: "", scope: "", strategy: "balanced", max_cycles: "1", minutes: "60",
+  mission: "", scope: "", strategy: "balanced", max_cycles: "1", duration: "24", unit: "hours" as TimeUnit,
   budget: "", check: "", automatic: false,
 };
 
 export type SettingsDraft = typeof initialSettings;
+
+function maxDuration(unit: keyof typeof units) {
+  return 43200 / units[unit].minutes;
+}
 
 // Preserve invalid budget text until validation. Number inputs can turn an
 // incomplete or overflowing value into an empty string, which means unlimited.
 export function settingsErrors(draft: SettingsDraft): Record<string, string> {
   const errors: Record<string, string> = {};
   const cycles = Number(draft.max_cycles);
-  const minutes = Number(draft.minutes);
+  const duration = Number(draft.duration);
   if (!Number.isInteger(cycles) || cycles < 1 || cycles > 100) {
     errors["improvement.max_cycles"] = "Enter a whole number of cycles from 1 to 100";
   }
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 43200) {
-    errors["improvement.minutes"] = "Enter a whole number of minutes from 1 to 43200";
+  if (draft.unit !== "none" && (!Number.isInteger(duration) || duration < 1 || duration > maxDuration(draft.unit))) {
+    errors["improvement.minutes"] = `Enter a whole number of ${draft.unit} from 1 to ${maxDuration(draft.unit)}`;
   }
   const budget = draft.budget.trim();
   if (budget && (!/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(budget) || !Number.isFinite(Number(budget)) ||
@@ -29,9 +40,11 @@ export function settingsErrors(draft: SettingsDraft): Record<string, string> {
 }
 
 export function settingsFrom(draft: SettingsDraft): ImprovementSettings {
+  const { unit, duration, ...settings } = draft;
   return {
-    ...draft, mission: draft.mission.trim(), scope: draft.scope.trim(), check: draft.check.trim(),
-    max_cycles: Number(draft.max_cycles), minutes: Number(draft.minutes), budget: Number(draft.budget),
+    ...settings, mission: draft.mission.trim(), scope: draft.scope.trim(), check: draft.check.trim(),
+    max_cycles: Number(draft.max_cycles), minutes: unit === "none" ? 0 : Number(duration) * units[unit].minutes,
+    budget: Number(draft.budget),
   };
 }
 
@@ -62,14 +75,28 @@ export function ImprovementFields({ draft, onChange, errors = {} }: Props) {
         <Field label="Max cycles" error={errors["improvement.max_cycles"]}>
           {props => <input {...props} type="number" required min="1" max="100" value={draft.max_cycles} onChange={e => set({ max_cycles: e.target.value })} />}
         </Field>
-        <Field label="Minutes" error={errors["improvement.minutes"]}>
-          {props => <input {...props} type="number" required min="1" max="43200" value={draft.minutes} onChange={e => set({ minutes: e.target.value })} />}
+        <Field label="Time limit" error={errors["improvement.minutes"]}>
+          {props => <div className="time-limit">
+            {draft.unit !== "none" && (
+              <input type="number" aria-label={units[draft.unit].label}
+                aria-invalid={props["aria-invalid"]} aria-describedby={props["aria-describedby"]}
+                required min="1" max={maxDuration(draft.unit)} value={draft.duration}
+                onChange={e => set({ duration: e.target.value })} />
+            )}
+            <select {...props} value={draft.unit} onChange={e => set({ unit: e.target.value as TimeUnit })}>
+              {Object.entries(units).map(([key, unit]) => <option key={key} value={key}>{unit.label}</option>)}
+              <option value="none">No time limit</option>
+            </select>
+          </div>}
         </Field>
         <Field label="Budget in USD" error={errors["improvement.budget"]}>
           {props => <input {...props} inputMode="decimal" placeholder="No dollar limit"
             value={draft.budget} onChange={e => set({ budget: e.target.value })} />}
         </Field>
       </div>
+      {draft.unit === "none" && (
+        <p className="hint">The session can run until you stop it or it reaches a cycle or budget limit. It can still pause for review or finish early.</p>
+      )}
       <Field label="Verification command (optional)" hint="Runs in a fresh checkout before and after every change. A nonzero exit blocks acceptance. Write an optional PNG to $PB_SCREENSHOT.">
         {props => <textarea {...props} rows={2} placeholder="npm ci && npm test" value={draft.check} onChange={e => set({ check: e.target.value })} />}
       </Field>

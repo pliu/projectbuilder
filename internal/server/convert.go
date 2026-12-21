@@ -158,7 +158,7 @@ func newEvent(e project.Event) Event {
 // comparison until there is a verdict for it.
 func newImprovement(i project.Improvement) Improvement {
 	return Improvement{
-		BlockedBy: i.BlockedBy, Adjustments: i.Adjustments, Stage: i.Stage, Deadline: i.Deadline, StopAfter: i.StopAfter,
+		BlockedBy: i.BlockedBy, Adjustments: i.Adjustments, Stage: i.Stage, Deadline: optional(i.Deadline), StopAfter: i.StopAfter,
 		NextMission: i.NextMission, StopReason: i.StopReason, Unpublished: append([]int{}, i.Unpublished...),
 		Cycles: each(i.Cycles, func(c project.Cycle) Cycle {
 			return Cycle{

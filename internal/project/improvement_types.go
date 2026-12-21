@@ -45,7 +45,7 @@ type ImprovementSettings struct {
 	Strategy  string  `json:"strategy"`
 	Automatic bool    `json:"automatic"`
 	MaxCycles int     `json:"max_cycles"`
-	Minutes   int     `json:"minutes"`
+	Minutes   int     `json:"minutes"` // zero means no session deadline
 	Budget    float64 `json:"budget"`
 	Check     string  `json:"check"`
 }

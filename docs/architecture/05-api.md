@@ -132,7 +132,7 @@ Read `allowed_improvements` from the project response. Send one of those operati
     "scope": "Task form and validation tests",
     "strategy": "simplify",
     "max_cycles": 2,
-    "minutes": 60,
+    "minutes": 1440,
     "automatic": false,
     "budget": 0,
     "check": "npm ci && npm test"
@@ -142,7 +142,9 @@ Read `allowed_improvements` from the project response. Send one of those operati
 
 The `select`, `defer` and `dismiss` operations take a `proposal` ID from the current cycle. Use `text` for an edited brief, a decision reason or a new mission with `steer`. The [workflow](01-workflow.md#improvement-sessions) describes when the other controls apply.
 
-The UI refreshes the project at the deadline even when the server sends no event. A discard confirmation expires on any version change. The next mission draft survives refreshes within one session and cycle.
+Both entry points accept `minutes` from 1 to 43,200. Zero or an omitted value means no time limit and the response has `deadline: null`. The cycle limit (1–100), budget and per-turn timeout still apply.
+
+For timed sessions, the UI refreshes the project at the deadline even when the server sends no event. A discard confirmation expires on any version change. The next mission draft survives refreshes within one session and cycle.
 
 With `blocked_by` set to `unknown_cost`, `remove_budget` is available while waiting or paused before the deadline. At delegated selection it starts the highest-ranked proposal. A completed comparison remains available until the owner decides or discards it.
 

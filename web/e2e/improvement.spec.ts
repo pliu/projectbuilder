@@ -12,11 +12,14 @@ test("assisted improvement keeps the baseline until accepted", async ({ page, ap
   await page.getByLabel("Mission", { exact: true }).fill("Simplify entry");
   await page.getByLabel("Allowed scope").fill("Input");
   await page.getByLabel("Max cycles").fill("3");
+  await page.getByLabel("Time limit").selectOption("none");
   await page.getByLabel("Verification command").fill("git rev-parse HEAD");
   await page.getByRole("button", { name: "Assess project" }).click();
   // Wait for a stable version before sending an owner command. Ranking
   // can otherwise commit between rendering the form and submitting it.
   await expect(page.getByRole("heading", { name: "Choose an improvement" })).toBeVisible();
+  await expect(page.getByText(/No time limit/)).toBeVisible();
+  expect((await app.get<Project>(`/projects/${id}`)).improvement?.deadline).toBeNull();
   await page.getByText("Steer the next cycle").click();
   await page.getByLabel("Next mission").fill("Improve reliability");
   await page.getByRole("button", { name: "Save mission" }).click();

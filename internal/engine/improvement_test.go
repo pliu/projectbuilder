@@ -135,12 +135,12 @@ func TestImproveImportedRepository(t *testing.T) {
 	b := newBench(t)
 	origin, d := remote(t)
 	d.GitHub = true
-	d.Improvement = &project.ImprovementSettings{Mission: "Improve usability", Scope: "Input only", Strategy: "polish", MaxCycles: 2, Minutes: 30, Check: "git rev-parse HEAD"}
+	d.Improvement = &project.ImprovementSettings{Mission: "Improve usability", Scope: "Input only", Strategy: "polish", MaxCycles: 2, Minutes: 0, Check: "git rev-parse HEAD"}
 	b.start()
 	id := b.createFrom(d, "")
 	s := b.expect(id, project.PhaseCompleted, project.StateWaiting)
 	base := runGit(t, origin, "rev-parse", "trunk")
-	if !s.Project.ImportOnly() || s.Accepted().EndSHA != base || s.Accepted().Number != 0 || s.Project.Improvement.Stage != "select" || len(s.Tasks) != 0 || s.Revision != nil {
+	if !s.Project.Improvement.Deadline.IsZero() || !s.Project.ImportOnly() || s.Accepted().EndSHA != base || s.Accepted().Number != 0 || s.Project.Improvement.Stage != "select" || len(s.Tasks) != 0 || s.Revision != nil {
 		t.Fatalf("not an imported baseline: %+v", s)
 	}
 	if runs := b.runs(id); len(runs) != 2 || runs[0].Kind != project.RunInspect || runs[1].Kind != project.RunRank {

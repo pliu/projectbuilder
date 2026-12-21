@@ -93,7 +93,13 @@ Choose **Improve this project** on a completed project. Describe a mission and
 the changes you allow. For example, use “Reduce the steps to enter a task on
 a phone” and “Change the task form and its tests. Preserve validation and
 storage.” Choose Balanced, Polish, Expand, Harden, Optimize or Simplify and
-set time, cycle and optional dollar limits. Choose **Assess project**.
+set the cycle limit and optional time and dollar limits. Choose **Assess project**.
+
+New sessions default to **24 hours** and **one cycle**. Choose minutes, hours
+or days for a deadline up to 30 days away. To keep working without a deadline,
+select **No time limit** and increase **Max cycles** (up to 100). The session
+still respects the cycle cap, budget and review requirements. Each agent turn
+has its own 60-minute timeout, configurable with `AGENT_TIMEOUT`.
 
 The reviewer inspects the working product. The planner ranks up to five
 proposals with supporting evidence, expected benefit and acceptance criteria.
@@ -218,7 +224,7 @@ Set these as environment variables:
 | `DEFAULT_REVIEWER` | `claude` | Correctness and cleanup reviewer, critic and evaluator |
 | `CLAUDE_MODEL` | `opus` | The model for Claude Code. `opus` is the latest Opus |
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
-| `AGENT_TIMEOUT` | `30m` | The limit for one agent turn |
+| `AGENT_TIMEOUT` | `60m` | The limit for one agent turn |
 | `MAX_CONCURRENCY` | `2` | How many turns each agent may run at once |
 | `LIMIT_COOLDOWN` | `1h` | How long to wait after a usage limit that names no time |
 | `ENABLE_SIMULATED_AGENT` | `false` | Register the simulated agent for testing and development |

@@ -74,7 +74,7 @@ export const useProject = (id: string) =>
       const project = state.data;
       if (project?.recovery_pending) return 1000;
       const session = project?.improvement;
-      if (!session || session.stage === "finished" || session.stage === "setup") return false;
+      if (!session?.deadline || session.stage === "finished" || session.stage === "setup") return false;
       // An idle decision screen gets no event when its available actions expire.
       // Sessions can outlast the browser's maximum timer delay.
       const remaining = Date.parse(session.deadline) - Date.now();

@@ -17,7 +17,7 @@ const roles: { role: keyof Agents; label: string }[] = [
 
 interface Draft {
   improve?: boolean;
-  settings?: SettingsDraft;
+  settings?: SettingsDraft | (Omit<SettingsDraft, "duration" | "unit"> & { minutes: string });
   name: string;
   brief: string;
   notes: string;
@@ -29,6 +29,12 @@ interface Draft {
 }
 
 const empty: Draft = { name: "", brief: "", notes: "", kind: "new", url: "", branch: "", agents: {} };
+
+function readSettings(saved: Draft["settings"] = initialSettings): SettingsDraft {
+  if (!("minutes" in saved)) return saved;
+  const { minutes, ...rest } = saved;
+  return { ...rest, unit: "minutes", duration: minutes };
+}
 
 export function NewProject() {
   const { data: meta, error } = useMeta();
@@ -51,7 +57,7 @@ function Form({ meta }: { meta: Meta }) {
   const agents: Agents = { ...meta.defaults, ...draft.agents };
   const isGit = draft.kind === "git";
   const improving = isGit && draft.improve === true;
-  const settings = draft.settings ?? initialSettings;
+  const settings = readSettings(draft.settings);
   const url = isGit ? draft.url.trim() : "";
   const pullRequest = meta.has_github_token && draft.pullRequest === true;
   const preview = useDeliveryPreview(url, agents, pullRequest);

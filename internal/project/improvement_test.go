@@ -113,6 +113,36 @@ func TestImprovementNoOp(t *testing.T) {
 	}
 }
 
+func TestImprovementWithoutDeadline(t *testing.T) {
+	w := newSession(t)
+	p := &w.s.Project
+	settings := p.Improvement.Current().Settings
+	w.must(Improve{Version: p.Version, Operation: DiscardImprovement})
+	for _, minutes := range []int{-1, 43201} {
+		settings.Minutes = minutes
+		invalid(t, w.apply(Improve{Version: p.Version, Operation: StartImprovement, Settings: settings}), "improvement.minutes")
+	}
+	settings.Minutes = 0
+	w.must(Improve{Version: p.Version, Operation: StartImprovement, Settings: settings})
+	w.now = w.now.AddDate(1, 0, 0)
+	i := p.Improvement
+	if !i.Deadline.IsZero() || i.Limit(w.now, nil) != NoLimit {
+		t.Fatal("new session inherited the previous deadline")
+	}
+	r := Run{Session: i.Current().Session, StartedAt: w.now, RunUsage: RunUsage{CostUSD: &settings.Budget}}
+	if i.Limit(w.now, []Run{r}) != SpendingReached {
+		t.Fatal("no deadline bypassed the spending limit")
+	}
+	w.advance(ImprovementResult{Action: InspectProduct})
+	w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{{Title: "A"}}, LimitAfter: UnknownCost})
+	w.must(Improve{Version: p.Version, Operation: RemoveBudget})
+	w.must(Improve{Version: p.Version, Operation: StopAfterCycle})
+	w.must(Improve{Version: p.Version, Operation: SelectProposal, Proposal: p.Improvement.Current().Proposals[0].ID})
+	w.expect(PhaseCompleted, StateActive, PrepareCandidate)
+	w.must(Improve{Version: p.Version, Operation: DiscardImprovement})
+	w.expect(PhaseCompleted, StateFinished, Wait)
+}
+
 func TestAbandonedRevision(t *testing.T) {
 	w := newWorld(t)
 	w.s.Project.Phase = PhasePlanning

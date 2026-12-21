@@ -366,7 +366,7 @@ type Improvement struct {
 	Adjustments int                      `json:"adjustments"`
 	Stage       project.ImprovementStage `json:"stage"`
 	Cycles      []Cycle                  `json:"cycles"`
-	Deadline    time.Time                `json:"deadline"`
+	Deadline    *time.Time               `json:"deadline"`
 	StopAfter   bool                     `json:"stop_after"`
 	NextMission string                   `json:"next_mission"`
 	StopReason  string                   `json:"stop_reason"`

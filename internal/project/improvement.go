@@ -61,8 +61,8 @@ func (v ImprovementSettings) validate(errs *InvalidError) {
 	if v.MaxCycles < 1 || v.MaxCycles > 100 {
 		errs.add("improvement.max_cycles", "Choose 1–100 cycles")
 	}
-	if v.Minutes < 1 || v.Minutes > 43200 {
-		errs.add("improvement.minutes", "Choose 1–43200 minutes")
+	if v.Minutes < 0 || v.Minutes > 43200 {
+		errs.add("improvement.minutes", "Choose 1–43200 minutes or 0 for no time limit")
 	}
 	if v.Budget < 0 {
 		errs.add("improvement.budget", "Enter a nonnegative budget")
@@ -80,7 +80,10 @@ func (p *Project) startImprovement(v ImprovementSettings, base string, now time.
 	i.setLimit(NoLimit)
 	i.StopAfter = false
 	i.NextMission = ""
-	i.Deadline = now.Add(time.Duration(v.Minutes) * time.Minute)
+	i.Deadline = time.Time{}
+	if v.Minutes > 0 {
+		i.Deadline = now.Add(time.Duration(v.Minutes) * time.Minute)
+	}
 	i.Cycles = append(i.Cycles, Cycle{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: base, Settings: v})
 }
 
@@ -176,8 +179,12 @@ func (i *Improvement) spendNanos(runs []Run) (total int64, unknown bool) {
 	return total, unknown
 }
 
+func (i *Improvement) Expired(now time.Time) bool {
+	return !i.Deadline.IsZero() && !now.Before(i.Deadline)
+}
+
 func (i *Improvement) Limit(now time.Time, runs []Run) ImprovementLimit {
-	if !now.Before(i.Deadline) {
+	if i.Expired(now) {
 		return DeadlineReached
 	}
 	if cap := i.Current().Settings.Budget; cap > 0 {

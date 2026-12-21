@@ -66,11 +66,11 @@ func (s Snapshot) AllowedImprovements(now time.Time) []ImprovementOperation {
 		return nil
 	}
 	ops := []ImprovementOperation{DiscardImprovement}
-	canStart := now.Before(i.Deadline) && i.BlockedBy == NoLimit
+	canStart := !i.Expired(now) && i.BlockedBy == NoLimit
 	if c := i.Current(); canStart && !i.StopAfter && c.Number < c.Settings.MaxCycles {
 		ops = append(ops, StopAfterCycle, SteerNextCycle)
 	}
-	if (p.State == StatePaused || p.State == StateWaiting) && i.BlockedBy == UnknownCost && now.Before(i.Deadline) {
+	if (p.State == StatePaused || p.State == StateWaiting) && i.BlockedBy == UnknownCost && !i.Expired(now) {
 		ops = append(ops, RemoveBudget)
 	}
 	if p.State == StateWaiting {
@@ -112,7 +112,7 @@ func (p Project) OnlySteeredSince(previous Project) bool {
 var errImprovementConflict = fmt.Errorf("%w: refresh the project before changing this improvement", ErrConflict)
 
 func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
-	if i := s.Project.Improvement; i.Live() && !cmd.Now.Before(i.Deadline) && (r.Operation == SelectProposal || r.Operation == RerunEvaluation) {
+	if i := s.Project.Improvement; i.Live() && i.Expired(cmd.Now) && (r.Operation == SelectProposal || r.Operation == RerunEvaluation) {
 		return Change{}, fmt.Errorf("%w: deadline reached. Decide on the existing result or discard this cycle and start a new session", ErrConflict)
 	}
 	if r.Version != s.Project.Version || !slices.Contains(s.AllowedImprovements(cmd.Now), r.Operation) {

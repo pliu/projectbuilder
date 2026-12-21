@@ -45,7 +45,7 @@ func Load(getenv func(string) string) (Config, error) {
 		DefaultReviewer:        r.text("DEFAULT_REVIEWER", "claude"),
 		ClaudeModel:            r.text("CLAUDE_MODEL", "opus"),
 		CodexModel:             r.text("CODEX_MODEL", "gpt-6.3-astra"),
-		AgentTimeout:           r.duration("AGENT_TIMEOUT", "30m", false),
+		AgentTimeout:           r.duration("AGENT_TIMEOUT", "60m", false),
 		MaxConcurrency:         r.positive("MAX_CONCURRENCY", "2"),
 		LimitCooldown:          r.duration("LIMIT_COOLDOWN", "1h", false),
 		EnableSimulatedAgent:   r.boolean("ENABLE_SIMULATED_AGENT", "false"),

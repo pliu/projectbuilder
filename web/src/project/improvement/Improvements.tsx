@@ -46,7 +46,7 @@ export function Improvements({ project: p, actions }: Props) {
       </div>
       <p>{cycle.settings.mission}</p>
       {cycle.selected && !can("reject") && <p><strong>{cycle.proposals.find(v => v.id === cycle.selected)?.title}</strong></p>}
-      <p className="quiet">Baseline <code>{cycle.base.slice(0, 10)}</code> · Until {formatTime(i.deadline)}</p>
+      <p className="quiet">Baseline <code>{cycle.base.slice(0, 10)}</code> · {i.deadline ? "Until " + formatTime(i.deadline) : "No time limit"}</p>
       {i.next_mission && <p>Next mission · {i.next_mission}</p>}
       {i.stop_after && <p>Stopping after this cycle</p>}
       {i.stage === "promote" && can("discard") && (

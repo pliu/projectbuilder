@@ -251,7 +251,7 @@ The registry identifies test agents by their optional `TestOnly` method. Creatio
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones, required for pull request delivery |
 | `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `codex`, `codex`, `claude` | Preselected in the form |
 | `CLAUDE_MODEL`, `CODEX_MODEL` | `opus`, `gpt-6.3-astra` | Model for each CLI |
-| `AGENT_TIMEOUT` | `30m` | Limit for one turn |
+| `AGENT_TIMEOUT` | `60m` | Limit for one turn |
 | `MAX_CONCURRENCY` | `2` | Simultaneous turns per agent |
 | `LIMIT_COOLDOWN` | `1h` | Hold time when a usage limit gives no reset time |
 | `ENABLE_SIMULATED_AGENT` | `false` | Register the simulator. The development launcher defaults to true. |
