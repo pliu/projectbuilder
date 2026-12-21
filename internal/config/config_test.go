@@ -22,8 +22,8 @@ func TestDefaults(t *testing.T) {
 	}
 	want := Config{
 		Port: 8090, DataDir: "/home/me/projectbuilder",
-		DefaultPlanner: "claude", DefaultImplementer: "codex", DefaultReviewer: "claude",
-		ClaudeModel: "opus", CodexModel: "gpt-6.2-sol",
+		DefaultPlanner: "codex", DefaultImplementer: "codex", DefaultReviewer: "claude",
+		ClaudeModel: "opus", CodexModel: "gpt-6.3-astra",
 		AgentTimeout: 30 * time.Minute, MaxConcurrency: 2, LimitCooldown: time.Hour,
 		SimulatedDelay: 2 * time.Second,
 	}

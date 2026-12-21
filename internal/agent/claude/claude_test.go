@@ -33,6 +33,7 @@ func TestTurns(t *testing.T) {
 	f := clitest.New(t, Name, reply+ending(`0.'$CALL'5`))
 	a := New("opus")
 	first, log := clitest.Turn(t)
+	first.Effort = "xhigh"
 	first.ReadDirs = []string{"/design"}
 	got, err := a.Run(t.Context(), first)
 	if err != nil {
@@ -45,7 +46,7 @@ func TestTurns(t *testing.T) {
 	if want := "I'll look.\n\n> Bash: ls\nmain.go\n\n> Read: main.go\n\n"; log.String() != want {
 		t.Errorf("log %q", log.String())
 	}
-	for _, want := range []string{"--session-id " + got.SessionID, "--model opus", "--add-dir /out", "--add-dir /design", "--strict-mcp-config"} {
+	for _, want := range []string{"--session-id " + got.SessionID, "--model opus", "--effort xhigh", "--add-dir /out", "--add-dir /design", "--strict-mcp-config"} {
 		if !strings.Contains(f.Args("1"), want) {
 			t.Errorf("no %q in %s", want, f.Args("1"))
 		}
@@ -56,13 +57,14 @@ func TestTurns(t *testing.T) {
 
 	// The totals include the first turn.
 	second, _ := clitest.Turn(t)
+	second.Effort = "high"
 	second.SessionID, second.ResumeState = got.SessionID, got.ResumeState
 	again, err := a.Run(t.Context(), second)
 	if err != nil || again.SessionID != got.SessionID || math.Abs(*again.CostUSD-0.1) > 1e-9 ||
 		*again.Usage != (agent.Usage{InputTokens: 1, OutputTokens: 1, CachedInputTokens: 1, CacheWriteTokens: 1}) {
 		t.Errorf("got %+v, %+v, %v", again, again.Usage, err)
 	}
-	if !strings.Contains(f.Args("2"), "--resume "+got.SessionID) {
+	if !strings.Contains(f.Args("2"), "--resume "+got.SessionID) || !strings.Contains(f.Args("2"), "--effort high") {
 		t.Error(f.Args("2"))
 	}
 }

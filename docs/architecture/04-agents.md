@@ -27,6 +27,7 @@ type Turn struct {
     OutputDir   string    // where it must write its result; outside WorkDir
     ReadDirs    []string  // extra directories it needs to read
     Prompt      string
+    Effort      string    // reasoning effort for this turn
     SessionID   string    // conversation to resume; empty starts a new one
     ResumeState string    // opaque value from the previous Result
     Log         io.Writer // the agent's process output
@@ -284,12 +285,13 @@ The reader drains stdout even after a line exceeds 8 MiB. It discards oversized 
 
 | | Claude Code | Codex |
 |---|---|---|
+| Reasoning effort | `--effort <level>` | `-c model_reasoning_effort="<level>"` |
 | Permissions | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` |
 | Conversation id | Chosen by the server | First line of the output |
 | Usage limit | An event with the reset time, or the text of the error | Text of the error, with the reset time |
 | Turned off | Background tasks, which would keep it from ending; memory, which a reviewer would share with the implementer; connectors to the user's accounts; tools for scheduling and for other sessions | |
 
-If a conversation to resume no longer exists, the same turn starts a new one.
+The engine requests `high` effort for implementation, including fixes after either review, and `xhigh` for every other role. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
 
 ## Adding a real agent
 

@@ -42,6 +42,7 @@ func TestTurns(t *testing.T) {
 	f := clitest.New(t, Name, reply)
 	a := New("gpt-6-astra")
 	first, log := clitest.Turn(t)
+	first.Effort = "xhigh"
 	got, err := a.Run(t.Context(), first)
 	if err != nil {
 		t.Fatal(err)
@@ -54,17 +55,18 @@ func TestTurns(t *testing.T) {
 	if want := "> Problem\nReconnecting... 1/5\n\nI'll look.\n\n> ls\nmain.go\n\n> false\n(exit code 1)\n\n> Files: add a.go\n\n"; log.String() != want {
 		t.Errorf("log %q", log.String())
 	}
-	if want := "exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check --model gpt-6-astra -"; f.Args("1") != want || f.Input() != "do it" {
+	if want := `exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check --model gpt-6-astra -c model_reasoning_effort="xhigh" -`; f.Args("1") != want || f.Input() != "do it" {
 		t.Errorf("%s; input %q", f.Args("1"), f.Input())
 	}
 
 	// The totals include the first turn.
 	second, _ := clitest.Turn(t)
+	second.Effort = "high"
 	second.SessionID, second.ResumeState = got.SessionID, got.ResumeState
 	if again, err := a.Run(t.Context(), second); err != nil || *again.Usage != usage || math.Abs(*again.CostUSD-9.15) > 1e-9 {
 		t.Errorf("got %+v, %+v, %v", again, again.Usage, err)
 	}
-	if args := f.Args("2"); !strings.HasPrefix(args, "exec resume ") || !strings.HasSuffix(args, " t1 -") {
+	if args := f.Args("2"); !strings.HasPrefix(args, "exec resume ") || !strings.HasSuffix(args, ` -c model_reasoning_effort="high" t1 -`) {
 		t.Error(args)
 	}
 }

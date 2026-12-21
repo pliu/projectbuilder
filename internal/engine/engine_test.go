@@ -21,10 +21,41 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/store/sqlite"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
+
+func TestTurnEffort(t *testing.T) {
+	b := newBench(t)
+	a := action{Engine: b.engine, snapshot: b.snapshot(b.create("test effort"))}
+	for _, tc := range []struct {
+		kind  project.RunKind
+		stage project.Stage
+		want  string
+	}{
+		{project.RunInspect, "", "xhigh"},
+		{project.RunRank, "", "xhigh"},
+		{project.RunPlan, "", "xhigh"},
+		{project.RunScope, "", "xhigh"},
+		{project.RunBreakdown, "", "xhigh"},
+		{project.RunImplement, project.StageCorrectness, "high"},
+		{project.RunImplement, project.StageCleanup, "high"},
+		{project.RunReview, project.StageCorrectness, "xhigh"},
+		{project.RunReview, project.StageCleanup, "xhigh"},
+		{project.RunEvaluate, "", "xhigh"},
+	} {
+		a.run = &project.Run{ProjectID: a.snapshot.Project.ID, Kind: tc.kind, Stage: tc.stage}
+		turn, err := a.agentTurn(t.Context(), roles.Input{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if turn.Effort != tc.want {
+			t.Errorf("%s %s: effort %q, want %q", tc.kind, tc.stage, turn.Effort, tc.want)
+		}
+	}
+}
 
 // testAgent is the simulated agent with an optional replacement for its turns.
 type testAgent struct {

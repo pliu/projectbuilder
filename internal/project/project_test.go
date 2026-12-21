@@ -109,7 +109,15 @@ func TestUsageReport(t *testing.T) {
 
 func TestAgentsFor(t *testing.T) {
 	a := Agents{"p", "i", "r"}
-	for role, want := range map[Role]string{RolePlanner: "p", RoleImplementer: "i", RoleReviewer: "r", RoleCleanupReviewer: "r"} {
+	for role, want := range map[Role]string{
+		RoleManager:         "p",
+		RolePlanner:         "p",
+		RoleImplementer:     "i",
+		RoleReviewer:        "r",
+		RoleCleanupReviewer: "r",
+		RoleCritic:          "r",
+		RoleEvaluator:       "r",
+	} {
 		if got := a.For(role); got != want {
 			t.Errorf("%s: %s", role, got)
 		}

@@ -2,7 +2,7 @@
 
 projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents then split the design into tasks and implement each one, with two reviews: one for correctness and one for cleanup.
 
-It works with **Claude Code** and **Codex**, which must be installed and logged in. You choose one for each role; Claude Code is preselected for planning and reviewing, and Codex for implementing. A [test simulator](#trying-the-less-common-paths) is available by opt-in. agy and Grok are planned; see [Adding an agent](#adding-an-agent).
+It works with **Claude Code** and **Codex**, which must be installed and logged in. New projects default to Codex for planning and implementation and Claude Code for review. You can change these choices when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. agy and Grok are planned. See [Adding an agent](#adding-an-agent).
 
 ## Running it
 
@@ -210,17 +210,19 @@ Set these as environment variables:
 | `PORT` | `8090` | Where the server listens, always on `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | The database and the project folders |
 | `GITHUB_TOKEN` | none | For private clones, pushes and pull requests on GitHub. A fine-grained token needs write access to contents and pull requests |
-| `DEFAULT_PLANNER` | `claude` | The agent that is preselected for planning |
-| `DEFAULT_IMPLEMENTER` | `codex` | The same for implementing |
-| `DEFAULT_REVIEWER` | `claude` | The same for both reviews |
+| `DEFAULT_PLANNER` | `codex` | Planner and manager (ranks improvement proposals) |
+| `DEFAULT_IMPLEMENTER` | `codex` | Implementer |
+| `DEFAULT_REVIEWER` | `claude` | Correctness and cleanup reviewer, critic and evaluator |
 | `CLAUDE_MODEL` | `opus` | The model for Claude Code. `opus` is the latest Opus |
-| `CODEX_MODEL` | `gpt-6.2-sol` | The model for Codex, e.g. `gpt-6.3-astra` |
+| `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
 | `AGENT_TIMEOUT` | `30m` | The limit for one agent turn |
 | `MAX_CONCURRENCY` | `2` | How many turns each agent may run at once |
 | `LIMIT_COOLDOWN` | `1h` | How long to wait after a usage limit that names no time |
 | `ENABLE_SIMULATED_AGENT` | `false` | Register the simulated agent for testing and development |
 | `SIMULATED_DELAY` | `2s` | How long a simulated turn takes |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Pushes simulated work and opens real pull requests. The form warns when this applies. Use only on a throwaway repo |
+
+ProjectBuilder passes `--model` to both CLIs, overriding their local model defaults. Each model setting applies to every role that uses that CLI. On every turn, ProjectBuilder requests `high` reasoning effort for the implementer and `xhigh` for all other roles, including the manager and cleanup reviewer.
 
 ## Where things are
 

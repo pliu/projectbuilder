@@ -50,6 +50,9 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 		args = append(args, "resume")
 	}
 	args = append(args, "--json", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "--model", a.model)
+	if t.Effort != "" {
+		args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", t.Effort))
+	}
 	if t.SessionID != "" {
 		args = append(args, t.SessionID)
 	}

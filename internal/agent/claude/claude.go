@@ -75,6 +75,9 @@ func (a *Agent) run(ctx context.Context, t agent.Turn, conversation ...string) (
 		"-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "--model", a.model,
 		"--tools", tools, "--strict-mcp-config", // no connectors to the user's accounts
 	}, conversation...)
+	if t.Effort != "" {
+		args = append(args, "--effort", t.Effort)
+	}
 	for _, dir := range append([]string{t.OutputDir}, t.ReadDirs...) {
 		args = append(args, "--add-dir", dir)
 	}

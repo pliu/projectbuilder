@@ -28,6 +28,7 @@ type Turn struct {
 	OutputDir   string   // where it must write its result; outside WorkDir
 	ReadDirs    []string // extra directories it needs to read
 	Prompt      string
+	Effort      string    // reasoning effort for this turn, empty for the CLI default
 	SessionID   string    // conversation to resume; empty starts a new one
 	ResumeState string    // opaque value from the previous Result
 	Log         io.Writer // the agent's process output

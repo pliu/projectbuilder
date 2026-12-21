@@ -54,6 +54,10 @@ func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, err
 	turn := agent.Turn{
 		WorkDir: a.repo(), OutputDir: in.OutputDir,
 		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
+		Effort: "xhigh",
+	}
+	if a.run.Role() == project.RoleImplementer {
+		turn.Effort = "high"
 	}
 	if in.DesignDir != "" {
 		turn.ReadDirs = append(turn.ReadDirs, in.DesignDir)
