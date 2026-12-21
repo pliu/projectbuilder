@@ -59,7 +59,7 @@ type Workspace interface {
 // tasksDir holds the task documents, within the project folder.
 const tasksDir = "tasks"
 
-// The first build keeps the original paths, including for upgraded projects.
+// The first build uses the base directory name.
 // Later builds replace only their own task files and frozen design.
 func buildDir(dir string, build int) string {
 	if build == 1 {

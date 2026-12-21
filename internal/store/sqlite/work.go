@@ -30,7 +30,7 @@ func (s *Store) Work(ctx context.Context, id string) (project.Records, error) {
 			r.Runs, err = list(ctx, q, scanRun, query+"session=? AND cycle=? AND kind=? AND task_id IS ? ORDER BY seq", id, c.Session, c.Number, a.RunKind(), optional(a.TaskID))
 		} else {
 			build := snapshot.BuildNumber()
-			r.Runs, err = list(ctx, q, scanRun, query+"session='' AND (build=? OR (build=0 AND ?=1)) AND kind=? AND task_id IS ? ORDER BY seq", id, build, build, a.RunKind(), optional(a.TaskID))
+			r.Runs, err = list(ctx, q, scanRun, query+"session='' AND build=? AND kind=? AND task_id IS ? ORDER BY seq", id, build, a.RunKind(), optional(a.TaskID))
 		}
 		return err
 	})

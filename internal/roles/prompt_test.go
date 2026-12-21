@@ -93,7 +93,7 @@ func withFindings(in Input) Input {
 
 // retried adds failed attempts, the last with unusable output, and guidance.
 func retried(in Input, kind project.RunKind) Input {
-	run := project.Run{Kind: kind, TaskID: in.Action.TaskID, Status: project.RunFailed, StartedAt: day, Error: "exit status 1"}
+	run := project.Run{Build: in.Snapshot.BuildNumber(), Kind: kind, TaskID: in.Action.TaskID, Status: project.RunFailed, StartedAt: day, Error: "exit status 1"}
 	if t, ok := in.Snapshot.CurrentTask(); ok {
 		run.Stage, run.Iteration = t.Stage, t.Iteration
 	}
@@ -178,7 +178,7 @@ func TestSavedPrompts(t *testing.T) {
 func TestConditionalParts(t *testing.T) {
 	const guidance, problems, reset = "## Guidance from", "## What was wrong", "## This turn is being repeated"
 	first := onTask(project.DoImplement, project.StageCorrectness, 1)
-	run := project.Run{Kind: project.RunImplement, TaskID: "t2", Stage: project.StageCorrectness, Iteration: 1, StartedAt: day}
+	run := project.Run{Build: first.Snapshot.BuildNumber(), Kind: project.RunImplement, TaskID: "t2", Stage: project.StageCorrectness, Iteration: 1, StartedAt: day}
 	with := func(changes ...func(*project.Run)) Input {
 		in := first
 		for _, change := range changes {

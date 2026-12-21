@@ -248,7 +248,7 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 		}
 		// Archive clears the planner conversation. A cancelled turn may
 		// still report its cost after the next brief has started.
-		if c.Role == project.RolePlanner && r.Build > 0 {
+		if c.Role == project.RolePlanner {
 			var current int
 			if err := q.QueryRowContext(ctx, "SELECT coalesce(max(number),0)+1 FROM previous_builds WHERE project_id=?", r.ProjectID).Scan(&current); err != nil {
 				return err

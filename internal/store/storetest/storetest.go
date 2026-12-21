@@ -65,7 +65,7 @@ func event(projectID string, t project.EventType, minute int) project.Event {
 
 func run(id, projectID string) project.Run {
 	return project.Run{
-		ID: id, ProjectID: projectID, Kind: project.RunPlan, Agent: "a", Status: project.RunQueued, CreatedAt: at(0),
+		ID: id, ProjectID: projectID, Build: 1, Kind: project.RunPlan, Agent: "a", Status: project.RunQueued, CreatedAt: at(0),
 		RunUsage: project.RunUsage{CostSource: project.CostUnknown},
 	}
 }

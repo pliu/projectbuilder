@@ -29,7 +29,7 @@ const (
 
 // Run is one attempt at one agent turn.
 type Run struct {
-	Build      int // owning build, zero on legacy runs or before selection
+	Build      int // owning build, zero before selection
 	Session    string
 	Cycle      int
 	ID         string
@@ -255,11 +255,10 @@ func (r Run) Independent() bool {
 }
 
 // OwnsAttempt scopes retry prompts separately from conversation resumption.
-// Runs from before build tracking are only unambiguous on the first build.
 func (s Snapshot) OwnsAttempt(r Run) bool {
 	if i := s.Project.Improvement; i.Live() {
 		c := i.Current()
 		return r.Session == c.Session && r.Cycle == c.Number
 	}
-	return r.Session == "" && (r.Build == s.BuildNumber() || r.Build == 0 && s.BuildNumber() == 1)
+	return r.Session == "" && r.Build == s.BuildNumber()
 }
