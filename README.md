@@ -212,6 +212,10 @@ Set these as environment variables:
 
 ## Where things are
 
+ProjectBuilder initializes an empty database and reopens schema version 7.
+For a database at another version, set `DATA_DIR` to a fresh directory.
+ProjectBuilder leaves the original projects in place.
+
 ```
 ~/projectbuilder/
   projectbuilder.db        everything except the documents and the code

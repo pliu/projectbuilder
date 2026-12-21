@@ -260,7 +260,7 @@ The limits of five correctness iterations, three cleanup iterations and three at
 | Level | What it covers |
 |---|---|
 | `project` | Tables for `Next`, `Apply` and `Advance`, including every disallowed command |
-| `store/sqlite` | Round trips, stale versions, migrations |
+| `store/sqlite` | Schema initialization, reopening, round trips and stale versions |
 | `gitops` | Real git against temporary local repos, including planted hooks |
 | `hosting` | A fake GitHub HTTP server |
 | `agent/cli` | Processes left in other groups and sessions, after the end, a cancellation and a killed server |

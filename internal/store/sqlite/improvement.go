@@ -7,7 +7,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-// Older databases keep all cycles inline until the next workflow commit.
 // The last cycle stays mutable for owner decisions and publication.
 func currentImprovement(i *project.Improvement) ([]byte, error) {
 	if i == nil || len(i.Cycles) < 2 {

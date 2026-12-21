@@ -73,7 +73,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `planner_agent`, `implementer_agent`, `reviewer_agent` | Agent names, fixed at creation |
 | `phase`, `run_state` | See [01-workflow.md](01-workflow.md#state) |
 | `error` | Why it is `failed`; empty otherwise |
-| `guidance` | From the last retry; cleared when the next turn succeeds |
+| `guidance` | Retry instructions, cleared after a successful agent turn or at the end of the attempt |
 | `attempt` | Failed attempts at the current action; reset on success and on retry |
 | `current_revision` | 0 until a design exists |
 | `design_commit` | Set when the approved design is committed |
@@ -81,6 +81,12 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `pr_url`, `pr_title`, `pr_body` | Title and body are also filled in by a dry run |
 | `state_version` | Increases with every workflow change; see below |
 | `created_by`, `created_at`, `updated_at`, `finished_at` | |
+| `product_review` | Latest standard build verdict, commit and evidence, or JSON `null` |
+| `improvement` | Session state and latest cycle, or JSON `null` |
+
+### improvement_history
+
+Each row holds an earlier cycle in full, including its comparison. The project ID and ordinal identify the row. Separate build and decision columns let the project list find the accepted build without reading past logs and diffs.
 
 ### question_rounds and questions
 
@@ -89,7 +95,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 
 ### previous_builds
 
-Migration 004 adds one row per completed build that has been continued. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields and completion time. Existing projects start as build 1. The current build uses the project’s brief and base SHA. Its end SHA is the final task commit when delivery completes.
+Starting another build archives the completed build here. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields, product review and completion time. Build numbers start at 1. The current build uses the project’s brief and base SHA. Its end SHA is the final task commit when delivery completes.
 
 The transaction that accepts a follow-up brief archives the previous build, clears the planner session, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. All builds use the same Git checkout.
 
@@ -99,7 +105,7 @@ The transaction that accepts a follow-up brief archives the previous build, clea
 - `design_documents`: `project_id`, `revision`, `position`, `path`, `title`
 - `design_comments`: `id`, `project_id`, `revision`, `position`, `document_path` (empty means the whole design), `body`, `author`, `created_at`, `response_action` (`changed`, `not_changed` or empty), `response_note`, `response_revision`
 
-Migration 003 adds `approved_hashes`, an ordered JSON array of SHA-256 digests. Each hash covers the document path, a zero byte and the file contents. Older approvals have JSON `null` and still read their numbered revision. New approvals verify the saved copy before publication and when displaying a document.
+`approved_hashes` holds an ordered JSON array of SHA-256 digests. Each hash covers the document path, a zero byte and the file contents. The workspace verifies the frozen copy before publication and when displaying an approved document.
 
 Comments belong to the revision they were written about. The response is filled in when the next revision is accepted, and `response_revision` says which one that was.
 
@@ -108,6 +114,7 @@ Comments belong to the revision they were written about. The response is filled 
 | Column | Notes |
 |---|---|
 | `id`, `project_id`, `number`, `title`, `path` | `number` sets the order |
+| `repair_brief` | Inline instructions for a repair task, which has an empty path |
 | `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done` or `done_with_issues` |
 | `stage` | `correctness` or `cleanup` |
 | `iteration` | Within the stage: 0 before the task starts, then 1 to 5 for correctness and 1 to 3 for cleanup |
@@ -130,7 +137,8 @@ One row per agent attempt.
 | Column | Notes |
 |---|---|
 | `id`, `project_id`, `task_id`, `stage`, `iteration` | The last three are empty for planner runs |
-| `kind` | `plan`, `breakdown`, `implement` or `review` |
+| `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `rank`, `scope` or `evaluate` |
+| `build`, `session`, `cycle` | Owner of the run. Assessment runs before selection have build number zero |
 | `agent` | Name of the agent used |
 | `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |
 | `not_before` | When the agent can work again, if the run is waiting for a usage limit or met one. Cleared when a waiting run starts; otherwise kept, so that the hold survives a restart |
@@ -180,6 +188,6 @@ If the server itself dies during a turn, that turn's time and cost are unknown a
 
 A crash before step 3 leaves the old state, and repeating the action overwrites whatever step 2 left. Squashing a task is also repeatable, because it always starts from `base_sha`.
 
-## Migrations
+## Database initialization
 
-Numbered SQL files are embedded in the binary and applied at startup. SQLite runs in WAL mode with foreign keys on.
+The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It opens databases at the current schema version and refuses a different version without attempting an upgrade. SQLite uses WAL mode and enforces foreign keys.

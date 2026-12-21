@@ -10,9 +10,10 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-func historyFixture(t testing.TB, n int) (*Store, string) {
+func historyFixture(t testing.TB, n int) (*Store, string, string) {
 	t.Helper()
-	db, err := Open(t.Context(), filepath.Join(t.TempDir(), "worker.db"))
+	path := filepath.Join(t.TempDir(), "worker.db")
+	db, err := Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,11 +31,11 @@ func historyFixture(t testing.TB, n int) (*Store, string) {
 	if err := db.CreateProject(t.Context(), p, ev); err != nil {
 		t.Fatal(err)
 	}
-	return db, p.ID
+	return db, p.ID, path
 }
 
 func TestWorkKeepsProposalsWithoutEvidence(t *testing.T) {
-	db, id := historyFixture(t, 1)
+	db, id, _ := historyFixture(t, 1)
 	r, err := db.Work(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -45,10 +46,37 @@ func TestWorkKeepsProposalsWithoutEvidence(t *testing.T) {
 	}
 }
 
+func TestWorkerCommitsPreserveArchivedEvidence(t *testing.T) {
+	db, id, path := historyFixture(t, 100)
+	for range 2 {
+		r, err := db.Work(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := r.Project
+		p.Version++
+		if err := db.Commit(t.Context(), id, project.Change{Project: p, BaseVersion: p.Version - 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = open(t, path)
+	r, err := db.Records(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cycles := r.Project.Improvement.Cycles
+	if len(cycles) != 101 || cycles[99].Number != 100 || len(cycles[0].Diff) != 24000 || cycles[99].After == nil || len(cycles[99].After.Log) != 8192 || cycles[100].Session != "new" {
+		t.Fatal("lost or reordered history")
+	}
+}
+
 func BenchmarkCycleHistory(b *testing.B) {
 	for _, n := range []int{1, 10, 100} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			db, id := historyFixture(b, n)
+			db, id, _ := historyFixture(b, n)
 			for _, method := range []string{"Snapshot", "Work"} {
 				b.Run(method, func(b *testing.B) {
 					b.ReportAllocs()

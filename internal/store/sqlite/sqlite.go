@@ -4,10 +4,9 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"embed"
+	_ "embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/url"
 
 	_ "modernc.org/sqlite" // driver
@@ -16,15 +15,17 @@ import (
 	"github.com/pliu/projectbuilder/internal/store"
 )
 
-//go:embed migrations/*.sql
-var migrations embed.FS
+//go:embed schema.sql
+var schema string
+
+const schemaVersion = 7
 
 // Store keeps everything in one database file.
 type Store struct{ db *sql.DB }
 
 var _ store.Store = (*Store)(nil)
 
-// Open opens the database at path, creating and migrating it if needed.
+// Open opens the database at path, initializing an empty database.
 func Open(ctx context.Context, path string) (*Store, error) {
 	dsn := url.URL{
 		Scheme: "file", OmitHost: true, Path: path,
@@ -38,46 +39,37 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// transactions simply wait for each other.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
-	if err := s.migrate(ctx); err != nil {
+	if err := s.initialize(ctx); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("migrate database: %w", err)
+		return nil, fmt.Errorf("initialize database: %w", err)
 	}
 	return s, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// migrate applies the files that have not run yet, in name order. The number of
-// applied files is kept in the database's user_version.
-func (s *Store) migrate(ctx context.Context) error {
-	files, err := fs.Glob(migrations, "migrations/*.sql")
-	if err != nil {
-		return err
-	}
-	var applied int
-	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&applied); err != nil {
-		return err
-	}
-	if applied > len(files) {
-		return fmt.Errorf("the database is from a newer version of projectbuilder (%d migrations, this version has %d)", applied, len(files))
-	}
-	for i := applied; i < len(files); i++ {
-		script, err := migrations.ReadFile(files[i])
-		if err != nil {
+func (s *Store) initialize(ctx context.Context) error {
+	return s.tx(ctx, func(q querier) error {
+		var version int
+		if err := q.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
 		}
-		err = s.tx(ctx, func(q querier) error {
-			if _, err := q.ExecContext(ctx, string(script)); err != nil {
-				return err
-			}
-			_, err := q.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", i+1))
-			return err
-		})
-		if err != nil {
-			return fmt.Errorf("%s: %w", files[i], err)
+		if version == schemaVersion {
+			return nil
 		}
-	}
-	return nil
+		var empty bool
+		if err := q.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&empty); err != nil {
+			return err
+		}
+		if version != 0 || !empty {
+			return fmt.Errorf("unsupported database version %d (expected %d). Choose a fresh data directory", version, schemaVersion)
+		}
+		if _, err := q.ExecContext(ctx, schema); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
+		return err
+	})
 }
 
 // querier is the database or a transaction.

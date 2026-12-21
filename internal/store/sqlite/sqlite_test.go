@@ -1,7 +1,6 @@
 package sqlite
 
 import (
-	"cmp"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -62,52 +61,25 @@ func TestReopen(t *testing.T) {
 	}
 }
 
-// Events from before they had a task are kept, with their ids.
-func TestEventMigration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "test.db")
-	s := open(t, path)
-	p, ev, err := project.New(project.Draft{
-		Details: project.Details{Name: "n"}, Brief: "b", Source: project.SourceNew, Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"},
-	}, "me", time.Now())
-	if err := cmp.Or(err, s.CreateProject(t.Context(), p, ev)); err != nil {
-		t.Fatal(err)
-	}
-	first, err := migrations.ReadFile("migrations/001_initial.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, old, _ := strings.Cut(string(first), "CREATE TABLE events")
-	for _, q := range []string{
-		"ALTER TABLE projects DROP COLUMN product_review", "ALTER TABLE tasks DROP COLUMN repair_brief", "DROP TABLE improvement_history", "ALTER TABLE runs DROP COLUMN build", "ALTER TABLE projects DROP COLUMN improvement", "ALTER TABLE runs DROP COLUMN session", "ALTER TABLE runs DROP COLUMN cycle", "DROP TABLE previous_builds", "ALTER TABLE design_revisions DROP COLUMN approved_hashes", "DROP TABLE events", "CREATE TABLE events" + old, "PRAGMA user_version = 1",
-		"INSERT INTO events VALUES (7, '" + p.ID + "', 'retried', 'm', 'me', '2026-12-03T00:00:00.000000000Z')",
-	} {
-		if _, err := s.db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	s.Close()
-	s = open(t, path)
-	edit := project.Event{ProjectID: p.ID, Type: project.EventDetailsChanged, Message: "e", Actor: "me", CreatedAt: time.Now(), Task: 2}
-	if err := s.UpdateDetails(t.Context(), p.ID, project.Details{Name: "new"}, edit); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.EventsAfter(t.Context(), 0, 10)
-	if err != nil || len(got) != 2 || got[0].ID != 7 || got[0].Message != "m" || got[0].Task != 0 || got[1].ID != 8 || got[1].Task != 2 {
-		t.Errorf("got %+v, %v", got, err)
-	}
-}
-
-func TestNewerDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "test.db")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("PRAGMA user_version = 99"); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	if _, err := Open(t.Context(), path); err == nil || !strings.Contains(err.Error(), "newer version") {
-		t.Errorf("got %v", err)
+func TestUnsupportedSchema(t *testing.T) {
+	for _, version := range []string{"0", "6", "99"} {
+		t.Run(version, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "test.db")
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec("CREATE TABLE existing (id INTEGER); PRAGMA user_version = " + version); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(t.Context(), path); err == nil || !strings.Contains(err.Error(), "unsupported database version") {
+				t.Fatalf("got %v", err)
+			}
+			var tables string
+			if err := db.QueryRow("SELECT group_concat(name) FROM sqlite_schema WHERE type='table'").Scan(&tables); err != nil || tables != "existing" {
+				t.Fatalf("database changed: %q, %v", tables, err)
+			}
+		})
 	}
 }
