@@ -265,7 +265,7 @@ make e2e       # tests of the whole application, in the installed Google Chrome
 make generate  # TypeScript types, after changing those of the API
 ```
 
-The design is in [docs/architecture](docs/architecture/README.md), the work it was split into in [tasks](tasks/README.md), and the review of each task in [reviews](reviews).
+See the [architecture guide](docs/architecture/README.md) for the workflow, data model, backend, agents, API and UI.
 
 ### Adding an agent
 
