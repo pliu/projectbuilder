@@ -49,6 +49,9 @@ func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string
 	if err := CheckContinuation(ctx, dir, branch, base, docs); err != nil {
 		return err
 	}
+	if err := r.configureExact(docs); err != nil {
+		return err
+	}
 	if _, err := r.git(ctx, "merge", "--ff-only", "--no-overwrite-ignore", "--no-edit", sha); err != nil {
 		return err
 	}

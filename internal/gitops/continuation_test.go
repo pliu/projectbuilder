@@ -101,3 +101,31 @@ func TestPromotionRetryAndLocalEdits(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestFirstPromotionPreservesApprovedDesign(t *testing.T) {
+	r, _ := clone(t)
+	ctx := t.Context()
+	write(t, r.Dir, map[string]string{".gitattributes": "*.md text eol=crlf\n"})
+	base := checkpoint(t, r)
+	dir := filepath.Join(t.TempDir(), "candidate")
+	docs := "docs/architecture/app"
+	path := docs + "/plan.md"
+	approved := "# Approved\n\nBody\n"
+	ok(t, Candidate(ctx, r.Dir, dir, r.Branch, base))
+	ok(t, KeepExact(ctx, dir, docs))
+	write(t, dir, map[string]string{path: approved, "a.txt": "better"})
+	sha := checkpoint(t, testRepo{Dir: dir, Branch: r.Branch})
+	write(t, r.Dir, map[string]string{".git/info/attributes": "a.txt -text\n"})
+	for range 2 {
+		ok(t, Promote(ctx, r.Dir, dir, r.Branch, base, sha, docs))
+		ok(t, CheckContinuation(ctx, r.Dir, r.Branch, sha, docs))
+	}
+	if got := git(t, r.Dir, "check-attr", "text", "--", "a.txt"); got != "a.txt: text: unset" {
+		t.Fatal(got)
+	}
+	data, err := os.ReadFile(filepath.Join(r.Dir, path))
+	ok(t, err)
+	if string(data) != approved {
+		t.Errorf("accepted checkout changed approved bytes to %q", data)
+	}
+}

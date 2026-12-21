@@ -35,8 +35,8 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	if !ok || err != nil || checked.Verdict != project.VerdictPass || !a.reviewContext().MayApprove() {
 		return result, err
 	}
-	if err := gitops.CheckContinuation(ctx, a.repo(), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
-		return nil, fmt.Errorf("%w: %v", errCheckout, err)
+	if err := a.requireClean(ctx, p.BaseSHA); err != nil {
+		return nil, err
 	}
 	checked.Review = a.reviewContext()
 	checked.Hashes = rev.Hashes
@@ -49,13 +49,7 @@ func (a *action) prepareCandidate(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	c := p.Improvement.Current()
 	main := a.repo()
-	clean := func() error {
-		if err := gitops.CheckContinuation(ctx, main, p.WorkBranch, c.Base, p.DocsDir()); err != nil {
-			return fmt.Errorf("%w: %v", errCheckout, err)
-		}
-		return nil
-	}
-	if err := clean(); err != nil {
+	if err := a.requireClean(ctx, c.Base); err != nil {
 		return nil, err
 	}
 	m, err := a.measure(ctx, c.Base)
@@ -69,7 +63,7 @@ func (a *action) prepareCandidate(ctx context.Context) (project.Result, error) {
 	if err = workspace.ClearCandidateReset(a.Workspace, p); err != nil {
 		return nil, err
 	}
-	if err = clean(); err != nil {
+	if err = a.requireClean(ctx, c.Base); err != nil {
 		return nil, err
 	}
 

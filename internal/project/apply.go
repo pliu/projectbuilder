@@ -75,15 +75,32 @@ func (Improve) name() ActionName        { return ActionImprove }
 func (Continue) name() ActionName       { return ActionContinue }
 func (Cancel) name() ActionName         { return ActionCancel }
 
-// RequiresCleanCheckout guards local edits before a follow-up takes over the repo.
-func (s Snapshot) RequiresCleanCheckout(r Request) bool {
-	switch r.(type) {
+// CheckoutGuard identifies the commit a command relies on. Discarding a
+// failed promotion checks the accepted branch but must allow local edits.
+type CheckoutGuard struct {
+	Commit     string
+	BranchOnly bool
+}
+
+func (s Snapshot) CheckoutGuard(r Request) *CheckoutGuard {
+	p := s.Project
+	switch cmd := r.(type) {
 	case Continue:
-		return true
+		return &CheckoutGuard{Commit: s.Accepted().EndSHA}
 	case Approve:
-		return s.BuildNumber() > 1 || s.Project.Improvement != nil
+		if s.BuildNumber() > 1 || p.Improvement != nil {
+			return &CheckoutGuard{Commit: p.BaseSHA}
+		}
+	case DecideProductReview:
+		if cmd.Decision == RequestProductFix && p.ProductReview != nil {
+			return &CheckoutGuard{Commit: p.ProductReview.Commit}
+		}
+	case Improve:
+		if cmd.Operation == DiscardImprovement && p.Improvement.Live() && p.Improvement.Stage == ImprovementPromote {
+			return &CheckoutGuard{Commit: p.Improvement.Current().Base, BranchOnly: true}
+		}
 	}
-	return false
+	return nil
 }
 
 type rule struct {

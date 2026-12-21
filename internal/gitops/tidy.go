@@ -302,6 +302,19 @@ const exactFile = "projectbuilder-exact"
 // plainPath has no characters with a meaning in an attributes file.
 var plainPath = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
 
+// configureExact installs the design rules before checkout or fast-forward.
+// It leaves the index and working tree alone.
+func (r repo) configureExact(path string) error {
+	if !plainPath.MatchString(path) {
+		return fmt.Errorf("unsupported path %q", path)
+	}
+	file := filepath.Join(r.dir, ".git", exactFile)
+	if err := os.WriteFile(file, []byte(path), 0644); err != nil {
+		return err
+	}
+	return r.applyExact()
+}
+
 // applyExact writes the attributes for KeepExact where they override all others.
 func (r repo) applyExact() error {
 	gitDir := filepath.Join(r.dir, ".git")
@@ -313,7 +326,20 @@ func (r repo) applyExact() error {
 		return err
 	}
 	const exact = "-text -ident -filter !working-tree-encoding"
-	return os.WriteFile(filepath.Join(gitDir, "info", "attributes"), fmt.Appendf(nil, "/%s %s\n/%[1]s/** %[2]s\n", path, exact), 0o644)
+	file := filepath.Join(gitDir, "info", "attributes")
+	rules := fmt.Sprintf("/%s %s\n/%[1]s/** %[2]s\n", path, exact)
+	// Promotion can run in a checkout with additional local attributes.
+	existing, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if strings.HasSuffix(string(existing), rules) {
+		return nil
+	}
+	if len(existing) > 0 {
+		rules = string(existing) + "\n" + rules
+	}
+	return os.WriteFile(file, []byte(rules), 0644)
 }
 
 // unhide clears the marks that tell git to ignore changes to a tracked file.

@@ -130,26 +130,13 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		if err != nil {
 			return err
 		}
-		// A promotion can fail after Git has already fast-forwarded. Only
-		// abandon it at the recorded baseline. Leave local edits untouched.
-		if op, ok := r.(project.Improve); ok && op.Operation == project.DiscardImprovement && snapshot.Project.Improvement.Stage == project.ImprovementPromote {
+		if guard := snapshot.CheckoutGuard(r); guard != nil {
 			p := snapshot.Project
-			if err := gitops.CheckBranch(ctx, workspace.AcceptedDir(s.Workspace, p), p.WorkBranch, p.Improvement.Current().Base); err != nil {
-				return fmt.Errorf("%w: discard requires branch %s at %s. If the candidate was promoted, save any local edits and retry to record acceptance", project.ErrConflict, p.WorkBranch, p.Improvement.Current().Base)
-			}
-		}
-		if decision, ok := r.(project.DecideProductReview); ok && decision.Decision == project.RequestProductFix {
-			p := snapshot.Project
-			if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, p.ProductReview.Commit, p.DocsDir()); err != nil {
-				return fmt.Errorf("%w: %v", project.ErrConflict, err)
-			}
-		}
-		_, approving := r.(project.Approve)
-		// Planning uses a separate checkout. Check again on approval in case
-		// someone edited the project while the design was under review.
-		if snapshot.RequiresCleanCheckout(r) {
-			p := change.Project
-			if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
+			if guard.BranchOnly {
+				if err := gitops.CheckBranch(ctx, workspace.AcceptedDir(s.Workspace, p), p.WorkBranch, guard.Commit); err != nil {
+					return fmt.Errorf("%w: discard requires branch %s at %s. If the candidate was promoted, save any local edits and retry to record acceptance", project.ErrConflict, p.WorkBranch, guard.Commit)
+				}
+			} else if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, guard.Commit, p.DocsDir()); err != nil {
 				return fmt.Errorf("%w: %v", project.ErrConflict, err)
 			}
 		}
@@ -168,7 +155,7 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		}
 		// The lock covers the frozen copy and the decision. A crash before
 		// commit leaves a copy that the next approval can safely replace.
-		if approving {
+		if _, approving := r.(project.Approve); approving {
 			if err := s.Workspace.SaveApproval(snapshot.Project, snapshot.BuildNumber(), change.Revisions[0]); err != nil {
 				return err
 			}

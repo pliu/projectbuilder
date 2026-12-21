@@ -106,10 +106,7 @@ func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error {
 		r := repo{dir: tmp}
 		// Preserve the approved bytes even in a repo with text filters.
 		if docs != "" {
-			if err := os.WriteFile(filepath.Join(tmp, ".git", exactFile), []byte(docs), 0644); err != nil {
-				return err
-			}
-			if err := r.applyExact(); err != nil {
+			if err := r.configureExact(docs); err != nil {
 				return err
 			}
 		}
@@ -243,11 +240,11 @@ func KeepExact(ctx context.Context, dir, path string) error {
 	if err != nil {
 		return err
 	}
-	file := filepath.Join(r.dir, ".git", exactFile)
-	if err := errors.Join(os.RemoveAll(file), os.WriteFile(file, []byte(path), 0o644)); err != nil {
+	// An agent may have replaced the marker with a directory.
+	if err := os.RemoveAll(filepath.Join(r.dir, ".git", exactFile)); err != nil {
 		return err
 	}
-	if err := r.applyExact(); err != nil {
+	if err := r.configureExact(path); err != nil {
 		return err
 	}
 	// Git would leave a file alone that was converted when it was checked out.

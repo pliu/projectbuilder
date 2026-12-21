@@ -17,9 +17,8 @@ import (
 func (a *action) startTask(ctx context.Context) (project.Result, error) {
 	base := savedCommit(a.snapshot)
 	if a.task().RepairBrief != "" {
-		p := a.snapshot.Project
-		if err := gitops.CheckContinuation(ctx, a.repo(), p.WorkBranch, base, p.DocsDir()); err != nil {
-			return nil, fmt.Errorf("%w: %v", errCheckout, err)
+		if err := a.requireClean(ctx, base); err != nil {
+			return nil, err
 		}
 	}
 	return project.TaskStarted{BaseSHA: base}, a.reset(ctx, a.snapshot.Project, base)
