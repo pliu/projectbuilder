@@ -18,8 +18,11 @@ interface Props {
 export function Decision({ revision, comments, actions }: Props) {
   const { unsent } = comments;
   const [discarding, setDiscarding] = useState(0);
-  const send = async (name: "approve" | "feedback", body: object) => {
-    if (await actions.run(name, { revision: revision.number, ...body })) comments.clear();
+  const send = async (name: "approve" | "feedback") => {
+    const ok = name === "approve"
+      ? await actions.run("approve", { revision: revision.number, hashes: revision.hashes })
+      : await actions.run("feedback", { revision: revision.number, comments: unsent });
+    if (ok) comments.clear();
   };
   return (
     <section className="decision" aria-label="Your decision">
@@ -29,7 +32,7 @@ export function Decision({ revision, comments, actions }: Props) {
           type="button"
           className="button"
           disabled={unsent.length === 0 || actions.pending}
-          onClick={() => void send("feedback", { comments: unsent })}
+          onClick={() => void send("feedback")}
         >
           Request changes
         </button>
@@ -46,7 +49,7 @@ export function Decision({ revision, comments, actions }: Props) {
           question={`Approve without sending ${count(Math.max(discarding, unsent.length), "comment")}? They will be discarded.`}
           confirm="Approve and discard"
           refuse="Keep reviewing"
-          onConfirm={() => void send("approve", { hashes: revision.hashes })}
+          onConfirm={() => void send("approve")}
         />
       </div>
     </section>

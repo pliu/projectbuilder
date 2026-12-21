@@ -2,14 +2,13 @@ import { useState } from "react";
 import { ApiError } from "../../api/client";
 import { ErrorNotice } from "../../components/Notice";
 import type { ProjectActions } from "../../api/queries";
-import type { Improve, ImprovementOperation, Project, Proposal } from "../../api/types";
-import { Evidence } from "./ImprovementHistory";
+import type { ImprovementOperation, Project } from "../../api/types";
+import { Comparison, ProposalSelection, type Send } from "./ImprovementDecision";
 import { ConfirmButton } from "../../components/Confirm";
 import { ImprovementFields, initialSettings, settingsFrom } from "./ImprovementFields";
 import { formatTime } from "../../format";
 
 type Props = { project: Project; actions: ProjectActions };
-type Send = (operation: ImprovementOperation, fields?: Partial<Pick<Improve, "settings" | "proposal" | "text">>) => void;
 
 export function Improvements({ project: p, actions }: Props) {
   const [open, setOpen] = useState(false);
@@ -52,28 +51,10 @@ export function Improvements({ project: p, actions }: Props) {
       {i.stage === "promote" && can("discard") && (
         <p>Retry if the branch already moved to the candidate. You can discard this attempt while the branch is still at the baseline. Local edits stay in place.</p>
       )}
-      <fieldset disabled={actions.pending} className="form">
+      <fieldset key={cycle.session + "/" + cycle.number} disabled={actions.pending} className="form">
         {i.stage === "select" && p.run_state === "waiting" && !can("select") && !can("remove_budget") && <p>The deadline has passed. Discard this cycle to start a new assessment.</p>}
-        {can("select") && (
-          <div>
-            <h3>Choose an improvement</h3>
-            <p className="text">{cycle.critique}</p>
-            <p>{cycle.ranking}</p>
-            {cycle.proposals.map(v => <Choice key={v.id} item={v} send={send} />)}
-          </div>
-        )}
-        {can("reject") && (
-          <div>
-            <h3>Compare the results</h3>
-            <Evidence id={p.id} cycle={cycle} />
-            {!can("rerun") && <p>{i.stop_reason || "Deadline reached"}. You can still decide on the existing evaluation.</p>}
-            <div className="buttons">
-              {can("accept") && <button className="button button-primary" onClick={() => send("accept")}>Accept improvement</button>}
-              {can("rerun") && <button className="button" onClick={() => send("rerun")}>Rerun evaluation</button>}
-              <button className="button" onClick={() => send("reject", { text: "Rejected by owner" })}>Reject improvement</button>
-            </div>
-          </div>
-        )}
+        {can("select") && <ProposalSelection cycle={cycle} send={send} />}
+        {can("reject") && <Comparison project={p} cycle={cycle} send={send} />}
         {can("remove_budget") && (
           <p>A turn has no price. {p.run_state === "paused" ? "After removing the limit, choose Resume to continue." :
             i.stage === "select" && cycle.settings.automatic ? "Removing the limit starts the top proposal." :
@@ -94,7 +75,7 @@ export function Improvements({ project: p, actions }: Props) {
         <div className="buttons">
           {can("stop") && <button className="button" onClick={() => send("stop")}>Stop after cycle</button>}
           {can("discard") && (
-            <ConfirmButton label="Discard and stop" disabled={actions.pending} question="Stop this session and discard the current attempt? Previously accepted work stays in place."
+            <ConfirmButton key={p.version} label="Discard and stop" disabled={actions.pending} question="Stop this session and discard the current attempt? Previously accepted work stays in place."
               confirm="Discard attempt" refuse="Keep working" onConfirm={() => send("discard")} />
           )}
         </div>
@@ -122,23 +103,5 @@ function Start({ actions, send, cancel }: { actions: ProjectActions; send: Send;
         </div>
       </fieldset>
     </form>
-  );
-}
-
-function Choice({ item: v, send }: { item: Proposal; send: Send }) {
-  const [text, setText] = useState(v.title + "\n" + v.benefit);
-  if (v.status === "dismissed") return <p className="quiet">{v.title} · dismissed</p>;
-  return (
-    <article>
-      <h3>{v.title} · {v.effort} effort{v.status === "deferred" && " · deferred"}</h3>
-      <p>{v.evidence}</p>
-      <ul>{v.criteria.map((x, n) => <li key={n}>{x}</li>)}</ul>
-      <label>Change brief<textarea rows={3} value={text} onChange={e => setText(e.target.value)} /></label>
-      <div className="buttons">
-        <button className="button button-primary" onClick={() => send("select", { proposal: v.id, text })}>Build this improvement</button>
-        {v.status !== "deferred" && <button className="button" onClick={() => send("defer", { proposal: v.id })}>Defer</button>}
-        <button className="button" onClick={() => send("dismiss", { proposal: v.id })}>Dismiss</button>
-      </div>
-    </article>
   );
 }
