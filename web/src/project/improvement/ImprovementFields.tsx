@@ -1,7 +1,8 @@
 import type { ImprovementSettings } from "../../api/types";
 import { Field } from "../../components/Field";
 
-const units = {
+export const maxSessionMinutes = 43200;
+export const units = {
   minutes: { label: "Minutes", minutes: 1 },
   hours: { label: "Hours", minutes: 60 },
   days: { label: "Days", minutes: 1440 },
@@ -16,7 +17,7 @@ export const initialSettings = {
 export type SettingsDraft = typeof initialSettings;
 
 function maxDuration(unit: keyof typeof units) {
-  return 43200 / units[unit].minutes;
+  return maxSessionMinutes / units[unit].minutes;
 }
 
 // Preserve invalid budget text until validation. Number inputs can turn an

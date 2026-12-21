@@ -144,6 +144,8 @@ The `select`, `defer` and `dismiss` operations take a `proposal` ID from the cur
 
 Both entry points accept `minutes` from 1 to 43,200. Zero or an omitted value means no time limit and the response has `deadline: null`. The cycle limit (1–100), budget and per-turn timeout still apply.
 
+When `allowed_improvements` includes `extend`, send `{"version": 12, "operation": "extend", "minutes": 1440}` to the improvement endpoint using the current project version. The positive whole minutes are added to the existing deadline and the current cycle's session duration, up to 43,200 minutes total. The current turn continues. A stale version or an expired deadline returns 409.
+
 For timed sessions, the UI refreshes the project at the deadline even when the server sends no event. A discard confirmation expires on any version change. The next mission draft survives refreshes within one session and cycle.
 
 With `blocked_by` set to `unknown_cost`, `remove_budget` is available while waiting or paused before the deadline. At delegated selection it starts the highest-ranked proposal. A completed comparison remains available until the owner decides or discards it.

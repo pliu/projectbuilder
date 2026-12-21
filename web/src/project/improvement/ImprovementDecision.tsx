@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Cycle, Improve, ImprovementOperation, Project, Proposal } from "../../api/types";
 import { Evidence } from "./ImprovementHistory";
 
-export type Send = (operation: ImprovementOperation, fields?: Partial<Pick<Improve, "settings" | "proposal" | "text">>) => void;
+export type Send = (operation: ImprovementOperation, fields?: Partial<Pick<Improve, "settings" | "proposal" | "text" | "minutes">>) => void;
 
 type Props = { cycle: Cycle; send: Send };
 

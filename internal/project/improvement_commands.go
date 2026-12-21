@@ -11,6 +11,8 @@ import (
 // drives both the project page and validation in Apply.
 type ImprovementOperation string
 
+const MaxImprovementMinutes = 43200
+
 const (
 	StartImprovement    ImprovementOperation = "start"
 	PublishImprovements ImprovementOperation = "publish"
@@ -22,6 +24,7 @@ const (
 	RerunEvaluation     ImprovementOperation = "rerun"
 	StopAfterCycle      ImprovementOperation = "stop"
 	SteerNextCycle      ImprovementOperation = "steer"
+	ExtendDeadline      ImprovementOperation = "extend"
 	RemoveBudget        ImprovementOperation = "remove_budget"
 	DiscardImprovement  ImprovementOperation = "discard"
 )
@@ -66,6 +69,9 @@ func (s Snapshot) AllowedImprovements(now time.Time) []ImprovementOperation {
 		return nil
 	}
 	ops := []ImprovementOperation{DiscardImprovement}
+	if !i.Deadline.IsZero() && !i.Expired(now) && i.Current().Settings.Minutes < MaxImprovementMinutes {
+		ops = append(ops, ExtendDeadline)
+	}
 	canStart := !i.Expired(now) && i.BlockedBy == NoLimit
 	if c := i.Current(); canStart && !i.StopAfter && c.Number < c.Settings.MaxCycles {
 		ops = append(ops, StopAfterCycle, SteerNextCycle)
@@ -97,10 +103,9 @@ func invalidImprovement(msg string) error {
 	return &InvalidError{Fields: map[string]string{"improvement": msg}}
 }
 
-// Adjustments only affect the boundary after this cycle. They do not
-// invalidate the result of the turn in progress.
+// Adjustments preserve the work of the turn in progress.
 func (r Improve) Adjustment() bool {
-	return r.Operation == StopAfterCycle || r.Operation == SteerNextCycle
+	return r.Operation == StopAfterCycle || r.Operation == SteerNextCycle || r.Operation == ExtendDeadline
 }
 
 func (p Project) OnlySteeredSince(previous Project) bool {
@@ -163,6 +168,14 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 		b.finishCycle(CycleRejected, text, false)
 	case StopAfterCycle:
 		i.StopAfter, i.NextMission = true, ""
+	case ExtendDeadline:
+		if r.Minutes < 1 || r.Minutes > MaxImprovementMinutes-i.Current().Settings.Minutes {
+			return Change{}, invalidImprovement("Add at least one minute and keep the total session within 30 days")
+		}
+		i.Deadline = i.Deadline.Add(time.Duration(r.Minutes) * time.Minute)
+		i.Current().Settings.Minutes += r.Minutes
+		b.event(EventImprovement, "Extended deadline by %d minutes to %s", r.Minutes, i.Deadline.Format(time.RFC3339))
+		return b.Change, nil
 	case RemoveBudget:
 		i.Current().Settings.Budget = 0
 		i.setLimit(NoLimit)

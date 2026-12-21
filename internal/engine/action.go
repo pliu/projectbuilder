@@ -90,12 +90,6 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	if err != nil {
 		return project.Failed{Kind: failureKind(err), Message: err.Error()}
 	}
-	if r, ok := result.(project.ImprovementResult); ok && (a.Kind == project.EvaluateCandidate || a.Kind == project.RankProposals) && r.Limit == project.NoLimit {
-		i := a.snapshot.Project.Improvement
-		r.Review = a.reviewContext()
-		r.LimitAfter = i.Limit(time.Now(), append(a.runs, *a.run))
-		return r
-	}
 	return result
 }
 
@@ -131,6 +125,13 @@ func failureKind(err error) project.FailureKind {
 func (a *action) save(ctx context.Context, result project.Result) error {
 	outcome := project.Outcome{Now: time.Now(), Run: a.run, Result: result}
 	for {
+		// An extension can move the deadline while a ranking or evaluation
+		// is running. Check both time and spend against the snapshot we save.
+		if r, ok := result.(project.ImprovementResult); ok && r.Limit == project.NoLimit && (a.Kind == project.EvaluateCandidate || a.Kind == project.RankProposals) {
+			r.Review = a.reviewContext()
+			r.LimitAfter = a.snapshot.Project.Improvement.Limit(outcome.Now, append(a.runs, *a.run))
+			outcome.Result = r
+		}
 		change, err := project.Advance(a.snapshot, a.Action, outcome)
 		if err != nil {
 			return err
@@ -141,6 +142,11 @@ func (a *action) save(ctx context.Context, result project.Result) error {
 		if errors.Is(err, store.ErrStale) && a.snapshot.Project.Improvement.Live() {
 			fresh, e := a.Store.Snapshot(ctx, a.snapshot.Project.ID)
 			if e == nil && fresh.Project.OnlySteeredSince(a.snapshot.Project) {
+				// A queued turn that hit the old deadline never ran. Let the
+				// worker retry it with the new deadline.
+				if r, ok := result.(project.ImprovementResult); ok && r.Limit == project.DeadlineReached && !fresh.Project.Improvement.Expired(outcome.Now) {
+					return err
+				}
 				a.snapshot = fresh
 				continue
 			}

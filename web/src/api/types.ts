@@ -2,7 +2,7 @@
 export type FailureKind = "retryable" | "fatal" | "limited";
 export type ActionName = "product_review" | "improve" | "answers" | "approve" | "feedback" | "pause" | "resume" | "retry" | "cancel" | "continue";
 export type ImprovementLimit = "" | "deadline" | "budget" | "unknown_cost";
-export type ImprovementOperation = "start" | "publish" | "select" | "dismiss" | "defer" | "accept" | "reject" | "rerun" | "stop" | "steer" | "remove_budget" | "discard";
+export type ImprovementOperation = "start" | "publish" | "select" | "dismiss" | "defer" | "accept" | "reject" | "rerun" | "stop" | "steer" | "extend" | "remove_budget" | "discard";
 export type ImprovementStage = "setup" | "inspect" | "rank" | "select" | "prepare" | "build" | "scope" | "measure" | "evaluate" | "decision" | "promote" | "publish" | "finished";
 export type CycleDecision = "" | "accepted" | "rejected" | "discarded" | "no_change";
 export type Verdict = "" | "pass" | "fail" | "inconclusive";
@@ -465,6 +465,7 @@ export interface RetryRequest {
   guidance?: string;
 }
 export interface Improve {
+  minutes?: number /* int */;
   version: number /* int */;
   operation: ImprovementOperation;
   settings: ImprovementSettings;

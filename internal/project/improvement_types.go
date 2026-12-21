@@ -51,6 +51,7 @@ type ImprovementSettings struct {
 }
 
 type Improve struct {
+	Minutes   int                  `json:"minutes,omitempty"`
 	Version   int                  `json:"version"`
 	Operation ImprovementOperation `json:"operation"`
 	Settings  ImprovementSettings  `json:"settings"`

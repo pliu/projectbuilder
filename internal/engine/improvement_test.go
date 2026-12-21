@@ -16,7 +16,53 @@ import (
 	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/store"
 )
+
+func TestExtensionDuringRanking(t *testing.T) {
+	b := newBench(t)
+	id := b.create("Todo")
+	ctx := t.Context()
+	// Model a turn started before the extension, finishing after the old deadline.
+	deadline := time.Now().Add(-time.Minute)
+	p := b.snapshot(id).Project
+	p.Phase = project.PhaseCompleted
+	p.Improvement = &project.Improvement{
+		Stage: project.ImprovementRank, Deadline: deadline,
+		Cycles: []project.Cycle{{Session: project.NewID(), Number: 1, Settings: project.ImprovementSettings{Minutes: 30, MaxCycles: 1}}},
+	}
+	p.Version++
+	if err := b.store.Commit(ctx, id, project.Change{Project: p, BaseVersion: p.Version - 1}); err != nil {
+		t.Fatal(err)
+	}
+	s := b.snapshot(id)
+	a := action{Engine: b.engine, Action: project.Next(s), snapshot: s}
+	run := project.NewRun(s, a.Action, deadline.Add(-time.Minute))
+	if err := b.store.CreateRun(ctx, run, runEvent(run)); err != nil {
+		t.Fatal(err)
+	}
+	a.run = &run
+	change, err := project.Apply(s, project.Command{Actor: "local", Now: run.CreatedAt,
+		Request: project.Improve{Version: p.Version, Operation: project.ExtendDeadline, Minutes: 60}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.store.Commit(ctx, id, change); err != nil {
+		t.Fatal(err)
+	}
+	// A queued turn can retry. A completed turn should be saved without a retry.
+	if err := a.save(ctx, project.ImprovementResult{Action: a.Kind, Limit: project.DeadlineReached}); !errors.Is(err, store.ErrStale) {
+		t.Fatalf("queued turn at old deadline: %v", err)
+	}
+	run.StartedAt = run.CreatedAt
+	if err := a.save(ctx, project.ImprovementResult{Action: a.Kind, Proposals: []project.Proposal{{Title: "Simplify"}}}); err != nil {
+		t.Fatal(err)
+	}
+	i := b.snapshot(id).Project.Improvement
+	if i.Stage != project.ImprovementSelect || !i.Deadline.Equal(deadline.Add(time.Hour)) || len(i.Current().Proposals) != 1 {
+		t.Fatalf("lost ranking or extension: %+v", i)
+	}
+}
 
 func (b *bench) improve(id string, op project.ImprovementOperation) project.Snapshot {
 	s := b.snapshot(id)

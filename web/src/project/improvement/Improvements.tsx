@@ -5,7 +5,7 @@ import type { ProjectActions } from "../../api/queries";
 import type { ImprovementOperation, Project } from "../../api/types";
 import { Comparison, ProposalSelection, type Send } from "./ImprovementDecision";
 import { ConfirmButton } from "../../components/Confirm";
-import { ImprovementFields, initialSettings, settingsErrors, settingsFrom } from "./ImprovementFields";
+import { ImprovementFields, initialSettings, maxSessionMinutes, settingsErrors, settingsFrom, units } from "./ImprovementFields";
 import { formatTime } from "../../format";
 
 type Props = { project: Project; actions: ProjectActions };
@@ -54,6 +54,9 @@ export function Improvements({ project: p, actions }: Props) {
       )}
       <fieldset key={cycle.session + "/" + cycle.number} disabled={actions.pending} className="form">
         {error && <ErrorNotice>{error}</ErrorNotice>}
+        {can("extend") && i.deadline && (
+          <ExtendDeadline key={i.deadline} deadline={i.deadline} remaining={maxSessionMinutes - cycle.settings.minutes} send={send} />
+        )}
         {i.stage === "select" && p.run_state === "waiting" && !can("select") && !can("remove_budget") && <p>The deadline has passed. Discard this cycle to start a new assessment.</p>}
         {can("select") && <ProposalSelection cycle={cycle} send={send} />}
         {can("reject") && <Comparison project={p} cycle={cycle} send={send} />}
@@ -83,6 +86,36 @@ export function Improvements({ project: p, actions }: Props) {
         </div>
       </fieldset>
     </section>
+  );
+}
+
+function ExtendDeadline({ deadline, remaining, send }: { deadline: string; remaining: number; send: Send }) {
+  const [unit, setUnit] = useState<keyof typeof units>(remaining >= 60 ? "hours" : "minutes");
+  const max = Math.floor(remaining / units[unit].minutes);
+  const [amount, setAmount] = useState(String(Math.min(24, max)));
+  const minutes = Number(amount) * units[unit].minutes;
+  const valid = Number.isInteger(Number(amount)) && minutes > 0 && minutes <= remaining;
+  return (
+    <details>
+      <summary>Extend deadline</summary>
+      <form className="form" onSubmit={e => {
+        e.preventDefault();
+        if (valid) send("extend", { minutes });
+      }}>
+        <div className="time-limit">
+          <input aria-label="Extra time" type="number" min="1" max={max} required value={amount}
+            onChange={e => setAmount(e.target.value)} />
+          <select aria-label="Extra time unit" value={unit} onChange={e => setUnit(e.target.value as keyof typeof units)}>
+            {Object.entries(units).map(([key, u]) => <option key={key} value={key} disabled={u.minutes > remaining}>{u.label}</option>)}
+          </select>
+        </div>
+        <p className="hint" aria-live="polite">
+          {valid ? "New deadline · " + formatTime(new Date(Date.parse(deadline) + minutes * 60_000).toISOString())
+            : `Enter a whole number of ${unit} from 1 to ${max}. Sessions can last up to 30 days.`}
+        </p>
+        <div><button className="button" disabled={!valid}>Apply extension</button></div>
+      </form>
+    </details>
   );
 }
 

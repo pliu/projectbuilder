@@ -101,6 +101,11 @@ select **No time limit** and increase **Max cycles** (up to 100). The session
 still respects the cycle cap, budget and review requirements. Each agent turn
 has its own 60-minute timeout, configurable with `AGENT_TIMEOUT`.
 
+Before a timed session expires, open **Extend deadline** on the project page.
+Enter the extra time, check the new deadline and choose **Apply extension**.
+Time is added to the existing deadline, up to 30 days total. The current turn
+continues and the cycle and spending limits stay in place.
+
 The reviewer inspects the working product. The planner ranks up to five
 proposals with supporting evidence, expected benefit and acceptance criteria.
 The session can finish immediately if nothing looks worth changing.

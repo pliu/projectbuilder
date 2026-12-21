@@ -48,6 +48,23 @@ function active(session = "a", number = 1, version = 41) {
   });
 }
 
+test("extension adds time in the chosen units and respects the 30-day total", async () => {
+  const p = active();
+  p.allowed_improvements.push("extend");
+  p.improvement!.cycles[0]!.settings.minutes = 1440;
+  const actions = { run: vi.fn().mockResolvedValue(true), pending: false, error: null, dismiss: vi.fn() };
+  render(<Improvements project={p} actions={actions} />);
+  fireEvent.click(screen.getByText("Extend deadline"));
+  const submit = screen.getByRole("button", { name: "Apply extension" });
+  fireEvent.change(screen.getByLabelText("Extra time unit"), { target: { value: "days" } });
+  const amount = screen.getByLabelText("Extra time");
+  fireEvent.change(amount, { target: { value: "30" } });
+  expect(submit).toBeDisabled();
+  fireEvent.change(amount, { target: { value: "2" } });
+  await act(async () => { fireEvent.click(submit); });
+  expect(actions.run).toHaveBeenCalledWith("improve", { operation: "extend", version: 41, minutes: 2880 });
+});
+
 test.each([
   ["same cycle", "a", 1, "Focus on latency"],
   ["next cycle", "a", 2, ""],
@@ -100,6 +117,7 @@ test("a session without a deadline shows no time limit and schedules no deadline
     renderApp("/projects/p1");
     await act(() => vi.advanceTimersByTimeAsync(100));
     expect(screen.getByText(/No time limit/)).toBeInTheDocument();
+    expect(screen.queryByText("Extend deadline")).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(120_000));
     expect(read).toHaveBeenCalledTimes(1);
   } finally {

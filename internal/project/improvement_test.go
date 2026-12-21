@@ -44,6 +44,44 @@ func TestImprovementOwnershipAndStaleCommands(t *testing.T) {
 	}
 }
 
+func TestExtendDeadline(t *testing.T) {
+	w := newSession(t)
+	w.must(Improve{Version: w.s.Project.Version, Operation: StopAfterCycle})
+	before := w.s.Project
+	deadline := before.Improvement.Deadline
+	extend := Improve{Version: before.Version, Operation: ExtendDeadline, Minutes: 1440}
+	w.must(extend)
+	p := w.s.Project
+	i := p.Improvement
+	if !p.OnlySteeredSince(before) || !i.StopAfter || i.Current().Settings.Minutes != 1530 || before.Improvement.Current().Settings.Minutes != 90 {
+		t.Fatal("extension invalidated work, lost the stop request or changed the original snapshot")
+	}
+	if !i.Deadline.Equal(deadline.Add(24*time.Hour)) || i.Limit(deadline, nil) != NoLimit {
+		t.Fatal("extension must add time to the existing deadline")
+	}
+	if err := w.apply(extend); !errors.Is(err, ErrConflict) {
+		t.Fatal("duplicate extension", err)
+	}
+	extend.Version = p.Version
+	w.now = i.Deadline
+	if slices.Contains(w.s.AllowedImprovements(w.now), ExtendDeadline) || !errors.Is(w.apply(extend), ErrConflict) {
+		t.Fatal("expired session allowed an extension")
+	}
+}
+
+func TestExtensionBounds(t *testing.T) {
+	w := newSession(t)
+	remaining := MaxImprovementMinutes - 90
+	for _, minutes := range []int{-1, 0, remaining + 1} {
+		invalid(t, w.apply(Improve{Version: w.s.Project.Version, Operation: ExtendDeadline, Minutes: minutes}), "improvement")
+	}
+	w.must(Pause{})
+	w.must(Improve{Version: w.s.Project.Version, Operation: ExtendDeadline, Minutes: remaining})
+	if w.s.Project.State != StatePaused || slices.Contains(w.s.AllowedImprovements(w.now), ExtendDeadline) {
+		t.Fatal("extension resumed work or allowed exceeding the session cap")
+	}
+}
+
 func TestImprovementActions(t *testing.T) {
 	w := newSession(t)
 	send := func(op ImprovementOperation) error {
@@ -128,6 +166,9 @@ func TestImprovementWithoutDeadline(t *testing.T) {
 	i := p.Improvement
 	if !i.Deadline.IsZero() || i.Limit(w.now, nil) != NoLimit {
 		t.Fatal("new session inherited the previous deadline")
+	}
+	if slices.Contains(w.s.AllowedImprovements(w.now), ExtendDeadline) {
+		t.Fatal("cannot extend an unlimited session")
 	}
 	r := Run{Session: i.Current().Session, StartedAt: w.now, RunUsage: RunUsage{CostUSD: &settings.Budget}}
 	if i.Limit(w.now, []Run{r}) != SpendingReached {

@@ -61,7 +61,7 @@ func (v ImprovementSettings) validate(errs *InvalidError) {
 	if v.MaxCycles < 1 || v.MaxCycles > 100 {
 		errs.add("improvement.max_cycles", "Choose 1–100 cycles")
 	}
-	if v.Minutes < 0 || v.Minutes > 43200 {
+	if v.Minutes < 0 || v.Minutes > MaxImprovementMinutes {
 		errs.add("improvement.minutes", "Choose 1–43200 minutes or 0 for no time limit")
 	}
 	if v.Budget < 0 {

@@ -40,6 +40,13 @@ test("assesses an imported branch before creating the first design", async ({ pa
   expect(start.builds).toEqual([]);
   expect(start.revisions).toEqual([]);
   expect(start.improvement?.cycles[0]?.base).toBe(base);
+  await page.getByText("Extend deadline", {exact: true}).click();
+  await expect(page.getByLabel("Extra time", {exact: true})).toHaveValue("24");
+  await expect(page.getByText(/New deadline ·/)).toBeVisible();
+  await page.getByRole("button", {name: "Apply extension"}).click();
+  await expect(page.getByText(/New deadline ·/)).toBeHidden();
+  const extended = await get();
+  expect(Date.parse(extended.improvement!.deadline!) - Date.parse(start.improvement!.deadline!)).toBe(86_400_000);
   await page.getByRole("button", {name:"Build this improvement"}).click();
   await expect(page.getByRole("heading", {name:"Review revision 1"})).toBeVisible();
   await page.getByRole("button", {name:"Approve"}).click();

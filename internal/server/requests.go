@@ -65,6 +65,7 @@ type RetryRequest struct {
 }
 
 type Improve struct {
+	Minutes   int                          `json:"minutes,omitempty"`
 	Version   int                          `json:"version"`
 	Operation project.ImprovementOperation `json:"operation"`
 	Settings  ImprovementSettings          `json:"settings"`
