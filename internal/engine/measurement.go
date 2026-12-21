@@ -14,13 +14,16 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/subprocess"
 )
+
+const checkLogLimit = 8192
 
 type checkLog struct{ data bytes.Buffer }
 
 func (l *checkLog) Write(p []byte) (int, error) {
 	n := len(p)
-	if left := 8192 - l.data.Len(); left > 0 {
+	if left := checkLogLimit - l.data.Len(); left > 0 {
 		l.data.Write(p[:min(n, left)])
 	}
 	return n, nil
@@ -51,13 +54,11 @@ func (a *action) measure(ctx context.Context, sha string) (*project.Measurement,
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(k string) bool {
 		return strings.HasPrefix(k, "GITHUB_TOKEN=") || strings.HasPrefix(k, "PB_SCREENSHOT=")
 	}), "PB_SCREENSHOT="+dir+"/"+screenshot)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	var log checkLog
 	cmd.Stdout, cmd.Stderr = &log, &log
 	start := time.Now()
-	err = cmd.Run()
+	err = subprocess.Run(limited, cmd, syscall.SIGKILL)
 	m.Milliseconds = time.Since(start).Milliseconds()
 	if limited.Err() != nil {
 		return nil, fmt.Errorf("check interrupted: %w", limited.Err())
@@ -71,5 +72,12 @@ func (a *action) measure(ctx context.Context, sha string) (*project.Measurement,
 	}
 	m.Log = strings.ToValidUTF8(log.data.String(), "�")
 	m.Screenshot, err = a.Workspace.ImportScreenshot(p, dir, screenshot)
+	if err != nil && m.Exit != 0 {
+		// Preserve the veto even if a secondary artifact could not be saved.
+		m.Screenshot = ""
+		warning := "\nScreenshot unavailable: " + err.Error()
+		m.Log = strings.ToValidUTF8(m.Log[:min(len(m.Log), max(0, checkLogLimit-len(warning)))], "") + warning
+		return m, nil
+	}
 	return m, err
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/subprocess"
 )
 
 // As an agent, this program leaves another running in a session of its own. Unlike those
@@ -79,7 +80,7 @@ func pidIn(t *testing.T, file string) (pid int) {
 }
 
 func needPS(t *testing.T) {
-	if len(processes()) == 0 {
+	if err := exec.Command("ps", "ax").Run(); err != nil {
 		t.Skip("processes can't be listed here")
 	}
 }
@@ -159,8 +160,8 @@ func TestStopLeftovers(t *testing.T) {
 	pid := pidIn(t, file)
 	_ = server.Process.Kill()
 	_ = server.Wait()
-	StopLeftovers(filepath.Join(data, "proj"), []string{"repo", "planner"}) // another server's
-	StopLeftovers(filepath.Dir(data)+"/projects", []string{"repo", "planner"})
+	subprocess.StopLeftovers(filepath.Join(data, "proj"), []string{"repo", "planner"}) // another server's
+	subprocess.StopLeftovers(filepath.Dir(data)+"/projects", []string{"repo", "planner"})
 	if !running(pid) {
 		t.Fatal("the agent of another server was stopped")
 	}
@@ -168,7 +169,7 @@ func TestStopLeftovers(t *testing.T) {
 	if err := os.Symlink(data, link); err != nil {
 		t.Fatal(err)
 	}
-	StopLeftovers(filepath.Join(link, "projects"), []string{"repo", "planner"})
+	subprocess.StopLeftovers(filepath.Join(link, "projects"), []string{"repo", "planner"})
 	eventually(t, "the leftover ends", func() bool { return !running(pid) })
 }
 
