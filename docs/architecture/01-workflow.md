@@ -177,8 +177,8 @@ Repair instructions are saved with the task so a restart can resume it. The chec
 | Project | Outcome |
 |---|---|
 | From scratch | Nothing to do; the work is on `main` in the project folder |
-| GitHub repo, real agents | Push the branch and open a pull request |
-| GitHub repo, any simulated role | Dry run: store the title and body, push nothing. With `ALLOW_SIMULATED_DELIVERY=true`, a real pull request |
+| GitHub repo, real agents | Keep the branch local unless the creator opted in to pushing and opening a pull request |
+| GitHub repo, any simulated role | Dry run: store the title and body, push nothing. With `ALLOW_SIMULATED_DELIVERY=true`, use the same delivery choice as real agents |
 | Other git source | The work stays on its local branch |
 
 The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history.

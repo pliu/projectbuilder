@@ -24,9 +24,13 @@ export class App {
   }
 
   /** Starts the server, with the time that each turn takes. */
-  async start(delay = "150ms") {
+  async start(delay = "150ms", allowSimulatedDelivery = false) {
     this.port ||= await freePort();
-    const env = { ...this.env, PORT: String(this.port), DATA_DIR: join(this.dir, "data"), ENABLE_SIMULATED_AGENT: "true", SIMULATED_DELAY: delay, DEFAULT_PLANNER: "simulated", DEFAULT_IMPLEMENTER: "simulated", DEFAULT_REVIEWER: "simulated" };
+    const env = {
+      ...this.env, PORT: String(this.port), DATA_DIR: join(this.dir, "data"),
+      ENABLE_SIMULATED_AGENT: "true", SIMULATED_DELAY: delay, ALLOW_SIMULATED_DELIVERY: String(allowSimulatedDelivery),
+      DEFAULT_PLANNER: "simulated", DEFAULT_IMPLEMENTER: "simulated", DEFAULT_REVIEWER: "simulated",
+    };
     const child = spawn(binary, { env, stdio: ["ignore", "ignore", "pipe"] });
     this.process = child;
     await new Promise<void>((started, failed) => {

@@ -44,7 +44,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		if err != nil {
 			return err
 		}
-		kind, repo := a.Control.Preview(b.Source.Kind, b.Source.URL, project.Agents(b.Agents))
+		kind, repo := a.Control.Preview(b.newProject())
 		return respond(w, http.StatusOK, DeliveryPreview{Kind: kind, Repository: repo})
 	})
 	handle("POST /api/projects", a.create)
@@ -136,15 +136,20 @@ func action[T any](a *api, do func(ctx context.Context, id string, body T) error
 	}
 }
 
+func (b CreateProjectRequest) newProject() control.NewProject {
+	return control.NewProject{
+		Improvement: (*project.ImprovementSettings)(b.Improvement), ExpectedDelivery: b.ExpectedDelivery, PullRequest: b.PullRequest,
+		Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
+		Source: b.Source.Kind, RepoURL: b.Source.URL, BaseBranch: b.Source.BaseBranch, Agents: project.Agents(b.Agents),
+	}
+}
+
 func (a *api) create(w http.ResponseWriter, r *http.Request) error {
 	b, err := readBody[CreateProjectRequest](w, r)
 	if err != nil {
 		return err
 	}
-	id, err := a.Control.Create(r.Context(), control.NewProject{
-		Improvement: (*project.ImprovementSettings)(b.Improvement), ExpectedDelivery: b.ExpectedDelivery, Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
-		Source: b.Source.Kind, RepoURL: b.Source.URL, BaseBranch: b.Source.BaseBranch, Agents: project.Agents(b.Agents),
-	})
+	id, err := a.Control.Create(r.Context(), b.newProject())
 	if err != nil {
 		return err
 	}

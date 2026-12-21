@@ -24,6 +24,7 @@ interface Draft {
   kind: SourceKind;
   url: string;
   branch: string;
+  pullRequest?: boolean;
   agents: Partial<Agents>; // only those that were chosen; the others are defaults
 }
 
@@ -52,7 +53,8 @@ function Form({ meta }: { meta: Meta }) {
   const improving = isGit && draft.improve === true;
   const settings = draft.settings ?? initialSettings;
   const url = isGit ? draft.url.trim() : "";
-  const preview = useDeliveryPreview(url, agents);
+  const pullRequest = meta.has_github_token && draft.pullRequest === true;
+  const preview = useDeliveryPreview(url, agents, pullRequest);
   const waiting = url !== "" && (!preview.data || preview.isFetching || preview.isError);
   const selected = Object.values(agents).map((name) => meta.agents.find((agent) => agent.name === name));
   const missing = selected.includes(undefined);
@@ -81,7 +83,7 @@ function Form({ meta }: { meta: Meta }) {
     event.preventDefault();
     if (waiting || missing || Object.keys(invalid).length > 0) return;
     create({
-      ...(url && preview.data && { expected_delivery: preview.data.kind }),
+      ...(url && preview.data && { expected_delivery: preview.data.kind, pull_request: pullRequest }),
       name: draft.name,
       ...(improving ? { improvement: settingsFrom(settings) } : { brief: draft.brief }),
       notes: draft.notes,
@@ -123,7 +125,7 @@ function Form({ meta }: { meta: Meta }) {
             <div className="nested">
               <Field label="Address" hint="An https or ssh URL, or a folder on this computer" error={fields["source.url"]}>
                 {(control) => (
-                  <input {...control} inputMode="url" value={draft.url} onChange={(e) => set({ url: e.target.value })} />
+                  <input {...control} inputMode="url" value={draft.url} onChange={(e) => set({ url: e.target.value, pullRequest: false })} />
                 )}
               </Field>
               <Field label="Base branch (optional)" hint="Empty means the default branch" error={fields["source.base_branch"]}>
@@ -131,6 +133,18 @@ function Form({ meta }: { meta: Meta }) {
                   <input {...control} value={draft.branch} onChange={(e) => set({ branch: e.target.value })} />
                 )}
               </Field>
+              {preview.data?.repository && preview.data.kind !== "dry_run" && (
+                <div>
+                  <label className="choice">
+                    <input type="checkbox" checked={pullRequest} disabled={!meta.has_github_token}
+                      onChange={(e) => set({ pullRequest: e.target.checked })} />
+                    Push a branch and open a pull request on GitHub
+                  </label>
+                  {!meta.has_github_token && (
+                    <p className="hint">Git can use your saved credentials or SSH key. Set GITHUB_TOKEN on the server to enable pull requests.</p>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </fieldset>

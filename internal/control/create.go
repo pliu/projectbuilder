@@ -26,12 +26,13 @@ type NewProject struct {
 	RepoURL          string
 	BaseBranch       string // empty means the repo's default
 	Agents           project.Agents
+	PullRequest      bool                 // opt in to publishing on GitHub
 	ExpectedDelivery project.DeliveryKind // if the caller previewed delivery
 }
 
 // Preview resolves delivery without probing the repository or contacting the host.
-func (s *Service) Preview(source project.SourceKind, url string, agents project.Agents) (project.DeliveryKind, string) {
-	d, repo := s.draft(NewProject{Source: source, RepoURL: url, Agents: agents})
+func (s *Service) Preview(n NewProject) (project.DeliveryKind, string) {
+	d, repo := s.draft(n)
 	if d.GitHub {
 		return d.Delivery(), repo.String()
 	}
@@ -46,6 +47,7 @@ func (s *Service) draft(n NewProject) (project.Draft, hosting.Repo) {
 	if n.Source == project.SourceGit {
 		d.RepoURL, d.BaseBranch = strings.TrimSpace(n.RepoURL), strings.TrimSpace(n.BaseBranch)
 		repo, d.GitHub = s.Hosting.Match(d.RepoURL)
+		d.LocalOnly = !n.PullRequest
 		d.DryRun = !s.AllowTestDelivery && (s.Agents.TestOnly(n.Agents.Planner) || s.Agents.TestOnly(n.Agents.Implementer) || s.Agents.TestOnly(n.Agents.Reviewer))
 	}
 	return d, repo
@@ -139,7 +141,7 @@ func (s *Service) explain(err error) string {
 	case errors.Is(err, gitops.ErrEmpty):
 		return "the repository has no commits; start from scratch instead, or add a first commit"
 	case errors.Is(err, hosting.ErrNoToken):
-		return "GITHUB_TOKEN is not set on the server"
+		return "GITHUB_TOKEN is not set on the server. Turn off pull requests to keep changes local"
 	case errors.Is(err, hosting.ErrBadToken):
 		return "GitHub rejected the server's GITHUB_TOKEN"
 	case errors.Is(err, hosting.ErrReadOnly):
@@ -147,10 +149,7 @@ func (s *Service) explain(err error) string {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "the repository did not answer in time"
 	case errors.Is(err, gitops.ErrNotFound), errors.Is(err, gitops.ErrAccess), errors.Is(err, hosting.ErrNotFound):
-		if s.GitHubToken == "" {
-			return "the repository does not exist or is private; private GitHub repositories need GITHUB_TOKEN on the server"
-		}
-		return "the repository does not exist, or the server has no access to it"
+		return "the repository does not exist or the server cannot access it. Check the address and make sure Git can read it without a sign-in prompt"
 	default:
 		return "the repository can't be reached: " + err.Error()
 	}

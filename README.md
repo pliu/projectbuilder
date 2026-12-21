@@ -30,12 +30,15 @@ The other tabs keep everything that was said and done:
 - **Turns** has the time, cost, prompt and log of every agent turn.
 - **Activity** is a timeline.
 
-What you get in the end depends on where the project started:
+For GitHub, enter an HTTPS or SSH URL. Without `GITHUB_TOKEN`, Git can use your saved HTTPS credentials or SSH key. Make sure Git can read the repo without prompting for sign-in. If you set a token, ProjectBuilder uses it for GitHub HTTPS access.
+
+Changes stay local by default. To publish, set `GITHUB_TOKEN` before starting the server and select **Push a branch and open a pull request on GitHub** when creating the project. This choice applies to later builds too.
 
 | Start | Result |
 |---|---|
 | Scratch | A new repo in the project's folder, on `main` |
-| A repo on GitHub | A branch and a pull request. With a simulated agent in any role this is a dry run: it shows the pull request, and nothing is pushed unless `ALLOW_SIMULATED_DELIVERY=true` |
+| GitHub with pull requests enabled | A branch and a pull request |
+| GitHub with a simulated role | A preview of the pull request. To publish, enable `ALLOW_SIMULATED_DELIVERY` and select the pull request option |
 | Any other repo | A branch in the project's own clone. The original is not changed |
 
 ## Final product review
@@ -46,7 +49,7 @@ Initial builds and **Continue building** each include a final turn by the config
 |---|---|
 | **Pass** | ProjectBuilder continues to normal delivery. |
 | **Fail** | Delivery stops. Choose **Request fixes** or **Rerun product review**. |
-| **Inconclusive** | You get the same choices. If you verify the result yourself, you can also confirm **Approve delivery**. For GitHub projects this can push the branch and open or update a PR. |
+| **Inconclusive** | You get the same choices. If you verify the result yourself, you can also confirm **Approve delivery**. With pull requests enabled this can push the branch and open or update a PR. |
 
 **Request fixes** adds one task within the approved design. You can supply guidance. The task gets the usual implementation, correctness review and cleanup review. The reviewer then checks the whole product again. **Rerun product review** rechecks the same saved commit without changing the code. A failure cannot trigger an unlimited repair loop.
 
@@ -82,7 +85,7 @@ Each build starts at the latest accepted commit on the same branch. The project 
 
 **Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files. Questions, revisions and tasks keep their numbers across builds.
 
-On GitHub, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
+With pull requests enabled, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
 
 ## Improve a completed project
 
@@ -166,7 +169,7 @@ cannot start a new selection or rerun after the deadline. If the deadline
 interrupts a rerun, the previous comparison stays visible. A failed required
 check on the rerun still blocks acceptance.
 
-GitHub projects keep accepted changes local until **Publish accepted
+With pull requests enabled, accepted changes stay local until **Publish accepted
 changes** or delivery of a later manual build. Dry runs only preview the
 pull request. The Overview shows cycle history, and Turns includes the
 assessments, scope checks and evaluations. See the [workflow](docs/architecture/01-workflow.md#improvement-sessions) for how these stages fit together.
@@ -209,7 +212,7 @@ Set these as environment variables:
 |---|---|---|
 | `PORT` | `8090` | Where the server listens, always on `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | The database and the project folders |
-| `GITHUB_TOKEN` | none | For private clones, pushes and pull requests on GitHub. A fine-grained token needs write access to contents and pull requests |
+| `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones. Required to push and open pull requests. A fine-grained token needs write access to contents and pull requests |
 | `DEFAULT_PLANNER` | `codex` | Planner and manager (ranks improvement proposals) |
 | `DEFAULT_IMPLEMENTER` | `codex` | Implementer |
 | `DEFAULT_REVIEWER` | `claude` | Correctness and cleanup reviewer, critic and evaluator |
@@ -220,7 +223,7 @@ Set these as environment variables:
 | `LIMIT_COOLDOWN` | `1h` | How long to wait after a usage limit that names no time |
 | `ENABLE_SIMULATED_AGENT` | `false` | Register the simulated agent for testing and development |
 | `SIMULATED_DELAY` | `2s` | How long a simulated turn takes |
-| `ALLOW_SIMULATED_DELIVERY` | `false` | Pushes simulated work and opens real pull requests. The form warns when this applies. Use only on a throwaway repo |
+| `ALLOW_SIMULATED_DELIVERY` | `false` | Allows opting in to real pull requests for simulated work. The form warns when this applies. Use only on a throwaway repo |
 
 ProjectBuilder passes `--model` to both CLIs, overriding their local model defaults. Each model setting applies to every role that uses that CLI. On every turn, ProjectBuilder requests `high` reasoning effort for the implementer and `xhigh` for all other roles, including the manager and cleanup reviewer.
 

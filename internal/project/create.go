@@ -18,6 +18,8 @@ type Draft struct {
 	Agents     Agents
 	// GitHub is true if the repo is on GitHub, so a pull request is possible.
 	GitHub bool
+	// LocalOnly keeps real delivery on the project's own branch.
+	LocalOnly bool
 	// DryRun previews remote delivery without publishing anything.
 	DryRun bool
 }
@@ -56,6 +58,8 @@ func (d Draft) Delivery() DeliveryKind {
 		return DeliveryLocalBranch
 	case d.DryRun:
 		return DeliveryDryRun
+	case d.LocalOnly:
+		return DeliveryLocalBranch
 	default:
 		return DeliveryPullRequest
 	}

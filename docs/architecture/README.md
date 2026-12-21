@@ -54,7 +54,7 @@ The central idea: **the next action is always computed from stored state.** The 
 | Agent choice | Per project, separately for planner, implementer and reviewer |
 | Clarifying questions | Structured rounds, as many as the planner needs |
 | Documents | Approved architecture docs are committed to the repo; task docs stay outside it |
-| Existing GitHub repo | Work on a branch, then push it and open a pull request |
+| Existing GitHub repo | Work on a local branch by default. Opt in at creation to push and open a pull request |
 | From-scratch project | Local git repo only |
 | Design feedback | Comments on individual documents and on the design as a whole; the planner responds to each |
 | History | Every question, answer, design comment, review finding and response is kept and shown in one place |
@@ -75,8 +75,8 @@ These were not specified. Please check them; each is cheap to change now.
 6. **Human controls.** Pause, resume, retry and cancel exist in addition to the actions you described.
 7. **Project notes** are for you. They are not sent to agents.
 8. **Commits.** The server makes the commits, not the agents, with one commit in the final history for each task that changed something.
-9. **Other git sources.** A local path or a non-GitHub URL works as a starting point, but the result stays on a local branch. Only GitHub gets a push and a pull request.
-10. **Simulated work is not pushed by default.** If any role uses the simulated agent, delivery to GitHub is a dry run that shows the pull request it would have opened, unless `ALLOW_SIMULATED_DELIVERY=true` is set for testing. Otherwise, trying the app on a real repo would open a pull request full of placeholder files.
+9. **Other git sources.** A local path or a non-GitHub URL works as a starting point, but the result stays on a local branch. Only GitHub supports optional pull requests.
+10. **Simulated work stays local by default.** If any role uses the simulated agent, GitHub delivery previews the pull request. Publishing requires both `ALLOW_SIMULATED_DELIVERY=true` and an explicit choice to open a pull request.
 
 ## What is built for "hosted later"
 

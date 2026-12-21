@@ -7,6 +7,7 @@ import "github.com/pliu/projectbuilder/internal/project"
 // CreateProjectRequest is the body of POST /api/projects.
 type CreateProjectRequest struct {
 	Improvement      *ImprovementSettings `json:"improvement,omitempty"`
+	PullRequest      bool                 `json:"pull_request,omitempty"`
 	ExpectedDelivery project.DeliveryKind `json:"expected_delivery,omitempty"`
 	Name             string               `json:"name"`
 	Brief            string               `json:"brief,omitempty"`

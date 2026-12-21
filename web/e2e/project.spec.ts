@@ -169,6 +169,26 @@ test("an existing repo gets a branch and is left alone", async ({ page, app }) =
   expect(app.git(repo, "show-ref")).toBe(before);
 });
 
+test("GitHub without a token uses Git configuration and keeps the build local", async ({ page, app }) => {
+  // Exercise normal delivery with simulated agents and a local stand-in for GitHub.
+  await app.stop();
+  const url = "https://github.com/example/todo.git";
+  const repo = join(app.dir, "upstream");
+  app.git(app.dir, "init", "-q", "-b", "main", repo);
+  app.git(repo, "commit", "-q", "--allow-empty", "-m", "Original");
+  app.git(repo, "config", "--global", `url.${repo}.insteadOf`, url);
+  const before = app.git(repo, "show-ref");
+  await app.start("10ms", true);
+
+  const id = await createApprovedProject(page, app, "Improve it", url);
+  await completed(page);
+  const p = await app.get<Project>(`/projects/${id}`);
+  expect(p.delivery.kind).toBe("local_branch");
+  expect(p.source.url).toBe(url);
+  expect(commitSubjects(app, p.folder, p.source.work_branch)).toEqual([...commits, "Original"]);
+  expect(app.git(repo, "show-ref")).toBe(before);
+});
+
 test("a project can be paused and resumed", async ({ page, app }) => {
   const id = await createApprovedProject(page, app, "x");
   await page.getByRole("button", { name: "Pause" }).click();

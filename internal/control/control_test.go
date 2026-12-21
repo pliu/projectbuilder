@@ -219,11 +219,13 @@ func TestCreate(t *testing.T) {
 		deliverSimulated bool
 	}{
 		"new":            {func(n *NewProject) { n.RepoURL = "ignored" }, project.DeliveryNone, "", "", hosting.ErrNoToken, false},
-		"GitHub":         {func(n *NewProject) { n.RepoURL = " https://github.com/o/r " }, project.DeliveryPullRequest, "https://github.com/o/r", "main", nil, false},
-		"GitHub, branch": {func(n *NewProject) { n.RepoURL, n.BaseBranch = "https://github.com/o/r", " dev " }, project.DeliveryPullRequest, "https://github.com/o/r", "dev", nil, false},
+		"GitHub":         {func(n *NewProject) { n.RepoURL = " https://github.com/o/r " }, project.DeliveryLocalBranch, "https://github.com/o/r", "main", hosting.ErrNoToken, false},
+		"GitHub, branch": {func(n *NewProject) { n.RepoURL, n.BaseBranch, n.PullRequest = "https://github.com/o/r", " dev ", true }, project.DeliveryPullRequest, "https://github.com/o/r", "dev", nil, false},
 		"simulated": {func(n *NewProject) { n.RepoURL, n.Agents.Reviewer = "https://github.com/o/r", simulated.Name },
 			project.DeliveryDryRun, "https://github.com/o/r", "main", hosting.ErrNoToken, false},
-		"simulated delivery": {func(n *NewProject) { n.RepoURL, n.Agents.Reviewer = "https://github.com/o/r", simulated.Name },
+		"simulated delivery": {func(n *NewProject) {
+			n.RepoURL, n.Agents.Reviewer, n.PullRequest = "https://github.com/o/r", simulated.Name, true
+		},
 			project.DeliveryPullRequest, "https://github.com/o/r", "main", nil, true},
 		"other URL":   {func(n *NewProject) { n.RepoURL = "https://example.com/o/r" }, project.DeliveryLocalBranch, "https://example.com/o/r", "main", hosting.ErrNoToken, false},
 		"path":        {func(n *NewProject) { n.RepoURL = path }, project.DeliveryLocalBranch, path, "trunk", hosting.ErrNoToken, false},
@@ -253,10 +255,46 @@ func TestCreate(t *testing.T) {
 	}
 }
 
+func TestGitHubLocalDelivery(t *testing.T) {
+	b := newBench(t)
+	b.hosting.checkErr = hosting.ErrReadOnly
+	b.probe = gitops.Probe
+	// Exercise Git's own configuration without contacting GitHub.
+	dir := localRepo(t, true)
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, fmt.Appendf(nil, "[url %q]\n insteadOf = https://github.com/o/r\n insteadOf = git@github.com:o/r.git\n", dir), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	for _, url := range []string{"https://github.com/o/r", "git@github.com:o/r.git"} {
+		n := valid()
+		n.Source, n.RepoURL = project.SourceGit, url
+		kind, repo := b.Preview(n)
+		if kind != project.DeliveryLocalBranch || repo != "o/r" {
+			t.Fatalf("preview %q %q", kind, repo)
+		}
+		n.ExpectedDelivery = kind
+		id, err := b.Create(t.Context(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := b.get(id)
+		if p.Delivery != kind || p.BaseBranch != "trunk" || p.RepoURL != url {
+			t.Fatalf("saved project %+v", p.Project)
+		}
+		n.PullRequest = true
+		if _, err := b.Create(t.Context(), n); !errors.Is(err, project.ErrConflict) {
+			t.Fatalf("stale local preview: %v", err)
+		}
+	}
+}
+
 func TestCreateProblems(t *testing.T) {
 	path, empty := localRepo(t, true), localRepo(t, false)
 	git := func(url, base string) func(*NewProject) {
-		return func(n *NewProject) { n.Source, n.RepoURL, n.BaseBranch = project.SourceGit, url, base }
+		return func(n *NewProject) {
+			n.Source, n.RepoURL, n.BaseBranch, n.PullRequest = project.SourceGit, url, base, true
+		}
 	}
 	const github = "https://github.com/o/r"
 	for name, c := range map[string]struct {
@@ -285,7 +323,7 @@ func TestCreateProblems(t *testing.T) {
 		"branch is the folder": {change: git(github, "main"), branches: []string{"main", "projectbuilder"}, want: map[string]string{"source.url": "can't be pushed"}},
 		"home folder":          {change: git("~/code/x", ""), want: map[string]string{"source.url": "which starts with /"}},
 		"user in the URL":      {change: git("https://me@bitbucket.org/t/r.git", ""), probeErr: fmt.Errorf("%w: the URL must not contain credentials", gitops.ErrInvalidSource), want: map[string]string{"source.url": "must not contain credentials"}},
-		"private repo":         {change: git(github, ""), probeErr: gitops.ErrAccess, want: map[string]string{"source.url": "need GITHUB_TOKEN"}},
+		"private repo":         {change: git(github, ""), probeErr: gitops.ErrAccess, want: map[string]string{"source.url": "without a sign-in prompt"}},
 		"network":              {change: git(github, ""), probeErr: errors.New("no route to host"), want: map[string]string{"source.url": "can't be reached: no route to host"}},
 		"slow":                 {change: git(github, ""), probeErr: fmt.Errorf("x: %w", context.DeadlineExceeded), want: map[string]string{"source.url": "in time"}},
 		"no token":             {change: git(github, ""), pushErr: hosting.ErrNoToken, want: map[string]string{"source.url": "GITHUB_TOKEN is not set"}},
@@ -773,7 +811,7 @@ func TestDeliveryPreview(t *testing.T) {
 		return gitops.RemoteInfo{}, nil
 	}
 	n := valid()
-	n.Source, n.RepoURL = project.SourceGit, " https://github.com/o/r.git "
+	n.Source, n.RepoURL, n.PullRequest = project.SourceGit, " https://github.com/o/r.git ", true
 	for _, agents := range []project.Agents{
 		{Planner: simulated.Name, Implementer: "real", Reviewer: "real"},
 		{Planner: "real", Implementer: simulated.Name, Reviewer: "real"},
@@ -782,7 +820,7 @@ func TestDeliveryPreview(t *testing.T) {
 		n.Agents = agents
 		for _, allow := range []bool{false, true} {
 			b.AllowTestDelivery = allow
-			kind, repo := b.Preview(n.Source, n.RepoURL, n.Agents)
+			kind, repo := b.Preview(n)
 			want := project.DeliveryDryRun
 			if allow {
 				want = project.DeliveryPullRequest

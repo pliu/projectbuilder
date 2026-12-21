@@ -34,10 +34,12 @@ Request and response types are Go structs in `internal/server`. TypeScript types
 | Method and path | Body | Purpose |
 |---|---|---|
 | `GET /api/projects` | | List, most recently updated first |
-| `POST /api/delivery-preview` | `source`, `agents` | Return `kind` and `repository` without probing the remote |
+| `POST /api/delivery-preview` | `source`, `agents`, optional `pull_request` | Return `kind` and `repository` without probing the remote |
 | `POST /api/projects` | See below | Create and start |
 | `GET /api/projects/{id}` | | The project as it is now, with its allowed actions and usage totals |
 | `PATCH /api/projects/{id}` | `name`, `notes` | Edit details; omitted fields are unchanged |
+
+GitHub imports default to `local_branch`. Set `pull_request: true` in both requests to opt in to pushing and opening a pull request. Creation then checks the server token and write access. Simulated GitHub projects still preview a PR as `dry_run` unless simulated delivery is enabled. A recognized GitHub source returns its `repository` even for local delivery.
 
 Pass the preview’s `kind` as `expected_delivery` on creation. A mismatch returns HTTP 409 before any repository probe. Callers that omit this field accept the current server policy.
 

@@ -409,6 +409,7 @@ export interface Improvement {
  */
 export interface CreateProjectRequest {
   improvement?: ImprovementSettings;
+  pull_request?: boolean;
   expected_delivery?: DeliveryKind;
   name: string;
   brief?: string;

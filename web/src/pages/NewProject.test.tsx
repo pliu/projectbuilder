@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { Failure, fakeServer, later, meta, project, renderApp } from "../testing";
+import type { CreateProjectRequest } from "../api/types";
 
 const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -10,10 +11,14 @@ async function open(handlers: Parameters<typeof fakeServer>[0] = {}) {
   const server = fakeServer({
     "GET /meta": () => meta(),
     "POST /projects": () => project(),
-    "POST /delivery-preview": ({ body }) => ({
-      kind: JSON.stringify(body).includes("simulated") ? "dry_run" : "pull_request",
-      repository: "me/todo",
-    }),
+    "POST /delivery-preview": ({ body }) => {
+      const { source, agents, pull_request } = body as CreateProjectRequest;
+      if (!source.url?.includes("github.com")) return { kind: "local_branch", repository: "" };
+      return {
+        kind: Object.values(agents).includes("simulated") ? "dry_run" : pull_request ? "pull_request" : "local_branch",
+        repository: "me/todo",
+      };
+    },
     "GET /projects/p1": () => project(),
     ...handlers,
   });
@@ -43,20 +48,44 @@ test("creates a project from scratch and opens it", async () => {
 });
 
 test("says what will happen as choices change", async () => {
-  const { sent } = await open();
+  const { sent } = await open({ "GET /meta": () => meta({ has_github_token: true }) });
   expect(screen.queryByLabelText("Address")).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText("Existing git repo"));
   type("Address", "https://github.com/me/todo");
   type("Base branch (optional)", "dev");
   expect(await screen.findByText("Simulated agents: nothing will be pushed.")).toBeInTheDocument();
+  expect(screen.queryByLabelText(/Push a branch/)).toBeNull();
   for (const role of ["Planner", "Implementer", "Reviewer"]) type(role, "claude");
+  const publish = await screen.findByLabelText(/Push a branch/);
+  expect(publish).not.toBeChecked();
+  fireEvent.click(publish);
+  expect(await screen.findByText(/Pushes a branch/)).toBeInTheDocument();
+  type("Address", "https://github.com/other/todo");
+  expect(await screen.findByLabelText(/Push a branch/)).not.toBeChecked();
+  type("Address", "https://github.com/me/todo");
+  fireEvent.click(await screen.findByLabelText(/Push a branch/));
   expect(await screen.findByText("Pushes a branch and opens a pull request on me/todo.")).toBeInTheDocument();
   submit();
   await waitFor(() =>
     expect(sent()).toMatchObject([
-      { expected_delivery: "pull_request", source: { kind: "git", url: "https://github.com/me/todo", base_branch: "dev" }, agents: { planner: "claude" } },
+      { pull_request: true, expected_delivery: "pull_request", source: { kind: "git", url: "https://github.com/me/todo", base_branch: "dev" }, agents: { planner: "claude" } },
     ]),
   );
+});
+
+test("without a GitHub token an SSH repo can still be built locally", async () => {
+  const { sent } = await open({ "GET /meta": () => meta({
+    defaults: { planner: "claude", implementer: "claude", reviewer: "claude" },
+  }) });
+  fireEvent.click(screen.getByLabelText("Existing git repo"));
+  type("Address", "git@github.com:me/todo.git");
+  expect(await screen.findByLabelText(/Push a branch/)).toBeDisabled();
+  expect(screen.getByText(/saved credentials or SSH key/)).toBeInTheDocument();
+  expect(screen.getByText(/new branch in a local copy/)).toBeInTheDocument();
+  submit();
+  await waitFor(() => expect(sent()).toMatchObject([{
+    pull_request: false, expected_delivery: "local_branch", source: { url: "git@github.com:me/todo.git" },
+  }]));
 });
 
 test("unavailable agents can't be chosen", async () => {

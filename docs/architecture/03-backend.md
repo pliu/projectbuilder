@@ -187,7 +187,7 @@ type Provider interface {
 }
 ```
 
-GitHub is the only implementation, using `go-github` and `GITHUB_TOKEN`.
+GitHub is the only implementation, using `go-github` and `GITHUB_TOKEN`. Local delivery skips the GitHub write check. Without a token, repository probes and clones use Git’s noninteractive credentials.
 
 ## agent and roles
 
@@ -248,7 +248,7 @@ The registry identifies test agents by their optional `TestOnly` method. Creatio
 |---|---|---|
 | `PORT` | `8090` | Always bound to `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | Database and project folders |
-| `GITHUB_TOKEN` | none | Private clones, pushes and pull requests |
+| `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones, required for pull request delivery |
 | `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `codex`, `codex`, `claude` | Preselected in the form |
 | `CLAUDE_MODEL`, `CODEX_MODEL` | `opus`, `gpt-6.3-astra` | Model for each CLI |
 | `AGENT_TIMEOUT` | `30m` | Limit for one turn |

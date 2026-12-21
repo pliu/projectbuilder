@@ -709,6 +709,16 @@ func TestDeliveryPreview(t *testing.T) {
 	if preview.Kind != project.DeliveryDryRun || preview.Repository != "o/r" {
 		t.Fatalf("preview %+v", preview)
 	}
+	req.Agents = Agents{Planner: "codex", Implementer: "codex", Reviewer: "claude"}
+	b.call("POST", "/api/delivery-preview", req, 200, &preview)
+	if preview.Kind != project.DeliveryLocalBranch || preview.Repository != "o/r" {
+		t.Fatalf("local preview %+v", preview)
+	}
+	req.PullRequest = true
+	b.call("POST", "/api/delivery-preview", req, 200, &preview)
+	if preview.Kind != project.DeliveryPullRequest || preview.Repository != "o/r" {
+		t.Fatalf("pull request preview %+v", preview)
+	}
 }
 
 func TestContinueBuild(t *testing.T) {

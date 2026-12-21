@@ -48,12 +48,13 @@ export function useMeta() {
 }
 
 /** Only the server decides whether an existing repo will be pushed. */
-export function useDeliveryPreview(url: string, agents: Agents) {
+export function useDeliveryPreview(url: string, agents: Agents, pullRequest: boolean) {
   const source = { kind: "git", url: url.trim() };
+  const request = { source, agents, pull_request: pullRequest };
   return useQuery({
-    queryKey: ["delivery-preview", source, agents],
+    queryKey: ["delivery-preview", request],
     enabled: source.url !== "",
-    queryFn: ({ signal }) => sendJSON<DeliveryPreview>("POST", "/delivery-preview", { source, agents }, signal),
+    queryFn: ({ signal }) => sendJSON<DeliveryPreview>("POST", "/delivery-preview", request, signal),
     staleTime: 0,
     gcTime: 0,
   });
