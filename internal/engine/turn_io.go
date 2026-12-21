@@ -1,0 +1,93 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+
+	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/gitops"
+	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/roles"
+	"github.com/pliu/projectbuilder/internal/store"
+	"github.com/pliu/projectbuilder/internal/workspace"
+)
+
+func (a *action) checkoutTurn(ctx context.Context, dir string) error {
+	p := a.snapshot.Project
+	docs := ""
+	if p.DesignCommit != "" || len(a.snapshot.PreviousBuilds) > 0 {
+		docs = p.DocsDir()
+	}
+	sha := savedCommit(a.snapshot)
+	if a.Kind == project.InspectProduct || a.Kind == project.RankProposals {
+		sha = p.Improvement.Current().Base
+		docs = p.DocsDir()
+	}
+	return gitops.PlannerCheckout(ctx, a.repo(), dir, sha, docs)
+}
+
+// promptInput collects what the prompt is made from.
+func (a *action) promptInput(run project.Run) roles.Input {
+	p := a.snapshot.Project
+	in := roles.Input{Action: a.Action, Snapshot: a.snapshot, OutputDir: a.Workspace.RunDir(p, run.ID).Output()}
+	if p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" && (a.Kind == project.RunPlanner || a.Kind == project.CheckScope) {
+		in.DesignDir = workspace.DesignDir(a.Workspace, p, p.CurrentRevision)
+	}
+	if t, ok := a.snapshot.CurrentTask(); ok && !t.IsRepair() {
+		in.TaskFile = workspace.TaskFile(a.Workspace, p, a.snapshot.TaskBuild(t.Number), t.Path)
+	}
+	in.Rounds, in.Revisions, in.Runs = a.rounds, a.revisions, a.runs
+	return in
+}
+
+// agentTurn returns what the agent is given besides the prompt and the log.
+func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, error) {
+	var conversation project.Conversation
+	var err error
+	if !a.run.Independent() {
+		conversation, err = a.Store.Conversation(ctx, a.run.Conversation())
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return agent.Turn{}, err
+	}
+	turn := agent.Turn{
+		WorkDir: a.repo(), OutputDir: in.OutputDir,
+		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
+	}
+	if in.DesignDir != "" {
+		turn.ReadDirs = append(turn.ReadDirs, in.DesignDir)
+	}
+	if in.TaskFile != "" {
+		turn.ReadDirs = append(turn.ReadDirs, filepath.Dir(in.TaskFile))
+	}
+	return turn, nil
+}
+
+// readOutput checks what the agent wrote and copies documents into place.
+func (a *action) readOutput(dir workspace.RunDir) (project.Result, error) {
+	files := dir.Files()
+	result, err := roles.ReadOutput(a.Action, a.snapshot, files.Read)
+	if err != nil {
+		return nil, err
+	}
+	p := a.snapshot.Project
+	switch r := result.(type) {
+	case project.DesignWritten:
+		err = a.Workspace.ImportDesign(p, files, p.CurrentRevision+1, paths(r.Documents))
+	case project.TasksWritten:
+		err = a.Workspace.ImportTasks(p, files, a.snapshot.BuildNumber(), paths(r.Tasks))
+	}
+	if errors.Is(err, workspace.ErrInvalidFile) {
+		err = &roles.OutputError{Problems: []string{err.Error()}}
+	}
+	return result, err
+}
+
+func paths(docs []project.Document) []string {
+	var out []string
+	for _, d := range docs {
+		out = append(out, d.Path)
+	}
+	return out
+}

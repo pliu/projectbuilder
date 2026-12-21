@@ -40,9 +40,17 @@ func archiveCycles(ctx context.Context, q querier, p project.Project) error {
 	return nil
 }
 
-func loadCycles(ctx context.Context, q querier, p project.Project) error {
+func loadCycles(ctx context.Context, q querier, p project.Project, worker bool) error {
 	if p.Improvement == nil {
 		return nil
+	}
+	// The engine needs lineage, ranking history and pending publication.
+	// Only the current cycle is mutable. archiveCycles never rewrites earlier rows.
+	columns := "cycle"
+	if worker {
+		columns = `json_object('build',build,'decision',decision,
+   'base',json_extract(cycle,'$.base'),'candidate',json_extract(cycle,'$.candidate'),
+   'selected',json_extract(cycle,'$.selected'),'proposals',json_extract(cycle,'$.proposals'))`
 	}
 	history, err := list(ctx, q, func(r scanner) (c project.Cycle, err error) {
 		var data string
@@ -50,7 +58,7 @@ func loadCycles(ctx context.Context, q querier, p project.Project) error {
 			err = json.Unmarshal([]byte(data), &c)
 		}
 		return c, err
-	}, "SELECT cycle FROM improvement_history WHERE project_id=? ORDER BY ordinal", p.ID)
+	}, "SELECT "+columns+" FROM improvement_history WHERE project_id=? ORDER BY ordinal", p.ID)
 	if err == nil && len(history) > 0 {
 		p.Improvement.Cycles = append(history, p.Improvement.Cycles...)
 	}

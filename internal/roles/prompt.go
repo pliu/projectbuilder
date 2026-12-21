@@ -97,7 +97,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		d.Project.Improvement = nil
 		d.ownerAnswers(in)
 		for _, t := range in.Snapshot.BuildTasks() {
-			if t.RepairBrief != "" {
+			if t.IsRepair() {
 				d.Repaired = true
 			}
 			d.OpenDefects = append(d.OpenDefects, in.Snapshot.OpenFindings(t)...)

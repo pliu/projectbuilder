@@ -73,6 +73,11 @@ var taskActions = map[TaskStatus]ActionKind{
 	TaskFinalizing:   FinalizeTask,
 }
 
+// ChecksLimits includes the owner command on both sides of a comparison.
+func (a Action) ChecksLimits() bool {
+	return a.IsTurn() || a.Kind == PrepareCandidate || a.Kind == MeasureCandidate
+}
+
 // IsTurn reports whether the action is carried out by an agent.
 func (a Action) IsTurn() bool {
 	return a.RunKind() != ""

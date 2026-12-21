@@ -341,6 +341,9 @@ type Snapshot struct {
 	Findings       []Finding       // at least the open ones of every task
 }
 
+// IsRepair identifies an inline, owner-requested task.
+func (t Task) IsRepair() bool { return t.RepairBrief != "" }
+
 // CurrentTask returns the first unfinished task.
 func (s Snapshot) CurrentTask() (Task, bool) {
 	if s.Project.Phase == PhaseCompleted {

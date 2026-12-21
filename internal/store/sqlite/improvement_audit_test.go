@@ -73,10 +73,13 @@ func TestInlineImprovementHistoryIsArchivedOnce(t *testing.T) {
 	must(err)
 	_, err = s.db.Exec("UPDATE projects SET improvement=? WHERE id=?", string(data), p.ID)
 	must(err)
-	for range 2 {
-		snap, err := s.Snapshot(ctx, p.ID)
+	for n := range 2 {
+		snap, err := s.Work(ctx, p.ID)
 		must(err)
 		p = snap.Project
+		if len(p.Improvement.Cycles) != 101 || n == 1 && p.Improvement.Cycles[0].Diff != "" {
+			t.Fatal("unexpected worker history")
+		}
 		base := p.Version
 		p.Version++
 		must(s.Commit(ctx, p.ID, project.Change{Project: p, BaseVersion: base}))

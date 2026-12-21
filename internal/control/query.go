@@ -176,7 +176,7 @@ func (s *Service) Task(ctx context.Context, id string, number int) (TaskDetails,
 	}
 	t := TaskDetails{Task: newTask(snapshot, snapshot.Tasks[i], project.NewUsageReport(r.Runs))}
 	t.Iterations = r.TaskIterations(t.ID)
-	if t.RepairBrief != "" {
+	if t.IsRepair() {
 		t.Document = t.RepairBrief
 		return t, nil
 	}

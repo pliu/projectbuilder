@@ -23,9 +23,12 @@ import (
 type action struct {
 	*Engine
 	project.Action
-	log      *slog.Logger
-	snapshot project.Snapshot
-	run      *project.Run // the agent's turn, once it has been recorded
+	log       *slog.Logger
+	snapshot  project.Snapshot
+	rounds    []project.QuestionRound
+	revisions []project.DesignRevision
+	runs      []project.Run
+	run       *project.Run // the agent's turn, once it has been recorded
 }
 
 // perform carries out the action.
@@ -44,15 +47,8 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		}
 	}
 	var err error
-	var runs []project.Run
-	if i := a.snapshot.Project.Improvement; i.Live() && (a.IsTurn() || a.Kind == project.PrepareCandidate || a.Kind == project.MeasureCandidate) {
-		if i.Current().Settings.Budget > 0 {
-			runs, err = a.Store.Runs(ctx, a.snapshot.Project.ID)
-			if err != nil {
-				return project.Failed{Kind: project.FailureFatal, Message: err.Error()}
-			}
-		}
-		if reason := i.Limit(time.Now(), runs); reason != "" {
+	if i := a.snapshot.Project.Improvement; i.Live() && a.ChecksLimits() {
+		if reason := i.Limit(time.Now(), a.runs); reason != "" {
 			return project.ImprovementResult{Action: a.Kind, Limit: reason}
 		}
 	}
@@ -97,7 +93,7 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	if r, ok := result.(project.ImprovementResult); ok && (a.Kind == project.EvaluateCandidate || a.Kind == project.RankProposals) && r.Limit == project.NoLimit {
 		i := a.snapshot.Project.Improvement
 		r.Review = a.reviewContext()
-		r.LimitAfter = i.Limit(time.Now(), append(runs, *a.run))
+		r.LimitAfter = i.Limit(time.Now(), append(a.runs, *a.run))
 		return r
 	}
 	return result
