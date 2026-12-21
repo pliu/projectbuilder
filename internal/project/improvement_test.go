@@ -151,6 +151,27 @@ func TestImprovementNoOp(t *testing.T) {
 	}
 }
 
+func TestBaselineChecksFollowOneCycle(t *testing.T) {
+	w := newSession(t)
+	failed := BaselineCheck{Command: "lint", Toolchain: "Go 1.26", Status: "fail", Detail: "incompatible linter"}
+	pinned := BaselineCheck{Command: "lint", Toolchain: "Go 1.23.8", Status: "pass", Detail: "clean"}
+	w.advance(ImprovementResult{Action: InspectProduct, Checks: []BaselineCheck{failed, pinned}})
+	first := w.s.Project.Improvement.Current()
+	updated := failed
+	updated.Detail = "version mismatch confirmed"
+	w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{{Title: "Simplify"}}, Checks: []BaselineCheck{updated}})
+	i := w.s.Project.Improvement
+	if !slices.Equal(first.Checks, []BaselineCheck{failed, pinned}) || !slices.Equal(i.Current().Checks, []BaselineCheck{pinned, updated}) {
+		t.Fatal("previous snapshot changed or the toolchains were merged")
+	}
+	i.Stage, w.s.Project.State = ImprovementDecision, StateWaiting
+	w.must(Improve{Operation: RejectImprovement, Version: w.s.Project.Version})
+	next := w.s.Project.Improvement.Current()
+	if next.Number != 2 || next.Base != first.Base || len(next.Checks) != 0 {
+		t.Fatal("new cycle inherited stale checks")
+	}
+}
+
 func TestImprovementWithoutDeadline(t *testing.T) {
 	w := newSession(t)
 	p := &w.s.Project

@@ -74,6 +74,7 @@ type ImprovementResult struct {
 	Review           ReviewContext
 	Action           ActionKind
 	Summary          string
+	Checks           []BaselineCheck
 	Proposals        []Proposal
 	Measurement      *Measurement
 	Candidate, Diff  string
@@ -90,6 +91,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		b.stopAtLimit(r.Limit)
 		return nil
 	}
+	p.recordChecks(r.Action, r.Checks)
 	b.event(EventImprovement, "Cycle %d · %s", c.Number, r.Summary)
 	switch r.Action {
 	case InspectProduct:

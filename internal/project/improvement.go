@@ -32,6 +32,47 @@ func (p Project) Candidate() bool {
 	return i.Live() && !i.Publishing() && i.Current().Build != 0 && i.Current().Decision == ""
 }
 
+// PlanningBaseline returns the product revision shared by this cycle's
+// planning turns. Breakdown also sees the newly committed design documents.
+func (p Project) PlanningBaseline(kind ActionKind) *Cycle {
+	if !p.Improvement.Live() {
+		return nil
+	}
+	c := p.Improvement.Current()
+	if c.Base == "" {
+		return nil
+	}
+	switch kind {
+	case InspectProduct, RankProposals:
+		// These checkouts come directly from c.Base, even after a rejected build.
+		return c
+	case RunPlanner, CheckScope, DoBreakdown:
+		if p.Candidate() && p.BaseSHA == c.Base {
+			return c
+		}
+	}
+	return nil
+}
+
+const MaxBaselineChecks = 12
+
+func (p Project) recordChecks(kind ActionKind, checks []BaselineCheck) {
+	c := p.PlanningBaseline(kind)
+	if c == nil || len(checks) == 0 {
+		return
+	}
+	// Preserve earlier snapshots and keep the latest observation per command
+	// and toolchain, including failures and checks that could not run.
+	merged := slices.Clone(c.Checks)
+	for _, check := range checks {
+		merged = slices.DeleteFunc(merged, func(old BaselineCheck) bool {
+			return old.Command == check.Command && old.Toolchain == check.Toolchain
+		})
+		merged = append(merged, check)
+	}
+	c.Checks = merged[max(0, len(merged)-MaxBaselineChecks):]
+}
+
 // PendingPublication returns accepted cycles in build order.
 func (i *Improvement) PendingPublication() []Cycle {
 	if i == nil || len(i.Unpublished) == 0 {

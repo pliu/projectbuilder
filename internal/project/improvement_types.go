@@ -77,11 +77,21 @@ type Measurement struct {
 	Screenshot   string `json:"screenshot"`
 }
 
+// BaselineCheck is an agent's observation about Cycle.Base. Only planning
+// roles use these reports. Acceptance always uses fresh measurements.
+type BaselineCheck struct {
+	Command   string `json:"command"`
+	Toolchain string `json:"toolchain"`
+	Status    string `json:"status"`
+	Detail    string `json:"detail"`
+}
+
 type Cycle struct {
 	Session    string              `json:"session"`
 	Number     int                 `json:"number"`
 	Settings   ImprovementSettings `json:"settings"`
 	Base       string              `json:"base"`
+	Checks     []BaselineCheck     `json:"checks,omitempty"`
 	Build      int                 `json:"build"`
 	Candidate  string              `json:"candidate"`
 	Critique   string              `json:"critique"`

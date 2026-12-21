@@ -110,6 +110,12 @@ The reviewer inspects the working product. The planner ranks up to five
 proposals with supporting evidence, expected benefit and acceptance criteria.
 The session can finish immediately if nothing looks worth changing.
 
+Within a cycle, planning agents share the checks they ran on the baseline,
+including tool versions, failures and workarounds. They reuse results when
+the inputs and environment match and can run focused checks to fill gaps.
+Each new cycle starts fresh. Task reviews, candidate evaluation and your
+verification command still run independently.
+
 - **Assisted** is the default. Choose an improvement, edit the brief if
   needed, answer questions and review the design. After implementation,
   compare both versions and accept, reject or rerun the evaluation.

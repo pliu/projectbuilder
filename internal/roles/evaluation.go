@@ -3,6 +3,7 @@ package roles
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/pliu/projectbuilder/internal/project"
 )
@@ -10,6 +11,9 @@ import (
 func (d *Context) improvementContext(s project.Snapshot) error {
 	i := s.Project.Improvement
 	c := *i.Current()
+	// The planning template quotes these separately. Keep them out of the
+	// candidate evaluator's input, including on a rerun.
+	c.Checks = nil
 	// Keep reruns independent of the previous evaluator's conclusion.
 	c.Verdict, c.Evidence, c.Reason, c.Evaluation = "", nil, "", ""
 	if c.Rerun != nil {
@@ -71,6 +75,7 @@ func (o *output) verdict(value string) project.Verdict {
 func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.ImprovementResult {
 	var v struct {
 		Summary, Verdict string
+		Checks           []project.BaselineCheck
 		Proposals        []project.Proposal
 		Evidence         []string
 	}
@@ -79,6 +84,9 @@ func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.
 		return r
 	}
 	r.Summary = o.require(v.Summary, "summary")
+	if kind == project.InspectProduct || kind == project.RankProposals || kind == project.CheckScope {
+		r.Checks = baselineChecks(v.Checks)
+	}
 	if len(v.Summary) > 16000 {
 		o.problem("summary exceeds 16000 bytes")
 	}
@@ -113,4 +121,26 @@ func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.
 		}
 	}
 	return r
+}
+
+// These optional notes are hints for other planners. Skip incomplete or
+// oversized entries so a useful turn doesn't need repeating for missing notes.
+func baselineChecks(checks []project.BaselineCheck) []project.BaselineCheck {
+	var out []project.BaselineCheck
+	for _, c := range checks {
+		c.Command = strings.TrimSpace(c.Command)
+		c.Toolchain = strings.TrimSpace(c.Toolchain)
+		c.Detail = strings.TrimSpace(c.Detail)
+		if c.Command == "" || c.Toolchain == "" || c.Detail == "" || len(c.Command)+len(c.Toolchain)+len(c.Detail) > 600 {
+			continue
+		}
+		switch c.Status {
+		case "pass", "fail", "blocked":
+			out = append(out, c)
+		}
+		if len(out) == project.MaxBaselineChecks {
+			break
+		}
+	}
+	return out
 }

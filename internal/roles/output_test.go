@@ -56,6 +56,32 @@ func expect(t *testing.T, name string, problems []string, want ...string) {
 	}
 }
 
+func TestOptionalBaselineChecks(t *testing.T) {
+	in := planning()
+	in.Action.Kind = project.InspectProduct
+	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Cycles: []project.Cycle{{Base: "abc"}}}
+	for _, raw := range []string{
+		`{"summary":"legacy"}`,
+		`{"summary":"partial","checks":[{},{"command":"test","toolchain":"v1","status":"maybe","detail":"ok"}]}`,
+		`{"summary":"verbose","checks":[{"command":"test","toolchain":"v1","status":"pass","detail":"` + strings.Repeat("x", 601) + `"}]}`,
+	} {
+		r, problems := read(t, in, map[string]string{"result.json": raw})
+		if len(problems) != 0 || len(r.(project.ImprovementResult).Checks) != 0 {
+			t.Fatalf("unexpected checks or errors: %+v %v", r, problems)
+		}
+	}
+	check := `{"command":" test ","toolchain":"v1","status":"blocked","detail":"missing dependency"}`
+	raw := `{"summary":"ok","checks":[` + strings.Repeat(check+",", project.MaxBaselineChecks) + check + `]}`
+	r, problems := read(t, in, map[string]string{"result.json": raw})
+	if len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	checks := r.(project.ImprovementResult).Checks
+	if len(checks) != project.MaxBaselineChecks || checks[0].Command != "test" || checks[0].Status != "blocked" {
+		t.Fatal(checks)
+	}
+}
+
 func TestResultFile(t *testing.T) {
 	first := onTask(project.DoReview, project.StageCorrectness, 1)
 	_, problems := read(t, first, nil)

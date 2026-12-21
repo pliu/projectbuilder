@@ -248,6 +248,7 @@ type responseJSON struct {
 func (o *output) plan(s project.Snapshot) project.Result {
 	var r struct {
 		Kind      string
+		Checks    []project.BaselineCheck
 		Questions []struct {
 			Text, Why string
 			Options   []string
@@ -264,7 +265,7 @@ func (o *output) plan(s project.Snapshot) project.Result {
 		if len(r.Questions) == 0 {
 			o.problem(`"questions" needs at least one question; write a design if there is nothing to ask`)
 		}
-		var out project.QuestionsAsked
+		out := project.QuestionsAsked{Checks: baselineChecks(r.Checks)}
 		for i, q := range r.Questions {
 			asked := project.Question{Text: o.require(q.Text, fmt.Sprintf(`the "text" of question %d`, i+1)), Why: strings.TrimSpace(q.Why)}
 			for _, option := range q.Options {
@@ -276,7 +277,7 @@ func (o *output) plan(s project.Snapshot) project.Result {
 		}
 		return out
 	case "design":
-		out := project.DesignWritten{Summary: o.require(r.Summary, `"summary"`)}
+		out := project.DesignWritten{Summary: o.require(r.Summary, `"summary"`), Checks: baselineChecks(r.Checks)}
 		out.Documents = o.documents(r.Documents, `"documents"`, designSections)
 		if !slices.ContainsFunc(out.Documents, func(d project.Document) bool { return d.Path == "overview.md" }) {
 			o.problem(`"documents" must list overview.md`)

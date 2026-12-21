@@ -166,7 +166,7 @@ func TestWholeProject(t *testing.T) {
 	w.expect(PhasePlanning, StateActive, RunPlanner)
 
 	for round := 1; round <= 2; round++ {
-		w.advance(QuestionsAsked{[]Question{{Text: "Who?"}, {Text: "Where?"}}})
+		w.advance(QuestionsAsked{Questions: []Question{{Text: "Who?"}, {Text: "Where?"}}})
 		w.expect(PhasePlanning, StateWaiting, Wait)
 		if w.s.Round.Number != round {
 			t.Fatalf("round %d, want %d", w.s.Round.Number, round)
@@ -186,7 +186,7 @@ func TestWholeProject(t *testing.T) {
 	w.expect(PhasePlanning, StateActive, RunPlanner)
 
 	// The planner may ask again before it answers the comments.
-	w.advance(QuestionsAsked{[]Question{{Text: "How small?"}}})
+	w.advance(QuestionsAsked{Questions: []Question{{Text: "How small?"}}})
 	w.must(SubmitAnswers{Round: 3})
 	cs := w.s.Revision.Comments
 	w.advance(DesignWritten{Summary: "two", Documents: docs, Responses: []Response{
@@ -314,7 +314,7 @@ func TestApplyInEveryState(t *testing.T) {
 func TestStaleAndInvalidInput(t *testing.T) {
 	w := newWorld(t)
 	w.advance(RepoPrepared{"base"})
-	w.advance(QuestionsAsked{[]Question{{Text: "?"}}})
+	w.advance(QuestionsAsked{Questions: []Question{{Text: "?"}}})
 	if err := w.apply(SubmitAnswers{Round: 2}); !errors.Is(err, ErrConflict) {
 		t.Errorf("wrong round: %v", err)
 	}
@@ -472,7 +472,7 @@ func TestGuidanceWaitsForAnAgent(t *testing.T) {
 	if w.s.Project.Guidance == "" {
 		t.Error("a step without an agent used up the guidance")
 	}
-	w.advance(QuestionsAsked{[]Question{{Text: "?"}}})
+	w.advance(QuestionsAsked{Questions: []Question{{Text: "?"}}})
 	if w.s.Project.Guidance != "" {
 		t.Error("guidance should be cleared by a turn")
 	}
@@ -538,7 +538,7 @@ func TestAdvanceRejectsWrongResults(t *testing.T) {
 func TestInputIsNotModified(t *testing.T) {
 	w := newWorld(t)
 	w.advance(RepoPrepared{"b"})
-	w.advance(QuestionsAsked{[]Question{{Text: "?"}}})
+	w.advance(QuestionsAsked{Questions: []Question{{Text: "?"}}})
 	if _, err := Apply(w.s, Command{Request: SubmitAnswers{1, map[string]string{w.s.Round.Questions[0].ID: "a"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -582,9 +582,9 @@ func TestTransitionsAreRepeatable(t *testing.T) {
 		same(func() (Change, error) { return Advance(w.s, Next(w.s), Outcome{Now: t0, Result: r}) })
 	}
 	advance(RepoPrepared{"b"})
-	advance(QuestionsAsked{[]Question{{Text: "a"}, {Text: "b"}}})
+	advance(QuestionsAsked{Questions: []Question{{Text: "a"}, {Text: "b"}}})
 	w.must(SubmitAnswers{Round: 1})
-	advance(QuestionsAsked{[]Question{{Text: "a"}}})
+	advance(QuestionsAsked{Questions: []Question{{Text: "a"}}})
 	w.must(SubmitAnswers{Round: 2})
 	advance(DesignWritten{})
 	same(func() (Change, error) {

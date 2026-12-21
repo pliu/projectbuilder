@@ -104,6 +104,33 @@ Prompts are Go templates embedded in the binary, one per turn kind. They follow 
 
 ## Role contracts
 
+### Baseline checks during improvement planning
+
+Inspection, ranking, design (including questions) and delegated scope review
+can add a top-level `checks` array to `result.json`. Each entry describes a
+command the agent ran in its disposable checkout.
+
+```json
+{
+  "command": "go test ./...",
+  "toolchain": "Go 1.23.8 on darwin/arm64",
+  "status": "pass",
+  "detail": "All packages passed with the local toolchain."
+}
+```
+
+Use `pass`, `fail` or `blocked` and keep each entry within 600 bytes.
+ProjectBuilder stores up to 12 recent checks on the current cycle. A new
+report for the same command and toolchain replaces the old one. Omitted
+checks leave existing observations intact.
+
+Ranking, design, scope review and task breakdown receive quoted observations
+for the cycle's product commit. Breakdown also sees the approved design
+commit. Agents compare inputs and environment before reusing evidence and
+can investigate gaps with focused checks. A new cycle starts empty even if
+the commit is unchanged. These reports never determine approval or acceptance.
+Owner verification, task review and candidate evaluation remain independent.
+
 ### Planner: plan
 
 **Receives:** the brief, all questions and answers, and after feedback the previous revision and all comments, each with its id, document and any earlier response.

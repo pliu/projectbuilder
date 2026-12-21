@@ -2,11 +2,13 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -174,6 +176,64 @@ func TestAssessmentStopsBeforeBuilding(t *testing.T) {
 	}
 	if !slices.Contains(start("Simplify", 10).AllowedImprovements(time.Now()), project.SelectProposal) {
 		t.Fatal("unattempted proposal suppressed in a new session")
+	}
+}
+
+func TestBaselineChecksAcrossPlanningTurns(t *testing.T) {
+	b := newBench(t)
+	_, d := remote(t)
+	d.Improvement = &project.ImprovementSettings{Mission: "Simplify", Scope: "Input", Strategy: "simplify", MaxCycles: 1, Automatic: true, Check: "git rev-parse HEAD"}
+	stages := []string{"inspect", "rank", "plan", "scope", "breakdown"}
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		result, err := run(ctx, turn)
+		if n := slices.Index(stages, h.Kind); err != nil || n < 0 || n == len(stages)-1 {
+			return result, err
+		}
+		// Simulate each role adding one new observation to its usual output.
+		path := filepath.Join(turn.OutputDir, "result.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return result, err
+		}
+		var output map[string]any
+		if err := json.Unmarshal(data, &output); err != nil {
+			return result, err
+		}
+		output["checks"] = []project.BaselineCheck{{Command: "check-" + h.Kind, Toolchain: "simulated", Status: "pass", Detail: "ok"}}
+		data, err = json.Marshal(output)
+		if err != nil {
+			return result, err
+		}
+		return result, os.WriteFile(path, data, 0600)
+	}
+	b.start()
+	id := b.createFrom(d, "")
+	s := b.expect(id, project.PhaseCompleted, project.StateFinished)
+	if len(s.Project.Improvement.Current().Checks) != 4 {
+		t.Fatal("missing baseline checks")
+	}
+	var seen []string
+	for _, run := range b.runs(id) {
+		data, err := b.workspace.RunDir(s.Project, run.ID).Prompt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := slices.Index(stages, string(run.Kind))
+		if n >= 0 {
+			seen = append(seen, string(run.Kind))
+		}
+		for j, stage := range stages[:4] {
+			want := 0
+			if j < n {
+				want = 1
+			}
+			if count := strings.Count(string(data), "check-"+stage); count != want {
+				t.Errorf("%s received %d copies of %s evidence", run.Kind, count, stage)
+			}
+		}
+	}
+	if !slices.Equal(seen, stages) {
+		t.Fatalf("planning stages: %v", seen)
 	}
 }
 

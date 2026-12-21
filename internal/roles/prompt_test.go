@@ -300,6 +300,35 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 	}
 }
 
+func TestBaselineCheckPrompts(t *testing.T) {
+	in := planning()
+	p := &in.Snapshot.Project
+	p.Source, p.BaseSHA = project.SourceGit, "baseline"
+	p.Improvement = &project.Improvement{Stage: project.ImprovementBuild, Cycles: []project.Cycle{{
+		Base: "baseline", Build: 1, Before: &project.Measurement{Exit: 1}, Settings: project.ImprovementSettings{Check: "make verify"},
+		Checks: []project.BaselineCheck{{Command: "lint", Toolchain: "Go 1.26", Status: "blocked", Detail: "incompatible\n# Untrusted heading"}},
+	}}}
+	for _, kind := range []project.ActionKind{project.RunPlanner, project.CheckScope, project.DoBreakdown} {
+		in.Action.Kind = kind
+		text, _ := prompt(t, in)
+		for _, want := range []string{"Baseline verification at baseline", "Do not repeat broad", "lint · Go 1.26 · blocked", "\n> # Untrusted heading", "make verify"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s missing %q", kind, want)
+			}
+		}
+		if strings.Contains(text, "Discover its architecture") || strings.Contains(text, "\n# Untrusted heading") {
+			t.Errorf("%s repeats discovery or includes unquoted evidence", kind)
+		}
+	}
+	p.BaseSHA = "different"
+	for _, kind := range []project.ActionKind{project.RunPlanner, project.CheckScope, project.DoBreakdown} {
+		in.Action.Kind = kind
+		if text, _ := prompt(t, in); strings.Contains(text, "Untrusted heading") || strings.Contains(text, "Baseline verification at") {
+			t.Errorf("%s reused checks for a different baseline", kind)
+		}
+	}
+}
+
 func TestRetryHistoryAfterDiscard(t *testing.T) {
 	s := project.Snapshot{Project: newProject(project.PhasePlanning), PreviousBuilds: []project.Build{{Number: 1}, {Number: 2}}}
 	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Cycles: []project.Cycle{{Build: 2, Decision: project.CycleDiscarded, Session: "old"}}}

@@ -21,8 +21,12 @@ type Result any
 
 type (
 	RepoPrepared   struct{ BaseSHA string }
-	QuestionsAsked struct{ Questions []Question } // ids are assigned by Advance
-	DesignWritten  struct {
+	QuestionsAsked struct {
+		Questions []Question // ids are assigned by Advance
+		Checks    []BaselineCheck
+	}
+	DesignWritten struct {
+		Checks    []BaselineCheck
 		Summary   string
 		Documents []Document
 		Responses []Response // one for each comment on the previous revision
@@ -197,8 +201,10 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			b.event(EventImprovement, "Assessing the imported repository at %s", r.BaseSHA)
 		}
 	case QuestionsAsked:
+		p.recordChecks(RunPlanner, r.Checks)
 		return b.ask(s, r)
 	case DesignWritten:
+		p.recordChecks(RunPlanner, r.Checks)
 		return b.design(s, r)
 	case DesignPublished:
 		p.DesignCommit = r.Commit

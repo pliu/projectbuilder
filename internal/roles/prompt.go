@@ -44,6 +44,7 @@ type Context struct {
 	Repaired        bool
 	Imported        bool // no accepted design yet
 	Discovery       string
+	Baseline        *project.Cycle
 	Improvement     string
 	Kind            project.RunKind
 	Attempt         int
@@ -86,8 +87,9 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile,
 	}
 	d.Imported = p.Source == project.SourceGit && p.Improvement != nil && acceptedPrevious.Number == 0
-	if d.Imported && p.Candidate() {
-		d.Discovery = p.Improvement.Current().Critique
+	d.Baseline = p.PlanningBaseline(in.Action.Kind)
+	if d.Imported && in.Action.Kind == project.RunPlanner && d.Baseline != nil {
+		d.Discovery = d.Baseline.Critique
 	}
 	name := string(d.Kind)
 	switch in.Action.Kind {
