@@ -62,6 +62,14 @@ func TestImprovementLimits(t *testing.T) {
 	if i.Limit(t0, []Run{r}) != UnknownCost {
 		t.Fatal("unpriced failure ignored")
 	}
+	r.Status = RunLimited
+	if i.Limit(t0, []Run{r}) != UnknownCost {
+		t.Fatal("missing price treated as free")
+	}
+	r.CostUSD = new(0.0)
+	if i.Limit(t0, []Run{r}) != NoLimit {
+		t.Fatal("explicit zero price treated as unknown")
+	}
 }
 
 func TestImprovementScopeAndDecision(t *testing.T) {
