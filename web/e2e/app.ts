@@ -1,14 +1,30 @@
 import { test as base, expect, type Page, type Request } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { accessSync, constants, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Run } from "../src/api/types";
 
 const binary = resolve(import.meta.dirname, "../../bin/projectbuilder");
+
+// As in internal/testgit, resolve Apple's Git launcher once per test worker.
+function testPath() {
+  const path = process.env["PATH"];
+  if (process.platform !== "darwin" || !path || process.env["GIT_EXEC_PATH"]) return path;
+  try {
+    if (execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim() !== "/usr/bin/git") return path;
+    const dir = execFileSync("/usr/bin/git", ["--exec-path"], { encoding: "utf8" }).trim();
+    if (!isAbsolute(dir)) return path;
+    accessSync(join(dir, "git"), constants.X_OK);
+    return `${dir}:${path}`;
+  } catch {
+    return path;
+  }
+}
+const testGitPath = testPath();
 
 /** A server of its own for each test, with nothing of the user's. */
 export class App {
@@ -17,7 +33,7 @@ export class App {
   private process?: ChildProcess;
   private output = "";
 
-  private env = { PATH: process.env["PATH"], HOME: this.dir, GIT_CONFIG_NOSYSTEM: "1" };
+  private env = { PATH: testGitPath, HOME: this.dir, GIT_CONFIG_NOSYSTEM: "1" };
 
   get url() {
     return this.port ? `http://127.0.0.1:${this.port}` : "";

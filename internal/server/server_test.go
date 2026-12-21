@@ -30,10 +30,12 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/store/sqlite"
+	"github.com/pliu/projectbuilder/internal/testgit"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
 func TestMain(m *testing.M) {
+	testgit.UseDirectGit()
 	pollInterval = 5 * time.Millisecond
 	m.Run()
 }
@@ -41,6 +43,7 @@ func TestMain(m *testing.M) {
 // bench is a complete backend behind a real HTTP server.
 type bench struct {
 	*testing.T
+	engine    *engine.Engine
 	url, port string
 	handler   http.Handler
 	store     *brokenStore
@@ -85,6 +88,7 @@ func newBench(t *testing.T, run bool) *bench {
 		Store: db, Workspace: disk, Agents: agents, Hosting: github, Log: slog.New(slog.DiscardHandler),
 		AgentTimeout: time.Minute, MaxConcurrency: 2, LimitCooldown: time.Hour,
 	})
+	b.engine = eng
 	if run {
 		if err := eng.Start(t.Context()); err != nil {
 			t.Fatal(err)
@@ -213,6 +217,9 @@ func request(brief string) CreateProjectRequest {
 func (b *bench) settle(id string) Project {
 	b.Helper()
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if b.engine.Busy(id) {
+			continue
+		}
 		if p := get[Project](b, "/api/projects/"+id); p.RunState != project.StateActive {
 			return p
 		}

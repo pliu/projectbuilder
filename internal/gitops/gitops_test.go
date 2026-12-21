@@ -17,9 +17,12 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pliu/projectbuilder/internal/testgit"
 )
 
 func TestMain(m *testing.M) {
+	testgit.UseDirectGit()
 	dir, err := os.MkdirTemp("", "gitops-test-")
 	if err != nil {
 		panic(err)

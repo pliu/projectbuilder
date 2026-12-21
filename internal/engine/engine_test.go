@@ -24,8 +24,14 @@ import (
 	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/store/sqlite"
+	"github.com/pliu/projectbuilder/internal/testgit"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
+
+func TestMain(m *testing.M) {
+	testgit.UseDirectGit()
+	m.Run()
+}
 
 func TestTurnEffort(t *testing.T) {
 	b := newBench(t)
@@ -245,8 +251,17 @@ func (b *bench) eventually(what string, done func() bool) {
 // settle waits until the project needs a human.
 func (b *bench) settle(id string) project.Snapshot {
 	b.Helper()
-	b.eventually("the project needs a human", func() bool { return b.snapshot(id).Project.State != project.StateActive })
-	return b.snapshot(id)
+	// Wake registers the worker synchronously. Avoid repeatedly loading the
+	// entire project from SQLite while the worker is still processing it.
+	var s project.Snapshot
+	b.eventually("the project needs a human", func() bool {
+		if b.engine.Busy(id) {
+			return false
+		}
+		s = b.snapshot(id)
+		return s.Project.State != project.StateActive
+	})
+	return s
 }
 
 func (b *bench) expect(id string, phase project.Phase, state project.RunState) project.Snapshot {
