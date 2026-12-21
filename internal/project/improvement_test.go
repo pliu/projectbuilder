@@ -1,0 +1,170 @@
+package project
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+)
+
+func newSession(t *testing.T) *world {
+	w := newWorld(t)
+	w.s.Project.Phase = PhaseCompleted
+	w.s.Project.State = StateFinished
+	w.s.Project.CurrentRevision = 1
+	w.s.Tasks = []Task{{Number: 1, Status: TaskDone, CommitSHA: "good"}}
+	w.must(Improve{Version: w.s.Project.Version, Operation: "start", Settings: ImprovementSettings{
+		Mission: "Simplify entry", Scope: "Entry form only", Strategy: "simplify", MaxCycles: 3, Minutes: 90, Budget: 5,
+	}})
+	return w
+}
+
+func TestImprovementOwnershipAndStaleCommands(t *testing.T) {
+	w := newSession(t)
+	before := w.s.Project
+	if err := w.apply(Continue{Revision: 1, Brief: "Other changes"}); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	w.must(Improve{Operation: "steer", Text: "Accessibility", Version: before.Version})
+	if !w.s.Project.OnlySteeredSince(before) || before.Improvement.NextMission != "" {
+		t.Fatal("steering mutated the snapshot or invalidated active work")
+	}
+	if err := w.apply(Improve{Operation: "discard", Version: before.Version}); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	w.must(Pause{})
+	w.must(Resume{})
+	if w.s.Project.OnlySteeredSince(before) {
+		t.Fatal("an interrupted result remains valid")
+	}
+	w.must(Improve{Operation: "discard", Version: w.s.Project.Version})
+	w.must(Continue{Revision: 1, Brief: "New work"})
+	if w.s.Project.BaseSHA != "good" {
+		t.Fatal("lost baseline")
+	}
+}
+
+func TestImprovementActions(t *testing.T) {
+	w := newSession(t)
+	send := func(op ImprovementOperation) error {
+		return w.apply(Improve{Operation: op, Version: w.s.Project.Version})
+	}
+	allowed := func(op ImprovementOperation) bool {
+		return slices.Contains(w.s.AllowedImprovements(w.now), op)
+	}
+	if !allowed(SteerNextCycle) || !allowed(StopAfterCycle) || allowed(AcceptImprovement) {
+		t.Fatal("unexpected assessment actions", w.s.AllowedImprovements(w.now))
+	}
+	if err := send(StopAfterCycle); err != nil || allowed(SteerNextCycle) || allowed(StopAfterCycle) {
+		t.Fatal("still offering another cycle", err, w.s.AllowedImprovements(w.now))
+	}
+	i := w.s.Project.Improvement
+	i.Stage, w.s.Project.State = "decision", StateWaiting
+	c := i.Current()
+	c.Verdict, c.After = "pass", &Measurement{Exit: 1}
+	if allowed(AcceptImprovement) || !errors.Is(send(AcceptImprovement), ErrConflict) || !allowed(RerunEvaluation) {
+		t.Fatal("failed verification must block acceptance")
+	}
+	c.After.Exit = 0
+	if !allowed(AcceptImprovement) || send(AcceptImprovement) != nil || allowed(DiscardImprovement) {
+		t.Fatal("promotion should lock the decision")
+	}
+}
+
+func TestImportNeedsGitAndOneMode(t *testing.T) {
+	settings := ImprovementSettings{Mission: "Improve accessibility", Scope: "Navigation", Strategy: "polish", MaxCycles: 1, Minutes: 30}
+	d := Draft{Details: Details{Name: "Website"}, Agents: Agents{"planner", "implementer", "reviewer"}, Source: SourceNew, Improvement: &settings}
+	invalid(t, d.Validate(), "improvement")
+	d.Source, d.RepoURL, d.Brief = SourceGit, "/repo", "Build from brief"
+	invalid(t, d.Validate(), "improvement")
+	d.Brief = ""
+	settings.Mission = ""
+	invalid(t, d.Validate(), "improvement.mission")
+	settings.Mission = "Improve navigation"
+	p, _, err := New(d, "owner", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWorld(t)
+	w.s.Project = p
+	w.expect(PhaseSetup, StateActive, PrepareRepo)
+	w.must(Pause{})
+	w.must(Resume{})
+	w.advance(RepoPrepared{BaseSHA: "release"})
+	w.expect(PhaseCompleted, StateActive, InspectProduct)
+	i := w.s.Project.Improvement
+	if !i.Deadline.Equal(w.now.Add(30*time.Minute)) || i.Current().Base != "release" || i.Current().Settings != settings {
+		t.Fatalf("lost import settings: %+v", i)
+	}
+	w.must(Improve{Operation: "discard", Version: w.s.Project.Version})
+	w.must(Improve{Operation: "start", Version: w.s.Project.Version, Settings: settings})
+	if w.s.Project.Improvement.Current().Base != "release" || w.s.Accepted().Number != 0 {
+		t.Fatal("new session lost imported baseline")
+	}
+}
+
+func TestImprovementNoOp(t *testing.T) {
+	w := newSession(t)
+	w.advance(ImprovementResult{Action: InspectProduct, Summary: "No issue"})
+	w.advance(ImprovementResult{Action: RankProposals, Summary: "No opportunities"})
+	w.expect(PhaseCompleted, StateFinished, Wait)
+	if w.s.BuildNumber() != 1 || w.s.Accepted().EndSHA != "good" || !w.s.Project.Improvement.Deadline.Equal(t0.Add(91*time.Minute)) {
+		t.Fatal("unexpected no-op state")
+	}
+}
+
+func TestAbandonedRevision(t *testing.T) {
+	w := newWorld(t)
+	w.s.Project.Phase = PhasePlanning
+	w.s.Project.CurrentRevision = 2
+	w.s.Revision = &DesignRevision{Number: 2, Comments: []Comment{{ID: "abandoned"}}}
+	w.s.PreviousBuilds = []Build{{Number: 1, Revision: 1, EndSHA: "good"}, {Number: 2, Revision: 2}}
+	w.s.Project.Improvement = &Improvement{Stage: "finished", Cycles: []Cycle{{Build: 2, Decision: "discarded"}}}
+	if w.s.AcceptedPrevious().EndSHA != "good" {
+		t.Fatal("lost accepted baseline")
+	}
+	w.advance(DesignWritten{Summary: "Fresh design", Documents: []Document{{Path: "overview.md"}}})
+	w.expect(PhaseApproval, StateWaiting, Wait)
+	if w.s.Project.CurrentRevision != 3 {
+		t.Fatal("reused a revision")
+	}
+}
+
+func TestProgressAfterRejectedBuild(t *testing.T) {
+	for _, status := range []TaskStatus{TaskDone, TaskDoneWithIssues} {
+		s := Snapshot{Project: Project{Phase: PhaseCompleted, Improvement: &Improvement{Cycles: []Cycle{{Build: 2, Decision: CycleRejected}, {Build: 3, Decision: CycleDiscarded}}}},
+			PreviousBuilds: []Build{{Number: 1, LastTask: 1}, {Number: 2, LastTask: 2}}, Tasks: []Task{{Number: 1, Status: status}, {Number: 2, Status: TaskDoneWithIssues}}}
+		if tasks := s.ProgressTasks(); len(tasks) != 1 || tasks[0].Number != 1 || tasks[0].Status != status {
+			t.Fatal(tasks)
+		}
+		s.Project.Improvement.Cycles = append([]Cycle{{Build: 1, Decision: CycleRejected}}, s.Project.Improvement.Cycles...)
+		if len(s.ProgressTasks()) != 0 {
+			t.Fatal("imported baseline has tasks")
+		}
+	}
+}
+
+func TestImprovementStopsAfterTwoRejections(t *testing.T) {
+	w := newSession(t)
+	i := w.s.Project.Improvement
+	i.Current().Decision = "rejected"
+	i.Cycles = append(i.Cycles, Cycle{Settings: i.Current().Settings, Number: 2})
+	i.Stage = "decision"
+	w.s.Project.State = StateWaiting
+	w.must(Improve{Operation: "reject", Version: w.s.Project.Version})
+	if w.s.Project.Improvement.Live() {
+		t.Fatal("rejections did not end session")
+	}
+}
+
+func TestFailedPublicationCanBeAbandonedAndRetried(t *testing.T) {
+	w := newSession(t)
+	i := w.s.Project.Improvement
+	i.Stage, i.Unpublished, w.s.Project.State = "publish", []int{1}, StateFailed
+	w.must(Improve{Version: w.s.Project.Version, Operation: DiscardImprovement})
+	w.must(Improve{Version: w.s.Project.Version, Operation: PublishImprovements})
+	w.expect(PhaseCompleted, StateActive, PublishAccepted)
+	if !slices.Equal(w.s.Project.Improvement.Unpublished, []int{1}) {
+		t.Fatal("abandoning publication lost accepted work")
+	}
+}

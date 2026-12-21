@@ -12,14 +12,12 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
-
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/subprocess"
 )
 
 // grace is how long a program has to end after it is interrupted, and how long its
@@ -42,39 +40,18 @@ type Command struct {
 // its last part is returned. When Run returns, nothing that the program started is
 // left running, as far as it can be found.
 func Run(ctx context.Context, t agent.Turn, c Command) (stderr string, err error) {
-	found := search{marker: marker(t.WorkDir) + uuid.NewString()}
 	cmd := exec.CommandContext(ctx, c.Name, c.Args...)
 	cmd.Dir = t.WorkDir
-	cmd.Env = append(append(environment(), c.Env...), found.marker)
+	cmd.Env = append(environment(), c.Env...)
 	cmd.Stdin = strings.NewReader(t.Prompt)
 	out, errs := &lines{each: c.Line}, &tail{}
 	cmd.Stdout, cmd.Stderr = out, errs
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.WaitDelay = grace
-	cmd.Cancel = func() error {
-		// Afterwards, it is unknown whose children the commands of the agent were.
-		found.look(processes())
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
-	}
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	found.add(cmd.Process.Pid)
-	watching, stopWatching := context.WithCancel(context.Background())
-	var watch sync.WaitGroup
-	watch.Go(func() { found.watch(watching) })
-	err = cmd.Wait()
-	stopWatching()
-	watch.Wait()
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // also if processes can't be listed
-	found.stop()
+	err = subprocess.Run(ctx, cmd, syscall.SIGINT)
 	out.end()
 	stderr = strings.TrimSpace(strings.ToValidUTF8(string(errs.end), ""))
 	if stderr != "" {
 		fmt.Fprintln(t.Log, stderr)
-	}
-	if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
-		err = nil // it has finished, and only something that it left behind has not
 	}
 	if out.tooLong {
 		err = errors.Join(err, fmt.Errorf("agent output line exceeds %d MiB", maxLine>>20))

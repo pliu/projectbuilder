@@ -1,0 +1,111 @@
+import { useState } from "react";
+import { ApiError } from "../../api/client";
+import { ErrorNotice } from "../../components/Notice";
+import type { ProjectActions } from "../../api/queries";
+import type { ImprovementOperation, Project } from "../../api/types";
+import { Comparison, ProposalSelection, type Send } from "./ImprovementDecision";
+import { ConfirmButton } from "../../components/Confirm";
+import { ImprovementFields, initialSettings, settingsErrors, settingsFrom } from "./ImprovementFields";
+import { formatTime } from "../../format";
+
+type Props = { project: Project; actions: ProjectActions };
+
+export function Improvements({ project: p, actions }: Props) {
+  const [open, setOpen] = useState(false);
+  const error = actions.error instanceof ApiError ? actions.error.fields.improvement : undefined;
+  const i = p.improvement;
+  const cycle = i?.cycles.at(-1);
+  const can = (operation: ImprovementOperation) => p.allowed_improvements.includes(operation);
+  const send: Send = (operation, fields) => {
+    void actions.run("improve", { operation, version: p.version, ...fields }).then(ok => {
+      if (ok) setOpen(false);
+    });
+  };
+  if (can("start")) return (
+    <section className="panel improvement">
+      {i && <p><strong>{i.stop_reason}</strong> · {p.accepted ? "Accepted build " + p.accepted : "Imported baseline"} · ${p.spent.toFixed(2)}{p.unknown && " + unknown costs"}</p>}
+      {i && can("publish") && (
+        <>
+          <p>Accepted builds {i.unpublished.join(", ")} are local. Continuing manually includes these changes in the next delivery.</p>
+          <button className="button" disabled={actions.pending} onClick={() => send("publish")}>
+            {p.delivery.kind === "dry_run" ? "Preview accepted changes" : "Publish accepted changes"}
+          </button>
+        </>
+      )}
+      {open ? <Start actions={actions} send={send} cancel={() => setOpen(false)} /> :
+        <button className="button" onClick={() => setOpen(true)}>Improve this project</button>}
+    </section>
+  );
+  if (!i || !cycle || i.stage === "finished" || i.stage === "setup") return null;
+  return (
+    <section className="panel improvement" aria-label="Improvement session">
+      <div className="page-head">
+        <h2>Improvement cycle {cycle.number} of {cycle.settings.max_cycles}</h2>
+        <span className="quiet">{cycle.settings.strategy} · {cycle.settings.automatic ? "Delegated" : "Assisted"}</span>
+        <span>${p.spent.toFixed(2)}{cycle.settings.budget > 0 && " of $" + cycle.settings.budget}{p.unknown && " + unknown costs"}</span>
+      </div>
+      <p>{cycle.settings.mission}</p>
+      {cycle.selected && !can("reject") && <p><strong>{cycle.proposals.find(v => v.id === cycle.selected)?.title}</strong></p>}
+      <p className="quiet">Baseline <code>{cycle.base.slice(0, 10)}</code> · Until {formatTime(i.deadline)}</p>
+      {i.next_mission && <p>Next mission · {i.next_mission}</p>}
+      {i.stop_after && <p>Stopping after this cycle</p>}
+      {i.stage === "promote" && can("discard") && (
+        <p>Retry if the branch already moved to the candidate. You can discard this attempt while the branch is still at the baseline. Local edits stay in place.</p>
+      )}
+      <fieldset key={cycle.session + "/" + cycle.number} disabled={actions.pending} className="form">
+        {error && <ErrorNotice>{error}</ErrorNotice>}
+        {i.stage === "select" && p.run_state === "waiting" && !can("select") && !can("remove_budget") && <p>The deadline has passed. Discard this cycle to start a new assessment.</p>}
+        {can("select") && <ProposalSelection cycle={cycle} send={send} />}
+        {can("reject") && <Comparison project={p} cycle={cycle} send={send} />}
+        {can("remove_budget") && (
+          <p>A turn has no price. {p.run_state === "paused" ? "After removing the limit, choose Resume to continue." :
+            i.stage === "select" && cycle.settings.automatic ? "Removing the limit starts the top proposal." :
+            "Remove the limit to allow more turns."} <button className="link" onClick={() => send("remove_budget")}>Remove dollar limit</button></p>
+        )}
+        {can("steer") && (
+          <details>
+            <summary>Steer the next cycle</summary>
+            <form className="form" onSubmit={e => {
+              e.preventDefault();
+              send("steer", { text: String(new FormData(e.currentTarget).get("mission")) });
+            }}>
+              <label>Next mission<textarea required name="mission" defaultValue={i.next_mission} /></label>
+              <div><button className="button">Save mission</button></div>
+            </form>
+          </details>
+        )}
+        <div className="buttons">
+          {can("stop") && <button className="button" onClick={() => send("stop")}>Stop after cycle</button>}
+          {can("discard") && (
+            <ConfirmButton key={p.version} label="Discard and stop" disabled={actions.pending} question="Stop this session and discard the current attempt? Previously accepted work stays in place."
+              confirm="Discard attempt" refuse="Keep working" onConfirm={() => send("discard")} />
+          )}
+        </div>
+      </fieldset>
+    </section>
+  );
+}
+
+function Start({ actions, send, cancel }: { actions: ProjectActions; send: Send; cancel: () => void }) {
+  const [draft, setDraft] = useState(initialSettings);
+  const invalid = settingsErrors(draft);
+  const errors = actions.error instanceof ApiError ? actions.error.fields : {};
+  return (
+    <form onSubmit={e => {
+      e.preventDefault();
+      if (Object.keys(invalid).length > 0) return;
+      send("start", { settings: settingsFrom(draft) });
+    }}>
+      <h2>Improve this project</h2>
+      <p>Start with an assessment. Each cycle tests one change in a separate checkout. Accepted changes stay local.</p>
+      <fieldset className="form" disabled={actions.pending}>
+        {errors.improvement && <ErrorNotice>{errors.improvement}</ErrorNotice>}
+        <ImprovementFields draft={draft} onChange={setDraft} errors={{ ...errors, ...invalid }} />
+        <div className="buttons">
+          <button className="button button-primary">Assess project</button>
+          <button className="button" type="button" onClick={cancel}>Close</button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}

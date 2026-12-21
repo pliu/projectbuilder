@@ -46,6 +46,9 @@ func (w *world) commit(c Change) {
 		w.t.Fatal("change without an event")
 	}
 	w.s.Project = c.Project
+	if b := c.Publication; b != nil {
+		w.s.PreviousBuilds[b.Number-1] = *b
+	}
 	if c.Round != nil {
 		w.s.Round = c.Round
 	}
@@ -215,8 +218,8 @@ func TestWholeProject(t *testing.T) {
 		w.expect(PhaseImplementation, StateActive, FinalizeTask)
 		w.advance(TaskFinalized{"f"})
 	}
-	w.expect(PhaseImplementation, StateActive, StartDelivery)
-	w.advance(DeliveryStarted{})
+	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
+	w.advance(ProductReview{Verdict: VerdictPass, Summary: "Ready", Evidence: []string{"Verified both tasks together"}})
 	w.expect(PhaseDelivery, StateActive, Deliver)
 	w.advance(Delivered{})
 	w.expect(PhaseCompleted, StateFinished, Wait)
@@ -233,7 +236,7 @@ func TestWholeProject(t *testing.T) {
 func TestNextCoversEveryState(t *testing.T) {
 	active := map[Phase]ActionKind{
 		PhaseSetup: PrepareRepo, PhasePlanning: RunPlanner, PhaseApproval: Wait, PhaseBreakdown: PublishDesign,
-		PhaseImplementation: StartDelivery, PhaseDelivery: Deliver, PhaseCompleted: Wait, PhaseCancelled: Wait,
+		PhaseImplementation: EvaluateProduct, PhaseDelivery: Deliver, PhaseCompleted: Wait, PhaseCancelled: Wait,
 	}
 	for _, p := range phases {
 		for _, st := range states {

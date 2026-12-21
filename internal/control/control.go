@@ -97,9 +97,18 @@ func (s *Service) Retry(ctx context.Context, id, guidance string) error {
 	return s.command(ctx, id, project.Retry{Guidance: guidance})
 }
 
+// Improve applies a versioned command to the improvement session.
+func (s *Service) Improve(ctx context.Context, id string, r project.Improve) error {
+	return s.command(ctx, id, r)
+}
+
 // Continue starts a new brief at the result of the completed build.
 func (s *Service) Continue(ctx context.Context, id string, revision int, brief string) error {
 	return s.command(ctx, id, project.Continue{Revision: revision, Brief: brief})
+}
+
+func (s *Service) DecideProductReview(ctx context.Context, id string, r project.DecideProductReview) error {
+	return s.command(ctx, id, r)
 }
 
 // Cancel ends a project and keeps its folder.
@@ -121,18 +130,19 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		if err != nil {
 			return err
 		}
-		_, approving := r.(project.Approve)
-		// Planning uses a separate checkout. Check again on approval in case
-		// someone edited the project while the design was under review.
-		if snapshot.RequiresCleanCheckout(r) {
-			p := change.Project
-			if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
+		if guard := snapshot.CheckoutGuard(r); guard != nil {
+			p := snapshot.Project
+			if guard.BranchOnly {
+				if err := gitops.CheckBranch(ctx, workspace.AcceptedDir(s.Workspace, p), p.WorkBranch, guard.Commit); err != nil {
+					return fmt.Errorf("%w: discard requires branch %s at %s. If the candidate was promoted, save any local edits and retry to record acceptance", project.ErrConflict, p.WorkBranch, guard.Commit)
+				}
+			} else if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, guard.Commit, p.DocsDir()); err != nil {
 				return fmt.Errorf("%w: %v", project.ErrConflict, err)
 			}
 		}
 		// A completed build owns no unfinished changes. Never let a leftover
 		// marker authorize a reset of the human's checkout during planning.
-		if change.Archive != nil {
+		if _, continuing := r.(project.Continue); continuing {
 			pending, err := s.Workspace.PendingReset(snapshot.Project)
 			if err != nil {
 				return err
@@ -145,7 +155,7 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		}
 		// The lock covers the frozen copy and the decision. A crash before
 		// commit leaves a copy that the next approval can safely replace.
-		if approving {
+		if _, approving := r.(project.Approve); approving {
 			if err := s.Workspace.SaveApproval(snapshot.Project, snapshot.BuildNumber(), change.Revisions[0]); err != nil {
 				return err
 			}
@@ -157,7 +167,8 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		if err != nil {
 			return err
 		}
-		if snapshot.Project.State == project.StateActive {
+		adjustment, _ := r.(project.Improve)
+		if snapshot.Project.State == project.StateActive && !adjustment.Adjustment() {
 			s.Interrupt(id) // it was working
 		}
 		s.Wake(id)

@@ -448,11 +448,11 @@ func (c *crashingStore) RecordUsage(ctx context.Context, runID string, u project
 	})
 }
 
-func (c *crashingStore) Snapshot(ctx context.Context, id string) (project.Snapshot, error) {
+func (c *crashingStore) Work(ctx context.Context, id string) (project.Records, error) {
 	if c.isDead() {
-		return project.Snapshot{}, errDead
+		return project.Records{}, errDead
 	}
-	s, err := c.Store.Snapshot(ctx, id)
+	s, err := c.Store.Work(ctx, id)
 	c.mu.Lock()
 	c.version = s.Project.Version
 	c.mu.Unlock()
@@ -645,7 +645,14 @@ func TestRecovery(t *testing.T) {
 			t.Errorf("after a crash, run %+v lost its usage", r)
 		}
 		v := want.conversation
-		if got, err := b.store.Conversation(t.Context(), v.ConversationKey); err != nil || got.SessionID != v.SessionID {
+		got, err := b.store.Conversation(t.Context(), v.ConversationKey)
+		if r.Independent() {
+			if !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("independent evaluation left a conversation: %+v, %v", got, err)
+			}
+			continue
+		}
+		if err != nil || got.SessionID != v.SessionID {
 			t.Errorf("after a crash, the conversation is %+v instead of %+v, %v", got, v, err)
 		}
 	}

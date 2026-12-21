@@ -336,3 +336,12 @@ test("a live edit replaces open text and requires another review without losing 
   click("I’ve reviewed the changes");
   expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
 });
+
+test("abandoned reviews and unanswered comments stay with the earlier design", async () => {
+  await open(reviewing(
+    revision({ number: 1, comments: [comment({ body: "Previous build" })] }),
+    revision({ number: 2 }),
+  ));
+  expect(screen.getByRole("option", { name: "1, not decided" })).toBeInTheDocument();
+  expect(screen.queryByText("Responses to your comments on revision 1")).toBeNull();
+});

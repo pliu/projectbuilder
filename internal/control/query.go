@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"slices"
+	"time"
 	"unicode/utf8"
 
 	"github.com/pliu/projectbuilder/internal/agent"
@@ -64,17 +65,21 @@ func (s *Service) Projects(ctx context.Context) ([]Summary, error) {
 
 // Project is everything about a project except its documents and history.
 type Project struct {
+	Spent    float64
+	Unknown  bool
+	Accepted int
 	project.Project
 	project.Progress
-	RecoveryPending bool
-	Folder          string
-	Builds          []project.Build
-	AllowedActions  []project.ActionName
-	CurrentRun      *Run // queued or running
-	Rounds          []project.QuestionRound
-	Revisions       []project.DesignRevision
-	Tasks           []Task
-	Usage           project.UsageReport
+	RecoveryPending     bool
+	Folder              string
+	Builds              []project.Build
+	AllowedActions      []project.ActionName
+	AllowedImprovements []project.ImprovementOperation
+	CurrentRun          *Run // queued or running
+	Rounds              []project.QuestionRound
+	Revisions           []project.DesignRevision
+	Tasks               []Task
+	Usage               project.UsageReport
 }
 
 // Task is a task with what can be derived about it.
@@ -94,17 +99,27 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	}
 	snapshot := records.Snapshot()
 	p := Project{
-		Project: snapshot.Project, Builds: append(snapshot.PreviousBuilds, snapshot.Build()), Folder: s.Workspace.ProjectDir(snapshot.Project), AllowedActions: project.AllowedActions(snapshot),
+		Project: snapshot.Project, Builds: snapshot.PreviousBuilds, Folder: s.Workspace.ProjectDir(snapshot.Project),
+		AllowedActions: project.AllowedActions(snapshot), AllowedImprovements: snapshot.AllowedImprovements(time.Now()),
+	}
+	if !p.ImportOnly() {
+		p.Builds = append(p.Builds, snapshot.Build())
 	}
 	if p.State == project.StatePaused || p.State == project.StateFailed || p.Phase == project.PhaseCancelled {
 		busy := s.Busy != nil && s.Busy(id)
 		pending, err := s.Workspace.PendingReset(p.Project)
 		p.RecoveryPending = busy || pending || err != nil
 	}
-	for _, t := range snapshot.BuildTasks() {
+	for _, t := range snapshot.ProgressTasks() {
 		p.Progress.Add(t)
 	}
 	runs := records.Runs
+	accepted := snapshot.Accepted()
+	p.Accepted = accepted.Number
+	if p.Phase == project.PhaseCompleted {
+		p.PRURL, p.PRTitle, p.PRBody = accepted.PRURL, accepted.PRTitle, accepted.PRBody
+	}
+	p.Spent, p.Unknown = p.Improvement.Spend(runs)
 	for _, r := range runs {
 		if !r.Ended() {
 			p.CurrentRun = new(newRun(r, snapshot.Tasks))
@@ -161,6 +176,10 @@ func (s *Service) Task(ctx context.Context, id string, number int) (TaskDetails,
 	}
 	t := TaskDetails{Task: newTask(snapshot, snapshot.Tasks[i], project.NewUsageReport(r.Runs))}
 	t.Iterations = r.TaskIterations(t.ID)
+	if t.IsRepair() {
+		t.Document = t.RepairBrief
+		return t, nil
+	}
 	document, err := s.Workspace.ReadTask(snapshot.Project, t.Build, t.Path)
 	t.Document = string(document)
 	return t, missing(err)
@@ -305,4 +324,13 @@ func wholeCharacters(b []byte) []byte {
 		}
 	}
 	return b
+}
+
+func (s *Service) Screenshot(ctx context.Context, id, name string) ([]byte, error) {
+	snapshot, err := s.Store.Snapshot(ctx, id)
+	if err != nil {
+		return nil, missing(err)
+	}
+	data, err := s.Workspace.ReadScreenshot(snapshot.Project, name)
+	return data, missing(err)
 }

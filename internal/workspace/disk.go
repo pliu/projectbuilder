@@ -51,7 +51,9 @@ func (d Disk) Create(p project.Project) error {
 }
 
 // RepoDir implements Workspace.
-func (d Disk) RepoDir(p project.Project) string { return filepath.Join(d.ProjectDir(p), repoName) }
+func (d Disk) RepoDir(p project.Project) string {
+	return filepath.Join(d.ProjectDir(p), checkoutFor(p).folder)
+}
 
 // RunDir implements Workspace.
 func (d Disk) RunDir(p project.Project, runID string) RunDir {
@@ -129,8 +131,7 @@ func DocumentHash(name string, b []byte) string {
 const approvedDir = "design/approved"
 
 func revisionDir(build int, r project.DesignRevision) string {
-	// Revisions approved before migration 003 have no frozen copy.
-	if r.Decision == project.DecisionApproved && len(r.Hashes) > 0 {
+	if r.Decision == project.DecisionApproved {
 		return buildDir(approvedDir, build)
 	}
 	return designDir(r.Number)
@@ -147,7 +148,10 @@ func (d Disk) SaveApproval(p project.Project, build int, r project.DesignRevisio
 var ErrFrozen = errors.New("the frozen design changed")
 
 func (d Disk) PublishDesign(p project.Project, build int, r project.DesignRevision) error {
-	err := d.copyRevision(p, r, revisionDir(build, r), path.Join(repoName, p.DocsDir()))
+	if r.Decision == project.DecisionApproved && len(r.Hashes) != len(r.Documents) {
+		return fmt.Errorf("%w: missing approval hashes", ErrFrozen)
+	}
+	err := d.copyRevision(p, r, revisionDir(build, r), path.Join(checkoutFor(p).folder, p.DocsDir()))
 	if errors.Is(err, project.ErrConflict) {
 		return fmt.Errorf("%w: %w", ErrFrozen, err)
 	}
@@ -169,7 +173,7 @@ func (d Disk) copyRevision(p project.Project, r project.DesignRevision, from, to
 
 func (d Disk) ReadDesign(p project.Project, build int, r project.DesignRevision, name string) ([]byte, error) {
 	b, err := d.read(p, revisionDir(build, r), name)
-	if err == nil && r.Decision == project.DecisionApproved && len(r.Hashes) > 0 {
+	if err == nil && r.Decision == project.DecisionApproved {
 		i := slices.IndexFunc(r.Documents, func(d project.Document) bool { return d.Path == name })
 		if i < 0 || i >= len(r.Hashes) || r.Hashes[i] != DocumentHash(name, b) {
 			return nil, fmt.Errorf("%w: approved document %q changed", ErrInvalidFile, name)

@@ -41,8 +41,7 @@ type (
 		Summary  string
 		Findings []Finding
 	}
-	TaskFinalized   struct{ Commit string }
-	DeliveryStarted struct{}
+	TaskFinalized struct{ Commit string }
 	// Delivered describes the pull request, if there is one. In a dry run only
 	// the title and body are set.
 	Delivered struct{ PRURL, PRTitle, PRBody string }
@@ -70,6 +69,8 @@ const (
 // listed above give Wait, which no result can come from.
 func origin(r Result) ActionKind {
 	switch r.(type) {
+	case ImprovementResult:
+		return r.(ImprovementResult).Action
 	case RepoPrepared:
 		return PrepareRepo
 	case QuestionsAsked, DesignWritten:
@@ -86,8 +87,8 @@ func origin(r Result) ActionKind {
 		return DoReview
 	case TaskFinalized:
 		return FinalizeTask
-	case DeliveryStarted:
-		return StartDelivery
+	case ProductReview:
+		return EvaluateProduct
 	case Delivered:
 		return Deliver
 	}
@@ -97,6 +98,10 @@ func origin(r Result) ActionKind {
 // summary describes a turn's result for its run record.
 func summary(r Result) string {
 	switch r := r.(type) {
+	case ProductReview:
+		return r.Report()
+	case ImprovementResult:
+		return r.Summary
 	case QuestionsAsked:
 		return "Asked " + count(len(r.Questions), "question")
 	case DesignWritten:
@@ -160,6 +165,12 @@ func (b *builder) endRun(o Outcome, f Failed) {
 		return
 	}
 	run := *o.Run
+	if result, ok := o.Result.(ImprovementResult); ok && result.Limit != "" && run.StartedAt.IsZero() {
+		run.FinishedAt, run.Status, run.Summary = o.Now, RunInterrupted, result.Limit.Message()
+		run.NotBefore = time.Time{}
+		b.Run = &run
+		return
+	}
 	run.FinishedAt, run.Summary, run.Error = o.Now, summary(o.Result), f.Message
 	switch f.Kind {
 	case "":
@@ -175,9 +186,16 @@ func (b *builder) endRun(o Outcome, f Failed) {
 func (b *builder) succeed(s Snapshot, result Result) error {
 	p := &b.Project
 	switch r := result.(type) {
+	case ImprovementResult:
+		return b.advanceImprovement(s, r)
 	case RepoPrepared:
 		p.BaseSHA, p.Phase = r.BaseSHA, PhasePlanning
 		b.event(EventRepoReady, "Repository ready")
+		if i := p.Improvement; i != nil && i.Stage == ImprovementSetup {
+			p.Phase = PhaseCompleted
+			p.startImprovement(i.Current().Settings, r.BaseSHA, b.now)
+			b.event(EventImprovement, "Assessing the imported repository at %s", r.BaseSHA)
+		}
 	case QuestionsAsked:
 		return b.ask(s, r)
 	case DesignWritten:
@@ -197,14 +215,12 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		}
 		p.Phase = PhaseImplementation
 		b.event(EventTasksReady, "Planned %s", count(len(r.Tasks), "task"))
-	case DeliveryStarted:
-		p.Phase = PhaseDelivery
-		b.event(EventDeliveryStarted, "All tasks are finished")
+	case ProductReview:
+		return b.reviewProduct(s, r)
 	case Delivered:
-		if err := r.check(p.Delivery); err != nil {
+		if err := p.recordDelivery(r); err != nil {
 			return err
 		}
-		p.PRURL, p.PRTitle, p.PRBody = r.PRURL, r.PRTitle, r.PRBody
 		b.finish(PhaseCompleted)
 		b.event(EventCompleted, "%s", completions[p.Delivery])
 	case TaskStarted, Implemented, Reviewed, TaskFinalized:
@@ -213,6 +229,18 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			return err
 		}
 		b.Tasks = []Task{t}
+	}
+	return nil
+}
+
+func (p *Project) recordDelivery(r Delivered) error {
+	if err := r.check(p.Delivery); err != nil {
+		return err
+	}
+	p.clearAttempt()
+	p.PRURL, p.PRTitle, p.PRBody = r.PRURL, r.PRTitle, r.PRBody
+	if p.Improvement != nil {
+		p.Improvement.Unpublished = nil
 	}
 	return nil
 }
@@ -263,7 +291,7 @@ func (b *builder) ask(s Snapshot, r QuestionsAsked) error {
 func (b *builder) design(s Snapshot, r DesignWritten) error {
 	p := &b.Project
 	p.CurrentRevision++
-	if s.Revision != nil && len(s.Revision.Comments) > 0 {
+	if s.Revision != nil && s.Revision.Number > s.Previous().Revision && len(s.Revision.Comments) > 0 {
 		previous := *s.Revision
 		answers, err := byID(r.Responses)
 		if err != nil {
@@ -291,6 +319,9 @@ func (b *builder) design(s Snapshot, r DesignWritten) error {
 		CreatedAt: b.now, Decision: DecisionPending,
 	})
 	p.Phase, p.State = PhaseApproval, StateWaiting
+	if p.Candidate() && p.Improvement.Current().Settings.Automatic {
+		p.Improvement.Stage, p.State = ImprovementScope, StateActive
+	}
 	b.event(EventDesignReady, "Design revision %d is ready for review", p.CurrentRevision)
 	return nil
 }

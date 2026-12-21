@@ -49,6 +49,8 @@ Each action returns the updated project. [01-workflow.md](01-workflow.md#human-a
 
 | Method and path | Body |
 |---|---|
+| `POST /api/projects/{id}/product_review` | Current `version`, `decision` and optional `guidance` for a [product review](#product-review) |
+| `POST /api/projects/{id}/improve` | Current project `version`, an `operation` and its [inputs](#improvement-commands) |
 | `POST /api/projects/{id}/continue` | `revision` of the completed build and a new `brief` |
 | `POST /api/projects/{id}/answers` | `round`, `answers` (question id to text) |
 | `POST /api/projects/{id}/approve` | `revision`, `hashes` from that revision in document order |
@@ -81,6 +83,7 @@ Repeating an action gets a 409 if it is no longer allowed, or if its round or re
 | Method and path | Returns |
 |---|---|
 | `GET /api/projects/{id}/designs/{revision}/{path...}` | A design document as Markdown with its `X-Document-Hash` header |
+| `GET /api/projects/{id}/screenshots/{name}` | A PNG referenced by a measurement in this project |
 | `GET /api/projects/{id}/tasks/{number}` | The task, its document, and findings by stage and iteration |
 | `GET /api/projects/{id}/history` | Questions and answers, design comments and responses, review findings and responses, and failures and retries, oldest first |
 | `GET /api/projects/{id}/runs` | Runs, newest first |
@@ -106,11 +109,48 @@ For a from-scratch project, `source` is `{ "kind": "new" }`. An empty `base_bran
 
 The request checks access to the repo before it returns, which can take a few seconds. Cloning happens afterwards, in `setup`. The response is `201` with the project.
 
+For a Git project, replace `brief` with `improvement` to assess the selected branch first. Its value has the same shape as `settings` below.
+
+## Product review
+
+Read `builds[].product_review` for the reviewed commit, verdict, summary and evidence. The field is null when no report is available. An evaluation turn with an empty session is a standard product review. Improvement evaluations have their own session and cycle.
+
+When `allowed_actions` includes `product_review`, send the current project `version` and one `decision` to `POST /api/projects/{id}/product_review`. Use `fix` to add a repair task, `rerun` to evaluate the same commit again, or `deliver` to approve an inconclusive result. The first two can include `guidance` of up to 16000 bytes. A stale version, a request to deliver a failed result or a changed checkout before repair returns HTTP 409.
+
+## Improvement commands
+
+Read `allowed_improvements` from the project response. Send one of those operations with the current `version` to `POST /api/projects/{id}/improve`. A stale version or unavailable operation returns 409. Refresh before deciding again.
+
+```json
+{
+  "version": 12,
+  "operation": "start",
+  "settings": {
+    "mission": "Reduce the steps to enter a task",
+    "scope": "Task form and validation tests",
+    "strategy": "simplify",
+    "max_cycles": 2,
+    "minutes": 60,
+    "automatic": false,
+    "budget": 0,
+    "check": "npm ci && npm test"
+  }
+}
+```
+
+The `select`, `defer` and `dismiss` operations take a `proposal` ID from the current cycle. Use `text` for an edited brief, a decision reason or a new mission with `steer`. The [workflow](01-workflow.md#improvement-sessions) describes when the other controls apply.
+
+The UI refreshes the project at the deadline even when the server sends no event. A discard confirmation expires on any version change. The next mission draft survives refreshes within one session and cycle.
+
+With `blocked_by` set to `unknown_cost`, `remove_budget` is available while waiting or paused before the deadline. At delegated selection it starts the highest-ranked proposal. A completed comparison remains available until the owner decides or discards it.
+
+The server checks the deadline again when it receives a selection or rerun. A late request returns 409 and leaves the current comparison available. The session's `blocked_by` value is empty, `deadline`, `budget` or `unknown_cost`. Use `stop_reason` for display. A cycle's `evaluation` records the evaluator's explanation and `reason` records the effective outcome or owner decision.
+
 ## Continuing a project
 
 When `allowed_actions` includes `continue`, send the completed revision and a nonblank brief to `POST /api/projects/{id}/continue`. The response contains the same project in its new build. A stale revision, non-completed project, or changed checkout returns HTTP 409. A blank brief returns HTTP 400.
 
-The project’s `builds` array is ordered oldest first and includes the current build. Each entry has a `number`, `brief`, `start_sha`, `end_sha`, `last_round`, `revision`, `last_task`, PR fields and `finished_at`. The end commit is empty until delivery succeeds. Round, revision and task numbers are cumulative boundaries. The list and project detail report `tasks_total`, `tasks_finished` and `has_issues` for the current build and usage across all builds. Each task identifies its `build` and includes a `defects` list containing the ID, title, file and line of each open defect. History entries for rounds and revisions include the corresponding `planner` run when available.
+The project’s `builds` array is ordered oldest first and includes the current build. Each entry has a `number`, `brief`, `start_sha`, `end_sha`, `last_round`, `revision`, `last_task`, PR fields and `finished_at`. A candidate can have an end commit even after rejection. Use the project's `accepted` build number to identify the baseline. A new import starts with an empty `builds` array and `accepted` set to zero. Use revision zero to continue manually after an assessment with no design. Round, revision and task numbers are cumulative boundaries. The list and project detail report `tasks_total`, `tasks_finished` and `has_issues` for the active build while work is underway and for the accepted baseline between builds. An imported baseline has no tasks. Usage spans every build. PR details belong to the published build even if a later candidate was rejected. A run's `build` is zero for assessments before selection. Each task identifies its `build` and includes a `defects` list containing the ID, title, file and line of each open defect. History entries for rounds and revisions include the corresponding `planner` run when available.
 
 ## Project response
 

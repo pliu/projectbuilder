@@ -23,16 +23,38 @@ type PullRequest struct {
 // DescribePullRequest writes the pull request for a finished project.
 func DescribePullRequest(s project.Snapshot) PullRequest {
 	pr := PullRequest{Title: markdown.Shorten(markdown.OneLine(s.Project.Name), maxTitle)}
+	accepted := acceptedChanges(s.Project.Improvement.PendingPublication())
+	if s.Project.Improvement.Publishing() {
+		// The latest attempt may have been rejected. Publish only the
+		// accepted changes, without that attempt's design, tasks or defects.
+		pr.Body = markdown.Shorten(accepted, maxBody)
+		return pr
+	}
 	// Every task and defect should be listed, so a body that is too long gets
 	// less text for each, and finally only their titles.
 	limit := 4000
 	pr.Body, pr.HasDefects = pullRequestBody(s, limit)
-	for len([]rune(pr.Body)) > maxBody && limit > 20 {
+	for len([]rune(accepted+pr.Body)) > maxBody && limit > 20 {
 		limit /= 2
 		pr.Body, _ = pullRequestBody(s, limit)
 	}
-	pr.Body = markdown.Shorten(pr.Body, maxBody)
+	pr.Body = markdown.Shorten(accepted+pr.Body, maxBody)
 	return pr
+}
+
+func acceptedChanges(cycles []project.Cycle) string {
+	if len(cycles) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString("## Accepted improvements\n\n")
+	for _, c := range cycles {
+		if v := c.SelectedProposal(); v != nil {
+			fmt.Fprintf(&out, "- Build %d · %s (%s)\n", c.Build, markdown.Escape(markdown.OneLine(v.Title)), c.Candidate)
+		}
+	}
+	out.WriteString("\n")
+	return out.String()
 }
 
 // minDetail is the shortest text that is worth including besides a title.

@@ -14,10 +14,18 @@ import (
 // PromptPrefix serializes only the details needed for deterministic simulation.
 func (*Agent) PromptPrefix(d roles.Context) string {
 	h := Header{
+		Product: d.Kind == project.RunEvaluate && !d.Project.Improvement.Live(), Repaired: d.Repaired,
 		Kind: string(d.Kind), Project: d.Project.Name, Brief: markdown.Shorten(d.Project.Brief, 500),
 		Revision: d.Project.CurrentRevision, Guidance: d.Guidance != "", Directives: Directives(d.Project.Brief),
 		PreviousTasks: d.Previous.LastTask, PreviousRevision: d.Previous.Revision, Round: len(d.Rounds),
 		Task: d.Task.Number, Stage: string(d.Task.Stage), Iteration: d.Task.Iteration, Attempt: d.Attempt, Limited: d.Limited,
+	}
+	if i := d.Project.Improvement; i.Live() {
+		h.Cycle = i.Current().Number
+		if v := i.Current().SelectedProposal(); d.Kind == project.RunEvaluate && v != nil {
+			h.Criteria = len(v.Criteria)
+		}
+		h.Directives = Directives(i.Current().Settings.Mission)
 	}
 	if d.Revision != nil {
 		for _, c := range d.Revision.Comments {
@@ -34,6 +42,10 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 
 // Header is the first line of a simulated turn's prompt.
 type Header struct {
+	Product          bool            `json:"product,omitempty"`
+	Repaired         bool            `json:"repaired,omitempty"`
+	Criteria         int             `json:"criteria,omitempty"`
+	Cycle            int             `json:"cycle,omitempty"`
 	PreviousTasks    int             `json:"previous_tasks,omitempty"` // task numbers continue across builds
 	PreviousRevision int             `json:"previous_revision,omitempty"`
 	Kind             string          `json:"kind"` // as in project.RunKind

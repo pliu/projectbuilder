@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 import type { Project, Run } from "../api/types";
 import { formatTime } from "../format";
-import { finding, project, revision, run, task } from "../testing";
+import { Failure, fakeProject, finding, project, renderApp, revision, run, task } from "../testing";
 import { ActionPanel } from "./ActionPanel";
 
 function show(change: Partial<Project>, ok = true) {
@@ -26,6 +26,9 @@ const turn = (change: Partial<Run>): Partial<Project> => ({ phase: "implementati
 test.each<[string, Partial<Project>]>([
   ["Preparing the repo", { phase: "setup" }],
   ["Planner is working on the design", { current_run: run() }],
+  ["Waiting until claude is free: inspecting the product", { current_run: run({ kind: "inspect", status: "queued" }) }],
+  ["Evaluating the candidate", { current_run: run({ kind: "evaluate", session: "session" }) }],
+  ["Reviewing the finished product", { current_run: run({ kind: "evaluate" }) }],
   ["Adding the approved design to the repo", { phase: "breakdown" }],
   ["Planner is splitting the design into tasks", { phase: "breakdown", current_run: run({ kind: "breakdown" }) }],
   ["Starting the next step", { phase: "implementation" }],
@@ -196,4 +199,39 @@ test("continuing requires a new brief, survives a reload and names the completed
   fireEvent.click(screen.getByRole("button", { name: "Start next build" }));
   await waitFor(() => expect(second.actions.run).toHaveBeenCalledWith("continue", { revision: 3, brief: "Add reminders" }));
   expect(next).toHaveValue("Add reminders");
+});
+
+const held = (verdict: "fail" | "inconclusive"): Partial<Project> => ({
+  phase: "implementation", run_state: "waiting", version: 42, allowed_actions: ["product_review", "cancel"],
+  builds: [{
+    number: 1, brief: "Save", start_sha: "abc", end_sha: "", last_round: 1, revision: 1, last_task: 3,
+    pr_url: "", pr_body: "", pr_title: "", finished_at: null,
+    product_review: { verdict, commit: "def", summary: "Check saving", evidence: ["Reload lost the item"] },
+  }],
+});
+
+test("failed product review shows evidence and sends a versioned repair request", () => {
+  const { actions } = show(held("fail"));
+  expect(screen.getByText("Reload lost the item")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Approve delivery" })).toBeNull();
+  fireEvent.change(screen.getByLabelText(/Guidance for fixes/), { target: { value: "Check persistence" } });
+  fireEvent.click(screen.getByRole("button", { name: "Request fixes" }));
+  expect(actions.run).toHaveBeenCalledWith("product_review", { version: 42, decision: "fix", guidance: "Check persistence" });
+});
+
+test("an inconclusive review needs confirmation before delivery", () => {
+  const { actions } = show(held("inconclusive"));
+  fireEvent.click(screen.getByRole("button", { name: "Approve delivery" }));
+  expect(actions.run).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Approve this commit" }));
+  expect(actions.run).toHaveBeenCalledWith("product_review", { version: 42, decision: "deliver", guidance: "" });
+});
+
+test("a rejected repair request shows the server's guidance limit at the input", async () => {
+  const server = fakeProject(held("fail"));
+  server.after("product_review", new Failure(400, "Check these fields", { guidance: "Use at most 16000 bytes" }));
+  renderApp("/projects/p1");
+  fireEvent.click(await screen.findByRole("button", { name: "Request fixes" }));
+  expect(await screen.findByText("Use at most 16000 bytes")).toBeInTheDocument();
+  expect(screen.getByLabelText(/Guidance for fixes/)).toHaveAttribute("aria-invalid", "true");
 });

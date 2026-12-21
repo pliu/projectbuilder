@@ -13,6 +13,7 @@ import { useComments } from "./comments";
 import { Decision, type ReviewActions } from "./Decision";
 import { turnsPath } from "../routes";
 import { OpenDefects } from "./OpenDefects";
+import { ReviewDecision as ProductDecision } from "./ProductReview";
 import { QuestionForm } from "./QuestionForm";
 
 interface Props {
@@ -24,6 +25,7 @@ interface Props {
 export function ActionPanel({ project: p, actions }: Props) {
   const can = (name: ActionName) => p.allowed_actions.includes(name);
   const round = p.rounds.at(-1);
+  const review = p.builds.at(-1)?.product_review;
   if (can("answers") && round) {
     return (
       <Panel title={count(round.questions.length, "question") + " for you"} needsYou>
@@ -34,6 +36,14 @@ export function ActionPanel({ project: p, actions }: Props) {
   }
   switch (p.run_state) {
     case "waiting":
+      if (can("product_review") && review) {
+        return (
+          <Panel title="Review the finished product" needsYou>
+            <ProductDecision key={p.version} project={p} review={review} actions={actions} />
+          </Panel>
+        );
+      }
+      if (!can("approve")) return null;
       return <Review project={p} actions={actions} />;
     case "failed":
       return (
@@ -98,7 +108,7 @@ function Review({ project: p, actions }: Props) {
 }
 
 function ReviewDecision({ project: p, actions, latest }: Props & { latest: Revision }) {
-  const comments = useComments(p.id, p.revisions, latest);
+  const comments = useComments(p.id, p.revisions, latest, p.builds);
   return <Decision revision={latest} comments={comments} actions={actions} />;
 }
 
@@ -136,7 +146,7 @@ function Cancelled({ project: p }: { project: Project }) {
 }
 
 function Completed({ project: p, actions }: Props) {
-  const issues = currentTasks(p).filter((t) => t.status === "done_with_issues");
+  const issues = (p.improvement ? p.tasks.filter(t => t.build === p.accepted) : currentTasks(p)).filter((t) => t.status === "done_with_issues");
   return (
     <Panel title={issues.length > 0 ? "Completed with open issues" : "Completed"}>
       <Result project={p} />
@@ -156,7 +166,7 @@ function Completed({ project: p, actions }: Props) {
 }
 
 function ContinueBuild({ project: p, actions }: Props) {
-  const revision = p.revisions.at(-1)!.number;
+  const revision = p.revisions.at(-1)?.number ?? 0;
   const [brief, setBrief, clear] = useDraft(`draft:continue:${p.id}:${revision}`, "");
   const [open, setOpen] = useState(Boolean(brief));
   if (!open) {
@@ -208,6 +218,7 @@ function Result({ project: p }: { project: Project }) {
       The work is on the branch <code>{source.work_branch}</code> in <code>{p.folder}/repo</code>.
     </p>
   );
+  if (p.improvement && !delivery.pr_body && !delivery.pr_url) return place;
   switch (delivery.kind) {
     case "pull_request":
       return (

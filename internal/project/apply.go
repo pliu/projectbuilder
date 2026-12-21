@@ -21,14 +21,16 @@ type Request interface{ name() ActionName }
 type ActionName string
 
 const (
-	ActionAnswers  ActionName = "answers"
-	ActionApprove  ActionName = "approve"
-	ActionFeedback ActionName = "feedback"
-	ActionPause    ActionName = "pause"
-	ActionResume   ActionName = "resume"
-	ActionRetry    ActionName = "retry"
-	ActionCancel   ActionName = "cancel"
-	ActionContinue ActionName = "continue"
+	ActionProductReview ActionName = "product_review"
+	ActionImprove       ActionName = "improve"
+	ActionAnswers       ActionName = "answers"
+	ActionApprove       ActionName = "approve"
+	ActionFeedback      ActionName = "feedback"
+	ActionPause         ActionName = "pause"
+	ActionResume        ActionName = "resume"
+	ActionRetry         ActionName = "retry"
+	ActionCancel        ActionName = "cancel"
+	ActionContinue      ActionName = "continue"
 )
 
 type (
@@ -69,18 +71,36 @@ func (RequestChanges) name() ActionName { return ActionFeedback }
 func (Pause) name() ActionName          { return ActionPause }
 func (Resume) name() ActionName         { return ActionResume }
 func (Retry) name() ActionName          { return ActionRetry }
+func (Improve) name() ActionName        { return ActionImprove }
 func (Continue) name() ActionName       { return ActionContinue }
 func (Cancel) name() ActionName         { return ActionCancel }
 
-// RequiresCleanCheckout guards local edits before a follow-up takes over the repo.
-func (s Snapshot) RequiresCleanCheckout(r Request) bool {
-	switch r.(type) {
+// CheckoutGuard identifies the commit a command relies on. Discarding a
+// failed promotion checks the accepted branch but must allow local edits.
+type CheckoutGuard struct {
+	Commit     string
+	BranchOnly bool
+}
+
+func (s Snapshot) CheckoutGuard(r Request) *CheckoutGuard {
+	p := s.Project
+	switch cmd := r.(type) {
 	case Continue:
-		return true
+		return &CheckoutGuard{Commit: s.Accepted().EndSHA}
 	case Approve:
-		return s.BuildNumber() > 1
+		if s.BuildNumber() > 1 || p.Improvement != nil {
+			return &CheckoutGuard{Commit: p.BaseSHA}
+		}
+	case DecideProductReview:
+		if cmd.Decision == RequestProductFix && p.ProductReview != nil {
+			return &CheckoutGuard{Commit: p.ProductReview.Commit}
+		}
+	case Improve:
+		if cmd.Operation == DiscardImprovement && p.Improvement.Live() && p.Improvement.Stage == ImprovementPromote {
+			return &CheckoutGuard{Commit: p.Improvement.Current().Base, BranchOnly: true}
+		}
 	}
-	return false
+	return nil
 }
 
 type rule struct {
@@ -91,6 +111,9 @@ type rule struct {
 
 // rules says when each action is allowed, in the order the UI shows them.
 var rules = []rule{
+	{ActionProductReview, "decide on the product review for", func(p Project) bool {
+		return p.Phase == PhaseImplementation && p.State == StateWaiting && p.ProductReview != nil && !p.Improvement.Live()
+	}},
 	{ActionContinue, "continue", func(p Project) bool { return p.Phase == PhaseCompleted && p.State == StateFinished }},
 	{ActionAnswers, "answer questions for", func(p Project) bool { return p.Phase == PhasePlanning && p.State == StateWaiting }},
 	{ActionApprove, "approve", awaitingApproval},
@@ -107,7 +130,7 @@ func awaitingApproval(p Project) bool { return p.Phase == PhaseApproval && p.Sta
 func AllowedActions(s Snapshot) []ActionName {
 	var out []ActionName
 	for _, r := range rules {
-		if r.allowed(s.Project) {
+		if r.allowed(s.Project) && allowedDuringImprovement(s.Project, r.action) {
 			out = append(out, r.action)
 		}
 	}
@@ -118,19 +141,26 @@ func AllowedActions(s Snapshot) []ActionName {
 // change. It returns ErrConflict if the command is not allowed now, and an
 // *InvalidError if its content is bad.
 func Apply(s Snapshot, c Command) (Change, error) {
+	if r, ok := c.Request.(Improve); ok {
+		return s.improve(c, r)
+	}
 	switch c.Request.(type) {
-	case SubmitAnswers, Approve, RequestChanges, Pause, Resume, Retry, Cancel, Continue:
+	case SubmitAnswers, Approve, RequestChanges, Pause, Resume, Retry, Cancel, Continue, DecideProductReview:
 	default: // nil, or a pointer to one of these types
 		return Change{}, &InvalidError{Fields: map[string]string{"request": "is missing or not supported"}}
 	}
 	i := slices.IndexFunc(rules, func(r rule) bool { return r.action == c.Request.name() })
-	if !rules[i].allowed(s.Project) {
+	if !rules[i].allowed(s.Project) || !allowedDuringImprovement(s.Project, c.Request.name()) {
 		return Change{}, fmt.Errorf("%w: cannot %s a project that is %s in %s",
 			ErrConflict, rules[i].verb, s.Project.State, s.Project.Phase)
 	}
 	b := begin(s, c.Actor, c.Now)
 	p := &b.Project
 	switch r := c.Request.(type) {
+	case DecideProductReview:
+		if err := b.decideProductReview(s, r); err != nil {
+			return Change{}, err
+		}
 	case Continue:
 		if r.Revision != p.CurrentRevision {
 			return Change{}, fmt.Errorf("%w: this build has already been continued", ErrConflict)
@@ -138,16 +168,9 @@ func Apply(s Snapshot, c Command) (Change, error) {
 		if strings.TrimSpace(r.Brief) == "" {
 			return Change{}, &InvalidError{Fields: map[string]string{"brief": "describe what to change next"}}
 		}
-		last := s.Build()
-		if last.EndSHA == "" || last.LastTask <= s.Previous().LastTask {
-			return Change{}, fmt.Errorf("%w: the completed build has no saved commit", ErrConflict)
+		if err := b.continueBuild(s, r.Brief); err != nil {
+			return Change{}, err
 		}
-		b.Archive = &last
-		p.Brief, p.BaseSHA, p.DesignCommit = r.Brief, last.EndSHA, ""
-		p.PRURL, p.PRTitle, p.PRBody = "", "", ""
-		p.Error, p.Guidance, p.Attempt = "", "", 0
-		p.Phase, p.State, p.FinishedAt = PhasePlanning, StateActive, time.Time{}
-		b.event(EventContinued, "Started build %d from %s", last.Number+1, last.EndSHA)
 	case SubmitAnswers:
 		round, err := answer(s.Round, r, c)
 		if err != nil {
@@ -157,13 +180,9 @@ func Apply(s Snapshot, c Command) (Change, error) {
 		p.State = StateActive
 		b.event(EventAnswered, "Answered question round %d", r.Round)
 	case Approve:
-		rev, err := decide(s, r.Revision, DecisionApproved, c)
-		if err != nil {
+		if err := b.approve(s, r.Revision, r.Hashes); err != nil {
 			return Change{}, err
 		}
-		rev.Hashes = slices.Clone(r.Hashes)
-		b.Revisions = []DesignRevision{rev}
-		p.Phase, p.State = PhaseBreakdown, StateActive
 		b.event(EventApproved, "Approved design revision %d", r.Revision)
 	case RequestChanges:
 		rev, err := decide(s, r.Revision, DecisionChangesRequested, c)
@@ -222,6 +241,18 @@ func answer(current *QuestionRound, r SubmitAnswers, c Command) (*QuestionRound,
 	return &round, v.orNil()
 }
 
+// Both owner and delegated approvals freeze the same revision and hashes.
+func (b *builder) approve(s Snapshot, number int, hashes []string) error {
+	rev, err := decide(s, number, DecisionApproved, Command{Actor: b.actor, Now: b.now})
+	if err != nil {
+		return err
+	}
+	rev.Hashes = slices.Clone(hashes)
+	b.Revisions = []DesignRevision{rev}
+	b.Project.Phase, b.Project.State = PhaseBreakdown, StateActive
+	return nil
+}
+
 func decide(s Snapshot, number int, d Decision, c Command) (DesignRevision, error) {
 	if s.Revision == nil || s.Revision.Number != number || s.Project.CurrentRevision != number {
 		return DesignRevision{}, fmt.Errorf("%w: design revision %d is not the current one", ErrConflict, number)
@@ -266,6 +297,7 @@ func begin(s Snapshot, actor string, now time.Time) *builder {
 	b := &builder{actor: actor, now: now}
 	b.BaseVersion = s.Project.Version
 	b.Project = s.Project
+	b.Project.Improvement = s.Project.Improvement.clone()
 	b.Project.Version++
 	b.Project.UpdatedAt = now
 	if t, ok := s.CurrentTask(); ok {
@@ -280,6 +312,29 @@ func (b *builder) event(t EventType, format string, args ...any) {
 	})
 }
 
+func (p *Project) clearAttempt() {
+	p.Attempt, p.Error, p.Guidance = 0, "", ""
+}
+
 func (b *builder) finish(p Phase) {
 	b.Project.Phase, b.Project.State, b.Project.FinishedAt = p, StateFinished, b.now
+}
+
+func (b *builder) continueBuild(s Snapshot, brief string) error {
+	p := &b.Project
+	last := s.Build()
+	baseline := s.Accepted()
+	if baseline.EndSHA == "" || (baseline.Number != 0 && baseline.LastTask == 0) {
+		return fmt.Errorf("%w: the completed build has no saved commit", ErrConflict)
+	}
+	if last.Number > 0 {
+		b.Archive = &last
+	}
+	p.ProductReview = nil
+	p.Brief, p.BaseSHA, p.DesignCommit = brief, baseline.EndSHA, ""
+	p.PRURL, p.PRTitle, p.PRBody = "", "", ""
+	p.clearAttempt()
+	p.Phase, p.State, p.FinishedAt = PhasePlanning, StateActive, time.Time{}
+	b.event(EventContinued, "Started build %d from %s", last.Number+1, baseline.EndSHA)
+	return nil
 }

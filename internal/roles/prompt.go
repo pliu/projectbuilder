@@ -17,9 +17,9 @@ import (
 type Input struct {
 	Action    project.Action
 	Snapshot  project.Snapshot
-	Rounds    []project.QuestionRound  // all, for planning
-	Revisions []project.DesignRevision // all, for planning
-	Runs      []project.Run            // all, in the order they were created
+	Rounds    []project.QuestionRound  // current build, for planning and evaluation
+	Revisions []project.DesignRevision // current build, for planning
+	Runs      []project.Run            // earlier attempts in creation order
 
 	// Absolute paths.
 	OutputDir string // where the agent writes its result
@@ -41,6 +41,10 @@ type Prefixer interface {
 // Context contains the current turn's data after selecting the relevant
 // build, task and earlier attempts.
 type Context struct {
+	Repaired        bool
+	Imported        bool // no accepted design yet
+	Discovery       string
+	Improvement     string
 	Kind            project.RunKind
 	Attempt         int
 	Limited         bool
@@ -74,14 +78,39 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	p := in.Snapshot.Project
 	p.Notes = "" // private even when an agent supplies its own prefix
 	previous := in.Snapshot.Previous()
+	acceptedPrevious := in.Snapshot.AcceptedPrevious()
+	previous.Brief = acceptedPrevious.Brief
 	d := Context{
 		Kind: in.Action.RunKind(), Attempt: 1,
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile,
 	}
+	d.Imported = p.Source == project.SourceGit && p.Improvement != nil && acceptedPrevious.Number == 0
+	if d.Imported && p.Candidate() {
+		d.Discovery = p.Improvement.Current().Critique
+	}
 	name := string(d.Kind)
 	switch in.Action.Kind {
+	case project.EvaluateProduct:
+		name = "product"
+		d.Project.ProductReview = nil
+		d.Project.Improvement = nil
+		d.ownerAnswers(in)
+		for _, t := range in.Snapshot.BuildTasks() {
+			if t.IsRepair() {
+				d.Repaired = true
+			}
+			d.OpenDefects = append(d.OpenDefects, in.Snapshot.OpenFindings(t)...)
+		}
+	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
+		if in.Action.Kind == project.CheckScope || in.Action.Kind == project.EvaluateCandidate {
+			d.ownerAnswers(in)
+		}
+		if err := d.improvementContext(in.Snapshot); err != nil {
+			return "", err
+		}
 	case project.RunPlanner:
+		d.ownerAnswers(in)
 		d.planning(in)
 	case project.DoBreakdown:
 	case project.DoImplement, project.DoReview:
@@ -99,21 +128,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		return "", fmt.Errorf("%s is not carried out by an agent", in.Action.Kind)
 	}
 
-	for _, r := range in.Runs {
-		if r.Kind != d.Kind || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
-			continue
-		}
-		d.Repeated = d.Repeated || !r.StartedAt.IsZero()
-		switch r.Status {
-		case project.RunSucceeded:
-			d.Attempt, d.Limited, d.Repeated, d.Problems = 1, false, false, ""
-		case project.RunFailed:
-			d.Attempt++
-			d.Problems = outputProblems(r.Error)
-		case project.RunLimited:
-			d.Limited = true
-		}
-	}
+	d.retryHistory(in)
 	var b strings.Builder
 	if prefixer != nil {
 		b.WriteString(prefixer.PromptPrefix(d))
@@ -123,11 +138,6 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 }
 
 func (d *Context) planning(in Input) {
-	for _, r := range in.Rounds {
-		if d.Previous.Number == 0 || r.Number > d.Previous.LastRound {
-			d.Rounds = append(d.Rounds, r)
-		}
-	}
 	if d.Previous.Number > 0 && d.Project.CurrentRevision == d.Previous.Revision {
 		return
 	}
@@ -152,4 +162,33 @@ func currentTask(a project.Action, s project.Snapshot) (project.Task, error) {
 		return t, fmt.Errorf("task %s is not the current one", a.TaskID)
 	}
 	return t, nil
+}
+
+func (d *Context) ownerAnswers(in Input) {
+	for _, r := range in.Rounds {
+		if d.Previous.Number == 0 || r.Number > d.Previous.LastRound {
+			d.Rounds = append(d.Rounds, r)
+		}
+	}
+}
+
+func (d *Context) retryHistory(in Input) {
+	for _, r := range in.Runs {
+		if !in.Snapshot.OwnsAttempt(r) {
+			continue
+		}
+		if r.Kind != d.Kind || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
+			continue
+		}
+		d.Repeated = d.Repeated || !r.StartedAt.IsZero()
+		switch r.Status {
+		case project.RunSucceeded:
+			d.Attempt, d.Limited, d.Repeated, d.Problems = 1, false, false, ""
+		case project.RunFailed:
+			d.Attempt++
+			d.Problems = outputProblems(r.Error)
+		case project.RunLimited:
+			d.Limited = true
+		}
+	}
 }

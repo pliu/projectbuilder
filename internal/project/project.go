@@ -64,6 +64,9 @@ const (
 type Role string
 
 const (
+	RoleManager         Role = "manager"
+	RoleCritic          Role = "critic"
+	RoleEvaluator       Role = "evaluator"
 	RolePlanner         Role = "planner"
 	RoleImplementer     Role = "implementer"
 	RoleReviewer        Role = "reviewer"
@@ -78,7 +81,7 @@ type Agents struct {
 // For returns the agent that plays a role.
 func (a Agents) For(r Role) string {
 	switch r {
-	case RolePlanner:
+	case RolePlanner, RoleManager:
 		return a.Planner
 	case RoleImplementer:
 		return a.Implementer
@@ -95,9 +98,11 @@ type Details struct {
 
 // Project is one project's workflow state. A zero time means "not yet".
 type Project struct {
-	ID      string
-	Slug    string
-	DirName string // folder name, unique
+	ProductReview *ProductReview
+	Improvement   *Improvement
+	ID            string
+	Slug          string
+	DirName       string // folder name, unique
 	Details
 	Brief string
 
@@ -246,6 +251,7 @@ type Task struct {
 	BaseSHA            string
 	CheckpointSHA      string
 	CommitSHA          string
+	RepairBrief        string // owner-requested task recorded inline after product review
 	ImplementerSummary string
 	StartedAt          time.Time
 	FinishedAt         time.Time
@@ -296,6 +302,8 @@ const ActorSystem = "system"
 type EventType string
 
 const (
+	EventProductReview    EventType = "product_review"
+	EventImprovement      EventType = "improvement"
 	EventCreated          EventType = "created"
 	EventRepoReady        EventType = "repo_ready"
 	EventQuestionsAsked   EventType = "questions_asked"
@@ -333,9 +341,15 @@ type Snapshot struct {
 	Findings       []Finding       // at least the open ones of every task
 }
 
+// IsRepair identifies an inline, owner-requested task.
+func (t Task) IsRepair() bool { return t.RepairBrief != "" }
+
 // CurrentTask returns the first unfinished task.
 func (s Snapshot) CurrentTask() (Task, bool) {
-	for _, t := range s.Tasks {
+	if s.Project.Phase == PhaseCompleted {
+		return Task{}, false
+	}
+	for _, t := range s.BuildTasks() {
 		if !t.Finished() {
 			return t, true
 		}
@@ -380,6 +394,7 @@ func (t Task) openIteration(s Stage) int {
 // Change is the result of one workflow step, written in one transaction.
 // Records with an id that already exists replace the stored ones.
 type Change struct {
+	Publication *Build  // delivery targeting an archived accepted build
 	Archive     *Build  // saved when the next brief is accepted
 	BaseVersion int     // version the change is based on
 	Project     Project // new state; its Details are not written

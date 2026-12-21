@@ -23,31 +23,59 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 			out[i].Project = p
 			index[p.ID] = &out[i]
 		}
-		// Keep progress and open issue counts scoped to the current build.
 		type boundary struct {
-			id   string
-			last int
+			id string
+			b  project.Build
 		}
-		ends, err := list(ctx, q, func(r scanner) (b boundary, err error) {
-			err = r.Scan(&b.id, &b.last)
-			return b, err
-		}, "SELECT project_id, max(last_task) FROM previous_builds GROUP BY project_id")
+		ends, err := list(ctx, q, func(r scanner) (v boundary, err error) {
+			err = r.Scan(&v.id, &v.b.Number, &v.b.LastTask)
+			return v, err
+		}, "SELECT project_id, number, last_task FROM previous_builds ORDER BY project_id, number")
 		if err != nil {
 			return err
 		}
-		previous := map[string]int{}
-		for _, b := range ends {
-			previous[b.id] = b.last
+		snapshots := map[string]*project.Snapshot{}
+		for _, p := range projects {
+			snapshots[p.ID] = &project.Snapshot{Project: p}
 		}
-		tasks, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks`)
+		for _, v := range ends {
+			s := snapshots[v.id]
+			s.PreviousBuilds = append(s.PreviousBuilds, v.b)
+		}
+		// Only build ownership is needed here, never the archived diffs and logs.
+		type attempt struct {
+			id    string
+			cycle project.Cycle
+		}
+		attempts, err := list(ctx, q, func(r scanner) (v attempt, err error) {
+			err = r.Scan(&v.id, &v.cycle.Build, &v.cycle.Decision)
+			return v, err
+		}, "SELECT project_id, build, decision FROM improvement_history WHERE build>0 AND decision!='accepted' ORDER BY project_id,ordinal")
+		if err != nil {
+			return err
+		}
+		abandoned := map[string][]project.Cycle{}
+		for _, v := range attempts {
+			abandoned[v.id] = append(abandoned[v.id], v.cycle)
+		}
+		for id, cycles := range abandoned {
+			i := *snapshots[id].Project.Improvement
+			i.Cycles = append(cycles, i.Cycles...)
+			snapshots[id].Project.Improvement = &i
+		}
+		tasks, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks ORDER BY project_id, number`)
 		if err != nil {
 			return err
 		}
 		numbers := map[string]int{}
 		for _, t := range tasks {
 			numbers[t.ID] = t.Number
-			if t.Number > previous[t.ProjectID] {
-				index[t.ProjectID].Progress.Add(t)
+			s := snapshots[t.ProjectID]
+			s.Tasks = append(s.Tasks, t)
+		}
+		for id, s := range snapshots {
+			for _, t := range s.ProgressTasks() {
+				index[id].Progress.Add(t)
 			}
 		}
 		runs, err := list(ctx, q, scanRun, `SELECT `+allRunColumns+` FROM runs ORDER BY seq`)
@@ -67,17 +95,27 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 	return out, err
 }
 
-func workflow(ctx context.Context, q querier, id string, r *project.Records) (err error) {
+func workflow(ctx context.Context, q querier, id string, r *project.Records, worker bool) (err error) {
 	if r.Project, err = getProject(ctx, q, id); err != nil {
+		return err
+	}
+	if err = loadCycles(ctx, q, r.Project, worker); err != nil {
 		return err
 	}
 	if r.PreviousBuilds, err = list(ctx, q, scanBuild, "SELECT "+buildColumns+" FROM previous_builds WHERE project_id=? ORDER BY number", id); err != nil {
 		return err
 	}
-	if r.Rounds, err = roundsOf(ctx, q, id); err != nil {
+	// Keep the latest round and revision even across a build boundary.
+	// They supply the next global sequence numbers.
+	var round, revision int
+	if worker && len(r.PreviousBuilds) > 0 {
+		prev := r.PreviousBuilds[len(r.PreviousBuilds)-1]
+		round, revision = prev.LastRound, prev.Revision
+	}
+	if r.Rounds, err = roundsOf(ctx, q, id, round); err != nil {
 		return err
 	}
-	if r.Revisions, err = revisionsOf(ctx, q, id); err != nil {
+	if r.Revisions, err = revisionsOf(ctx, q, id, revision); err != nil {
 		return err
 	}
 	if r.Tasks, err = tasksOf(ctx, q, id); err != nil {
@@ -89,14 +127,14 @@ func workflow(ctx context.Context, q querier, id string, r *project.Records) (er
 
 func (s *Store) Snapshot(ctx context.Context, id string) (project.Snapshot, error) {
 	var r project.Records
-	err := s.tx(ctx, func(q querier) error { return workflow(ctx, q, id, &r) })
+	err := s.tx(ctx, func(q querier) error { return workflow(ctx, q, id, &r, false) })
 	return r.Snapshot(), err
 }
 
 func (s *Store) Records(ctx context.Context, id string) (project.Records, error) {
 	var r project.Records
 	err := s.tx(ctx, func(q querier) (err error) {
-		if err = workflow(ctx, q, id, &r); err != nil {
+		if err = workflow(ctx, q, id, &r, false); err != nil {
 			return err
 		}
 		r.Runs, err = runsOf(ctx, q, id)
@@ -123,7 +161,7 @@ func (s *Store) Runs(ctx context.Context, projectID string) ([]project.Run, erro
 
 func (s *Store) Rounds(ctx context.Context, projectID string) (out []project.QuestionRound, err error) {
 	err = s.tx(ctx, func(q querier) error {
-		out, err = roundsOf(ctx, q, projectID)
+		out, err = roundsOf(ctx, q, projectID, 0)
 		return err
 	})
 	return out, err
@@ -131,7 +169,7 @@ func (s *Store) Rounds(ctx context.Context, projectID string) (out []project.Que
 
 func (s *Store) Revisions(ctx context.Context, projectID string) (out []project.DesignRevision, err error) {
 	err = s.tx(ctx, func(q querier) error {
-		out, err = revisionsOf(ctx, q, projectID)
+		out, err = revisionsOf(ctx, q, projectID, 0)
 		return err
 	})
 	return out, err
@@ -140,10 +178,10 @@ func (s *Store) Revisions(ctx context.Context, projectID string) (out []project.
 func (s *Store) History(ctx context.Context, projectID string) ([]project.HistoryEntry, error) {
 	var r project.Records
 	err := s.tx(ctx, func(q querier) (err error) {
-		if r.Rounds, err = roundsOf(ctx, q, projectID); err != nil {
+		if r.Rounds, err = roundsOf(ctx, q, projectID, 0); err != nil {
 			return err
 		}
-		if r.Revisions, err = revisionsOf(ctx, q, projectID); err != nil {
+		if r.Revisions, err = revisionsOf(ctx, q, projectID, 0); err != nil {
 			return err
 		}
 		if r.Tasks, err = tasksOf(ctx, q, projectID); err != nil {
@@ -195,8 +233,8 @@ func (s *Store) ProjectEvents(ctx context.Context, projectID string, beforeID in
 	return list(ctx, s.db, scanEvent, `SELECT * FROM events WHERE project_id = ? AND id < ? ORDER BY id DESC LIMIT ?`, projectID, beforeID, limit)
 }
 
-func roundsOf(ctx context.Context, q querier, projectID string) ([]project.QuestionRound, error) {
-	rounds, err := list(ctx, q, scanRound, `SELECT `+roundColumns+` FROM question_rounds WHERE project_id = ? ORDER BY number`, projectID)
+func roundsOf(ctx context.Context, q querier, projectID string, first int) ([]project.QuestionRound, error) {
+	rounds, err := list(ctx, q, scanRound, `SELECT `+roundColumns+` FROM question_rounds WHERE project_id = ? AND number >= ? ORDER BY number`, projectID, first)
 	if err != nil {
 		return nil, err
 	}
@@ -209,8 +247,8 @@ func roundsOf(ctx context.Context, q querier, projectID string) ([]project.Quest
 	return rounds, nil
 }
 
-func revisionsOf(ctx context.Context, q querier, projectID string) ([]project.DesignRevision, error) {
-	revisions, err := list(ctx, q, scanRevision, `SELECT `+revisionColumns+` FROM design_revisions WHERE project_id = ? ORDER BY number`, projectID)
+func revisionsOf(ctx context.Context, q querier, projectID string, first int) ([]project.DesignRevision, error) {
+	revisions, err := list(ctx, q, scanRevision, `SELECT `+revisionColumns+` FROM design_revisions WHERE project_id = ? AND number >= ? ORDER BY number`, projectID, first)
 	if err != nil {
 		return nil, err
 	}

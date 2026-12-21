@@ -132,6 +132,9 @@ func newDesign(h Header) design {
 func document(file, title string) object { return object{"file": file, "title": title} }
 
 func plan(h Header) written {
+	if h.Cycle > 0 && !directed(h, "questions") {
+		h.Round = 2
+	}
 	if h.Revision == h.PreviousRevision && h.Round == 0 {
 		return written{message: "Asked three questions", result: object{"kind": "questions", "questions": []object{
 			{"text": "Who will use " + shorten(h.Project, 200) + "?", "why": "This decides whether accounts and permissions are needed.", "options": []string{"Only me", "A small team", "Anyone"}},
@@ -223,6 +226,9 @@ func implement(h Header) written {
 
 func review(h Header) written {
 	n := h.Task - h.PreviousTasks
+	if n > 3 {
+		n = 1
+	} // owner-requested repair after the three simulated tasks
 	findings := []object{}
 	report := func(kind, title, body string) {
 		f := object{"title": title, "body": body, "file": placeholder(h.Task), "line": 1}
@@ -251,4 +257,54 @@ func review(h Header) written {
 		summary = "The simulated reviewer found something to fix."
 	}
 	return written{message: summary, result: object{"summary": summary, "findings": findings}}
+}
+
+func assessment(h Header) written {
+	v := object{"summary": "The simulated workflow can be simplified."}
+	switch h.Kind {
+	case "rank":
+		v["proposals"] = []object{{"title": fmt.Sprintf("Simplify workflow %d", h.Cycle), "evidence": fmt.Sprintf("An extra simulated step is required after task %d.", h.PreviousTasks), "benefit": "Fewer steps", "effort": "small", "criteria": []string{"Remove one step"}}}
+		if directed(h, "no-op") {
+			v["proposals"] = []object{}
+			v["summary"] = "No useful change remains."
+		}
+	case "scope", "evaluate":
+		if h.Product {
+			v["verdict"] = "pass"
+			v["summary"] = "The simulated product matches the approved design."
+			v["evidence"] = []string{"Simulated the main journey across all tasks."}
+			if !h.Repaired && directed(h, "product-fail") {
+				v["verdict"] = "fail"
+				v["summary"] = "The simulated workflow loses saved changes."
+				v["evidence"] = []string{"Saved an item and reopened it. The item was missing."}
+			} else if !h.Repaired && directed(h, "product-inconclusive") {
+				v["verdict"] = "inconclusive"
+				v["summary"] = "The simulated journey needs owner verification."
+				v["evidence"] = []string{"Could not verify the final step."}
+			}
+			break
+		}
+		v["verdict"] = "pass"
+		v["summary"] = "The change meets the goal."
+		evidence := make([]string, max(1, h.Criteria))
+		for n := range evidence {
+			evidence[n] = fmt.Sprintf("Simulated observation for criterion %d.", n+1)
+		}
+		v["evidence"] = evidence
+		if h.Kind == "scope" && directed(h, "scope") {
+			v["verdict"] = "inconclusive"
+			v["summary"] = "Review the proposed scope."
+		}
+		if h.Kind == "evaluate" {
+			if directed(h, "reject") || (directed(h, "reject-second") && h.Cycle == 2) {
+				v["verdict"] = "fail"
+				v["summary"] = "The simulated journey regressed."
+			}
+			if directed(h, "inconclusive") {
+				v["verdict"] = "inconclusive"
+				v["summary"] = "The result needs owner review."
+			}
+		}
+	}
+	return written{result: v, message: v["summary"].(string)}
 }

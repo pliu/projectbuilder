@@ -208,13 +208,14 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 			more = false
 		}
 	}()
-	s, err := e.Store.Snapshot(ctx, id)
+	records, err := e.Store.Work(ctx, id)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Error("cannot read the project", "error", err)
 		}
 		return !errors.Is(err, store.ErrNotFound) && sleep(ctx, e.storeDelay)
 	}
+	s := records.Snapshot()
 	a := project.Next(s)
 	if a.Kind == project.Wait {
 		e.tryReset(ctx, s.Project) // a human may have stopped the project
@@ -224,7 +225,7 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 		return true
 	}
 
-	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s}
+	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs}
 	result := act.perform(ctx)
 	saveCtx := context.WithoutCancel(ctx)
 	if ctx.Err() != nil {

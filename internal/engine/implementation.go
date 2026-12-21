@@ -6,9 +6,7 @@ import (
 	"fmt"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
-	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 )
 
 // The steps below can be repeated after a crash. Those that work on the code first
@@ -18,6 +16,11 @@ import (
 // startTask starts from the last finished task, or the design.
 func (a *action) startTask(ctx context.Context) (project.Result, error) {
 	base := savedCommit(a.snapshot)
+	if a.task().IsRepair() {
+		if err := a.requireClean(ctx, base); err != nil {
+			return nil, err
+		}
+	}
 	return project.TaskStarted{BaseSHA: base}, a.reset(ctx, a.snapshot.Project, base)
 }
 
@@ -70,49 +73,6 @@ func (a *action) finalizeTask(ctx context.Context) (project.Result, error) {
 		return err
 	})
 	return done, err
-}
-
-func (a *action) deliver(ctx context.Context) (project.Result, error) {
-	p := a.snapshot.Project
-	if p.Delivery != project.DeliveryDryRun && p.Delivery != project.DeliveryPullRequest {
-		return project.Delivered{}, nil
-	}
-	text := roles.DescribePullRequest(a.snapshot)
-	result := project.Delivered{PRTitle: text.Title, PRBody: text.Body}
-	if p.Delivery == project.DeliveryDryRun {
-		return result, nil
-	}
-	repo, ok := a.Hosting.Match(p.RepoURL)
-	if !ok {
-		return nil, fmt.Errorf("%w: %s can't open a pull request for %s", hosting.ErrRejected, a.Hosting.Name(), p.RepoURL)
-	}
-	previous := a.snapshot.Previous()
-	pr := hosting.PullRequest{
-		Title: text.Title, Body: text.Body, Head: p.WorkBranch, Base: p.BaseBranch, Draft: text.HasDefects,
-		PreviousTitle: previous.PRTitle, PreviousBody: previous.PRBody,
-	}
-	url, err := a.publish(ctx, repo, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, savedCommit(a.snapshot), pr)
-	if err != nil {
-		return nil, err
-	}
-	result.PRURL = url
-	return result, nil
-}
-
-// publish preflights the destination, exports only the saved commit, and
-// reports whether a failure happened after the branch was already updated.
-func (a *action) publish(ctx context.Context, repo hosting.Repo, dst gitops.Source, sha string, pr hosting.PullRequest) (string, error) {
-	if err := a.Hosting.CheckTarget(ctx, repo, pr.Head, pr.Base); err != nil {
-		return "", err
-	}
-	if err := gitops.Push(ctx, a.repo(), dst, pr.Head, sha); err != nil {
-		return "", err
-	}
-	url, err := a.Hosting.OpenPR(ctx, repo, pr)
-	if err != nil {
-		return "", fmt.Errorf("branch %s was pushed, but the pull request could not be updated: %w", pr.Head, err)
-	}
-	return url, nil
 }
 
 func (a *action) repo() string { return a.Workspace.RepoDir(a.snapshot.Project) }

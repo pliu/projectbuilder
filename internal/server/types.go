@@ -53,48 +53,63 @@ type ProjectSummary struct {
 
 // Project is everything the project page needs except document text.
 type Project struct {
-	RecoveryPending bool                 `json:"recovery_pending"`
-	TasksTotal      int                  `json:"tasks_total"`
-	TasksFinished   int                  `json:"tasks_finished"`
-	HasIssues       bool                 `json:"has_issues"`
-	Builds          []Build              `json:"builds"`
-	ID              string               `json:"id"`
-	Name            string               `json:"name"`
-	Brief           string               `json:"brief"`
-	Notes           string               `json:"notes"`
-	Folder          string               `json:"folder"`
-	Source          Source               `json:"source"`
-	Agents          Agents               `json:"agents"`
-	Phase           project.Phase        `json:"phase"`
-	RunState        project.RunState     `json:"run_state"`
-	Error           string               `json:"error"`
-	AllowedActions  []project.ActionName `json:"allowed_actions"`
-	CurrentRun      *Run                 `json:"current_run"`
-	Rounds          []Round              `json:"rounds"`
-	Revisions       []Revision           `json:"revisions"`
-	Tasks           []Task               `json:"tasks"`
-	Usage           Usage                `json:"usage"`
-	UsageByRole     map[string]Usage     `json:"usage_by_role"`
-	UsageByAgent    map[string]Usage     `json:"usage_by_agent"`
-	Delivery        Delivery             `json:"delivery"`
-	CreatedAt       time.Time            `json:"created_at"`
-	UpdatedAt       time.Time            `json:"updated_at"`
-	FinishedAt      *time.Time           `json:"finished_at"`
+	Version             int                            `json:"version"`
+	Improvement         *Improvement                   `json:"improvement"`
+	Spent               float64                        `json:"spent"`
+	Unknown             bool                           `json:"unknown"`
+	Accepted            int                            `json:"accepted"`
+	RecoveryPending     bool                           `json:"recovery_pending"`
+	TasksTotal          int                            `json:"tasks_total"`
+	TasksFinished       int                            `json:"tasks_finished"`
+	HasIssues           bool                           `json:"has_issues"`
+	Builds              []Build                        `json:"builds"`
+	ID                  string                         `json:"id"`
+	Name                string                         `json:"name"`
+	Brief               string                         `json:"brief"`
+	Notes               string                         `json:"notes"`
+	Folder              string                         `json:"folder"`
+	Source              Source                         `json:"source"`
+	Agents              Agents                         `json:"agents"`
+	Phase               project.Phase                  `json:"phase"`
+	RunState            project.RunState               `json:"run_state"`
+	Error               string                         `json:"error"`
+	AllowedImprovements []project.ImprovementOperation `json:"allowed_improvements"`
+	AllowedActions      []project.ActionName           `json:"allowed_actions"`
+	CurrentRun          *Run                           `json:"current_run"`
+	Rounds              []Round                        `json:"rounds"`
+	Revisions           []Revision                     `json:"revisions"`
+	Tasks               []Task                         `json:"tasks"`
+	Usage               Usage                          `json:"usage"`
+	UsageByRole         map[string]Usage               `json:"usage_by_role"`
+	UsageByAgent        map[string]Usage               `json:"usage_by_agent"`
+	Delivery            Delivery                       `json:"delivery"`
+	CreatedAt           time.Time                      `json:"created_at"`
+	UpdatedAt           time.Time                      `json:"updated_at"`
+	FinishedAt          *time.Time                     `json:"finished_at"`
+}
+
+// ProductReview is the latest whole-product evaluation of a standard build.
+type ProductReview struct {
+	Commit   string          `json:"commit"`
+	Verdict  project.Verdict `json:"verdict"`
+	Summary  string          `json:"summary"`
+	Evidence []string        `json:"evidence"`
 }
 
 // Build is one brief, its history boundaries and its commit range.
 type Build struct {
-	Number     int        `json:"number"`
-	Brief      string     `json:"brief"`
-	StartSHA   string     `json:"start_sha"`
-	EndSHA     string     `json:"end_sha"`
-	LastRound  int        `json:"last_round"`
-	Revision   int        `json:"revision"`
-	LastTask   int        `json:"last_task"`
-	PRURL      string     `json:"pr_url"`
-	PRTitle    string     `json:"pr_title"`
-	PRBody     string     `json:"pr_body"`
-	FinishedAt *time.Time `json:"finished_at"`
+	ProductReview *ProductReview `json:"product_review"`
+	Number        int            `json:"number"`
+	Brief         string         `json:"brief"`
+	StartSHA      string         `json:"start_sha"`
+	EndSHA        string         `json:"end_sha"`
+	LastRound     int            `json:"last_round"`
+	Revision      int            `json:"revision"`
+	LastTask      int            `json:"last_task"`
+	PRURL         string         `json:"pr_url"`
+	PRTitle       string         `json:"pr_title"`
+	PRBody        string         `json:"pr_body"`
+	FinishedAt    *time.Time     `json:"finished_at"`
 }
 
 type Source struct {
@@ -226,6 +241,9 @@ type Finding struct {
 
 // Run is one attempt at an agent turn. What is unknown is null.
 type Run struct {
+	Build             int                `json:"build"`
+	Cycle             int                `json:"cycle"`
+	Session           string             `json:"session"`
 	ID                string             `json:"id"`
 	Kind              project.RunKind    `json:"kind"`
 	Agent             string             `json:"agent"`
@@ -290,4 +308,67 @@ type ErrorDetails struct {
 	Code    string            `json:"code"`
 	Message string            `json:"message"`
 	Fields  map[string]string `json:"fields"`
+}
+
+type ImprovementSettings struct {
+	Mission   string  `json:"mission"`
+	Scope     string  `json:"scope"`
+	Strategy  string  `json:"strategy"`
+	Automatic bool    `json:"automatic"`
+	MaxCycles int     `json:"max_cycles"`
+	Minutes   int     `json:"minutes"`
+	Budget    float64 `json:"budget"`
+	Check     string  `json:"check"`
+}
+
+type Proposal struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Evidence string   `json:"evidence"`
+	Benefit  string   `json:"benefit"`
+	Effort   string   `json:"effort"`
+	Criteria []string `json:"criteria"`
+	Status   string   `json:"status"`
+	Reason   string   `json:"reason"`
+}
+
+type Measurement struct {
+	Exit         int    `json:"exit"`
+	Log          string `json:"log"`
+	Milliseconds int64  `json:"milliseconds"`
+	Screenshot   string `json:"screenshot"`
+}
+
+type Cycle struct {
+	Session    string                `json:"session"`
+	Number     int                   `json:"number"`
+	Settings   ImprovementSettings   `json:"settings"`
+	Base       string                `json:"base"`
+	Build      int                   `json:"build"`
+	Candidate  string                `json:"candidate"`
+	Critique   string                `json:"critique"`
+	Ranking    string                `json:"ranking"`
+	Proposals  []Proposal            `json:"proposals"`
+	Selected   string                `json:"selected"`
+	Brief      string                `json:"brief"`
+	Before     *Measurement          `json:"before"`
+	After      *Measurement          `json:"after"`
+	Diff       string                `json:"diff"`
+	Verdict    project.Verdict       `json:"verdict"`
+	Evaluation string                `json:"evaluation"`
+	Evidence   []string              `json:"evidence"`
+	Decision   project.CycleDecision `json:"decision"`
+	Reason     string                `json:"reason"`
+}
+
+type Improvement struct {
+	BlockedBy   project.ImprovementLimit `json:"blocked_by"`
+	Adjustments int                      `json:"adjustments"`
+	Stage       project.ImprovementStage `json:"stage"`
+	Cycles      []Cycle                  `json:"cycles"`
+	Deadline    time.Time                `json:"deadline"`
+	StopAfter   bool                     `json:"stop_after"`
+	NextMission string                   `json:"next_mission"`
+	StopReason  string                   `json:"stop_reason"`
+	Unpublished []int                    `json:"unpublished"`
 }

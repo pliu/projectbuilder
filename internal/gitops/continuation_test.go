@@ -78,3 +78,54 @@ func TestContinuationPopulatedSubmodule(t *testing.T) {
 		t.Fatal("accepted a populated submodule")
 	}
 }
+
+func TestPromotionRetryAndLocalEdits(t *testing.T) {
+	r, base := clone(t)
+	dir := filepath.Join(t.TempDir(), "candidate")
+	ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base))
+	write(t, dir, map[string]string{"a.txt": "candidate"})
+	sha, err := Checkpoint(t.Context(), dir, "change")
+	ok(t, err)
+	promote := func() error { return Promote(t.Context(), r.Dir, dir, r.Branch, base, sha, "docs/design") }
+	write(t, r.Dir, map[string]string{"a.txt": "owner edit"})
+	if promote() == nil {
+		t.Fatal("overwrote a dirty checkout")
+	}
+	if data, err := os.ReadFile(filepath.Join(r.Dir, "a.txt")); err != nil || string(data) != "owner edit" {
+		t.Fatal("lost owner edits")
+	}
+	write(t, r.Dir, map[string]string{"a.txt": "a"})
+	ok(t, promote())
+	ok(t, promote())
+	if got := git(t, r.Dir, "rev-parse", "HEAD"); got != sha {
+		t.Fatal(got)
+	}
+}
+
+func TestFirstPromotionPreservesApprovedDesign(t *testing.T) {
+	r, _ := clone(t)
+	ctx := t.Context()
+	write(t, r.Dir, map[string]string{".gitattributes": "*.md text eol=crlf\n"})
+	base := checkpoint(t, r)
+	dir := filepath.Join(t.TempDir(), "candidate")
+	docs := "docs/architecture/app"
+	path := docs + "/plan.md"
+	approved := "# Approved\n\nBody\n"
+	ok(t, Candidate(ctx, r.Dir, dir, r.Branch, base))
+	ok(t, KeepExact(ctx, dir, docs))
+	write(t, dir, map[string]string{path: approved, "a.txt": "better"})
+	sha := checkpoint(t, testRepo{Dir: dir, Branch: r.Branch})
+	write(t, r.Dir, map[string]string{".git/info/attributes": "a.txt -text\n"})
+	for range 2 {
+		ok(t, Promote(ctx, r.Dir, dir, r.Branch, base, sha, docs))
+		ok(t, CheckContinuation(ctx, r.Dir, r.Branch, sha, docs))
+	}
+	if got := git(t, r.Dir, "check-attr", "text", "--", "a.txt"); got != "a.txt: text: unset" {
+		t.Fatal(got)
+	}
+	data, err := os.ReadFile(filepath.Join(r.Dir, path))
+	ok(t, err)
+	if string(data) != approved {
+		t.Errorf("accepted checkout changed approved bytes to %q", data)
+	}
+}

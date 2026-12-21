@@ -1,0 +1,101 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { Failure, fakeProject, fakeServer, project, renderApp } from "../../testing";
+import type { Project } from "../../api/types";
+import { Improvements } from "./Improvements";
+
+async function openAssessment() {
+  const server = fakeProject({ phase: "completed", run_state: "finished", allowed_actions: [], allowed_improvements: ["start"] });
+  renderApp("/projects/p1");
+  fireEvent.click(await screen.findByRole("button", { name: "Improve this project" }));
+  return server;
+}
+
+test("completed projects show field and combined improvement validation errors", async () => {
+  const server = await openAssessment();
+  server.after("improve", new Failure(400, "Check these fields", {
+    "improvement.mission": "Enter a mission",
+    improvement: "Use at most 16000 bytes for the mission, scope and check together",
+  }));
+  fireEvent.change(screen.getByLabelText("Mission"), { target: { value: "   " } });
+  fireEvent.change(screen.getByLabelText("Allowed scope"), { target: { value: "x".repeat(16001) } });
+  fireEvent.click(screen.getByRole("button", { name: "Assess project" }));
+  expect(await screen.findByText("Enter a mission")).toBeInTheDocument();
+  expect(screen.getByText(/Use at most 16000 bytes/)).toBeInTheDocument();
+});
+
+test("an invalid budget cannot silently start an unlimited session", async () => {
+  const server = await openAssessment();
+  fireEvent.change(screen.getByLabelText("Mission"), { target: { value: "Faster search" } });
+  fireEvent.change(screen.getByLabelText("Allowed scope"), { target: { value: "Search" } });
+  const budget = screen.getByLabelText("Budget in USD");
+  fireEvent.change(budget, { target: { value: "1e999" } });
+  fireEvent.click(screen.getByText("Assess project"));
+  expect(screen.getByText(/nonnegative dollar amount/)).toBeInTheDocument();
+  expect(server.sent()).toEqual([]);
+  fireEvent.change(budget, { target: { value: "0.10" } });
+  expect(screen.queryByText(/nonnegative dollar amount/)).toBeNull();
+});
+
+function active(session = "a", number = 1, version = 41) {
+  return project({
+    version, allowed_improvements: ["discard", "steer"], run_state: "active",
+    improvement: {
+      stage: number === 1 ? "evaluate" : "inspect",
+      deadline: new Date(Date.now() + 60_000).toISOString(), next_mission: "",
+      cycles: [{ session, number, base: "abc", settings: { max_cycles: 3, automatic: true } }],
+    } as Project["improvement"],
+  });
+}
+
+test.each([
+  ["same cycle", "a", 1, "Focus on latency"],
+  ["next cycle", "a", 2, ""],
+  ["new session", "b", 1, ""],
+] as const)("discard expires on version change and drafts follow the cycle · %s", (_, session, number, expected) => {
+  const actions = { run: vi.fn().mockResolvedValue(true), pending: false, error: null, dismiss: vi.fn() };
+  const view = render(<Improvements project={active()} actions={actions} />);
+  fireEvent.change(screen.getByLabelText("Next mission"), { target: { value: "Focus on latency" } });
+  fireEvent.click(screen.getByText("Discard and stop"));
+  expect(screen.getByText("Discard attempt")).toBeInTheDocument();
+  view.rerender(<Improvements project={active(session, number, 42)} actions={actions} />);
+  expect(screen.queryByText("Discard attempt")).toBeNull();
+  expect(screen.getByLabelText("Next mission")).toHaveValue(expected);
+  expect(actions.run).not.toHaveBeenCalled();
+});
+
+test("a quiet decision tab refreshes once at the deadline and keeps the owner's decision", async () => {
+  vi.useFakeTimers();
+  try {
+    const p = active();
+    p.run_state = "waiting";
+    p.improvement!.stage = "decision";
+    const read = vi.fn(() => ({
+      ...p, allowed_improvements: Date.now() < Date.parse(p.improvement!.deadline)
+        ? ["rerun", "accept", "reject"] : ["accept", "reject"],
+    }));
+    fakeServer({ "GET /projects/p1": read });
+    renderApp("/projects/p1");
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByText("Rerun evaluation")).toBeInTheDocument();
+    expect(screen.getByText(/automatically accept or reject/)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.queryByText("Rerun evaluation")).toBeNull();
+    expect(screen.getByText("Accept improvement")).toBeInTheDocument();
+    expect(screen.getByText("Reject improvement")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the session shows a rejected steering command", async () => {
+  const server = fakeProject(active());
+  server.after("improve", new Failure(400, "Check these fields", { improvement: "Enter the next mission" }));
+  renderApp("/projects/p1");
+  fireEvent.click(await screen.findByText("Steer the next cycle"));
+  fireEvent.change(screen.getByLabelText("Next mission"), { target: { value: "   " } });
+  fireEvent.click(screen.getByText("Save mission"));
+  expect(await screen.findByText("Enter the next mission")).toBeInTheDocument();
+});

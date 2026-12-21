@@ -65,7 +65,7 @@ func event(projectID string, t project.EventType, minute int) project.Event {
 
 func run(id, projectID string) project.Run {
 	return project.Run{
-		ID: id, ProjectID: projectID, Kind: project.RunPlan, Agent: "a", Status: project.RunQueued, CreatedAt: at(0),
+		ID: id, ProjectID: projectID, Build: 1, Kind: project.RunPlan, Agent: "a", Status: project.RunQueued, CreatedAt: at(0),
 		RunUsage: project.RunUsage{CostSource: project.CostUnknown},
 	}
 }
@@ -135,7 +135,7 @@ func complete(t *testing.T, v any) {
 func fullTask(id, projectID string, number int) project.Task {
 	return project.Task{
 		ID: id, ProjectID: projectID, Number: number, Document: project.Document{Path: "p", Title: "t"}, Status: project.TaskReviewing,
-		Stage: project.StageCleanup, Iteration: 2, BaseSHA: "b", CheckpointSHA: "c", CommitSHA: "co", ImplementerSummary: "s",
+		Stage: project.StageCleanup, Iteration: 2, BaseSHA: "b", CheckpointSHA: "c", CommitSHA: "co", ImplementerSummary: "s", RepairBrief: "fix",
 		StartedAt: at(3), FinishedAt: at(4),
 	}
 }
@@ -149,7 +149,10 @@ func fullFinding(id, taskID string, st project.Stage, iteration int) project.Fin
 
 func testRoundTrip(t *testing.T, s store.Store) {
 	ctx := t.Context()
-	p := create(t, s, full("p"))
+	fixture := full("p")
+	fixture.ProductReview = &project.ProductReview{Commit: "abc", Verdict: project.VerdictPass, Summary: "Tested", Evidence: []string{"Saved item"}}
+	fixture.Improvement = &project.Improvement{BlockedBy: project.DeadlineReached, Adjustments: 1, Stage: "finished", Cycles: []project.Cycle{}, Deadline: at(2), StopAfter: true, NextMission: "test", StopReason: "done", Unpublished: []int{1}}
+	p := create(t, s, fixture)
 	complete(t, p)
 	equal(t, "project", get[project.Snapshot](t)(s.Snapshot(ctx, "p")), project.Snapshot{Project: p})
 
@@ -184,7 +187,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	equal(t, "rounds", get[[]project.QuestionRound](t)(s.Rounds(ctx, "p")), []project.QuestionRound{round})
 	equal(t, "revisions", get[[]project.DesignRevision](t)(s.Revisions(ctx, "p")), []project.DesignRevision{revision})
 
-	r := project.Run{
+	r := project.Run{Session: "session", Cycle: 2, Build: 1,
 		ID: "run", ProjectID: "p", TaskID: "t1", Stage: project.StageCleanup, Iteration: 2, Kind: project.RunReview, Agent: "a",
 		Status: project.RunSucceeded, NotBefore: at(1), Summary: "s", Error: "e", CreatedAt: at(1), StartedAt: at(2), FinishedAt: at(3),
 		RunUsage: project.RunUsage{
@@ -682,7 +685,7 @@ func testEvents(t *testing.T, s store.Store) {
 func testEventTypes(t *testing.T, s store.Store) {
 	create(t, s, full("p"))
 	for i, typ := range []project.EventType{
-		project.EventCreated, project.EventRepoReady, project.EventQuestionsAsked, project.EventAnswered, project.EventDesignReady, project.EventChangesRequested, project.EventApproved, project.EventDesignPublished, project.EventTasksReady, project.EventTaskStarted, project.EventTaskImplemented, project.EventTaskReviewed, project.EventTaskFinished, project.EventDeliveryStarted, project.EventCompleted, project.EventPaused, project.EventResumed, project.EventAttemptFailed, project.EventLimited, project.EventFailed, project.EventRetried, project.EventCancelled, project.EventRunChanged, project.EventDetailsChanged,
+		project.EventCreated, project.EventRepoReady, project.EventQuestionsAsked, project.EventAnswered, project.EventDesignReady, project.EventChangesRequested, project.EventApproved, project.EventDesignPublished, project.EventTasksReady, project.EventTaskStarted, project.EventTaskImplemented, project.EventTaskReviewed, project.EventTaskFinished, project.EventDeliveryStarted, project.EventProductReview, project.EventCompleted, project.EventPaused, project.EventResumed, project.EventAttemptFailed, project.EventLimited, project.EventFailed, project.EventRetried, project.EventCancelled, project.EventRunChanged, project.EventDetailsChanged,
 	} {
 		ok(t, s.CreateRun(t.Context(), run(fmt.Sprint(i), "p"), event("p", typ, i)))
 	}

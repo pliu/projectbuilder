@@ -9,6 +9,7 @@ import (
 // Draft is what a user enters to create a project, plus what was learned from
 // probing the repo.
 type Draft struct {
+	Improvement *ImprovementSettings
 	Details
 	Brief      string
 	Source     SourceKind
@@ -26,7 +27,13 @@ type Draft struct {
 func (d Draft) Validate() error {
 	var v InvalidError
 	v.require("name", d.Name)
-	v.require("brief", d.Brief)
+	if d.Improvement == nil {
+		v.require("brief", d.Brief)
+	} else if d.Source != SourceGit || strings.TrimSpace(d.Brief) != "" {
+		v.add("improvement", "Choose an existing Git repository and supply a mission without a build brief")
+	} else {
+		d.Improvement.validate(&v)
+	}
 	switch d.Source {
 	case SourceNew:
 	case SourceGit:
@@ -71,6 +78,12 @@ func New(d Draft, actor string, now time.Time) (Project, Event, error) {
 	if d.Source == SourceGit {
 		p.RepoURL, p.BaseBranch = strings.TrimSpace(d.RepoURL), d.BaseBranch
 		p.WorkBranch = BranchFolder + "/" + p.DirName
+		if d.Improvement != nil {
+			// Persist the requested mode before cloning. The budget clock starts
+			// only after the exact source commit is known.
+			p.Brief = ""
+			p.Improvement = &Improvement{Stage: ImprovementSetup, Cycles: []Cycle{{Settings: *d.Improvement}}}
+		}
 	}
 	return p, Event{ProjectID: id, Type: EventCreated, Message: "Project created", Actor: actor, CreatedAt: now}, nil
 }

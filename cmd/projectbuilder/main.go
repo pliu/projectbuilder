@@ -19,7 +19,6 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/claude"
-	"github.com/pliu/projectbuilder/internal/agent/cli"
 	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/config"
@@ -30,6 +29,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/server"
 	"github.com/pliu/projectbuilder/internal/store/sqlite"
+	"github.com/pliu/projectbuilder/internal/subprocess"
 	"github.com/pliu/projectbuilder/internal/workspace"
 	"github.com/pliu/projectbuilder/web"
 )
@@ -74,7 +74,7 @@ func run(ctx context.Context) error {
 	}
 	defer lock.Close()
 	disk := workspace.NewDisk(cfg.DataDir)
-	cli.StopLeftovers(disk.Checkouts())
+	subprocess.StopLeftovers(disk.Checkouts())
 
 	db, err := sqlite.Open(ctx, filepath.Join(cfg.DataDir, "projectbuilder.db"))
 	if err != nil {

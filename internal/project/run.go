@@ -6,6 +6,10 @@ import "time"
 type RunKind string
 
 const (
+	RunInspect   RunKind = "inspect"
+	RunRank      RunKind = "rank"
+	RunScope     RunKind = "scope"
+	RunEvaluate  RunKind = "evaluate"
 	RunPlan      RunKind = "plan"
 	RunBreakdown RunKind = "breakdown"
 	RunImplement RunKind = "implement"
@@ -25,6 +29,9 @@ const (
 
 // Run is one attempt at one agent turn.
 type Run struct {
+	Build      int // owning build, zero before selection
+	Session    string
+	Cycle      int
 	ID         string
 	ProjectID  string
 	TaskID     string // empty for planner turns, like Stage and Iteration
@@ -45,6 +52,13 @@ type Run struct {
 // NewRun returns a new attempt at an action, which must be a turn.
 func NewRun(s Snapshot, a Action, now time.Time) Run {
 	r := Run{ID: NewID(), ProjectID: s.Project.ID, TaskID: a.TaskID, Kind: a.RunKind(), Status: RunQueued, CreatedAt: now}
+	if !s.Project.ImportOnly() && a.Kind != InspectProduct && a.Kind != RankProposals {
+		r.Build = s.BuildNumber()
+	}
+	if i := s.Project.Improvement; i.Live() {
+		r.Session = i.Current().Session
+		r.Cycle = i.Current().Number
+	}
 	for _, t := range s.Tasks {
 		if t.ID == a.TaskID {
 			r.Stage, r.Iteration = t.Stage, t.Iteration
@@ -57,6 +71,12 @@ func NewRun(s Snapshot, a Action, now time.Time) Run {
 // Role returns the role the agent played.
 func (r Run) Role() Role {
 	switch {
+	case r.Kind == RunRank:
+		return RoleManager
+	case r.Kind == RunInspect:
+		return RoleCritic
+	case r.Kind == RunEvaluate || r.Kind == RunScope:
+		return RoleEvaluator
 	case r.Kind == RunImplement:
 		return RoleImplementer
 	case r.Kind == RunReview && r.Stage == StageCleanup:
@@ -228,4 +248,17 @@ type TaskIteration struct {
 	Implementer *Run
 	Reviewer    *Run
 	Findings    []Finding
+}
+
+func (r Run) Independent() bool {
+	return r.Kind == RunInspect || r.Kind == RunRank || r.Kind == RunEvaluate || r.Kind == RunScope
+}
+
+// OwnsAttempt scopes retry prompts separately from conversation resumption.
+func (s Snapshot) OwnsAttempt(r Run) bool {
+	if i := s.Project.Improvement; i.Live() {
+		c := i.Current()
+		return r.Session == c.Session && r.Cycle == c.Number
+	}
+	return r.Session == "" && r.Build == s.BuildNumber()
 }

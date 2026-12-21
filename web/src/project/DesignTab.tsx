@@ -24,7 +24,7 @@ export function DesignTab({ project, actions }: Props) {
 
 function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
   const [query] = useSearchParams();
-  const comments = useComments(p.id, p.revisions, latest);
+  const comments = useComments(p.id, p.revisions, latest, p.builds);
   const seenKey = `seen:${p.id}`;
   const [seen, setSeen] = useDraft(seenKey, 0);
   useEffect(() => {
@@ -113,7 +113,7 @@ function RevisionPicker({ project: p, revision, latest }: { project: Project; re
       >
         {[...p.revisions].reverse().map((r) => (
           <option key={r.number} value={r.number}>
-            {r.number}, {r.decision === "pending" && p.phase === "cancelled" ? "not decided" : decisions[r.decision]}
+            {r.number}, {r.decision === "pending" && (r !== latest || p.phase !== "approval") ? "not decided" : decisions[r.decision]}
           </option>
         ))}
       </select>
@@ -123,7 +123,7 @@ function RevisionPicker({ project: p, revision, latest }: { project: Project; re
 
 /** What the planner says about the revision, starting with the comments it answers. */
 function Summary({ project: p, revision }: Pick<DocumentProps, "project" | "revision">) {
-  const answered = p.revisions.find((r) => r.number === revision.number - 1)?.comments ?? [];
+  const answered = p.revisions.find((r) => r.number === revision.number - 1)?.comments.filter(c => c.response_revision === revision.number) ?? [];
   const whole = revision.comments.filter((c) => c.document === "");
   return (
     <>

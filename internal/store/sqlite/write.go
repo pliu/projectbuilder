@@ -3,6 +3,7 @@ package sqlite
 import (
 	"cmp"
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,14 +13,28 @@ import (
 	"github.com/pliu/projectbuilder/internal/store"
 )
 
+type reviewValue struct{ review *project.ProductReview }
+
+func (v reviewValue) Value() (driver.Value, error) {
+	data, err := json.Marshal(v.review)
+	return string(data), err
+}
+
 func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project.Event) error {
 	return s.tx(ctx, func(q querier) error {
-		_, err := q.ExecContext(ctx, insertSQL("projects", projectColumns),
+		data, err := currentImprovement(p.Improvement)
+		if err != nil {
+			return err
+		}
+		_, err = q.ExecContext(ctx, insertSQL("projects", projectColumns),
 			p.ID, p.Slug, p.DirName, p.Name, p.Notes, p.Brief, p.Source, p.RepoURL, p.BaseBranch, p.BaseSHA, p.WorkBranch,
 			p.Agents.Planner, p.Agents.Implementer, p.Agents.Reviewer, p.Phase, p.State, p.Error, p.Guidance, p.Attempt, p.CurrentRevision,
-			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt))
+			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt), string(data), reviewValue{p.ProductReview})
 		if err != nil {
 			return fmt.Errorf("insert project: %w", err)
+		}
+		if err := archiveCycles(ctx, q, p); err != nil {
+			return err
 		}
 		return insertEvent(ctx, q, p.ID, ev)
 	})
@@ -33,16 +48,21 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 		if err := updateProject(ctx, q, id, c); err != nil {
 			return err
 		}
+		if err := archiveCycles(ctx, q, c.Project); err != nil {
+			return err
+		}
+		if b := c.Publication; b != nil {
+			if err := execOne(ctx, q, "UPDATE previous_builds SET pr_url=?, pr_title=?, pr_body=? WHERE project_id=? AND number=? AND end_sha=?", b.PRURL, b.PRTitle, b.PRBody, id, b.Number, b.EndSHA); err != nil {
+				return fmt.Errorf("publish build: %w", err)
+			}
+		}
 		if b := c.Archive; b != nil {
-			if _, err := q.ExecContext(ctx, insertSQL("previous_builds", "project_id, "+buildColumns), id, b.Number, b.Brief, b.StartSHA, b.EndSHA, b.LastRound, b.Revision, b.LastTask, b.PRURL, b.PRTitle, b.PRBody, ts(b.FinishedAt)); err != nil {
+			if _, err := q.ExecContext(ctx, insertSQL("previous_builds", "project_id, "+buildColumns), id, b.Number, b.Brief, b.StartSHA, b.EndSHA, b.LastRound, b.Revision, b.LastTask, b.PRURL, b.PRTitle, b.PRBody, ts(b.FinishedAt), reviewValue{b.ProductReview}); err != nil {
 				return fmt.Errorf("archive build: %w", err)
 			}
 			// Task conversations have unique IDs. The planner is shared across
 			// tasks, so a new brief must explicitly start a fresh session.
 			if _, err := q.ExecContext(ctx, "DELETE FROM conversations WHERE project_id=? AND role=?", id, project.RolePlanner); err != nil {
-				return err
-			}
-			if _, err := q.ExecContext(ctx, "UPDATE projects SET brief=? WHERE id=?", c.Project.Brief, id); err != nil {
 				return err
 			}
 		}
@@ -82,10 +102,14 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 // version is the one the change is based on.
 func updateProject(ctx context.Context, q querier, id string, c project.Change) error {
 	p := c.Project
-	err := execOne(ctx, q, `UPDATE projects SET base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
+	data, err := currentImprovement(p.Improvement)
+	if err != nil {
+		return err
+	}
+	err = execOne(ctx, q, `UPDATE projects SET brief=?, improvement=?,product_review=?,base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
 			current_revision = ?, design_commit = ?, pr_url = ?, pr_title = ?, pr_body = ?, state_version = ?, updated_at = max(updated_at, ?), finished_at = ?
 		WHERE id = ? AND state_version = ?`,
-		p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
+		p.Brief, string(data), reviewValue{p.ProductReview}, p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
 		p.CurrentRevision, p.DesignCommit, p.PRURL, p.PRTitle, p.PRBody, p.Version, ts(p.UpdatedAt), ts(p.FinishedAt),
 		id, c.BaseVersion)
 	if !errors.Is(err, store.ErrNotFound) {
@@ -221,6 +245,17 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 		}
 		if c.ConversationKey != r.Conversation() || c.Agent != r.Agent {
 			return fmt.Errorf("run %s is not part of the conversation %+v", runID, c.ConversationKey)
+		}
+		// Archive clears the planner conversation. A cancelled turn may
+		// still report its cost after the next brief has started.
+		if c.Role == project.RolePlanner {
+			var current int
+			if err := q.QueryRowContext(ctx, "SELECT coalesce(max(number),0)+1 FROM previous_builds WHERE project_id=?", r.ProjectID).Scan(&current); err != nil {
+				return err
+			}
+			if current != r.Build {
+				return nil
+			}
 		}
 		return conversations.save(ctx, q,
 			c.ProjectID, c.Role, c.TaskID, c.Agent, c.SessionID, c.ResumeState)

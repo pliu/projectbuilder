@@ -28,8 +28,40 @@ CREATE TABLE projects (
     created_by        TEXT NOT NULL,
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL,
-    finished_at       TEXT
+    finished_at       TEXT,
+    improvement       TEXT NOT NULL DEFAULT 'null',
+    product_review    TEXT NOT NULL DEFAULT 'null'
 );
+
+-- The current build is on projects until another brief takes its place.
+CREATE TABLE previous_builds (
+    project_id  TEXT NOT NULL REFERENCES projects (id),
+    number      INTEGER NOT NULL,
+    brief       TEXT NOT NULL,
+    start_sha   TEXT NOT NULL,
+    end_sha     TEXT NOT NULL,
+    last_round  INTEGER NOT NULL,
+    revision    INTEGER NOT NULL,
+    last_task   INTEGER NOT NULL,
+    pr_url      TEXT NOT NULL,
+    pr_title    TEXT NOT NULL,
+    pr_body     TEXT NOT NULL,
+    finished_at TEXT NOT NULL,
+    product_review TEXT NOT NULL DEFAULT 'null',
+    PRIMARY KEY (project_id, number)
+);
+
+-- Only the last cycle can change. Keep older evidence out of the project
+-- row and index abandoned attempts for progress summaries.
+CREATE TABLE improvement_history (
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    ordinal INTEGER NOT NULL,
+    build INTEGER NOT NULL,
+    decision TEXT NOT NULL,
+    cycle TEXT NOT NULL,
+    PRIMARY KEY(project_id, ordinal)
+);
+CREATE INDEX improvement_builds ON improvement_history(project_id, ordinal, build, decision);
 
 CREATE TABLE question_rounds (
     id          TEXT PRIMARY KEY,
@@ -60,6 +92,7 @@ CREATE TABLE design_revisions (
     decision   TEXT NOT NULL CHECK (decision IN ('pending', 'approved', 'changes_requested')),
     decided_by TEXT NOT NULL,
     decided_at TEXT,
+    approved_hashes TEXT NOT NULL DEFAULT 'null',
     PRIMARY KEY (project_id, number)
 );
 
@@ -105,6 +138,7 @@ CREATE TABLE tasks (
     implementer_summary TEXT NOT NULL,
     started_at          TEXT,
     finished_at         TEXT,
+    repair_brief        TEXT NOT NULL DEFAULT '',
     UNIQUE (project_id, number),
     UNIQUE (project_id, id) -- for the foreign key in runs
 );
@@ -132,7 +166,7 @@ CREATE TABLE runs (
     task_id             TEXT,
     stage               TEXT CHECK (stage IN ('correctness', 'cleanup')),
     iteration           INTEGER,
-    kind                TEXT NOT NULL CHECK (kind IN ('plan', 'breakdown', 'implement', 'review')),
+    kind                TEXT NOT NULL CHECK (kind IN ('plan', 'breakdown', 'implement', 'review', 'inspect', 'rank', 'scope', 'evaluate')),
     agent               TEXT NOT NULL,
     status              TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'limited', 'interrupted')),
     not_before          TEXT,
@@ -150,6 +184,9 @@ CREATE TABLE runs (
     output_tokens       INTEGER,
     cost_usd            REAL,
     cost_source         TEXT NOT NULL DEFAULT 'unknown' CHECK (cost_source IN ('reported', 'calculated', 'simulated', 'unknown')),
+    session             TEXT NOT NULL DEFAULT '',
+    cycle               INTEGER NOT NULL DEFAULT 0,
+    build               INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
 );
 CREATE INDEX runs_by_project ON runs (project_id, seq);
@@ -168,9 +205,10 @@ CREATE TABLE conversations (
 CREATE TABLE events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id TEXT NOT NULL REFERENCES projects (id),
-    type       TEXT NOT NULL CHECK (type IN ('created', 'repo_ready', 'questions_asked', 'answered', 'design_ready', 'changes_requested', 'approved', 'design_published', 'tasks_ready', 'task_started', 'task_implemented', 'task_reviewed', 'task_finished', 'delivery_started', 'completed', 'paused', 'resumed', 'attempt_failed', 'limited', 'failed', 'retried', 'cancelled', 'run_changed')),
+    type       TEXT NOT NULL CHECK (type IN ('created', 'repo_ready', 'questions_asked', 'answered', 'design_ready', 'changes_requested', 'approved', 'design_published', 'tasks_ready', 'task_started', 'task_implemented', 'task_reviewed', 'task_finished', 'delivery_started', 'completed', 'paused', 'resumed', 'attempt_failed', 'limited', 'failed', 'retried', 'cancelled', 'run_changed', 'details_changed', 'continued', 'improvement', 'product_review')),
     message    TEXT NOT NULL,
     actor      TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    task       INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX events_by_project ON events (project_id, id);

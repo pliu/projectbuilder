@@ -214,3 +214,47 @@ test("a server policy change refreshes the preview before a mixed project can be
   expect(await screen.findByText(/Simulated delivery is enabled/)).toBeInTheDocument();
   expect(sent()).toMatchObject([{ expected_delivery: "dry_run" }]);
 });
+
+test("imports for assessment without sending the hidden brief", async () => {
+  const { sent } = await open();
+  expect(screen.queryByLabelText("Improve existing project")).toBeNull();
+  type("Name", "Review");
+  type("What should be built?", "Preserve this draft");
+  fireEvent.click(screen.getByLabelText("Existing git repo"));
+  expect(screen.getByLabelText("Build from a brief")).toBeChecked();
+  type("Address", "/tmp/existing");
+  fireEvent.click(screen.getByLabelText("Improve existing project"));
+  expect(screen.queryByLabelText("What should be built?")).toBeNull();
+  type("Mission", "Faster search");
+  type("Allowed scope", "Search");
+  type("Max cycles", "2");
+  fireEvent.click(screen.getByLabelText(/Delegate proposal/));
+  fireEvent.click(screen.getByLabelText("Scratch"));
+  expect(screen.getByLabelText("What should be built?")).toHaveValue("Preserve this draft");
+  fireEvent.click(screen.getByLabelText("Existing git repo"));
+  expect(screen.getByLabelText("Mission")).toHaveValue("Faster search");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
+  submit();
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0]).not.toHaveProperty("brief");
+  expect(sent()[0]).toMatchObject({
+    source: {kind: "git", url: "/tmp/existing"},
+    improvement: {mission: "Faster search", scope: "Search", strategy: "balanced", automatic: true, max_cycles: 2, minutes: 60},
+  });
+});
+
+test("invalid limits cannot start an imported assessment", async () => {
+  const { sent } = await open();
+  fireEvent.click(screen.getByLabelText("Existing git repo"));
+  type("Address", "/tmp/existing");
+  fireEvent.click(screen.getByLabelText("Improve existing project"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
+  type("Max cycles", "1.5");
+  type("Minutes", "2.5");
+  type("Budget in USD", "9".repeat(400));
+  submit();
+  expect(sent()).toEqual([]);
+  expect(screen.getByText(/whole number of cycles/)).toBeInTheDocument();
+  expect(screen.getByText(/whole number of minutes/)).toBeInTheDocument();
+  expect(screen.getByText(/nonnegative dollar amount/)).toBeInTheDocument();
+});

@@ -447,3 +447,17 @@ func TestOutputPath(t *testing.T) {
 		t.Errorf("missing output: %v", err)
 	}
 }
+
+func TestApprovedDesignRequiresFrozenEvidence(t *testing.T) {
+	f := setup(t)
+	f.write(f.run.Output(), map[string]string{"overview.md": "draft"})
+	f.ok(f.ImportDesign(todo, f.run.Files(), 1, []string{"overview.md"}))
+	r := revisionWith(1, []string{"overview.md"})
+	r.Decision = project.DecisionApproved
+	if _, err := f.ReadDesign(todo, 1, r, "overview.md"); err == nil {
+		t.Fatal("read an editable draft as the approved design")
+	}
+	if err := f.PublishDesign(todo, 1, r); !errors.Is(err, ErrFrozen) {
+		t.Fatalf("published without approval hashes: %v", err)
+	}
+}

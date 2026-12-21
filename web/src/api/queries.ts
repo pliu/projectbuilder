@@ -9,6 +9,14 @@ import {
 import { ApiError, getDocument, getJSON, sendJSON } from "./client";
 import type {
   ActionName,
+  AnswersRequest,
+  ApproveRequest,
+  CancelRequest,
+  ContinueRequest,
+  FeedbackRequest,
+  Improve,
+  ProductReviewRequest,
+  RetryRequest,
   Agents,
   DeliveryPreview,
   CreateProjectRequest,
@@ -61,7 +69,16 @@ export const useProject = (id: string) =>
   useQuery({
     queryKey: keys.project(id),
     queryFn: ({ signal }) => getJSON<Project>(projectPath(id), signal),
-    refetchInterval: (query) => query.state.data?.recovery_pending ? 1000 : false,
+    refetchInterval: ({ state }) => {
+      const project = state.data;
+      if (project?.recovery_pending) return 1000;
+      const session = project?.improvement;
+      if (!session || session.stage === "finished" || session.stage === "setup") return false;
+      // An idle decision screen gets no event when its available actions expire.
+      // Sessions can outlast the browser's maximum timer delay.
+      const remaining = Date.parse(session.deadline) - Date.now();
+      return remaining > 0 ? Math.min(remaining + 50, 2_147_000_000) : false;
+    },
   });
 
 /** A design document. The user can edit its file, so it is read again when it is opened. */
@@ -188,12 +205,28 @@ function useChange<T>(id: string, kind: "act" | "edit", send: (change: T) => Pro
   };
 }
 
-/** Sends human actions such as "approve". */
+type ActionBodies = {
+  answers: AnswersRequest;
+  approve: ApproveRequest;
+  cancel: CancelRequest;
+  continue: ContinueRequest;
+  feedback: FeedbackRequest;
+  improve: Pick<Improve, "version" | "operation"> & Partial<Pick<Improve, "settings" | "proposal" | "text">>;
+  pause: undefined;
+  product_review: ProductReviewRequest;
+  resume: undefined;
+  retry: RetryRequest;
+};
+
+type ActionArgs = {
+  [K in ActionName]: ActionBodies[K] extends undefined ? [name: K] : [name: K, body: ActionBodies[K]];
+}[ActionName];
+
 export function useProjectActions(id: string) {
-  const { pending, error, dismiss, run } = useChange(id, "act", ({ name, body }: { name: ActionName; body: unknown }) =>
+  const { pending, error, dismiss, run } = useChange<ActionArgs>(id, "act", ([name, body = {}]) =>
     sendJSON<Project>("POST", `${projectPath(id)}/${name}`, body),
   );
-  return { pending, error, dismiss, run: (name: ActionName, body: unknown = {}) => run({ name, body }) };
+  return { pending, error, dismiss, run: (...args: ActionArgs) => run(args) };
 }
 
 export type ProjectActions = ReturnType<typeof useProjectActions>;

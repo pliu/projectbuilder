@@ -6,9 +6,10 @@ import "github.com/pliu/projectbuilder/internal/project"
 
 // CreateProjectRequest is the body of POST /api/projects.
 type CreateProjectRequest struct {
+	Improvement      *ImprovementSettings `json:"improvement,omitempty"`
 	ExpectedDelivery project.DeliveryKind `json:"expected_delivery,omitempty"`
 	Name             string               `json:"name"`
-	Brief            string               `json:"brief"`
+	Brief            string               `json:"brief,omitempty"`
 	Notes            string               `json:"notes,omitempty"`
 	Source           SourceRequest        `json:"source"`
 	Agents           Agents               `json:"agents"`
@@ -60,4 +61,18 @@ type CancelRequest struct {
 
 type RetryRequest struct {
 	Guidance string `json:"guidance,omitempty"`
+}
+
+type Improve struct {
+	Version   int                          `json:"version"`
+	Operation project.ImprovementOperation `json:"operation"`
+	Settings  ImprovementSettings          `json:"settings"`
+	Proposal  string                       `json:"proposal"`
+	Text      string                       `json:"text"`
+}
+
+type ProductReviewRequest struct {
+	Version  int                     `json:"version"`
+	Decision project.ProductDecision `json:"decision"`
+	Guidance string                  `json:"guidance,omitempty"`
 }

@@ -17,10 +17,11 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/githuburl` | Recognize GitHub HTTPS and SSH addresses | |
 | `internal/gitops` | Git commands | `githuburl` |
 | `internal/hosting` | Match repositories, check access and reconcile pull requests | `githuburl` |
+| `internal/subprocess` | Start commands and clean up descendants for agents and verification checks | |
 | `internal/agent` | Generic agent interface, registry and limits | |
 | `internal/agent/simulated` | Generate the simulator header, interpret test directives and write placeholder output | `agent`, `roles`, `project`, `safefile`, `markdown` |
 | `internal/roles` | Role prompts and output checks | `project`, `safefile`, `markdown` |
-| `internal/engine` | Carry out the next action for every active project | `agent`, `project`, `store`, `workspace`, `gitops`, `hosting`, `roles` |
+| `internal/engine` | Carry out the next action for every active project | `agent`, `project`, `store`, `workspace`, `gitops`, `hosting`, `roles`, `subprocess` |
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent` |
 | `internal/server` | HTTP, live updates, embedded UI | `control`, `project`, `agent` |
 
@@ -56,7 +57,7 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error)
 | `implementation`, task `implementing` | `DoImplement` |
 | `implementation`, task `reviewing` | `DoReview`, for the task's current stage |
 | `implementation`, task `finalizing` | `FinalizeTask` |
-| `implementation`, no unfinished task | `StartDelivery` |
+| `implementation`, no unfinished task | `EvaluateProduct` for standard builds or `MeasureCandidate` for improvements |
 | `delivery` | `Deliver` |
 
 All three functions are pure, so the whole workflow can be tested with tables and without agents, git or a database.
@@ -67,6 +68,7 @@ All three functions are pure, so the whole workflow can be tested with tables an
 type Store interface {
     CreateProject(ctx context.Context, p project.Project, ev project.Event) error
     ListProjects(ctx context.Context) ([]project.Summary, error)
+    Work(ctx context.Context, id string) (project.Records, error) // active workflow and turn inputs
     Snapshot(ctx context.Context, id string) (project.Snapshot, error)
     Records(ctx context.Context, id string) (project.Records, error) // snapshot inputs and runs together
     ActiveProjectIDs(ctx context.Context) ([]string, error)
@@ -201,16 +203,19 @@ func (e *Engine) Interrupt(projectID string)      // stop the current turn
 func (e *Engine) Stop(ctx context.Context) error
 ```
 
-At most one worker goroutine runs per project:
+The worker reads the workflow and prompt inputs together through `Store.Work`. It loads the active build's rounds and revisions plus the last of each from the previous build for numbering. It reads the runs for the current action, or the entire session when a spending limit applies. Archived cycles supply decisions, commit IDs and proposals. Full logs and diffs remain available through `Records`.
+
+At most one worker goroutine runs per project. Its loop follows these steps.
 
 ```
 loop:
-  load the snapshot
+  records = Work(projectID)
+  snapshot = records.Snapshot()
   action = Next(snapshot)
   if Wait: finish a reset that is still due, then exit the worker
   result = perform(action)
   commit the result, or record the failure
-  if ErrStale: discard the result
+  if ErrStale: retry after steering alone, otherwise discard the result
 ```
 
 For an agent turn, `perform` does the following:
@@ -260,7 +265,7 @@ The limits of five correctness iterations, three cleanup iterations and three at
 | Level | What it covers |
 |---|---|
 | `project` | Tables for `Next`, `Apply` and `Advance`, including every disallowed command |
-| `store/sqlite` | Round trips, stale versions, migrations |
+| `store/sqlite` | Schema initialization, reopening, round trips and stale versions |
 | `gitops` | Real git against temporary local repos, including planted hooks |
 | `hosting` | A fake GitHub HTTP server |
 | `agent/cli` | Processes left in other groups and sessions, after the end, a cancellation and a killed server |

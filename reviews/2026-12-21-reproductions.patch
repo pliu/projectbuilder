@@ -1,0 +1,293 @@
+diff --git a/internal/engine/dec21_test.go b/internal/engine/dec21_test.go
+new file mode 100644
+index 0000000..05f81da
+--- /dev/null
++++ b/internal/engine/dec21_test.go
+@@ -0,0 +1,100 @@
++package engine
++
++import (
++	"os"
++	"path/filepath"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/pliu/projectbuilder/internal/agent/simulated"
++	"github.com/pliu/projectbuilder/internal/gitops"
++	"github.com/pliu/projectbuilder/internal/project"
++)
++
++func TestDec21FailedCheck(t *testing.T) {
++	b := newBench(t)
++	ctx := t.Context()
++	now := time.Now()
++	i := &project.Improvement{Stage: project.ImprovementMeasure, Deadline: now.Add(time.Minute), Cycles: []project.Cycle{{Number: 1, Build: 1, Verdict: project.VerdictPass, After: &project.Measurement{}, Settings: project.ImprovementSettings{MaxCycles: 1, Check: `printf 'bad image' > "$PB_SCREENSHOT"; exit 7`}}}}
++	p := project.Project{DirName: "sample", Slug: "sample", Improvement: i, Phase: project.PhaseImplementation, State: project.StateActive, Agents: project.Agents{Planner: simulated.Name, Implementer: simulated.Name, Reviewer: simulated.Name}}
++	if err := b.workspace.Create(p); err != nil {
++		t.Fatal(err)
++	}
++	dir := b.workspace.RepoDir(p)
++	base, err := gitops.Init(ctx, dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err = os.WriteFile(filepath.Join(dir, "product.txt"), []byte("v2"), 0644); err != nil {
++		t.Fatal(err)
++	}
++	sha, err := gitops.Checkpoint(ctx, dir, "change")
++	if err != nil {
++		t.Fatal(err)
++	}
++	i.Current().Base, i.Current().Candidate, i.Current().Diff = base, sha, "changed"
++	s := project.Snapshot{Project: p, Tasks: []project.Task{{Number: 1, Status: project.TaskDone, CommitSHA: sha}}}
++	a := action{Engine: b.engine, Action: project.Next(s), snapshot: s, log: b.engine.Log}
++	result := a.perform(ctx)
++	t.Logf("rerun result %+v", result)
++	change, err := project.Advance(s, a.Action, project.Outcome{Now: now, Result: result})
++	if err != nil {
++		t.Fatal(err)
++	}
++	s.Project = change.Project
++	next := project.Next(s)
++	change, err = project.Advance(s, next, project.Outcome{Now: i.Deadline, Result: project.ImprovementResult{Action: next.Kind, Limit: project.DeadlineReached}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	s.Project = change.Project
++	if slices.Contains(s.AllowedImprovements(i.Deadline), project.AcceptImprovement) {
++		t.Fatal("accept is available after required check exited 7")
++	}
++}
++
++func TestDec21RankingCap(t *testing.T) {
++	b := newBench(t)
++	id, s := b.build(scratch, "Todo")
++	settings := project.ImprovementSettings{Mission: "Simplify", Scope: "Entry form", Strategy: "simplify", MaxCycles: 1, Minutes: 30, Budget: 0.10}
++	start := func() {
++		b.command(id, project.Improve{Operation: project.StartImprovement, Version: s.Project.Version, Settings: settings})
++		s = b.settle(id)
++	}
++	start()
++	if !slices.Contains(s.AllowedImprovements(time.Now()), project.SelectProposal) {
++		return
++	}
++	s = b.improve(id, project.SelectProposal)
++	t.Logf("selected at cap, result %s, reason %s", s.Project.Improvement.Current().Decision, s.Project.Improvement.StopReason)
++	settings.Budget = 10
++	start()
++	if !slices.Contains(s.AllowedImprovements(time.Now()), project.SelectProposal) {
++		t.Fatal("proposal suppressed even with larger budget")
++	}
++}
++
++func TestDec21CheckHelper(t *testing.T) {
++	b := newSerialBench(t)
++	marker := filepath.Join(t.TempDir(), "survived")
++	t.Setenv("PB_HELPER_MARKER", marker)
++	p := project.Project{DirName: "sample", Slug: "sample", Improvement: &project.Improvement{Stage: project.ImprovementPrepare, Cycles: []project.Cycle{{Number: 1}}}}
++	p.Improvement.Current().Settings.Check = `(sleep 2; echo survived > "$PB_HELPER_MARKER") & echo ok`
++	if err := b.workspace.Create(p); err != nil {
++		t.Fatal(err)
++	}
++	sha, err := gitops.Init(t.Context(), b.workspace.RepoDir(p))
++	if err != nil {
++		t.Fatal(err)
++	}
++	a := action{Engine: b.engine, snapshot: project.Snapshot{Project: p}}
++	m, err := a.measure(t.Context(), sha)
++	if err != nil || m == nil || m.Exit != 0 {
++		t.Errorf("shell succeeded but measure returned %v, %v", m, err)
++	}
++	time.Sleep(1500 * time.Millisecond)
++	if _, err := os.Stat(marker); !os.IsNotExist(err) {
++		t.Error("background helper survived command completion")
++	}
++}
+diff --git a/internal/project/dec21_test.go b/internal/project/dec21_test.go
+new file mode 100644
+index 0000000..c408c72
+--- /dev/null
++++ b/internal/project/dec21_test.go
+@@ -0,0 +1,54 @@
++package project
++
++import (
++	"slices"
++	"testing"
++)
++
++func TestDec21BudgetRerun(t *testing.T) {
++	w := newSession(t)
++	p := &w.s.Project
++	w.s.PreviousBuilds = []Build{w.s.Build()}
++	p.Phase = PhaseImplementation
++	i := p.Improvement
++	i.Stage = ImprovementEvaluate
++	c := i.Current()
++	c.Build, c.Diff, c.After = 2, "change", &Measurement{}
++	runs := []Run{{Session: c.Session, StartedAt: t0}}
++	w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: VerdictPass, LimitAfter: i.Limit(w.now, runs)})
++	if !slices.Contains(w.s.AllowedImprovements(w.now), AcceptImprovement) {
++		t.Fatal("expected a pending decision")
++	}
++	if !slices.Contains(w.s.AllowedImprovements(w.now), RerunEvaluation) {
++		return
++	}
++	w.must(Improve{Operation: RerunEvaluation, Version: p.Version})
++	w.advance(ImprovementResult{Action: MeasureCandidate, Limit: p.Improvement.Limit(w.now, runs)})
++	if !slices.Contains(w.s.AllowedImprovements(w.now), AcceptImprovement) {
++		t.Errorf("lost decision. state=%s operations=%v", p.State, w.s.AllowedImprovements(w.now))
++	}
++}
++
++func TestDec21RetryGuidance(t *testing.T) {
++	w := productReady(t)
++	w.s.Project.Delivery = DeliveryPullRequest
++	w.advance(ProductReview{Verdict: VerdictPass, Summary: "ok", Evidence: []string{"works"}})
++	w.advance(Failed{Kind: FailureFatal, Message: "Push failed"})
++	w.must(Retry{Guidance: "Only retry the push"})
++	w.advance(Delivered{PRURL: "https://example.com/pr", PRTitle: "title", PRBody: "body"})
++	w.must(Improve{Version: w.s.Project.Version, Operation: StartImprovement, Settings: ImprovementSettings{Mission: "Navigation", Scope: "Menu", Strategy: "polish", MaxCycles: 1, Minutes: 90}})
++	w.expect(PhaseCompleted, StateActive, InspectProduct)
++	if w.s.Project.Guidance != "" {
++		t.Errorf("new critic received stale guidance %q", w.s.Project.Guidance)
++	}
++}
++
++func TestDec21RepairEvent(t *testing.T) {
++	w := productReady(t)
++	w.advance(ProductReview{Verdict: VerdictFail, Summary: "lost state", Evidence: []string{"reload fails"}})
++	w.must(DecideProductReview{Version: w.s.Project.Version, Decision: RequestProductFix})
++	e := w.events[len(w.events)-1]
++	if e.Task != 2 {
++		t.Errorf("%q refers to task %d", e.Message, e.Task)
++	}
++}
+diff --git a/internal/roles/dec21_test.go b/internal/roles/dec21_test.go
+new file mode 100644
+index 0000000..b22b4e4
+--- /dev/null
++++ b/internal/roles/dec21_test.go
+@@ -0,0 +1,40 @@
++package roles
++
++import (
++	"github.com/pliu/projectbuilder/internal/project"
++	"strings"
++	"testing"
++)
++
++func TestDec21PlannerRetry(t *testing.T) {
++	s := project.Snapshot{Project: newProject(project.PhasePlanning), PreviousBuilds: []project.Build{{Number: 1, Brief: "Original"}, {Number: 2, Brief: "Abandoned"}}}
++	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Cycles: []project.Cycle{{Build: 2, Decision: project.CycleDiscarded, Session: "old"}}}
++	prior := project.Run{Build: 2, Session: "old", Cycle: 1, Kind: project.RunPlan, Status: project.RunFailed, Error: outputErrorIntro + "- abandoned.md needs a heading"}
++	in := Input{Action: project.Next(s), Snapshot: s, Runs: []project.Run{prior}}
++	prompt, err := Prompt(in, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if strings.Contains(prompt, "abandoned.md") {
++		t.Fatal("build 3 tells its planner to fix build 2's invalid output")
++	}
++}
++func TestDec21OwnerAnswer(t *testing.T) {
++	for _, kind := range []project.ActionKind{project.CheckScope, project.EvaluateCandidate, project.EvaluateProduct} {
++		in := Input{Action: project.Action{Kind: kind}, Rounds: []project.QuestionRound{{Number: 2, Questions: []project.Question{{Text: "Format", Answer: "CSV only"}}}}}
++		in.Snapshot.PreviousBuilds = []project.Build{{Number: 1, LastRound: 1}}
++		if kind != project.EvaluateProduct {
++			in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Cycles: []project.Cycle{{Build: 2, Session: "active"}}}
++			if kind == project.CheckScope {
++				in.Snapshot.Project.Improvement.Stage = project.ImprovementScope
++			}
++		}
++		prompt, err := Prompt(in, nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if !strings.Contains(prompt, "CSV only") {
++			t.Errorf("%s lacks current owner answer", kind)
++		}
++	}
++}
+diff --git a/internal/gitops/dec21_test.go b/internal/gitops/dec21_test.go
+new file mode 100644
+index 0000000..d678026
+--- /dev/null
++++ b/internal/gitops/dec21_test.go
+@@ -0,0 +1,28 @@
++package gitops
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestDec21ImportedDesign(t *testing.T) {
++	r, _ := clone(t)
++	ctx := t.Context()
++	write(t, r.Dir, map[string]string{".gitattributes": "*.md text eol=crlf\n"})
++	base := checkpoint(t, r)
++	dir := filepath.Join(t.TempDir(), "candidate")
++	docs := "docs/architecture/app"
++	path := docs + "/plan.md"
++	approved := "# Approved\n\nBody\n"
++	ok(t, Candidate(ctx, r.Dir, dir, r.Branch, base))
++	ok(t, KeepExact(ctx, dir, docs))
++	write(t, dir, map[string]string{path: approved, "a.txt": "better"})
++	sha := checkpoint(t, testRepo{Dir: dir, Branch: r.Branch})
++	ok(t, Promote(ctx, r.Dir, dir, r.Branch, base, sha, docs))
++	data, err := os.ReadFile(filepath.Join(r.Dir, path))
++	ok(t, err)
++	if string(data) != approved {
++		t.Errorf("accepted checkout changed approved bytes to %q", data)
++	}
++}
+diff --git a/web/src/project/improvement/dec21.test.tsx b/web/src/project/improvement/dec21.test.tsx
+new file mode 100644
+index 0000000..99a2872
+--- /dev/null
++++ b/web/src/project/improvement/dec21.test.tsx
+@@ -0,0 +1,41 @@
++import { fireEvent, render, screen } from "@testing-library/react";
++import { expect, test, vi } from "vitest";
++import { project } from "../../testing";
++import type { Project } from "../../api/types";
++import { Improvements } from "./Improvements";
++
++test("discard confirmation stays with the cycle it was opened for", () => {
++  const run = vi.fn().mockResolvedValue(true);
++  const actions = { run, pending: false, error: null, dismiss: vi.fn() };
++  const cycle = (number: number) => project({
++    version: 40 + number, allowed_improvements: ["discard"], run_state: "active",
++    improvement: {
++      stage: number === 1 ? "evaluate" : "inspect",
++      deadline: "2026-12-22T00:00:00Z",
++      cycles: [{ session: "session", number, base: "abc", settings: { max_cycles: 2, automatic: true } }],
++    } as Project["improvement"],
++  });
++  const view = render(<Improvements project={cycle(1)} actions={actions} />);
++  fireEvent.click(screen.getByText("Discard and stop"));
++  expect(screen.getByText("Discard attempt")).toBeInTheDocument();
++  view.rerender(<Improvements project={cycle(2)} actions={actions} />);
++  const stale = screen.queryByText("Discard attempt");
++  if (stale) fireEvent.click(stale);
++  expect(run).not.toHaveBeenCalledWith("improve", { operation: "discard", version: 42 });
++});
++
++test("steering draft belongs to a single cycle", () => {
++  const actions = { run: vi.fn(), pending: false, error: null, dismiss: vi.fn() };
++  const cycle = (number: number) => project({
++    version: 50 + number, allowed_improvements: ["discard", "steer"], run_state: "active",
++    improvement: {
++      stage: number === 1 ? "evaluate" : "inspect",
++      deadline: "2026-12-22T00:00:00Z", next_mission: "",
++      cycles: [{ session: "session", number, base: "abc", settings: { max_cycles: 3, automatic: true } }],
++    } as Project["improvement"],
++  });
++  const view = render(<Improvements project={cycle(1)} actions={actions} />);
++  fireEvent.change(screen.getByLabelText("Next mission"), { target: { value: "Focus on latency" } });
++  view.rerender(<Improvements project={cycle(2)} actions={actions} />);
++  expect(screen.getByLabelText("Next mission")).toHaveValue("");
++});

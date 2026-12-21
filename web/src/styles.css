@@ -147,6 +147,9 @@ fieldset {
   font-weight: 600;
 }
 
+.improvement input:not([type="checkbox"]),
+.improvement textarea,
+.improvement select,
 .field input,
 .field textarea,
 .field select {
@@ -980,4 +983,43 @@ h4 {
   overflow-wrap: anywhere;
   background: var(--page);
   border: 1px solid var(--line);
+}
+
+.improvement {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.panel + .improvement {
+  margin-top: 0.75rem;
+}
+
+.improvement label, .improvement details {
+  display: block;
+  margin: 0.625rem 0;
+}
+
+.improvement .buttons {
+  margin: 0.625rem 0;
+}
+
+.improvement fieldset, .improvement .agents > * {
+  min-width: 0;
+}
+
+.improvement pre {
+  white-space: pre-wrap;
+  max-height: 22rem;
+  overflow: auto;
+  padding: 0.75rem;
+  background: var(--page);
+}
+
+.improvement img {
+  max-width: 100%;
+}
+
+.improvement article {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
 }

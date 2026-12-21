@@ -5,6 +5,14 @@ import { isHeld } from "./status";
 export function runTitle(run: Run): string {
   const where = run.task > 0 ? `, task ${run.task}, iteration ${run.iteration}` : "";
   switch (run.kind) {
+    case "inspect":
+      return "Inspecting the product";
+    case "rank":
+      return "Ranking improvement proposals";
+    case "scope":
+      return "Checking the proposed scope";
+    case "evaluate":
+      return run.session ? "Evaluating the candidate" : "Reviewing the finished product";
     case "plan":
       return "Planning";
     case "breakdown":
@@ -19,6 +27,11 @@ export function runTitle(run: Run): string {
 function running(run: Run): string {
   const iteration = run.stage && `iteration ${run.iteration} of ${maxIterations[run.stage]}`;
   switch (run.kind) {
+    case "inspect":
+    case "rank":
+    case "scope":
+    case "evaluate":
+      return runTitle(run);
     case "plan":
       return "Planner is working on the design";
     case "breakdown":
@@ -37,6 +50,12 @@ export function activity(project: Project): string {
   if (isHeld(run)) return `${run.agent} has reached its usage limit`;
   if (run?.status === "queued") return `Waiting until ${run.agent} is free: ${runTitle(run).toLowerCase()}`;
   if (run) return running(run);
+  switch (project.improvement?.stage) {
+    case "prepare": return "Checking the baseline";
+    case "measure": return "Checking the candidate";
+    case "promote": return "Applying the accepted change";
+    case "publish": return "Publishing accepted improvements";
+  }
   switch (project.phase) {
     case "setup":
       return "Preparing the repo";

@@ -10,13 +10,16 @@ import (
 )
 
 const (
-	repoName    = "repo"
-	plannerName = "planner"
+	repoName       = "repo"
+	plannerName    = "planner"
+	candidateName  = "candidate"
+	candidateReset = "reset-candidate"
+	resetNote      = "reset-to"
 )
 
 // Checkouts gives startup cleanup the root and names of turn working directories.
 func (d Disk) Checkouts() (string, []string) {
-	return d.dir, []string{repoName, plannerName}
+	return d.dir, []string{repoName, plannerName, candidateName}
 }
 
 // PlannerDir holds a disposable checkout. Remove it through the same project root.
@@ -28,11 +31,19 @@ func (d Disk) PlannerDir(p project.Project) (string, func(), error) {
 	return filepath.Join(root.Name(), plannerName), func() { defer root.Close(); root.RemoveAll(plannerName) }, nil
 }
 
-const resetNote = "reset-to"
+// The repo and reset marker must always belong to the same checkout.
+type checkout struct{ folder, reset string }
+
+func checkoutFor(p project.Project) checkout {
+	if p.Candidate() {
+		return checkout{candidateName, candidateReset}
+	}
+	return checkout{repoName, resetNote}
+}
 
 // MarkReset writes the note.
 func (d Disk) MarkReset(p project.Project, sha string) error {
-	name := resetNote
+	name := checkoutFor(p).reset
 	root, err := safefile.OpenDir(d.ProjectDir(p))
 	if err != nil {
 		return err
@@ -56,7 +67,7 @@ func (d Disk) PendingReset(p project.Project) (bool, error) {
 	root, err := open(d.ProjectDir(p))
 	if err == nil {
 		defer root.Close()
-		_, err = root.Lstat(resetNote)
+		_, err = root.Lstat(checkoutFor(p).reset)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -65,13 +76,17 @@ func (d Disk) PendingReset(p project.Project) (bool, error) {
 }
 
 func (d Disk) ClearReset(p project.Project) error {
-	root, err := open(d.ProjectDir(p))
+	return clearNote(d.ProjectDir(p), checkoutFor(p).reset)
+}
+
+func clearNote(dir, name string) error {
+	root, err := open(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	if info, err := root.Lstat(resetNote); err == nil && info.IsDir() {
-		return root.Rename(resetNote, resetNote+"-"+project.NewID())
+	if info, err := root.Lstat(name); err == nil && info.IsDir() {
+		return root.Rename(name, name+"-"+project.NewID())
 	}
-	return root.Remove(resetNote)
+	return root.Remove(name)
 }

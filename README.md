@@ -17,10 +17,11 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 
 ## A first project
 
-1. Choose **New project**, and enter a name and what should be built. Start from scratch, or from an existing git repo by URL or folder.
+1. Choose **New project** and enter a name. Start from scratch or choose **Existing git repo** and supply a URL or folder. Describe what should be built, or [start by assessing an existing project](#improve-an-existing-repository).
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
 4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing or cancelling restores the last saved checkpoint and discards unfinished edits from the interrupted turn. Wait for the checkout recovery notice to clear before editing files. If the project stops on a problem, you can retry it with guidance.
+5. After the last task, the reviewer checks the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
 
 The other tabs keep everything that was said and done:
 
@@ -37,15 +38,138 @@ What you get in the end depends on where the project started:
 | A repo on GitHub | A branch and a pull request. With a simulated agent in any role this is a dry run: it shows the pull request, and nothing is pushed unless `ALLOW_SIMULATED_DELIVERY=true` |
 | Any other repo | A branch in the project's own clone. The original is not changed |
 
+## Final product review
+
+Initial builds and **Continue building** each include a final turn by the configured reviewer. It starts a fresh conversation in a disposable copy of the saved commit, reads the brief, answers and approved design, and checks how the parts work together. It should exercise representative journeys, run relevant tests and say what it could verify. The extra turn counts toward usage.
+
+| Verdict | What happens |
+|---|---|
+| **Pass** | ProjectBuilder continues to normal delivery. |
+| **Fail** | Delivery stops. Choose **Request fixes** or **Rerun product review**. |
+| **Inconclusive** | You get the same choices. If you verify the result yourself, you can also confirm **Approve delivery**. For GitHub projects this can push the branch and open or update a PR. |
+
+**Request fixes** adds one task within the approved design. You can supply guidance. The task gets the usual implementation, correctness review and cleanup review. The reviewer then checks the whole product again. **Rerun product review** rechecks the same saved commit without changing the code. A failure cannot trigger an unlimited repair loop.
+
+The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. Each candidate gets one combined evaluation unless you request a rerun.
+
+## Improve an existing repository
+
+In **New project**, choose **Existing git repo**. Enter the address and an
+optional base branch, then choose how to begin.
+
+- **Build from a brief** is the default. Describe the change you already have in mind.
+- **Improve existing project** starts with a mission and allowed scope. Leave
+  delegation off to choose which proposal to build and review the design
+  and result yourself. The [same limits and checks](#improve-a-completed-project)
+  apply as for a completed project.
+
+ProjectBuilder clones the selected branch and uses its current commit as
+the baseline. Agents inspect the code, conventions, documentation and tests
+before proposing work. No prior ProjectBuilder design is needed. The first
+selected proposal starts Build 1 and creates the first design for review.
+
+If the assessment finds no work, you can run another assessment or choose
+**Continue building** to supply a first brief. If you reject the first
+candidate, the next attempt still starts from the imported commit.
+Accepted changes stay local until publication or a later manual delivery.
+The original local folder stays untouched.
+
 ## Continue building
 
 Open a completed project, choose **Continue building**, describe the next change, and choose **Start next build**. For example, after building a todo list, ask for email reminders. The planner reads the existing code and approved design. Review the updated design before implementation starts.
 
-Each build starts at the previous build’s final commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local work elsewhere before continuing, including files hidden by local Git exclusions or stored in the design folder. Changes made upstream are never pulled automatically.
+Each build starts at the latest accepted commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local work elsewhere before continuing, including files hidden by local Git exclusions or stored in the design folder. Changes made upstream are never pulled automatically.
 
 **Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files. Questions, revisions and tasks keep their numbers across builds.
 
 On GitHub, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
+
+## Improve a completed project
+
+Choose **Improve this project** on a completed project. Describe a mission and
+the changes you allow. For example, use “Reduce the steps to enter a task on
+a phone” and “Change the task form and its tests. Preserve validation and
+storage.” Choose Balanced, Polish, Expand, Harden, Optimize or Simplify and
+set time, cycle and optional dollar limits. Choose **Assess project**.
+
+The reviewer inspects the working product. The planner ranks up to five
+proposals with supporting evidence, expected benefit and acceptance criteria.
+The session can finish immediately if nothing looks worth changing.
+
+- **Assisted** is the default. Choose an improvement, edit the brief if
+  needed, answer questions and review the design. After implementation,
+  compare both versions and accept, reject or rerun the evaluation.
+- **Delegated** uses the highest-ranked proposal, a separate scope review
+  for design approval and a fresh evaluator after the task reviews. Material
+  questions, uncertain scope or inconclusive results still come to you.
+  A delegated rerun can automatically accept or reject the candidate.
+  For real projects, automatic acceptance needs a verification command.
+  A failed check, empty product diff or unresolved candidate defect blocks
+  acceptance even if the evaluator recommends it.
+
+Each proposal has one to eight criteria. A fresh evaluator checks the code
+and diff against the baseline and reports an observation for each criterion.
+The scope reviewer and the evaluator both receive your answers for this build.
+The evaluator considers both check results and looks for regressions and changes outside
+the allowed scope. The verdict is **pass**, **fail** or **inconclusive**.
+Missing or subjective evidence calls for a human decision.
+
+A passing command alone does not establish improvement. For example, if
+the goal is to reduce task entry from six steps to four, have the command
+print the step count and fail if the flow takes more than four steps or
+creates a duplicate task. A failing baseline can then become a passing
+candidate. ProjectBuilder records elapsed time and logs, but applies no
+automatic performance threshold.
+
+The optional verification command runs via `/bin/sh` in fresh local clones
+of both commits, with a five-minute timeout on each side. Include dependency
+setup and fixtures, for example `npm ci && npm test`. Use a repeatable
+browser journey for UI work. It can write a PNG up to 1 MiB to
+`$PB_SCREENSHOT` for a side-by-side comparison. The first 8 KiB of
+combined output, elapsed time and exit status are recorded for each run.
+If a command fails and its screenshot is invalid, the failure still counts.
+A timeout follows the usual retry policy. ProjectBuilder stops background
+helpers when the command exits.
+Commands and logs can appear in agent prompts, so keep credentials out of
+them. Use only trusted projects and commands. Agents and checks run with
+your account's permissions, even in a disposable checkout.
+
+Each cycle works in `candidate/`, which is replaced for the next attempt.
+Your accepted version stays in `repo/`. Promotion checks the branch and
+working tree before a fast-forward. If promotion fails while the branch
+still points at the baseline, **Discard and stop** leaves local edits in
+place. If the branch already points at the candidate, save local edits
+elsewhere and choose **Retry** to record acceptance. If it points elsewhere,
+preserve that work before restoring either recorded commit.
+
+Rejected work stays in the history with its comparison and never
+becomes the next baseline. A later manual build also starts from the last
+accepted commit.
+
+**Steer the next cycle** changes the mission for the next assessment.
+**Stop after cycle** drops any queued mission and lets the current decision finish.
+Both controls appear only when another cycle is possible. **Discard and stop**
+keeps prior accepted work. Two consecutive rejections end the session.
+Limits are checked before starting more turns. A turn in progress can
+exceed the deadline or spending threshold. If ranking reaches either limit,
+the session ends before selection. Unbuilt proposals can return later.
+
+With a dollar limit, a missing price blocks new turns. If ranking has
+finished, **Remove dollar limit** unlocks the proposals. In delegated mode
+this starts the top proposal. If evaluation has finished, you can decide
+on its result with the limit in place. Remove the limit to allow a rerun.
+If the session is paused, remove the limit and choose **Resume**.
+You can also discard the attempt.
+
+When time runs out, you can still decide on an evaluated candidate. You
+cannot start a new selection or rerun after the deadline. If the deadline
+interrupts a rerun, the previous comparison stays visible. A failed required
+check on the rerun still blocks acceptance.
+
+GitHub projects keep accepted changes local until **Publish accepted
+changes** or delivery of a later manual build. Dry runs only preview the
+pull request. The Overview shows cycle history, and Turns includes the
+assessments, scope checks and evaluations. See the [workflow](docs/architecture/01-workflow.md#improvement-sessions) for how these stages fit together.
 
 ## Trying the less common paths
 
@@ -61,6 +185,8 @@ Add any of these directives to a test brief to exercise less common paths.
 
 | Directive | Effect |
 |---|---|
+| `[sim:product-fail]` | Final product review fails until you request fixes |
+| `[sim:product-inconclusive]` | Final product review asks you to verify delivery or request fixes |
 | `[sim:never-pass]` | Task 2 never passes its correctness review and ends with open defects |
 | `[sim:never-clean]` | Task 1 keeps one cleanup suggestion |
 | `[sim:cleanup-breaks]` | The cleanup of task 2 breaks something and is never repaired |
@@ -69,6 +195,11 @@ Add any of these directives to a test brief to exercise less common paths.
 | `[sim:blocked]` | Task 1 is blocked until you retry with guidance |
 | `[sim:no-cost]` | Review turns report no cost |
 | `[sim:limit]` | The first review hits a usage limit for 30 seconds |
+
+In an improvement mission, use `[sim:no-op]`, `[sim:reject]`,
+`[sim:reject-second]`, `[sim:inconclusive]`, `[sim:scope]` or
+`[sim:questions]` to exercise the decision paths. Fully simulated projects
+can exercise automatic acceptance without a verification command.
 
 ## Configuration
 
@@ -93,12 +224,17 @@ Set these as environment variables:
 
 ## Where things are
 
+ProjectBuilder initializes an empty database and reopens schema version 7.
+For a database at another version, set `DATA_DIR` to a fresh directory.
+ProjectBuilder leaves the original projects in place.
+
 ```
 ~/projectbuilder/
   projectbuilder.db        everything except the documents and the code
   projects/<project>/
     repo/                  the code
-    planner/               disposable checkout during planning and breakdown
+    planner/               disposable checkout for planning, checks and evaluation
+    candidate/             temporary improvement build
     design/rev-001/        each revision of the design
     design/approved/       files frozen at the first approval
     design/approved-002/   files frozen for build 2

@@ -93,7 +93,7 @@ func withFindings(in Input) Input {
 
 // retried adds failed attempts, the last with unusable output, and guidance.
 func retried(in Input, kind project.RunKind) Input {
-	run := project.Run{Kind: kind, TaskID: in.Action.TaskID, Status: project.RunFailed, StartedAt: day, Error: "exit status 1"}
+	run := project.Run{Build: in.Snapshot.BuildNumber(), Kind: kind, TaskID: in.Action.TaskID, Status: project.RunFailed, StartedAt: day, Error: "exit status 1"}
 	if t, ok := in.Snapshot.CurrentTask(); ok {
 		run.Stage, run.Iteration = t.Stage, t.Iteration
 	}
@@ -178,7 +178,7 @@ func TestSavedPrompts(t *testing.T) {
 func TestConditionalParts(t *testing.T) {
 	const guidance, problems, reset = "## Guidance from", "## What was wrong", "## This turn is being repeated"
 	first := onTask(project.DoImplement, project.StageCorrectness, 1)
-	run := project.Run{Kind: project.RunImplement, TaskID: "t2", Stage: project.StageCorrectness, Iteration: 1, StartedAt: day}
+	run := project.Run{Build: first.Snapshot.BuildNumber(), Kind: project.RunImplement, TaskID: "t2", Stage: project.StageCorrectness, Iteration: 1, StartedAt: day}
 	with := func(changes ...func(*project.Run)) Input {
 		in := first
 		for _, change := range changes {
@@ -258,5 +258,61 @@ func TestContinuationPrompt(t *testing.T) {
 	text, _ = prompt(t, in)
 	if !strings.Contains(text, "Plan only the changes") || !strings.Contains(text, "Add reminders") {
 		t.Fatal(text)
+	}
+}
+
+func TestImportedRepositoryDiscovery(t *testing.T) {
+	p := newProject(project.PhaseCompleted)
+	p.Source = project.SourceGit
+	p.Brief = ""
+	p.BaseSHA = "import"
+	p.Improvement = &project.Improvement{Stage: "inspect", Cycles: []project.Cycle{{Number: 1, Base: "import"}}}
+	s := project.Snapshot{Project: p}
+	render := func(k project.ActionKind) string {
+		t.Helper()
+		text, err := Prompt(Input{Action: project.Action{Kind: k}, Snapshot: s}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	if text := render(project.InspectProduct); !strings.Contains(text, "architecture, conventions and verification commands") || strings.Contains(text, "Read its accepted design") {
+		t.Fatal(text)
+	}
+	s.Project.Improvement.Stage = "build"
+	c := s.Project.Improvement.Current()
+	c.Build = 1
+	c.Critique = "Observed a custom verification command"
+	s.Project.Brief = "Polish input"
+	s.Project.Phase = project.PhasePlanning
+	if text := render(project.RunPlanner); !strings.Contains(text, c.Critique) || !strings.Contains(text, "first ProjectBuilder design") {
+		t.Fatal(text)
+	}
+	c.Decision = "rejected"
+	s.PreviousBuilds = []project.Build{{Number: 1, Revision: 1, Brief: "Rejected proposal", LastTask: 3}}
+	s.Project.CurrentRevision = 1
+	s.Project.Improvement.Cycles = append(s.Project.Improvement.Cycles, project.Cycle{Number: 2, Build: 2, Base: "import"})
+	if text := render(project.RunPlanner); strings.Contains(text, "previous approved design") || strings.Contains(text, "Rejected proposal") {
+		t.Fatal(text)
+	}
+	if text := render(project.DoBreakdown); !strings.Contains(text, "after task 3") || !strings.Contains(text, s.Project.Brief) {
+		t.Fatal(text)
+	}
+}
+
+func TestRetryHistoryAfterDiscard(t *testing.T) {
+	s := project.Snapshot{Project: newProject(project.PhasePlanning), PreviousBuilds: []project.Build{{Number: 1}, {Number: 2}}}
+	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Cycles: []project.Cycle{{Build: 2, Decision: project.CycleDiscarded, Session: "old"}}}
+	for _, kind := range []project.ActionKind{project.RunPlanner, project.DoBreakdown} {
+		a := project.Action{Kind: kind}
+		old := project.Run{Build: 2, Session: "old", Cycle: 1, Kind: a.RunKind(), Status: project.RunFailed, Error: outputErrorIntro + "abandoned.md"}
+		current := old
+		current.Build, current.Session, current.Cycle = 3, "", 0
+		current.Error = outputErrorIntro + "current.md"
+		var got capture
+		prompt, err := Prompt(Input{Action: a, Snapshot: s, Runs: []project.Run{old, current}}, &got)
+		if err != nil || got.Attempt != 2 || strings.Contains(prompt, "abandoned.md") || !strings.Contains(prompt, "current.md") {
+			t.Fatalf("%s failed to scope retries: %v %+v", kind, err, got)
+		}
 	}
 }

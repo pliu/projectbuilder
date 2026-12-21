@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { CommentRequest, Revision } from "../api/types";
+import type { Build, CommentRequest, Revision } from "../api/types";
 import { readDraft, useDraft } from "../draft";
 
 /** Comments that have not been sent. An empty document means the whole design. */
@@ -59,8 +59,9 @@ function merge(originals: CommentRequest[], edits: CommentRequest[], saved: Comm
 }
 
 /** The unsent comments, changed to fit the latest revision. */
-export function useComments(projectId: string, revisions: Revision[], latest: Revision) {
-  const key = `draft:comments:${projectId}`;
+export function useComments(projectId: string, revisions: Revision[], latest: Revision, builds: Pick<Build, "number" | "revision">[]) {
+  const build = builds.find(b => b.revision >= latest.number)?.number ?? 1;
+  const key = "draft:comments:" + projectId + (build === 1 ? "" : ":" + build);
   const [draft, setDraft, clear, reload] = useDraft<Draft | null>(key, null);
   const all = draft ? current(draft, revisions) : [];
   const unsent = all.filter(hasText);

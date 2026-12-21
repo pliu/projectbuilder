@@ -57,6 +57,10 @@ func ReadOutput(a project.Action, s project.Snapshot, read func(string) ([]byte,
 	o := &output{read: read}
 	var result project.Result
 	switch a.Kind {
+	case project.EvaluateProduct:
+		result = o.productReview()
+	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
+		result = o.improvement(a.Kind, s.Project.Improvement.Current())
 	case project.RunPlanner:
 		result = o.plan(s)
 	case project.DoBreakdown:
@@ -281,7 +285,7 @@ func (o *output) plan(s project.Snapshot) project.Result {
 			o.problem(`"documents" must list at least one modules/<name>.md`)
 		}
 		var comments []string
-		if s.Revision != nil {
+		if s.Revision != nil && s.Revision.Number > s.Previous().Revision {
 			for _, c := range s.Revision.Comments {
 				comments = append(comments, c.ID)
 			}

@@ -90,3 +90,13 @@ func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
 	}
 	return e.reset(ctx, p, sha)
 }
+
+// Recheck just before changing a checkout. The owner decision can precede
+// the worker by a pause, a restart or a long-running baseline check.
+func (a *action) requireClean(ctx context.Context, commit string) error {
+	p := a.snapshot.Project
+	if err := gitops.CheckContinuation(ctx, a.repo(), p.WorkBranch, commit, p.DocsDir()); err != nil {
+		return fmt.Errorf("%w: %v", errCheckout, err)
+	}
+	return nil
+}

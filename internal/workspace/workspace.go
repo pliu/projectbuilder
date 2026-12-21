@@ -4,8 +4,10 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 
 	"github.com/pliu/projectbuilder/internal/project"
@@ -48,13 +50,16 @@ type Workspace interface {
 
 	ReadDesign(p project.Project, build int, revision project.DesignRevision, path string) ([]byte, error)
 	ReadTask(p project.Project, build int, path string) ([]byte, error)
+	// ImportScreenshot keeps an optional PNG from the disposable check directory.
+	ImportScreenshot(p project.Project, dir, name string) (string, error)
+	ReadScreenshot(p project.Project, name string) ([]byte, error)
 	OpenLog(p project.Project, runID string) (io.ReadSeekCloser, error)
 }
 
 // tasksDir holds the task documents, within the project folder.
 const tasksDir = "tasks"
 
-// The first build keeps the original paths, including for upgraded projects.
+// The first build uses the base directory name.
 // Later builds replace only their own task files and frozen design.
 func buildDir(dir string, build int) string {
 	if build == 1 {
@@ -75,5 +80,22 @@ func TaskFile(w Workspace, p project.Project, build int, path string) string {
 
 // ResetFile is where the engine notes that the repo must be reset.
 func ResetFile(w Workspace, p project.Project) string {
-	return filepath.Join(w.ProjectDir(p), resetNote)
+	return filepath.Join(w.ProjectDir(p), checkoutFor(p).reset)
+}
+
+// AcceptedDir is the permanent checkout, including while a candidate is active.
+func AcceptedDir(w Workspace, p project.Project) string {
+	return filepath.Join(w.ProjectDir(p), repoName)
+}
+
+func CandidateDir(w Workspace, p project.Project) string {
+	return filepath.Join(w.ProjectDir(p), candidateName)
+}
+
+func ClearCandidateReset(w Workspace, p project.Project) error {
+	err := clearNote(w.ProjectDir(p), candidateReset)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }

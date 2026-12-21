@@ -161,12 +161,6 @@ func (b *bench) command(id string, r project.Request) {
 		}
 		return
 	}
-	b.directCommand(id, r)
-}
-
-// directCommand also supports pre-freeze approvals and injected races.
-func (b *bench) directCommand(id string, r project.Request) {
-	b.Helper()
 	for {
 		err := b.commitCommand(b.Context(), id, r)
 		if errors.Is(err, store.ErrStale) {
@@ -1003,15 +997,25 @@ func TestNoRoomForDesign(t *testing.T) {
 	}
 }
 
-func TestRenamedDocumentIsNotLeftOut(t *testing.T) {
-	b := newBench(t)
+// Stop after approval so a test can change the frozen copy before publication.
+func (b *bench) frozenDesign() (string, string) {
+	b.Helper()
 	b.start()
 	id := b.create("x")
-	dir := workspace.DesignDir(b.workspace, b.untilDesign(id).Project, 1)
+	p := b.untilDesign(id).Project
+	b.stop()
+	b.command(id, project.Approve{Revision: 1})
+	b.restart()
+	return id, filepath.Join(b.workspace.ProjectDir(p), "design", "approved")
+}
+
+func TestRenamedDocumentIsNotLeftOut(t *testing.T) {
+	b := newBench(t)
+	id, dir := b.frozenDesign()
 	if err := os.Rename(filepath.Join(dir, "overview.md"), filepath.Join(dir, "Overview.md")); err != nil {
 		t.Fatal(err)
 	}
-	b.directCommand(id, project.Approve{Revision: 1})
+	b.start()
 	b.eventually("the design is published or refused", func() bool {
 		p := b.snapshot(id).Project
 		return p.DesignCommit != "" || p.State == project.StateFailed
@@ -1025,16 +1029,13 @@ func TestRenamedDocumentIsNotLeftOut(t *testing.T) {
 // What else is in the design folder is not published.
 func TestMissingDocumentIsNamed(t *testing.T) {
 	b := newBench(t)
-	b.start()
-	id := b.create("x")
-	p := b.untilDesign(id).Project
-	dir := workspace.DesignDir(b.workspace, p, 1)
+	id, dir := b.frozenDesign()
 	file := filepath.Join(dir, "overview.md")
 	text, err := os.ReadFile(file)
 	if err := cmp.Or(err, os.Remove(file), os.WriteFile(filepath.Join(dir, "draft.md"), text, 0o644), os.Symlink("draft.md", filepath.Join(dir, "draft-2.md"))); err != nil {
 		t.Fatal(err)
 	}
-	b.directCommand(id, project.Approve{Revision: 1})
+	b.start()
 	if s := b.expect(id, project.PhaseBreakdown, project.StateFailed); !strings.Contains(s.Project.Error, "the approved design can't be used") {
 		t.Errorf("the error is %s", s.Project.Error)
 	}

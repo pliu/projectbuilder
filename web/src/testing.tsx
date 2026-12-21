@@ -143,6 +143,7 @@ export const usage = (change: Partial<Usage> = {}): Usage => ({
 export const noUsage = usage({ turns: 0, duration_ms: 0, cost_usd: 0 });
 
 export const run = (change: Partial<Run> = {}): Run => ({
+  session: "", cycle: 0, build: 1,
   id: "run",
   kind: "plan",
   agent: "claude",
@@ -247,6 +248,7 @@ export const summary = (change: Partial<ProjectSummary> = {}): ProjectSummary =>
 const simulated = { planner: "simulated", implementer: "simulated", reviewer: "simulated" };
 
 export const project = (change: Partial<Project> = {}): Project => ({
+  improvement: null, allowed_improvements: [], spent: 0, unknown: false, accepted: 1, version: 1,
   ...common(),
   builds: [],
   recovery_pending: false,
