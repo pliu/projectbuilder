@@ -4,7 +4,6 @@ package roles
 
 import (
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -18,9 +17,9 @@ import (
 type Input struct {
 	Action    project.Action
 	Snapshot  project.Snapshot
-	Rounds    []project.QuestionRound  // all, for planning
-	Revisions []project.DesignRevision // all, for planning
-	Runs      []project.Run            // all, in the order they were created
+	Rounds    []project.QuestionRound  // current build, for planning and evaluation
+	Revisions []project.DesignRevision // current build, for planning
+	Runs      []project.Run            // earlier attempts in creation order
 
 	// Absolute paths.
 	OutputDir string // where the agent writes its result
@@ -96,7 +95,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		name = "product"
 		d.Project.ProductReview = nil
 		d.Project.Improvement = nil
-		d.planning(in)
+		d.ownerAnswers(in)
 		for _, t := range in.Snapshot.BuildTasks() {
 			if t.RepairBrief != "" {
 				d.Repaired = true
@@ -104,34 +103,14 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 			d.OpenDefects = append(d.OpenDefects, in.Snapshot.OpenFindings(t)...)
 		}
 	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
-		i := p.Improvement
-		c := *i.Current()
-		// Keep reruns independent of the previous evaluator's conclusion.
-		c.Verdict, c.Evidence, c.Reason, c.Evaluation = "", nil, "", ""
-		if c.Rerun != nil {
-			c.After, c.Rerun = c.Rerun, nil
+		if in.Action.Kind == project.CheckScope || in.Action.Kind == project.EvaluateCandidate {
+			d.ownerAnswers(in)
 		}
-		accepted := in.Snapshot.Accepted()
-		d.Imported = accepted.Number == 0
-		var history []project.Proposal
-		for _, old := range slices.Backward(i.Cycles[:len(i.Cycles)-1]) {
-			history = append(history, old.Proposals...)
-			if len(history) >= 20 {
-				break
-			}
-		}
-		var defects []project.Finding
-		for _, t := range in.Snapshot.Tasks {
-			if in.Snapshot.TaskBuild(t.Number) == accepted.Number {
-				defects = append(defects, in.Snapshot.OpenFindings(t)...)
-			}
-		}
-		data, err := json.Marshal(map[string]any{"cycle": c, "recent_backlog": history, "open_findings": defects, "accepted_brief": accepted.Brief})
-		if err != nil {
+		if err := d.improvementContext(in.Snapshot); err != nil {
 			return "", err
 		}
-		d.Improvement = string(data)
 	case project.RunPlanner:
+		d.ownerAnswers(in)
 		d.planning(in)
 	case project.DoBreakdown:
 	case project.DoImplement, project.DoReview:
@@ -149,27 +128,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		return "", fmt.Errorf("%s is not carried out by an agent", in.Action.Kind)
 	}
 
-	for _, r := range in.Runs {
-		if in.Action.Kind == project.EvaluateProduct && (r.Session != "" || r.Build != in.Snapshot.BuildNumber()) {
-			continue
-		}
-		if i := p.Improvement; i.Live() && (r.Session != i.Current().Session || r.Cycle != i.Current().Number) {
-			continue
-		}
-		if r.Kind != d.Kind || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
-			continue
-		}
-		d.Repeated = d.Repeated || !r.StartedAt.IsZero()
-		switch r.Status {
-		case project.RunSucceeded:
-			d.Attempt, d.Limited, d.Repeated, d.Problems = 1, false, false, ""
-		case project.RunFailed:
-			d.Attempt++
-			d.Problems = outputProblems(r.Error)
-		case project.RunLimited:
-			d.Limited = true
-		}
-	}
+	d.retryHistory(in)
 	var b strings.Builder
 	if prefixer != nil {
 		b.WriteString(prefixer.PromptPrefix(d))
@@ -179,11 +138,6 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 }
 
 func (d *Context) planning(in Input) {
-	for _, r := range in.Rounds {
-		if d.Previous.Number == 0 || r.Number > d.Previous.LastRound {
-			d.Rounds = append(d.Rounds, r)
-		}
-	}
 	if d.Previous.Number > 0 && d.Project.CurrentRevision == d.Previous.Revision {
 		return
 	}
@@ -208,4 +162,33 @@ func currentTask(a project.Action, s project.Snapshot) (project.Task, error) {
 		return t, fmt.Errorf("task %s is not the current one", a.TaskID)
 	}
 	return t, nil
+}
+
+func (d *Context) ownerAnswers(in Input) {
+	for _, r := range in.Rounds {
+		if d.Previous.Number == 0 || r.Number > d.Previous.LastRound {
+			d.Rounds = append(d.Rounds, r)
+		}
+	}
+}
+
+func (d *Context) retryHistory(in Input) {
+	for _, r := range in.Runs {
+		if !in.Snapshot.OwnsAttempt(r) {
+			continue
+		}
+		if r.Kind != d.Kind || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
+			continue
+		}
+		d.Repeated = d.Repeated || !r.StartedAt.IsZero()
+		switch r.Status {
+		case project.RunSucceeded:
+			d.Attempt, d.Limited, d.Repeated, d.Problems = 1, false, false, ""
+		case project.RunFailed:
+			d.Attempt++
+			d.Problems = outputProblems(r.Error)
+		case project.RunLimited:
+			d.Limited = true
+		}
+	}
 }

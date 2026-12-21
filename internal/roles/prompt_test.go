@@ -299,3 +299,20 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+func TestRetryHistoryAfterDiscard(t *testing.T) {
+	s := project.Snapshot{Project: newProject(project.PhasePlanning), PreviousBuilds: []project.Build{{Number: 1}, {Number: 2}}}
+	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Cycles: []project.Cycle{{Build: 2, Decision: project.CycleDiscarded, Session: "old"}}}
+	for _, kind := range []project.ActionKind{project.RunPlanner, project.DoBreakdown} {
+		a := project.Action{Kind: kind}
+		old := project.Run{Build: 2, Session: "old", Cycle: 1, Kind: a.RunKind(), Status: project.RunFailed, Error: outputErrorIntro + "abandoned.md"}
+		current := old
+		current.Build, current.Session, current.Cycle = 3, "", 0
+		current.Error = outputErrorIntro + "current.md"
+		var got capture
+		prompt, err := Prompt(Input{Action: a, Snapshot: s, Runs: []project.Run{old, current}}, &got)
+		if err != nil || got.Attempt != 2 || strings.Contains(prompt, "abandoned.md") || !strings.Contains(prompt, "current.md") {
+			t.Fatalf("%s failed to scope retries: %v %+v", kind, err, got)
+		}
+	}
+}

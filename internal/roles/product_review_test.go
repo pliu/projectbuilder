@@ -77,3 +77,23 @@ func TestCandidateCombinesProductAndBaselineReview(t *testing.T) {
 		t.Fatalf("expected an independent comparison and whole-product review: %v", err)
 	}
 }
+
+func TestReviewersReceiveOnlyCurrentAnswers(t *testing.T) {
+	for _, kind := range []project.ActionKind{project.CheckScope, project.EvaluateCandidate, project.EvaluateProduct} {
+		in := Input{Action: project.Action{Kind: kind}, Rounds: []project.QuestionRound{{Number: 1, Questions: []project.Question{{Answer: "obsolete"}}}, {Number: 2, Questions: []project.Question{{Text: "Format", Answer: "CSV only"}}}}}
+		in.Snapshot.PreviousBuilds = []project.Build{{Number: 1, LastRound: 1}}
+		if kind != project.EvaluateProduct {
+			in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Cycles: []project.Cycle{{Build: 2, Session: "active"}}}
+			if kind == project.CheckScope {
+				in.Snapshot.Project.Improvement.Stage = project.ImprovementScope
+			}
+		}
+		prompt, err := Prompt(in, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(prompt, "obsolete") || !strings.Contains(prompt, "CSV only") {
+			t.Errorf("%s lacks current owner answer", kind)
+		}
+	}
+}

@@ -253,3 +253,13 @@ type TaskIteration struct {
 func (r Run) Independent() bool {
 	return r.Kind == RunInspect || r.Kind == RunRank || r.Kind == RunEvaluate || r.Kind == RunScope
 }
+
+// OwnsAttempt scopes retry prompts separately from conversation resumption.
+// Runs from before build tracking are only unambiguous on the first build.
+func (s Snapshot) OwnsAttempt(r Run) bool {
+	if i := s.Project.Improvement; i.Live() {
+		c := i.Current()
+		return r.Session == c.Session && r.Cycle == c.Number
+	}
+	return r.Session == "" && (r.Build == s.BuildNumber() || r.Build == 0 && s.BuildNumber() == 1)
+}

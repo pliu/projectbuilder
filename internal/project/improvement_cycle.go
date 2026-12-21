@@ -27,7 +27,7 @@ func (b *builder) finishCycle(decision CycleDecision, reason string, stop bool) 
 	if selected := c.SelectedProposal(); selected != nil {
 		selected.Status, selected.Reason = string(decision), reason
 	}
-	p.Attempt, p.Guidance, p.Error = 0, "", ""
+	p.clearAttempt()
 	if c.Build != 0 || p.FinishedAt.IsZero() {
 		b.finish(PhaseCompleted)
 	} else {

@@ -237,6 +237,7 @@ func (p *Project) recordDelivery(r Delivered) error {
 	if err := r.check(p.Delivery); err != nil {
 		return err
 	}
+	p.clearAttempt()
 	p.PRURL, p.PRTitle, p.PRBody = r.PRURL, r.PRTitle, r.PRBody
 	if p.Improvement != nil {
 		p.Improvement.Unpublished = nil

@@ -295,6 +295,10 @@ func (b *builder) event(t EventType, format string, args ...any) {
 	})
 }
 
+func (p *Project) clearAttempt() {
+	p.Attempt, p.Error, p.Guidance = 0, "", ""
+}
+
 func (b *builder) finish(p Phase) {
 	b.Project.Phase, b.Project.State, b.Project.FinishedAt = p, StateFinished, b.now
 }
@@ -312,7 +316,7 @@ func (b *builder) continueBuild(s Snapshot, brief string) error {
 	p.ProductReview = nil
 	p.Brief, p.BaseSHA, p.DesignCommit = brief, baseline.EndSHA, ""
 	p.PRURL, p.PRTitle, p.PRBody = "", "", ""
-	p.Error, p.Guidance, p.Attempt = "", "", 0
+	p.clearAttempt()
 	p.Phase, p.State, p.FinishedAt = PhasePlanning, StateActive, time.Time{}
 	b.event(EventContinued, "Started build %d from %s", last.Number+1, baseline.EndSHA)
 	return nil

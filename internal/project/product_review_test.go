@@ -51,6 +51,9 @@ func TestProductReviewFix(t *testing.T) {
 	w.must(DecideProductReview{Version: w.s.Project.Version, Decision: RequestProductFix, Guidance: "Keep the API"})
 	w.expect(PhaseImplementation, StateActive, StartTask)
 	task, _ := w.s.CurrentTask()
+	if event := w.events[len(w.events)-1]; event.Task != task.Number {
+		t.Fatalf("repair event refers to task %d", event.Task)
+	}
 	if task.Number != 2 || !strings.Contains(task.RepairBrief, "Missing after reload") || !strings.Contains(task.RepairBrief, "Keep the API") {
 		t.Fatal(task)
 	}
@@ -65,4 +68,21 @@ func TestProductReviewFix(t *testing.T) {
 		t.Fatal("review associated with stale commit")
 	}
 	w.expect(PhaseDelivery, StateActive, Deliver)
+}
+
+func TestDeliveryGuidanceEndsWithDelivery(t *testing.T) {
+	w := productReady(t)
+	w.s.Project.Delivery = DeliveryPullRequest
+	w.advance(ProductReview{Verdict: VerdictPass, Summary: "ok", Evidence: []string{"works"}})
+	w.advance(Failed{Kind: FailureFatal, Message: "Push failed"})
+	w.must(Retry{Guidance: "Only retry the push"})
+	w.advance(Delivered{PRURL: "https://example.com/pr", PRTitle: "title", PRBody: "body"})
+	if w.s.Project.Guidance != "" {
+		t.Fatal("delivery retained retry guidance")
+	}
+	w.must(Improve{Version: w.s.Project.Version, Operation: StartImprovement, Settings: ImprovementSettings{Mission: "Navigation", Scope: "Menu", Strategy: "polish", MaxCycles: 1, Minutes: 90}})
+	w.expect(PhaseCompleted, StateActive, InspectProduct)
+	if w.s.Project.Guidance != "" {
+		t.Errorf("new critic received stale guidance %q", w.s.Project.Guidance)
+	}
 }

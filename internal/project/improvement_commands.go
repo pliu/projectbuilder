@@ -135,6 +135,7 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 		if err := validation.orNil(); err != nil {
 			return Change{}, err
 		}
+		p.clearAttempt()
 		p.startImprovement(r.Settings, s.Accepted().EndSHA, cmd.Now)
 	case PublishImprovements:
 		i.Stage, p.State = ImprovementPublish, StateActive
@@ -176,7 +177,7 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 	case DiscardImprovement:
 		if i.Stage == ImprovementPublish {
 			i.Stage, p.State = ImprovementFinished, StateFinished
-			p.Error, p.Attempt = "", 0
+			p.clearAttempt()
 		} else {
 			b.finishCycle(CycleDiscarded, "Stopped by owner", true)
 		}

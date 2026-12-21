@@ -101,6 +101,7 @@ func (b *builder) decideProductReview(s Snapshot, cmd DecideProductReview) error
 			Status: TaskPending, Stage: StageCorrectness,
 		}}
 		p.State = StateActive
+		b.task = number
 		b.event(EventProductReview, "Requested fixes in task %d", number)
 	default:
 		return &InvalidError{Fields: map[string]string{"decision": "Choose fix, rerun or deliver"}}
