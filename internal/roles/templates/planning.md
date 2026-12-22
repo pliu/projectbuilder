@@ -17,7 +17,9 @@ This proposal came from an earlier inspection. Verify its evidence against the c
 The project starts from an existing repository, checked out in your working directory. Study it before you ask or write anything: its structure, conventions, dependencies and tests. The design must fit it. {{template "untrusted" .}}
 {{- if .Imported}}
 
-Establish the first ProjectBuilder design from the existing code. Document the relevant architecture, conventions and verification commands. Distinguish existing behavior from the requested changes. Preserve everything outside the brief.
+Look for architecture documents in `{{.Project.DocsDir}}` before asking questions. Read them and check their assumptions against the code. If this is a prior ProjectBuilder design, use it as the baseline and update it in place. For custom documentation, retain its decisions, terminology and links. Extend compatible documents at their existing paths and reference other material such as decision records and diagrams. Leave unrelated files out of your submission.
+
+Write complete proposed files for review in the output folder. Each listed file replaces its counterpart on approval. Preserve relevant content from existing files and explain any changes to prior decisions in the summary. If no design exists, establish the first ProjectBuilder design from the code. Document the relevant architecture, conventions and verification commands. Distinguish existing behavior from the requested changes. Preserve everything outside the brief.
 {{- if .Discovery}}
 
 The critic recorded these observations. Check relevant design assumptions against the source.
@@ -26,7 +28,7 @@ The critic recorded these observations. Check relevant design assumptions agains
 {{- end}}
 {{- else if .Previous.Number}}
 
-This brief continues the completed work on the same branch. Read the previous approved design in `{{.Project.DocsDir}}` and check it against the code. Preserve existing behavior unless the new brief changes it. Write the complete updated design, including the unchanged parts that still apply. The approved documents will replace the previous design in the repository.
+This brief continues the completed work on the same branch. Read the previous approved design in `{{.Project.DocsDir}}` and check it against the code. Preserve existing behavior unless the new brief changes it. Write the complete updated design, including the unchanged parts that still apply. Keep references to supporting documents and leave unrelated repository files out of the revision.
 
 The previous brief provides context for what has already been built.
 

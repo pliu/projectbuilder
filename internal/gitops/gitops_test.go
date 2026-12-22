@@ -1057,6 +1057,39 @@ func TestMissingSavedCommit(t *testing.T) {
 	}
 }
 
+func TestRestoreImportedFiles(t *testing.T) {
+	r, _ := clone(t)
+	const name = "notes/a\tb\nc.md"
+	write(t, r.Dir, map[string]string{"docs/" + name: "initial", "docs/overview.md": "old"})
+	ok(t, os.Symlink("overview.md", filepath.Join(r.Dir, "docs/link.md")))
+	imported := checkpoint(t, r)
+	write(t, r.Dir, map[string]string{"docs/" + name: "accepted", "docs/obsolete.md": "added later"})
+	checkpoint(t, r)
+
+	// Publication has swapped in the approved files, leaving the index alone.
+	ok(t, os.Rename(filepath.Join(r.Dir, "docs"), filepath.Join(t.TempDir(), "old")))
+	write(t, r.Dir, map[string]string{"docs/overview.md": "new"})
+	if _, err := RestoreImportedFiles(t.Context(), r.Dir, imported, "docs", []string{"overview.md", "link.md"}); err == nil {
+		t.Fatal("allowed a document to replace a symlink")
+	}
+	kept, err := RestoreImportedFiles(t.Context(), r.Dir, imported, "docs", []string{"overview.md"})
+	ok(t, err)
+	if !slices.Equal(kept, []string{"link.md", name}) {
+		t.Fatalf("preserved %q", kept)
+	}
+	if target, err := os.Readlink(filepath.Join(r.Dir, "docs/link.md")); err != nil || target != "overview.md" {
+		t.Fatalf("link target %q: %v", target, err)
+	}
+	sha := checkpoint(t, r)
+	ok(t, CheckDocuments(t.Context(), r.Dir, sha, "docs", append(kept, "overview.md")))
+	if got := git(t, r.Dir, "show", sha+":docs/"+name); got != "accepted" {
+		t.Fatalf("restored %q", got)
+	}
+	if got := git(t, r.Dir, "show", sha+":docs/overview.md"); got != "new" {
+		t.Fatalf("overwrote approved document with %q", got)
+	}
+}
+
 func TestCommittedDocuments(t *testing.T) {
 	r, _ := clone(t)
 	write(t, r.Dir, map[string]string{"docs/a.md": "A", "docs/b c.md": "B"})

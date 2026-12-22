@@ -195,6 +195,44 @@ func commitWorkingTree(ctx context.Context, dir, message string, allowEmpty bool
 	return r.commit(ctx, tree, head, message)
 }
 
+// RestoreImportedFiles puts back the files the repository supplied alongside
+// the design. The original import determines which paths to keep, but the
+// index still contains their latest accepted contents. Never overwrite a
+// published file, even on a disk where two spellings name the same file.
+func RestoreImportedFiles(ctx context.Context, dir, imported, prefix string, approved []string) ([]string, error) {
+	r := repo{dir: dir}
+	out, err := r.git(ctx, "ls-tree", "-rz", imported, "--", prefix)
+	if err != nil || out == "" {
+		return nil, err
+	}
+	updates := make(map[string]bool, len(approved))
+	for _, file := range approved {
+		updates[prefix+"/"+file] = true
+	}
+	var keep []string
+	var input strings.Builder
+	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		meta, name, _ := strings.Cut(entry, "\t")
+		if updates[name] {
+			if !strings.HasPrefix(meta, "100") {
+				return nil, fmt.Errorf("cannot replace a link or submodule at %s with a design document", name)
+			}
+			continue
+		}
+		keep = append(keep, strings.TrimPrefix(name, prefix+"/"))
+		input.WriteString(name)
+		input.WriteByte(0)
+	}
+	if len(keep) > 0 {
+		c := r.command()
+		c.stdin = input.String()
+		if _, err := c.run(ctx, "checkout-index", "-z", "--stdin"); err != nil {
+			return nil, fmt.Errorf("preserve existing architecture files: %w", err)
+		}
+	}
+	return keep, nil
+}
+
 // CheckDocuments verifies the paths Git actually recorded against the approved list.
 func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string) error {
 	out, err := (repo{dir: dir}).git(ctx, "ls-tree", "-rz", "--name-only", sha, "--", prefix)

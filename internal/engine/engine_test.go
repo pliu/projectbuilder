@@ -1026,11 +1026,85 @@ func TestUnsavableResult(t *testing.T) {
 	}
 }
 
+func TestImportWithExistingDesign(t *testing.T) {
+	b := newBench(t)
+	_, d := remote(t)
+	const docs = "docs/architecture/todo-app"
+	const overview = docs + "/overview.md"
+	addFile(t, d, overview, "existing overview")
+	addFile(t, d, docs+"/adr/one.md", "existing decision")
+	addFile(t, d, docs+"/data flow.png", "binary\x00diagram")
+	// Model a planner that extends the checkout's overview in its draft.
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		result, err := run(ctx, turn)
+		if err != nil || h.Kind != "plan" || h.Round < 2 {
+			return result, err
+		}
+		if !strings.Contains(turn.Prompt, docs) {
+			t.Error("planner was not directed to the existing architecture")
+		}
+		prior, err := os.ReadFile(filepath.Join(turn.WorkDir, overview))
+		if err != nil {
+			return nil, err
+		}
+		file := filepath.Join(turn.OutputDir, "overview.md")
+		draft, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		return result, os.WriteFile(file, append(append(prior, '\n'), draft...), 0o644)
+	}
+	b.start()
+	id := b.createFrom(d, "first change")
+	p := b.untilDesign(id).Project
+	if p.DocsDir() != docs || b.git(id, "rev-parse", "HEAD") != p.BaseSHA {
+		t.Fatal("import moved or changed the existing design")
+	}
+	b.stopAndRestart()
+	b.command(id, project.Approve{Revision: 1})
+	b.expect(id, project.PhaseCompleted, project.StateFinished)
+	b.command(id, project.Continue{Brief: "second change", Revision: 1})
+	b.untilDesign(id)
+	b.command(id, project.Approve{Revision: 2})
+	b.expect(id, project.PhaseCompleted, project.StateFinished)
+	if diff := b.git(id, "diff", "--name-only", p.BaseSHA, "HEAD", "--", docs+"/adr", docs+"/data flow.png"); diff != "" {
+		t.Errorf("changed supporting files: %s", diff)
+	}
+	got := b.git(id, "show", "HEAD:"+overview)
+	for _, want := range []string{"existing overview", "first change", "second change"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+	b.expectCleanRepo(id)
+}
+
+func TestDesignDirectoryAliases(t *testing.T) {
+	const docs = "docs/architecture/todo-app"
+	root := t.TempDir()
+	actual := filepath.Join(root, "docs/architecture/Todo-App")
+	if err := cmp.Or(os.MkdirAll(actual, 0o755), os.WriteFile(filepath.Join(actual, "notes.md"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	_, statErr := os.Stat(filepath.Join(root, docs))
+	if err := roomForDesign(root, docs); errors.Is(err, errNoRoom) != (statErr == nil) {
+		t.Fatalf("case alias: %v, stat: %v", err, statErr)
+	}
+	link := "docs/architecture/linked"
+	if err := os.Symlink("Todo-App", filepath.Join(root, link)); err != nil {
+		t.Fatal(err)
+	}
+	if err := roomForDesign(root, link); !errors.Is(err, errNoRoom) {
+		t.Fatalf("linked design: %v", err)
+	}
+}
+
 // A repo in which the design has no place is refused before any agent works on it.
 func TestNoRoomForDesign(t *testing.T) {
 	for name, want := range map[string]string{
-		"docs":                                  "docs in the repository is not a folder",
-		"docs/architecture/todo-app/adr/one.md": "already has docs/architecture/todo-app",
+		"docs":                       "docs in the repository is not a folder",
+		"docs/architecture":          "docs/architecture in the repository is not a folder",
+		"docs/architecture/todo-app": "docs/architecture/todo-app in the repository is not a folder",
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
@@ -1100,7 +1174,7 @@ func TestMissingDocumentIsNamed(t *testing.T) {
 }
 
 func TestSubmoduleInPlaceOfDesign(t *testing.T) {
-	for _, dir := range []string{"docs", "docs/architecture"} {
+	for _, dir := range []string{"docs", "docs/architecture", "docs/architecture/todo-app"} {
 		t.Run(dir, func(t *testing.T) {
 			b := newBench(t)
 			src := t.TempDir()

@@ -66,6 +66,7 @@ type Context struct {
 	TaskDir         string
 	Rounds          []project.QuestionRound
 	Revision        *project.DesignRevision // the one that got comments
+	ApprovedDocs    []project.Document      // distinguishes the design from imported references
 	EarlierComments []earlierComment
 	Task            project.Task
 	Reports         []project.Run     // independent build review summaries
@@ -93,7 +94,11 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile, TaskDir: in.TaskDir,
 	}
-	d.Imported = p.Source == project.SourceGit && p.Improvement != nil && acceptedPrevious.Number == 0
+	d.Imported = p.Source == project.SourceGit && acceptedPrevious.Number == 0
+	if p.Source == project.SourceGit && p.DesignCommit != "" && in.Snapshot.Revision != nil &&
+		in.Action.Kind != project.InspectProduct && in.Action.Kind != project.RankProposals {
+		d.ApprovedDocs = in.Snapshot.Revision.Documents
+	}
 	d.Baseline = p.PlanningBaseline(in.Action.Kind)
 	if d.Imported && in.Action.Kind == project.RunPlanner && d.Baseline != nil {
 		d.Discovery = d.Baseline.Critique

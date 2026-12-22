@@ -10,6 +10,7 @@ import (
 	"path"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
@@ -183,25 +184,46 @@ func (a *action) prepareRepo(ctx context.Context) (project.Result, error) {
 	return project.RepoPrepared{BaseSHA: sha}, err
 }
 
-// roomForDesign makes sure that the design can be added without replacing anything of
-// the user's. It is better to know before any agent has worked.
+// roomForDesign accepts an existing architecture directory, but no links,
+// files or submodules in its place or above it.
 func roomForDesign(repo, docsDir string) error {
 	root, err := os.OpenRoot(repo)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	for dir := path.Dir(docsDir); dir != "."; dir = path.Dir(dir) {
-		if info, err := root.Lstat(dir); err == nil && !info.IsDir() {
+	dir := "."
+	// Git looks up the imported paths by exact name, even when the disk
+	// resolves another spelling to the same directory.
+	entries, err := fs.ReadDir(root.FS(), dir)
+	if err != nil {
+		return err
+	}
+	exact := true
+	for part := range strings.SplitSeq(docsDir, "/") {
+		exact = exact && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == part })
+		dir = path.Join(dir, part)
+		info, err := root.Lstat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
 			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is not a folder", errNoRoom, docsDir, dir)
 		}
 		// Git has no empty folders, except in place of submodules.
-		if files, err := fs.ReadDir(root.FS(), dir); err == nil && len(files) == 0 {
+		entries, err = fs.ReadDir(root.FS(), dir)
+		if err != nil {
+			return err
+		}
+		if len(entries) == 0 {
 			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is a submodule", errNoRoom, docsDir, dir)
 		}
 	}
-	if _, err := root.Lstat(docsDir); err == nil {
-		return fmt.Errorf("%w: the repository already has %s; cancel this project and create it under another name", errNoRoom, docsDir)
+	if !exact {
+		return fmt.Errorf("%w: the repository spells %s differently on this disk", errNoRoom, docsDir)
 	}
 	return nil
 }
@@ -225,6 +247,18 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 		if err := a.Workspace.PublishDesign(p, a.snapshot.BuildNumber(), *a.snapshot.Revision); err != nil {
 			return fmt.Errorf("the approved design can't be used: %w", err)
 		}
+		files := paths(a.snapshot.Revision.Documents)
+		if p.Source == project.SourceGit {
+			imported := p.BaseSHA
+			if len(a.snapshot.PreviousBuilds) > 0 {
+				imported = a.snapshot.PreviousBuilds[0].StartSHA
+			}
+			kept, err := gitops.RestoreImportedFiles(ctx, dir, imported, p.DocsDir(), files)
+			if err != nil {
+				return err
+			}
+			files = append(files, kept...)
+		}
 		if err := gitops.Stage(ctx, dir, p.DocsDir()); err != nil {
 			return err
 		}
@@ -236,7 +270,7 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 		if err != nil {
 			return err
 		}
-		return gitops.CheckDocuments(ctx, dir, done.Commit, p.DocsDir(), paths(a.snapshot.Revision.Documents))
+		return gitops.CheckDocuments(ctx, dir, done.Commit, p.DocsDir(), files)
 	})
 	return done, err
 }

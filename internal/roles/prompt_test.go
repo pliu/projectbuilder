@@ -301,6 +301,17 @@ func TestContinuationPrompt(t *testing.T) {
 	}
 }
 
+func TestImportedDesignContext(t *testing.T) {
+	for _, in := range []Input{breakdown(), onTask(project.DoImplement, project.StageCorrectness, 1), onTask(project.DoReview, project.StageCorrectness, 1)} {
+		in.Snapshot.Project.Source = project.SourceGit
+		in.Snapshot.Revision = &project.DesignRevision{Documents: []project.Document{{Path: "overview.md"}, {Path: "modules/api.md"}}}
+		text, _ := prompt(t, in)
+		if !strings.Contains(text, "modules/api.md") || !strings.Contains(text, "background only") {
+			t.Errorf("%s does not distinguish approved documents from imported files", in.Action.Kind)
+		}
+	}
+}
+
 func TestImportedRepositoryDiscovery(t *testing.T) {
 	p := newProject(project.PhaseCompleted)
 	p.Source = project.SourceGit
@@ -316,7 +327,7 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 		}
 		return text
 	}
-	if text := render(project.InspectProduct); !strings.Contains(text, "architecture, conventions and verification commands") || strings.Contains(text, "Read its accepted design") {
+	if text := render(project.InspectProduct); !strings.Contains(text, "architecture, conventions and verification commands") || !strings.Contains(text, p.DocsDir()) || strings.Contains(text, "Read its accepted design") {
 		t.Fatal(text)
 	}
 	s.Project.Improvement.Stage = "build"
@@ -325,7 +336,7 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 	c.Critique = "Observed a custom verification command"
 	s.Project.Brief = "Polish input"
 	s.Project.Phase = project.PhasePlanning
-	if text := render(project.RunPlanner); !strings.Contains(text, c.Critique) || !strings.Contains(text, "first ProjectBuilder design") {
+	if text := render(project.RunPlanner); !strings.Contains(text, c.Critique) || !strings.Contains(text, p.DocsDir()) || !strings.Contains(text, "use it as the baseline") {
 		t.Fatal(text)
 	}
 	c.Decision = "rejected"

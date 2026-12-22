@@ -226,6 +226,8 @@ func TestBaselineChecksAcrossPlanningTurns(t *testing.T) {
 func TestImproveImportedRepository(t *testing.T) {
 	b := newBench(t)
 	origin, d := remote(t)
+	const decision = "docs/architecture/todo-app/adr/storage.md"
+	addFile(t, d, decision, "Keep existing storage")
 	d.GitHub = true
 	d.Improvement = &project.ImprovementSettings{Mission: "Improve usability [sim:backlog]", Scope: "Input only", Strategy: "polish", MaxCycles: 2, Minutes: 0, Check: "git rev-parse HEAD"}
 	b.start()
@@ -267,8 +269,11 @@ func TestImproveImportedRepository(t *testing.T) {
 	b.command(id, project.Approve{Revision: 2})
 	b.expect(id, project.PhaseImplementation, project.StateWaiting)
 	accepted := b.improve(id, "accept")
-	if accepted.Accepted().Number != 2 || len(b.hosting.open) != 0 || branches(t, origin) != "trunk Theirs" {
+	if accepted.Accepted().Number != 2 || len(b.hosting.open) != 0 || branches(t, origin) != "trunk Add a file" {
 		t.Fatal("unexpected delivery")
+	}
+	if got := b.git(id, "show", "HEAD:"+decision); got != "Keep existing storage" {
+		t.Fatalf("lost imported decision: %q", got)
 	}
 	published := b.improve(id, "publish")
 	if len(b.hosting.open) != 1 || runGit(t, origin, "rev-parse", published.Project.WorkBranch) != accepted.Build().EndSHA || runGit(t, origin, "rev-parse", "trunk") != base {

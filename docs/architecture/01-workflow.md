@@ -53,7 +53,7 @@ These are checked when the project is created, so mistakes surface in the form a
 - If delivery will open a real pull request, a GitHub token is configured and can push to the repo.
 - The base branch is not named `projectbuilder`, and neither is any branch of a repo that the result is pushed to. Git can't have both that branch and the work branches below its name.
 
-After cloning, `setup` fails if the design has no place in the repo: if `docs/architecture/<slug>/` exists already, or if `docs` or `docs/architecture` is a file, a link or a submodule. This way, the user knows before any agent has worked.
+After cloning, `setup` accepts an existing `docs/architecture/<slug>/` directory. It stops before running any agents if that path or either parent is a file, a link or a submodule.
 
 ## Continuing a completed build
 
@@ -94,7 +94,7 @@ Retry prompts select attempts by build for manual work and by session and cycle 
 
 Each planner turn starts with a fresh checkout at the recorded base commit. Breakdown uses the design commit. The conversation can resume across turns. Files created in the checkout are discarded when the turn ends.
 
-Each planner turn receives the brief, every question and answer for this build, and, after feedback, the previous design and all comments with their earlier responses. For an existing repo the planner is told to study the code first.
+Each planner turn receives the brief, every question and answer for this build, and, after feedback, the previous design and all comments with their earlier responses. On import, assessment and planning check existing architecture documents against the code. The planner builds on a prior ProjectBuilder design or extends compatible custom documents, retaining relevant decisions and links. Importing a design does not count as approving a revision.
 
 The turn ends in one of two ways:
 
@@ -114,7 +114,7 @@ Both actions name the revision being reviewed. If that is no longer the current 
 
 ## Breakdown
 
-1. Copy the frozen documents to `docs/architecture/<slug>/` in the repo and commit them. Verify the committed paths against the approved list. Other files in the revision's folder are left out. Rejected revisions never enter git history.
+1. Copy the frozen documents to `docs/architecture/<slug>/` in the repo. For paths present at import and omitted from the approved list, restore their latest accepted versions from the Git index. Verify that the commit contains exactly the approved and preserved paths in this directory. Extra files in the draft folder stay out of Git. A later revision can still retire documents created after import by omitting them.
 2. The planner splits the design into ordered tasks, each in its own document, written for an agent that has seen nothing else.
 
 Tasks must be ordered so that each one builds on finished work. The repo should build and pass its tests after every task.

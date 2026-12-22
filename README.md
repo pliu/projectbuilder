@@ -75,6 +75,12 @@ the baseline. Agents inspect the code, conventions, documentation and tests
 before proposing work. No prior ProjectBuilder design is needed. The first
 selected proposal starts Build 1 and creates the first design for review.
 
+If `docs/architecture/<project>/` already exists, the planner reads it
+alongside the code and proposes updates in the same folder. Review each
+proposed document in full. Approval replaces files at matching paths.
+Other files from the import, including diagrams and decision records,
+stay in place across builds.
+
 If the assessment finds no work, you can run another assessment or choose
 **Continue building** to supply a first brief. If you reject the first
 candidate, the next attempt still starts from the imported commit.
