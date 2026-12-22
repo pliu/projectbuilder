@@ -130,14 +130,29 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		if err != nil {
 			return err
 		}
-		if guard := snapshot.CheckoutGuard(r); guard != nil {
+		guard := snapshot.CheckoutGuard(r)
+		switch r.(type) {
+		case project.Resume, project.Retry:
+			// A quick resume can race rollback. The worker completes recovery
+			// and checks the clean checkpoint before continuing.
+			if guard != nil {
+				pending, err := s.Workspace.PendingReset(snapshot.Project)
+				if err != nil {
+					return err
+				}
+				if pending {
+					guard = nil
+				}
+			}
+		}
+		if guard != nil {
 			p := snapshot.Project
 			if guard.BranchOnly {
 				if err := gitops.CheckBranch(ctx, workspace.AcceptedDir(s.Workspace, p), p.WorkBranch, guard.Commit); err != nil {
 					return fmt.Errorf("%w: discard requires branch %s at %s. If the candidate was promoted, save any local edits and retry to record acceptance", project.ErrConflict, p.WorkBranch, guard.Commit)
 				}
 			} else if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, guard.Commit, p.DocsDir()); err != nil {
-				return fmt.Errorf("%w: %v", project.ErrConflict, err)
+				return fmt.Errorf("%w: %s (expected %s): %v", project.ErrConflict, s.Workspace.RepoDir(p), guard.Commit, err)
 			}
 		}
 		// A completed build owns no unfinished changes. Never let a leftover

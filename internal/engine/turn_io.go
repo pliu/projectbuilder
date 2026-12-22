@@ -20,7 +20,7 @@ func (a *action) checkoutTurn(ctx context.Context, dir string) error {
 	if p.DesignCommit != "" || len(a.snapshot.PreviousBuilds) > 0 {
 		docs = p.DocsDir()
 	}
-	sha := savedCommit(a.snapshot)
+	sha := a.snapshot.SavedCommit()
 	if a.Kind == project.InspectProduct || a.Kind == project.RankProposals {
 		sha = p.Improvement.Current().Base
 		docs = p.DocsDir()

@@ -85,6 +85,12 @@ type CheckoutGuard struct {
 func (s Snapshot) CheckoutGuard(r Request) *CheckoutGuard {
 	p := s.Project
 	switch cmd := r.(type) {
+	case Resume, Retry:
+		// Planning uses a disposable clone. Check the managed checkout again
+		// before publishing the design or resuming work on a checkpoint.
+		if p.Phase == PhaseBreakdown || (p.Phase == PhaseImplementation && (!p.Improvement.Live() || p.Improvement.Stage == ImprovementBuild)) {
+			return &CheckoutGuard{Commit: s.SavedCommit()}
+		}
 	case Continue:
 		return &CheckoutGuard{Commit: s.Accepted().EndSHA}
 	case Approve:

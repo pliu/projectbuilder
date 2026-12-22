@@ -15,7 +15,7 @@ import (
 
 // startTask starts from the last finished task, or the design.
 func (a *action) startTask(ctx context.Context) (project.Result, error) {
-	base := savedCommit(a.snapshot)
+	base := a.snapshot.SavedCommit()
 	if a.task().IsRepair() {
 		if err := a.requireClean(ctx, base); err != nil {
 			return nil, err

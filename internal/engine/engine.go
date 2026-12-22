@@ -176,14 +176,16 @@ func (e *Engine) Stop(ctx context.Context) error {
 
 // work performs a project's actions until there is nothing to do.
 func (e *Engine) work(id string, w *worker) {
+	checkCheckout := true
 	for {
 		// An interrupt concerns the state before it. The context is therefore
 		// created before the state is read.
 		ctx, cancel := context.WithCancel(e.ctx)
 		e.mu.Lock()
+		checkCheckout = checkCheckout || w.wake
 		w.wake, w.interrupt = false, cancel
 		e.mu.Unlock()
-		more := e.step(ctx, id)
+		more := e.step(ctx, id, &checkCheckout)
 		cancel()
 
 		e.mu.Lock()
@@ -198,7 +200,7 @@ func (e *Engine) work(id string, w *worker) {
 
 // step performs one action and saves what came of it. It returns whether there
 // may be more to do.
-func (e *Engine) step(ctx context.Context, id string) (more bool) {
+func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more bool) {
 	log := e.Log.With("project", id)
 	defer func() {
 		// A panic in an action is handled in perform. This one comes from the
@@ -226,7 +228,21 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	}
 
 	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs}
-	result := act.perform(ctx)
+	var result project.Result
+	if *checkCheckout && (a.Kind == project.StartTask || a.Kind == project.DoImplement || a.Kind == project.DoReview || a.Kind == project.FinalizeTask) {
+		err = e.finishReset(ctx, s.Project)
+		if err == nil {
+			err = act.requireClean(ctx, s.SavedCommit())
+		}
+		if err != nil {
+			result = project.Failed{Kind: failureKind(err), Message: err.Error()}
+		} else {
+			*checkCheckout = false
+		}
+	}
+	if result == nil {
+		result = act.perform(ctx)
+	}
 	saveCtx := context.WithoutCancel(ctx)
 	if ctx.Err() != nil {
 		// The result may be incomplete, even if it looks like a success.

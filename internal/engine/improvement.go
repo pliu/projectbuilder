@@ -74,7 +74,7 @@ func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	c := p.Improvement.Current()
 	r := project.ImprovementResult{Action: a.Kind}
-	r.Candidate = savedCommit(a.snapshot)
+	r.Candidate = a.snapshot.SavedCommit()
 	diff, err := gitops.CandidateDiff(ctx, a.repo(), c.Base, r.Candidate, p.DocsDir())
 	if err != nil {
 		return nil, err

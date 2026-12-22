@@ -1,6 +1,9 @@
 package project
 
-import "fmt"
+import (
+	"cmp"
+	"fmt"
+)
 
 // Build reviews reuse the task review loop and its findings, but have their
 // own identity, conversations and checkpoints. A repair extends the same
@@ -81,4 +84,19 @@ func (b *builder) startBuildReview(s Snapshot, last Task) {
 	b.BuildReview = &r
 	b.task = 0
 	b.event(EventTaskStarted, "Started full review of %s", r.Label())
+}
+
+// SavedCommit returns the commit that the project's next work starts from.
+func (s Snapshot) SavedCommit() string {
+	sha := cmp.Or(s.Project.DesignCommit, s.Project.BaseSHA)
+	for _, t := range s.BuildTasks() {
+		if !t.Finished() {
+			return cmp.Or(t.CheckpointSHA, sha)
+		}
+		sha = t.CommitSHA
+		if r := s.ReviewAfter(t.Number); r.IsBuildReview() {
+			sha = cmp.Or(r.CommitSHA, r.CheckpointSHA)
+		}
+	}
+	return sha
 }

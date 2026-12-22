@@ -216,14 +216,11 @@ func roomForDesign(repo, docsDir string) error {
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	// Approval and publication can be separated by a pause or shutdown.
-	if guard := a.snapshot.CheckoutGuard(project.Approve{}); guard != nil {
-		// A rapid pause and resume can skip the stopped worker's cleanup.
-		if err := a.finishReset(ctx, p); err != nil {
-			return nil, err
-		}
-		if err := a.requireClean(ctx, guard.Commit); err != nil {
-			return nil, err
-		}
+	if err := a.finishReset(ctx, p); err != nil {
+		return nil, err
+	}
+	if err := a.requireClean(ctx, p.BaseSHA); err != nil {
+		return nil, err
 	}
 	// This also keeps git from converting the design.
 	if err := a.reset(ctx, p, p.BaseSHA); err != nil {

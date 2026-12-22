@@ -53,7 +53,7 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
       <PhaseBar phase={p.phase} tasksFinished={p.tasks_finished} tasksTotal={p.tasks_total} />
       {p.recovery_pending && (
         <div className="notice" role="status">
-          Checkout recovery is pending. Wait for this message to clear before editing files. Unsaved turn changes will be discarded.
+          Checkout recovery is pending. Unsaved turn changes will be discarded. Wait until recovery finishes. Save any local edits elsewhere before resuming.
         </div>
       )}
       {actions.error && (

@@ -270,7 +270,7 @@ exec "$REAL_GIT" "$@"
 			b.restart()
 			b.start()
 			b.stop()
-			if got, want := b.git(id, "rev-parse", "HEAD"), savedCommit(b.snapshot(id)); got != want {
+			if got, want := b.git(id, "rev-parse", "HEAD"), b.snapshot(id).SavedCommit(); got != want {
 				t.Errorf("discarded commit %s still checked out after restart, want %s", got, want)
 			}
 		})

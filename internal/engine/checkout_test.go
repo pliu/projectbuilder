@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"github.com/pliu/projectbuilder/internal/control"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,4 +100,50 @@ func TestFollowupPublication(t *testing.T) {
 	if !pr.Draft || pr.PreviousBody != first.Project.PRBody || pr.Body != next.Project.PRBody || !strings.Contains(pr.Body, "Unresolved defects") {
 		t.Fatalf("reused pull request %+v", pr)
 	}
+}
+
+func TestProtectOwnerEditsOnResumeAndRetry(t *testing.T) {
+	b, id := stoppedReview(t, project.Pause{})
+	b.restart()
+	b.start()
+	b.expectCleanRepo(id)
+	s := b.snapshot(id)
+	tracked := filepath.Join(b.repo(id), "simulated/task-1.md")
+	added := filepath.Join(b.repo(id), "owner-notes.txt")
+	original, err := os.ReadFile(tracked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+	write := func(file string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(file, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(tracked, []byte("owner"))
+	if err := service.Resume(t.Context(), id); !errors.Is(err, project.ErrConflict) {
+		t.Fatalf("resume: %v", err)
+	}
+	write(tracked, original)
+	// The owner can edit again after the controller checks but before the worker wakes.
+	write(added, []byte("owner"))
+	b.command(id, project.Resume{})
+	failed := b.expect(id, project.PhaseImplementation, project.StateFailed)
+	if !strings.Contains(failed.Project.Error, s.SavedCommit()) {
+		t.Fatal(failed.Project.Error)
+	}
+	if err := service.Retry(t.Context(), id, ""); !errors.Is(err, project.ErrConflict) {
+		t.Fatalf("retry: %v", err)
+	}
+	if data, err := os.ReadFile(added); err != nil || string(data) != "owner" {
+		t.Fatalf("lost edits %q %v", data, err)
+	}
+	if err := os.Remove(added); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Retry(t.Context(), id, ""); err != nil {
+		t.Fatal(err)
+	}
+	b.completed(b.settle(id), done, done, done)
 }

@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 
@@ -52,21 +51,6 @@ func restoreDesign(ctx context.Context, dir string, p project.Project, sha strin
 	return gitops.RestorePath(ctx, dir, sha, p.DocsDir())
 }
 
-// savedCommit returns the commit that the project's next work starts from.
-func savedCommit(s project.Snapshot) string {
-	sha := cmp.Or(s.Project.DesignCommit, s.Project.BaseSHA)
-	for _, t := range s.BuildTasks() {
-		if !t.Finished() {
-			return cmp.Or(t.CheckpointSHA, sha)
-		}
-		sha = t.CommitSHA
-		if r := s.ReviewAfter(t.Number); r.IsBuildReview() {
-			sha = cmp.Or(r.CommitSHA, r.CheckpointSHA)
-		}
-	}
-	return sha
-}
-
 // tryReset finishes a reset. If that fails, a later turn or start tries again.
 func (e *Engine) tryReset(ctx context.Context, p project.Project) {
 	if err := e.finishReset(ctx, p); err != nil && ctx.Err() == nil {
@@ -87,7 +71,7 @@ func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
 	if err != nil {
 		return err
 	}
-	sha := savedCommit(s)
+	sha := s.SavedCommit()
 	if sha == "" {
 		return fmt.Errorf("reset pending but the repo has no saved commit")
 	}
@@ -99,7 +83,7 @@ func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
 func (a *action) requireClean(ctx context.Context, commit string) error {
 	p := a.snapshot.Project
 	if err := gitops.CheckContinuation(ctx, a.repo(), p.WorkBranch, commit, p.DocsDir()); err != nil {
-		return fmt.Errorf("%w: %v", errCheckout, err)
+		return fmt.Errorf("%w at %s (expected %s): %v", errCheckout, a.repo(), commit, err)
 	}
 	return nil
 }

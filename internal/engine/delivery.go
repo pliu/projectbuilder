@@ -19,7 +19,7 @@ func (a *action) deliver(ctx context.Context) (project.Delivered, error) {
 		return project.Delivered{}, fmt.Errorf("unaccepted improvement cannot be delivered")
 	}
 	text := roles.DescribePullRequest(a.snapshot)
-	sha := savedCommit(a.snapshot)
+	sha := a.snapshot.SavedCommit()
 	if p.Improvement.Publishing() {
 		sha = a.snapshot.Accepted().EndSHA
 	}
