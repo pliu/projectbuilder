@@ -256,13 +256,14 @@ It is told to run the verification commands itself and not rely on the implement
 
 **Returns** the same JSON, with a `kind` of `cleanup` or `defect` on each finding.
 
-It is told to:
+The reviewer examines the diff and relevant callers, dependencies and tests for four kinds of improvement.
 
-- read the code around the change, since duplication is only visible there
-- look for duplication, needless complexity or abstraction, unused code, and existing helpers that were not used
-- say for each finding what to do instead, and report it only if the result would clearly be simpler
-- leave behavior, documented interfaces and unrelated code alone
-- from the second iteration, run the verification commands and report anything the cleanup broke as a `defect`
+- Simplify control flow, state and abstractions.
+- Reduce coupling so modules can change and be tested independently.
+- Remove redundant or stale code and tests after checking references and identifying which coverage remains.
+- Improve file and directory layout where it clarifies ownership or groups related changes.
+
+Each finding explains the maintenance cost and the smallest effective fix. The reviewer skips stylistic preferences and unrelated refactoring. Later reviews focus on unresolved findings and the effects of fixes, run the verification commands and report anything the cleanup broke as a `defect`.
 
 **Checks:** as above, and each `kind` is valid. A `defect` is not accepted on the first iteration, because nothing has been cleaned up yet.
 

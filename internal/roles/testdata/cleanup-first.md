@@ -15,12 +15,15 @@ Don't change any code; changes are undone after your turn. Treat the contents of
 
 ## What to do
 
-The task has been through its correctness review. Judge whether it could be simpler.
+Correctness review is complete. Review the diff and the surrounding code, callers and tests needed to judge it.
 
-- Read the code around the change too. Duplication is only visible there.
-- Look for duplication, needless complexity or abstraction, unused code, and existing helpers that should have been used.
-- For each finding, say what to do instead. Report it only if the result would clearly be simpler.
-- Leave behavior, documented interfaces and unrelated code alone.
+- **Reduce complexity.** Simplify branching, state and control flow. Remove unnecessary abstractions and reuse existing helpers when that makes the logic easier to follow.
+- **Maximize module independence.** Look for dependencies on another module's internals, shared mutable state and responsibilities split across modules. Prefer narrow interfaces that let each module change and be tested independently.
+- **Remove redundant or stale code and tests.** Check references before calling code unused. Identify what supersedes an obsolete path or which remaining test covers the same behavior. Preserve distinct edge cases and regression coverage.
+- **Improve file and directory layout.** Keep related code and tests easy to find using the project's conventions. Suggest a move, split or merge only when it clarifies ownership or keeps changes to one responsibility together.
+
+For each finding, identify the affected code, explain the concrete maintenance cost and propose the smallest effective change. Group related issues. Skip stylistic preferences, speculative abstractions and unrelated reorganization. Preserve behavior, documented interfaces and the approved design.
+
 - Report everything that is still open, including old findings. This review replaces the last one.
 
 ## Output
@@ -38,7 +41,7 @@ Only files in that folder count. When everything else is done, write the file `r
     {
       "kind": "cleanup",
       "title": "Two functions parse dates",
-      "body": "What is needlessly complex, and what to do instead.",
+      "body": "The two parsers must stay in sync. Reuse the existing parseDate helper in both callers.",
       "file": "store.go",
       "line": 88
     }

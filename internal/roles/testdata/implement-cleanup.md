@@ -9,7 +9,7 @@ Read the task and the parts of the design that it names before you change anythi
 
 ## Findings to address
 
-A cleanup review looked for things that could be simpler, and reports two kinds of findings. Make each `cleanup` simpler without changing behavior or any documented interface. A `defect` is something that the earlier cleanup broke, so make it work again. Fix each one, or dispute it if it is wrong and say why.
+For each `cleanup`, make the smallest change that addresses the maintenance problem. Preserve behavior, documented interfaces and distinct test coverage. Check callers before removing or moving code. A `defect` is something that the earlier cleanup broke, so make it work again. Fix each one, or dispute it if it is wrong and say why.
 
 ### f1: Title of f1
 

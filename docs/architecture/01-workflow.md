@@ -144,7 +144,7 @@ Each task goes through two stages in order. The **correctness** stage makes it w
 
 ### Cleanup review
 
-The cleanup review looks for duplication, code that could be simpler, unused code, needless abstraction, and existing helpers that should have been used. It covers the task's own changes, plus existing code that they duplicate. It does not propose unrelated refactoring, changes to the design or new behavior.
+The cleanup reviewer looks for ways to reduce complexity, make modules easier to change independently, remove redundant or stale code and tests, and improve file and directory layout. The review covers the task's changes and the surrounding code needed to assess them. Each finding explains a concrete maintenance cost and proposes a small change that preserves the approved design, documented interfaces and distinct test coverage.
 
 Changes must not alter behavior. From the second cleanup review on, the reviewer also runs the verification commands and checks that the cleanup broke nothing. Its findings are therefore of two kinds:
 
