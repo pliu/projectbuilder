@@ -44,10 +44,12 @@ test.each<[string, Partial<Project>]>([
 });
 
 test("parallel reviewers each have a live log", () => {
-  const primary = run({ kind: "review", agent: "claude", task: 2, id: "first" });
+  const primary = run({ kind: "review", agent: "claude", task: 0, build: 2, stage: "cleanup", id: "first" });
   const second = run({ ...primary, agent: "agy", id: "second", status: "queued" });
-  show({ current_run: primary, current_runs: [primary, second] });
-  expect(title()).toBe("Parallel correctness review of task 2");
+  const third = run({ ...primary, agent: "codex", id: "third" });
+  show({ current_run: primary, current_runs: [primary, second, third] });
+  expect(title()).toBe("Parallel cleanup review of build 2");
+  expect(screen.getByRole("link", { name: "codex log" })).toHaveAttribute("href", "/projects/p1/turns/third");
   expect(screen.getByRole("link", { name: "claude log" })).toHaveAttribute("href", "/projects/p1/turns/first");
   expect(screen.getByRole("link", { name: "agy log" })).toHaveAttribute("href", "/projects/p1/turns/second");
 });

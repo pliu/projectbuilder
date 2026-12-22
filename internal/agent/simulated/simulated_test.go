@@ -77,6 +77,9 @@ func (s *simulation) apply(c project.Change, err error) {
 	for _, t := range c.Tasks {
 		upsert(&s.snapshot.Tasks, t, func(o project.Task) bool { return o.ID == t.ID })
 	}
+	if r := c.BuildReview; r != nil {
+		upsert(&s.snapshot.BuildReviews, *r, func(o project.Task) bool { return o.ID == r.ID })
+	}
 	for _, f := range c.Findings {
 		upsert(&s.snapshot.Findings, f, func(o project.Finding) bool { return o.ID == f.ID })
 	}
@@ -187,7 +190,10 @@ func (s *simulation) untilDesign() {
 
 // reviews returns how many findings each review of a task had.
 func (s *simulation) reviews(task int, stage project.Stage) []int {
-	t := s.snapshot.Tasks[task-1]
+	t := s.snapshot.ReviewAfter(3)
+	if task > 0 {
+		t = s.snapshot.Tasks[task-1]
+	}
 	var out []int
 	for _, r := range s.runs {
 		if r.TaskID == t.ID && r.Stage == stage && r.Kind == project.RunReview && r.Status == project.RunSucceeded {
@@ -203,17 +209,20 @@ func (s *simulation) reviews(task int, stage project.Stage) []int {
 	return out
 }
 
-func (s *simulation) expect(correctness, cleanup [3][]int, statuses ...project.TaskStatus) {
+func (s *simulation) expect(correctness [3][]int, cleanup []int, statuses ...project.TaskStatus) {
 	s.t.Helper()
 	if s.snapshot.Project.Phase != project.PhaseCompleted {
 		s.t.Fatalf("the project is %s in %s: %s", s.snapshot.Project.State, s.snapshot.Project.Phase, s.snapshot.Project.Error)
+	}
+	if got := s.reviews(0, project.StageCleanup); !slices.Equal(got, cleanup) {
+		s.t.Errorf("build cleanup findings %v, want %v", got, cleanup)
 	}
 	for i, t := range s.snapshot.Tasks {
 		if got := s.reviews(i+1, project.StageCorrectness); !slices.Equal(got, correctness[i]) {
 			s.t.Errorf("task %d: correctness reviews found %v, want %v", i+1, got, correctness[i])
 		}
-		if got := s.reviews(i+1, project.StageCleanup); !slices.Equal(got, cleanup[i]) {
-			s.t.Errorf("task %d: cleanup reviews found %v, want %v", i+1, got, cleanup[i])
+		if got := s.reviews(i+1, project.StageCleanup); len(got) != 0 {
+			s.t.Errorf("unexpected cleanup on task %d: %v", i+1, got)
 		}
 		if t.Status != statuses[i] {
 			s.t.Errorf("task %d is %s, want %s", i+1, t.Status, statuses[i])
@@ -225,7 +234,7 @@ const done, issues = project.TaskDone, project.TaskDoneWithIssues
 
 var (
 	correct = [3][]int{{0}, {1, 0}, {2, 1, 0}}
-	clean   = [3][]int{{0}, {1, 0}, {0}}
+	clean   = []int{0}
 )
 
 func TestDefaultProject(t *testing.T) {
@@ -280,12 +289,10 @@ func TestDefaultProject(t *testing.T) {
 		}
 		same[r.Kind] = r
 	}
-	// The second task's cleanup has done what its review asked for.
-	const repeated = "There is no code in it"
-	f := files(t, s.rep)
-	if strings.Contains(f[placeholder(2)], repeated) || !strings.Contains(f[placeholder(1)], repeated) {
-		t.Errorf("placeholders: %q", f)
+	if got := s.reviews(0, project.StageCorrectness); !slices.Equal(got, []int{0}) {
+		t.Fatalf("build correctness: %v", got)
 	}
+	f := files(t, s.rep)
 	if got := slices.Sorted(maps.Keys(f)); !slices.Equal(got, []string{"simulated/task-1.md", "simulated/task-2.md", "simulated/task-3.md"}) {
 		t.Errorf("files in the repo: %v", got)
 	}
@@ -319,12 +326,13 @@ func files(t *testing.T, dir string) map[string]string {
 
 func TestReviewDirectives(t *testing.T) {
 	for directive, c := range map[string]struct {
-		correctness, cleanup [3][]int
-		statuses             []project.TaskStatus
+		correctness [3][]int
+		cleanup     []int
+		statuses    []project.TaskStatus
 	}{
 		"never-pass":     {[3][]int{{0}, {1, 1, 1, 1, 1}, {2, 1, 0}}, clean, []project.TaskStatus{done, issues, done}},
-		"never-clean":    {correct, [3][]int{{1, 1, 1}, {1, 0}, {0}}, []project.TaskStatus{done, done, done}},
-		"cleanup-breaks": {correct, [3][]int{{0}, {1, 1, 1}, {0}}, []project.TaskStatus{done, issues, done}},
+		"never-clean":    {correct, []int{1, 1, 1}, []project.TaskStatus{done, done, done}},
+		"cleanup-breaks": {correct, []int{1, 1, 1}, []project.TaskStatus{done, done, done}},
 	} {
 		t.Run(directive, func(t *testing.T) {
 			s := newSimulation(t, "Something [sim:"+directive+"]")
@@ -356,7 +364,7 @@ func TestFailureDirectives(t *testing.T) {
 		s := newSimulation(t, "[sim:crash]")
 		s.approveAndRun()
 		s.expect(correct, clean, done, done, done)
-		if got := s.statuses(project.RunImplement); !slices.Equal(got, []project.RunStatus{failed, ok, ok, ok, ok, ok, ok, ok}) {
+		if got := s.statuses(project.RunImplement); !slices.Equal(got, []project.RunStatus{failed, ok, ok, ok, ok, ok, ok}) {
 			t.Errorf("implementer turns: %v", got)
 		}
 	})
@@ -402,7 +410,7 @@ func TestFailureDirectives(t *testing.T) {
 			s.command(project.Retry{Guidance: guidance})
 			s.run()
 		}
-		s.expect(correct, [3][]int{{1, 1, 1}, {1, 0}, {0}}, done, done, done)
+		s.expect(correct, []int{1, 1, 1}, done, done, done)
 	})
 	t.Run("no-cost", func(t *testing.T) {
 		s := newSimulation(t, "[sim:no-cost]")

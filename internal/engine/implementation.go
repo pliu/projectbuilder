@@ -43,7 +43,11 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 			return err
 		}
 		var err error
-		done.CheckpointSHA, err = gitops.Checkpoint(ctx, dir, fmt.Sprintf("Task %d: %s iteration %d", t.Number, t.Stage, t.Iteration))
+		label := fmt.Sprintf("Task %d", t.Number)
+		if t.IsBuildReview() {
+			label = "Review of " + t.Label()
+		}
+		done.CheckpointSHA, err = gitops.Checkpoint(ctx, dir, fmt.Sprintf("%s: %s iteration %d", label, t.Stage, t.Iteration))
 		return err
 	})
 	return done, err
@@ -59,6 +63,9 @@ func (a *action) review(ctx context.Context) (_ project.Result, err error) {
 	}
 	// Reviewers can't change code, also when they are stopped.
 	defer func() { err = errors.Join(err, a.reset(context.WithoutCancel(ctx), p, sha)) }()
+	if a.task().IsBuildReview() && !a.Agents.TestOnly(p.Agents.Reviewer) {
+		return a.buildReview(ctx)
+	}
 	return a.turn(ctx)
 }
 
@@ -69,7 +76,11 @@ func (a *action) finalizeTask(ctx context.Context) (project.Result, error) {
 	}
 	var done project.TaskFinalized
 	err := a.whole(ctx, p, t.CheckpointSHA, func(ctx context.Context, dir string) (err error) {
-		done.Commit, err = gitops.Squash(ctx, dir, t.BaseSHA, fmt.Sprintf("Task %d: %s", t.Number, t.Title))
+		message := fmt.Sprintf("Task %d: %s", t.Number, t.Title)
+		if t.IsBuildReview() {
+			message = "Address review findings for " + t.Label()
+		}
+		done.Commit, err = gitops.Squash(ctx, dir, t.BaseSHA, message)
 		return err
 	})
 	return done, err

@@ -3,7 +3,8 @@ import { isHeld } from "./status";
 
 /** Says what a turn is about, such as "Review, task 2, iteration 3". */
 export function runTitle(run: Run): string {
-  const where = run.task > 0 ? `, task ${run.task}, iteration ${run.iteration}` : "";
+  const where = run.task > 0 ? `, task ${run.task}, iteration ${run.iteration}` :
+    run.stage ? `, build ${run.build}, iteration ${run.iteration}` : "";
   switch (run.kind) {
     case "inspect":
       return "Inspecting the product";
@@ -26,6 +27,10 @@ export function runTitle(run: Run): string {
 
 function running(run: Run): string {
   const iteration = run.stage && `iteration ${run.iteration} of ${maxIterations[run.stage]}`;
+  if (run.task === 0 && run.stage) {
+    const action = run.kind === "implement" ? "Addressing findings from" : "Running";
+    return `${action} the full ${run.stage} review of build ${run.build}, ${iteration}`;
+  }
   switch (run.kind) {
     case "inspect":
     case "rank":

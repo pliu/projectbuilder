@@ -68,17 +68,25 @@ func pullRequestBody(s project.Snapshot, limit int) (body string, hasDefects boo
 	title := func(text string) string { return markdown.Escape(short(text)) }
 
 	var tasks, defects strings.Builder
-	for _, t := range s.BuildTasks() {
+	work := s.BuildTasks()
+	reviewed := s.ReviewedWork(work)
+	for _, t := range work {
 		status := "done"
-		if t.Status == project.TaskDoneWithIssues {
+		if t.Status == project.TaskDoneWithIssues && !reviewed[0].IsBuildReview() {
 			status = "unresolved defects"
 		}
 		fmt.Fprintf(&tasks, "%d. %s (%s)\n", t.Number, title(t.Title), status)
+	}
+	for _, t := range reviewed {
 		for _, f := range s.OpenFindings(t) {
 			if f.Kind != project.KindDefect {
 				continue
 			}
-			fmt.Fprintf(&defects, "- Task %d: %s\n", t.Number, title(f.Title))
+			if t.IsBuildReview() {
+				fmt.Fprintf(&defects, "- Build %d: %s\n", s.BuildNumber(), title(f.Title))
+			} else {
+				fmt.Fprintf(&defects, "- Task %d: %s\n", t.Number, title(f.Title))
+			}
 			if limit < minDetail {
 				continue
 			}

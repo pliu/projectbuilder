@@ -62,7 +62,8 @@ func newProject(p control.Project) Project {
 		AllowedActions:      append([]project.ActionName{}, p.AllowedActions...), CurrentRun: maybe(p.CurrentRun, newRun),
 		CurrentRuns: each(p.CurrentRuns, newRun),
 		Rounds:      each(p.Rounds, newRound), Revisions: each(p.Revisions, newRevision), Tasks: each(p.Tasks, newTask),
-		Usage: newUsage(p.Usage.Total), UsageByRole: map[string]Usage{}, UsageByAgent: map[string]Usage{},
+		BuildReviews: each(p.BuildReviews, newTask),
+		Usage:        newUsage(p.Usage.Total), UsageByRole: map[string]Usage{}, UsageByAgent: map[string]Usage{},
 		Delivery:  Delivery{Kind: p.Delivery, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody},
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, FinishedAt: optional(p.FinishedAt),
 	}
@@ -102,7 +103,7 @@ func newRevision(r project.DesignRevision) Revision {
 func newTask(t control.Task) Task {
 	return Task{
 		Build: t.Build, Defects: each(t.Defects, func(f project.Finding) Defect { return Defect{ID: f.ID, Title: f.Title, File: f.File, Line: f.Line} }),
-		Number: t.Number, Title: t.Title, Status: t.Status, Stage: t.Stage, Iteration: t.Iteration,
+		AfterTask: t.AfterTask, Number: t.Number, Title: t.Title, Status: t.Status, Stage: t.Stage, Iteration: t.Iteration,
 		OpenDefects: t.OpenDefects, OpenCleanups: t.OpenCleanups, Commit: t.CommitSHA, Usage: newUsage(t.Usage),
 		StartedAt: optional(t.StartedAt), FinishedAt: optional(t.FinishedAt),
 	}
@@ -114,10 +115,15 @@ func newTaskDetails(t control.TaskDetails) TaskDetails {
 
 func newIteration(i project.TaskIteration) Iteration {
 	run := func(r project.Run) Run { return newRun(control.Run{Run: r, TaskNumber: i.Task.Number}) }
+	additional := each(i.AdditionalReviewers, run)
+	var second *Run
+	if len(additional) > 0 {
+		second = &additional[0]
+	}
 	return Iteration{
-		Task: i.Task.Number, TaskTitle: i.Task.Title, Stage: i.Stage, Iteration: i.Iteration,
+		AfterTask: i.Task.AfterTask, Task: i.Task.Number, TaskTitle: i.Task.Title, Stage: i.Stage, Iteration: i.Iteration,
 		Implementer: maybe(i.Implementer, run), Reviewer: maybe(i.Reviewer, run),
-		SecondReviewer: maybe(i.SecondReviewer, run), Findings: each(i.Findings, newFinding),
+		SecondReviewer: second, AdditionalReviewers: additional, Findings: each(i.Findings, newFinding),
 	}
 }
 

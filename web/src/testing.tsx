@@ -185,6 +185,7 @@ export const revision = (change: Partial<Revision> = {}): Revision => ({
 });
 
 export const task = (change: Partial<Task> = {}): Task => ({
+  after_task: 0,
   number: 1,
   title: "Storage",
   status: "pending",
@@ -265,6 +266,7 @@ export const project = (change: Partial<Project> = {}): Project => ({
   rounds: [],
   revisions: [],
   tasks: [],
+  build_reviews: [],
   usage_by_role: {},
   usage_by_agent: {},
   delivery: { kind: "none", pr_url: "", pr_title: "", pr_body: "" },

@@ -366,8 +366,11 @@ func TestWholeProject(t *testing.T) {
 		t.Errorf("list %+v", list)
 	}
 
+	if len(p.BuildReviews) != 1 || p.BuildReviews[0].AfterTask != 3 || p.BuildReviews[0].Stage != project.StageCleanup || p.BuildReviews[0].Usage.Turns != 2 {
+		t.Fatalf("build reviews %+v", p.BuildReviews)
+	}
 	task := get[TaskDetails](b, base+"/tasks/2")
-	if task.Number != 2 || task.Document == "" || task.Commit == "" || len(task.Iterations) < 3 || task.Usage.Turns == 0 {
+	if task.Number != 2 || task.Document == "" || task.Commit == "" || len(task.Iterations) != 2 || task.Usage.Turns == 0 {
 		t.Errorf("task %+v", task)
 	}
 	if i := task.Iterations[0]; i.Stage != project.StageCorrectness || i.Implementer == nil || i.Reviewer == nil || len(i.Findings) == 0 || i.Findings[0].ResponseAction == "" {

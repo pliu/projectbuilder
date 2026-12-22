@@ -135,7 +135,7 @@ func complete(t *testing.T, v any) {
 func fullTask(id, projectID string, number int) project.Task {
 	return project.Task{
 		ID: id, ProjectID: projectID, Number: number, Document: project.Document{Path: "p", Title: "t"}, Status: project.TaskReviewing,
-		Stage: project.StageCleanup, Iteration: 2, BaseSHA: "b", CheckpointSHA: "c", CommitSHA: "co", ImplementerSummary: "s", RepairBrief: "fix",
+		Stage: project.StageCleanup, Iteration: 2, BaseSHA: "b", PreviousCheckpointSHA: "before", CheckpointSHA: "c", CommitSHA: "co", ImplementerSummary: "s", RepairBrief: "fix",
 		StartedAt: at(3), FinishedAt: at(4),
 	}
 }
@@ -175,14 +175,20 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	findings := []project.Finding{fullFinding("f2", "t2", project.StageCorrectness, 1), fullFinding("f1", "t2", project.StageCorrectness, 1)}
 	complete(t, round)
 	complete(t, revision)
-	complete(t, tasks[0])
+	// Number and AfterTask are mutually exclusive. Exercise both row types.
+	review := fullTask("review", "p", 0)
+	review.AfterTask = 2
+	fields := tasks[0]
+	fields.AfterTask = review.AfterTask
+	complete(t, fields)
 	complete(t, findings[0])
 
 	c := change(p)
 	c.Round, c.Revisions, c.Tasks, c.Findings = &round, []project.DesignRevision{revision}, tasks, findings
+	c.BuildReview = &review
 	ok(t, s.Commit(ctx, "p", c))
 	equal(t, "snapshot", get[project.Snapshot](t)(s.Snapshot(ctx, "p")), project.Snapshot{
-		Project: c.Project, Round: &round, Revision: &revision, Tasks: tasks, Findings: findings,
+		Project: c.Project, Round: &round, Revision: &revision, Tasks: tasks, BuildReviews: []project.Task{review}, Findings: findings,
 	})
 	equal(t, "rounds", get[[]project.QuestionRound](t)(s.Rounds(ctx, "p")), []project.QuestionRound{round})
 	equal(t, "revisions", get[[]project.DesignRevision](t)(s.Revisions(ctx, "p")), []project.DesignRevision{revision})

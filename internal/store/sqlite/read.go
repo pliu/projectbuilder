@@ -71,12 +71,14 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 		for _, t := range tasks {
 			numbers[t.ID] = t.Number
 			s := snapshots[t.ProjectID]
-			s.Tasks = append(s.Tasks, t)
+			if t.IsBuildReview() {
+				s.BuildReviews = append(s.BuildReviews, t)
+			} else {
+				s.Tasks = append(s.Tasks, t)
+			}
 		}
 		for id, s := range snapshots {
-			for _, t := range s.ProgressTasks() {
-				index[id].Progress.Add(t)
-			}
+			index[id].Progress = s.Progress()
 		}
 		runs, err := list(ctx, q, scanRun, `SELECT `+allRunColumns+` FROM runs ORDER BY seq`)
 		if err != nil {
@@ -118,7 +120,7 @@ func workflow(ctx context.Context, q querier, id string, r *project.Records, wor
 	if r.Revisions, err = revisionsOf(ctx, q, id, revision); err != nil {
 		return err
 	}
-	if r.Tasks, err = tasksOf(ctx, q, id); err != nil {
+	if err = loadTasks(ctx, q, id, r); err != nil {
 		return err
 	}
 	r.Findings, err = findingsOf(ctx, q, id)
@@ -184,7 +186,7 @@ func (s *Store) History(ctx context.Context, projectID string) ([]project.Histor
 		if r.Revisions, err = revisionsOf(ctx, q, projectID, 0); err != nil {
 			return err
 		}
-		if r.Tasks, err = tasksOf(ctx, q, projectID); err != nil {
+		if err = loadTasks(ctx, q, projectID, &r); err != nil {
 			return err
 		}
 		if r.Findings, err = findingsOf(ctx, q, projectID); err != nil {
@@ -266,8 +268,19 @@ func revisionsOf(ctx context.Context, q querier, projectID string, first int) ([
 	return revisions, nil
 }
 
-func tasksOf(ctx context.Context, q querier, projectID string) ([]project.Task, error) {
-	return list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks WHERE project_id = ? ORDER BY number`, projectID)
+func loadTasks(ctx context.Context, q querier, projectID string, r *project.Records) error {
+	all, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks WHERE project_id = ? ORDER BY abs(number)`, projectID)
+	if err != nil {
+		return err
+	}
+	for _, t := range all {
+		if t.IsBuildReview() {
+			r.BuildReviews = append(r.BuildReviews, t)
+		} else {
+			r.Tasks = append(r.Tasks, t)
+		}
+	}
+	return nil
 }
 
 // findingOrder puts the correctness stage before cleanup.

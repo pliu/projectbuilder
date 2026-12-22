@@ -1,8 +1,8 @@
 # projectbuilder
 
-projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents then split the design into tasks and implement each one, with two reviews: one for correctness and one for cleanup.
+projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents split the design into tasks, implement each one and check its correctness. Once all tasks are complete, reviewers check the whole build for correctness and cleanup.
 
-It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Codex for planning and implementation and Claude Code for review. You can change these choices when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
+It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Codex for planning and task implementation and Claude Code for critique, scope and final evaluation. These choices are configurable when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
 
 ## Running it
 
@@ -21,13 +21,15 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
 4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing or cancelling restores the last saved checkpoint and discards unfinished edits from the interrupted turn. Wait for the checkout recovery notice to clear before editing files. If the project stops on a problem, you can retry it with guidance.
-5. After the last task, the reviewer checks the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
+5. Each task gets up to five correctness reviews. The first covers the task. Follow-ups check the latest changes, findings, disputes and any regressions. The server commits the task and continues.
+6. After all tasks, the reviewer checks the integrated build end to end for correctness (up to five rounds), then for cleanup (up to three rounds). Every round covers the full build. Each loop stops early when clean. The server commits any resulting fixes together.
+7. The reviewer then evaluates the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
 
-**Automatic second reviews.** When available, `agy` joins the primary reviewer in parallel for [complex changes and disputed findings](docs/architecture/01-workflow.md#parallel-correctness-reviews). The primary reviewer can also request a second opinion. This gives agy access to the repository and uses your agy quota, including on existing projects. Both reviewers check the same checkpoint in separate checkouts. The implementer must fix each finding or explain why it disagrees. A finding stays open if either reviewer reports it again. Cleanup and final evaluation each use one reviewer.
+**Who reviews the work?** Claude reviews each task alone. [Full build reviews](docs/architecture/01-workflow.md#parallel-build-reviews) run Claude, Codex and agy in parallel on every correctness and cleanup round. All three need access to the repository and available quota, including on existing projects. Codex consolidates the reports in its separate implementer session, makes justified fixes and explains disputes. Each round requires three reports. Completed reports can be reused when one reviewer needs a retry. Projects using the simulated reviewer keep their simulated review flow.
 
 The other tabs keep everything that was said and done:
 
-- **Tasks** has the document, reviews and findings of each task.
+- **Tasks** has each task’s document and findings, plus links to the full build reviews.
 - **History** has every question, comment, finding and response.
 - **Turns** has the time, cost, prompt and log of every agent turn.
 - **Activity** is a timeline.
@@ -53,7 +55,7 @@ Initial builds and **Continue building** each include a final turn by the config
 | **Fail** | Delivery stops. Choose **Request fixes** or **Rerun product review**. |
 | **Inconclusive** | You get the same choices. If you verify the result yourself, you can also confirm **Approve delivery**. With pull requests enabled this can push the branch and open or update a PR. |
 
-**Request fixes** adds one task within the approved design. You can supply guidance. The task gets the usual implementation, correctness review and cleanup review. The reviewer then checks the whole product again. **Rerun product review** rechecks the same saved commit without changing the code. A failure cannot trigger an unlimited repair loop.
+**Request fixes** adds one task within the approved design. You can supply guidance. The repair gets the usual task correctness checks, followed by fresh build correctness and cleanup reviews and another product evaluation. **Rerun product review** rechecks the same saved commit without changing the code. A failure cannot trigger an unlimited repair loop.
 
 The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. Each candidate gets one combined evaluation unless you request a rerun.
 
@@ -85,7 +87,7 @@ Open a completed project, choose **Continue building**, describe the next change
 
 Each build starts at the latest accepted commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local work elsewhere before continuing, including files hidden by local Git exclusions or stored in the design folder. Changes made upstream are never pulled automatically.
 
-**Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files. Questions, revisions and tasks keep their numbers across builds.
+**Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files and a separate commit if build review fixes change files. Questions, revisions and tasks keep their numbers across builds.
 
 With pull requests enabled, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
 
@@ -122,7 +124,7 @@ verification command still run independently.
   needed, answer questions and review the design. After implementation,
   compare both versions and accept, reject or rerun the evaluation.
 - **Delegated** uses the highest-ranked proposal, a separate scope review
-  for design approval and a fresh evaluator after the task reviews. Material
+  for design approval and a fresh evaluator after the build reviews. Material
   questions, uncertain scope or inconclusive results still come to you.
   A delegated rerun can automatically accept or reject the candidate.
   For real projects, automatic acceptance needs a verification command.
@@ -209,9 +211,9 @@ Add any of these directives to a test brief to exercise less common paths.
 |---|---|
 | `[sim:product-fail]` | Final product review fails until you request fixes |
 | `[sim:product-inconclusive]` | Final product review asks you to verify delivery or request fixes |
-| `[sim:never-pass]` | Task 2 never passes its correctness review and ends with open defects |
-| `[sim:never-clean]` | Task 1 keeps one cleanup suggestion |
-| `[sim:cleanup-breaks]` | The cleanup of task 2 breaks something and is never repaired |
+| `[sim:never-pass]` | Task 2 and the full build both reach five correctness reviews with an unresolved defect |
+| `[sim:never-clean]` | The build keeps one cleanup suggestion after three reviews |
+| `[sim:cleanup-breaks]` | Build cleanup breaks the second task’s placeholder and leaves a defect |
 | `[sim:crash]` | The first implementer turn fails once |
 | `[sim:invalid]` | The breakdown into tasks is invalid until you retry |
 | `[sim:blocked]` | Task 1 is blocked until you retry with guidance |
@@ -234,7 +236,7 @@ Set these as environment variables:
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones. Required to push and open pull requests. A fine-grained token needs write access to contents and pull requests |
 | `DEFAULT_PLANNER` | `codex` | Planner and manager (ranks improvement proposals) |
 | `DEFAULT_IMPLEMENTER` | `codex` | Implementer |
-| `DEFAULT_REVIEWER` | `claude` | Correctness and cleanup reviewer, critic and evaluator |
+| `DEFAULT_REVIEWER` | `claude` | Critic, scope reviewer and final evaluator |
 | `CLAUDE_MODEL` | `claude-opus-5-6` | Claude Opus 5.6. Set `opus` to follow Claude Code's Opus alias. |
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
 | `AGY_MODEL` | `gemini-4-neon-xhigh` | Antigravity model ID including effort |
@@ -245,13 +247,13 @@ Set these as environment variables:
 | `SIMULATED_DELAY` | `2s` | How long a simulated turn takes |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Allows opting in to real pull requests for simulated work. The form warns when this applies. Use only on a throwaway repo |
 
-ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `high` effort for implementation. Claude also uses `high` for scope review and final evaluation. Other Codex and Claude roles use `xhigh`, including the critic, correctness reviewer and cleanup reviewer. For agy, the model ID sets the effort for every role.
+ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `high` effort for task implementation. Codex uses `xhigh` for build-wide consolidation and fixes. Claude also uses `high` for scope review and final evaluation. Other Codex and Claude roles use `xhigh`, including the critic, correctness reviewer and cleanup reviewer. For agy, the model ID sets the effort for every role.
 
 ## Where things are
 
-ProjectBuilder initializes an empty database and reopens schema version 7.
-For a database at another version, set `DATA_DIR` to a fresh directory.
-ProjectBuilder leaves the original projects in place.
+ProjectBuilder creates schema version 8 and automatically upgrades version 7 on startup.
+The upgrade preserves existing projects and review history. Older binaries cannot reopen version 8.
+For other versions, set `DATA_DIR` to a fresh directory.
 
 ```
 ~/projectbuilder/

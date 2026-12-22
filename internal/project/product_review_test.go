@@ -60,6 +60,8 @@ func TestProductReviewFix(t *testing.T) {
 	w.advance(TaskStarted{BaseSHA: "saved"})
 	w.implement()
 	w.advance(Reviewed{})
+	w.advance(TaskFinalized{Commit: "task"})
+	w.advance(Reviewed{})
 	w.advance(Reviewed{})
 	w.advance(TaskFinalized{Commit: "repaired"})
 	w.expect(PhaseImplementation, StateActive, EvaluateProduct)

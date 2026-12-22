@@ -18,7 +18,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 7
+const schemaVersion = 8
 
 // Store keeps everything in one database file.
 type Store struct{ db *sql.DB }
@@ -56,6 +56,14 @@ func (s *Store) initialize(ctx context.Context) error {
 		}
 		if version == schemaVersion {
 			return nil
+		}
+		if version == 7 {
+			// Existing follow-ups use the full task diff until the next checkpoint.
+			if _, err := q.ExecContext(ctx, "ALTER TABLE tasks ADD COLUMN previous_checkpoint_sha TEXT NOT NULL DEFAULT ''"); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, "PRAGMA user_version = 8")
+			return err
 		}
 		var empty bool
 		if err := q.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&empty); err != nil {

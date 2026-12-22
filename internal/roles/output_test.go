@@ -277,9 +277,7 @@ func TestReview(t *testing.T) {
 		result project.Result
 		want   []string
 	}{
-		"low confidence": {correctness, `{"summary":"S","confidence":"low","findings":[]}`, project.Reviewed{Summary: "S", SecondOpinion: true}, nil},
-		"second opinion": {correctness, `{"summary":"S","recommend_second_review":true,"findings":[]}`, project.Reviewed{Summary: "S", SecondOpinion: true}, nil},
-		"approved":       {correctness, `{"summary":"S","findings":[]}`, project.Reviewed{Summary: "S"}, nil},
+		"approved": {correctness, `{"summary":"S","findings":[]}`, project.Reviewed{Summary: "S"}, nil},
 		"findings": {correctness, `{"summary":"S","findings":[{"title":"T\nT","body":"B","file":"a.go","line":3},{"title":"U","body":"C"}]}`, project.Reviewed{Summary: "S", Findings: []project.Finding{
 			{Kind: project.KindDefect, Title: "T T", Body: "B", File: "a.go", Line: 3}, {Kind: project.KindDefect, Title: "U", Body: "C"},
 		}}, nil},

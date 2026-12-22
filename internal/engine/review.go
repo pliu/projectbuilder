@@ -4,161 +4,128 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path"
-	"slices"
 	"strings"
+	"sync"
 	"time"
-	"unicode"
 
 	"github.com/pliu/projectbuilder/internal/agent/agy"
-	"github.com/pliu/projectbuilder/internal/gitops"
+	"github.com/pliu/projectbuilder/internal/agent/claude"
+	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-// The primary owns the task's review conversation. The additional reviewer
-// works from the same checkpoint, in a disposable checkout and fresh session.
-func (a *action) correctnessReview(ctx context.Context, primary func() (project.Result, error)) (project.Result, error) {
-	if a.run.Agent == agy.Name || a.Agents.TestOnly(a.run.Agent) {
-		return primary()
-	}
-	t := a.task()
-	var reason string
-	if t.Iteration == 1 {
-		diff, err := gitops.ReviewDiff(ctx, a.repo(), t.BaseSHA, t.CheckpointSHA)
-		if err != nil {
-			return nil, err
-		}
-		if score, why := reviewRisk(diff); score >= parallelReviewThreshold {
-			reason = why
-		}
-	} else if slices.ContainsFunc(a.snapshot.FindingsToAddress(t), func(f project.Finding) bool {
-		return f.ResponseAction == project.ResponseDisputed
-	}) {
-		reason = "disputed finding"
-	}
+// Each build reviewer has its own checkout, output directory and fresh
+// conversation. The order here also determines the order of findings.
+var buildReviewers = [...]string{claude.Name, codex.Name, agy.Name}
 
-	// Start immediately when the diff warrants it. On other tasks a reviewer
-	// can request a second opinion after investigating a specific uncertainty.
-	var first project.Result
-	var err error
-	if reason == "" {
-		first, err = primary()
-		r, ok := first.(project.Reviewed)
-		if err != nil || !ok || !r.SecondOpinion {
-			return first, err
-		}
-		reason = "primary reviewer requested a second opinion"
-		if i := a.snapshot.Project.Improvement; i.Live() {
-			if limit := i.Limit(time.Now(), append(a.runs, *a.run)); limit != project.NoLimit {
-				r.Summary += "\nSecond review skipped. " + limit.Message()
-				return r, nil
-			}
-		}
-	}
-	if !a.Agents.Available(agy.Name) || a.gates[agy.Name].holdUntil().After(time.Now()) {
-		if first == nil {
-			first, err = primary()
-		}
-		if r, ok := first.(project.Reviewed); ok {
-			r.Summary += "\nSecond review skipped (" + reason + "). agy is unavailable or waiting for quota."
-			first = r
-		}
-		return first, err
-	}
-
-	peer := *a
-	peer.run, peer.secondReviewer = nil, agy.Name
-	peerCtx, cancel := context.WithCancel(ctx)
-	var other project.Result
-	var peerErr error
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		defer func() {
-			if v := recover(); v != nil {
-				peerErr = peer.panicked(v)
-			}
-		}()
-		other, peerErr = peer.turn(peerCtx)
-	}()
-	// Join even on a panic before the shared checkout can be reset.
-	defer func() {
-		cancel()
-		<-done
-		a.secondRun = peer.run
-		if peer.run != nil && !peer.run.Ended() {
-			peer.run.Status, peer.run.FinishedAt = project.RunInterrupted, time.Now()
-		}
-	}()
-	if first == nil {
-		first, err = primary()
-	}
-	r, ok := first.(project.Reviewed)
-	if err != nil || !ok {
-		cancel()
-	}
-	<-done
-	if errors.Is(peerErr, errNotSaved) {
-		return nil, peerErr
-	}
-	if ctx.Err() != nil || err != nil || !ok {
-		return first, err
-	}
-	if peer.run != nil {
-		peer.run.FinishedAt = time.Now()
-	}
-	switch v := other.(type) {
-	case project.Reviewed:
-		peer.run.Status, peer.run.Summary = project.RunSucceeded, v.Summary
-		return mergeReviews(r, v, a.run.Agent, reason), nil
-	case project.Failed:
-		peer.run.Status, peer.run.Error = project.RunLimited, v.Message
-		peerErr = errors.New(v.Message)
-	case project.ImprovementResult:
-		peer.run.Status = project.RunInterrupted
-		peerErr = errors.New(v.Limit.Message())
-	default:
-		if peerErr == nil {
-			peerErr = errors.New("missing review")
-		}
-		if peer.run != nil {
-			peer.run.Status, peer.run.Error = project.RunFailed, peerErr.Error()
-		}
-	}
-	// An optional agent outage must not invalidate an already-paid review.
-	a.log.Warn("second review unavailable", "reason", reason, "error", peerErr)
-	r.Summary += "\nSecond review incomplete (" + reason + "). Only " + a.run.Agent + " reviewed this change."
-	return r, nil
+type reviewReport struct {
+	run     *project.Run
+	review  project.Reviewed
+	failure project.Result
+	err     error
 }
 
-// Keep the primary order and retain any distinct evidence. A clean verdict
-// never cancels out a defect from the other reviewer.
-func mergeReviews(first, second project.Reviewed, primary, reason string) project.Reviewed {
-	first.Summary = fmt.Sprintf("%s: %s\nagy (%s): %s", primary, first.Summary, reason, second.Summary)
-	n := len(first.Findings)
-	for _, f := range second.Findings {
-		index := slices.IndexFunc(first.Findings[:n], func(old project.Finding) bool {
-			return path.Clean(old.File) == path.Clean(f.File) && (old.Line == f.Line || old.Line == 0 || f.Line == 0) &&
-				findingKey(old.Title) == findingKey(f.Title)
-		})
-		if index < 0 {
-			f.Body = "[agy] " + f.Body
-			first.Findings = append(first.Findings, f)
+// A failed or quota-limited reviewer must not cause another paid review of
+// the same checkpoint. A new checkpoint advances the iteration or stage.
+func (a *action) completedReview(t project.Task, name string) (project.Reviewed, bool) {
+	for _, r := range a.runs {
+		if r.Kind != project.RunReview || r.TaskID != t.ID || r.Stage != t.Stage || r.Iteration != t.Iteration || r.Agent != name || r.Status != project.RunSucceeded {
 			continue
 		}
-		old := &first.Findings[index]
-		if old.Line == 0 {
-			old.Line = f.Line
-		}
-		if old.Body != f.Body {
-			old.Body += "\n\n[agy] " + f.Body
+		out, err := a.readOutput(a.Workspace.RunDir(a.snapshot.Project, r.ID))
+		if review, ok := out.(project.Reviewed); ok && err == nil {
+			return review, true
 		}
 	}
-	return first
+	return project.Reviewed{}, false
 }
 
-func findingKey(s string) string {
-	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsPunct(r)
-	}), " ")
+func (a *action) buildReview(ctx context.Context) (project.Result, error) {
+	t := a.task()
+	var reports [len(buildReviewers)]reviewReport
+	var pending []int
+	for i, name := range buildReviewers {
+		if review, ok := a.completedReview(t, name); ok {
+			reports[i].review = review
+			continue
+		}
+		ag, ok := a.Agents.Get(name)
+		if !ok || !a.available(ctx, ag) {
+			return nil, fmt.Errorf("build %s review requires %s: %w", t.Stage, name, errUnavailable)
+		}
+		pending = append(pending, i)
+	}
+	var group sync.WaitGroup
+	for _, i := range pending {
+		group.Go(func() {
+			peer := *a
+			peer.reviewer = buildReviewers[i]
+			reports[i] = peer.reviewTurn(ctx)
+		})
+	}
+	group.Wait()
+	var failure project.Result
+	var errs []error
+	var combined project.Reviewed
+	var summaries []string
+	for i, r := range reports {
+		if r.run != nil {
+			a.reviewRuns = append(a.reviewRuns, *r.run)
+		}
+		if r.err != nil {
+			errs = append(errs, fmt.Errorf("%s review: %w", buildReviewers[i], r.err))
+		}
+		if r.failure != nil {
+			failure = r.failure
+		}
+		summaries = append(summaries, buildReviewers[i]+": "+r.review.Summary)
+		// Give the implementer every observation with its own response ID.
+		// Similar titles or a clean vote cannot erase conflicting evidence.
+		for _, f := range r.review.Findings {
+			f.Body = "[" + buildReviewers[i] + "] " + f.Body
+			combined.Findings = append(combined.Findings, f)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	if failure != nil {
+		return failure, nil
+	}
+	combined.Summary = strings.Join(summaries, "\n\n")
+	return combined, nil
+}
+
+func (a *action) reviewTurn(ctx context.Context) (report reviewReport) {
+	defer func() {
+		if v := recover(); v != nil {
+			report.err = a.panicked(v)
+		}
+		if run := a.run; run != nil {
+			report.run = run
+			run.FinishedAt = time.Now()
+			if report.err != nil {
+				run.Status, run.Error = project.RunFailed, report.err.Error()
+			}
+		}
+	}()
+	out, err := a.turn(ctx)
+	if err != nil {
+		report.err = err
+		return
+	}
+	switch v := out.(type) {
+	case project.Reviewed:
+		a.run.Status, a.run.Summary = project.RunSucceeded, v.Summary
+		report.review = v
+	case project.Failed:
+		a.run.Status, a.run.Error = project.RunLimited, v.Message
+		report.failure = v
+	case project.ImprovementResult:
+		a.run.Status = project.RunInterrupted
+		report.failure = v
+	default:
+		report.err = errors.New("reviewer returned no verdict")
+	}
+	return
 }

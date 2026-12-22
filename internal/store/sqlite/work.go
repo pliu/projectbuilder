@@ -22,7 +22,10 @@ func (s *Store) Work(ctx context.Context, id string) (project.Records, error) {
 		}
 		var err error
 		const query = "SELECT " + allRunColumns + " FROM runs WHERE project_id=? AND "
-		if budget {
+		if t, ok := snapshot.CurrentTask(); !budget && ok && t.IsBuildReview() && a.Kind == project.DoImplement {
+			// The implementer needs all reviewer summaries from the previous round.
+			r.Runs, err = list(ctx, q, scanRun, query+"task_id=? AND stage=? AND (kind='implement' OR (kind='review' AND iteration=? AND status='succeeded')) ORDER BY seq", id, t.ID, t.Stage, t.Iteration-1)
+		} else if budget {
 			// Spend includes failed and interrupted runs across all cycles of this session.
 			r.Runs, err = list(ctx, q, scanRun, query+"session=? ORDER BY seq", id, i.Current().Session)
 		} else if i.Live() {

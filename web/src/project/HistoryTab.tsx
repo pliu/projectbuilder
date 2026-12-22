@@ -11,6 +11,7 @@ const groups = {
   planning: "Planning",
   review: "Design review",
   implementation: "Implementation",
+  builds: "Build reviews",
   retries: "Retries",
 } as const;
 type Group = keyof typeof groups;
@@ -18,6 +19,7 @@ type Group = keyof typeof groups;
 function groupOf(e: HistoryEntry): Group {
   if (e.round) return "planning";
   if (e.revision) return "review";
+  if (e.iteration?.after_task) return "builds";
   return e.iteration ? "implementation" : "retries";
 }
 
@@ -44,7 +46,7 @@ export function HistoryTab({ project: p }: { project: Project }) {
   const iterations = history.data.flatMap((entry) => entry.iteration ?? []);
 
   const matches = (entry: HistoryEntry) =>
-    shown === "" || shown === groupOf(entry) || shown === `task-${entry.iteration?.task ?? entry.event?.task}`;
+    shown === "" || shown === groupOf(entry) || shown === `build-review-${entry.iteration?.after_task}` || shown === `task-${entry.iteration?.task ?? entry.event?.task}`;
   return (
     <div className="history">
       <label className="field filter">
@@ -55,6 +57,9 @@ export function HistoryTab({ project: p }: { project: Project }) {
             <option key={group} value={group}>
               {name}
             </option>
+          ))}
+          {p.build_reviews.map((r) => (
+            <option key={r.after_task} value={`build-review-${r.after_task}`}>Build {r.build} review after task {r.after_task}</option>
           ))}
           {p.tasks.map((t) => (
             <option key={t.number} value={`task-${t.number}`}>
@@ -87,7 +92,9 @@ interface EntryProps {
 
 function Entry({ project: p, item: entry, all, iterations }: EntryProps) {
   const { round, revision, iteration, event, planner } = entry;
-  const finished = iteration && p.tasks.some((t) => t.number === iteration.task && t.finished_at);
+  const finished = iteration && (iteration.after_task
+    ? p.build_reviews.some(r => r.after_task === iteration.after_task && r.finished_at)
+    : p.tasks.some(t => t.number === iteration.task && t.finished_at));
   return (
     <section className="entry">
       <h3>{title(entry)}</h3>
@@ -106,6 +113,7 @@ function Entry({ project: p, item: entry, all, iterations }: EntryProps) {
 function title({ round, revision, iteration, event }: HistoryEntry): string {
   if (round) return `Questions, round ${round.number}`;
   if (revision) return `Design revision ${revision.number}`;
+  if (iteration?.after_task) return `Full ${iteration.stage} review of ${iteration.task_title} after task ${iteration.after_task}, iteration ${iteration.iteration}`;
   if (iteration) return `Task ${iteration.task}, ${iteration.task_title}: ${iteration.stage}, iteration ${iteration.iteration}`;
   return (event?.type === "failed" ? "Stopped by a problem" : "Retried") + (event?.task ? ` (task ${event.task})` : "");
 }

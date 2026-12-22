@@ -60,6 +60,9 @@ func savedCommit(s project.Snapshot) string {
 			return cmp.Or(t.CheckpointSHA, sha)
 		}
 		sha = t.CommitSHA
+		if r := s.ReviewAfter(t.Number); r.IsBuildReview() {
+			sha = cmp.Or(r.CommitSHA, r.CheckpointSHA)
+		}
 	}
 	return sha
 }

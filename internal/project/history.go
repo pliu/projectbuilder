@@ -10,6 +10,7 @@ type Records struct {
 	Rounds         []QuestionRound
 	Revisions      []DesignRevision
 	Tasks          []Task
+	BuildReviews   []Task
 	Findings       []Finding
 	Runs           []Run
 	Events         []Event
@@ -17,7 +18,7 @@ type Records struct {
 
 // Snapshot selects the current workflow state from a single read.
 func (r Records) Snapshot() Snapshot {
-	s := Snapshot{Project: r.Project, PreviousBuilds: r.PreviousBuilds, Tasks: r.Tasks, Findings: r.Findings}
+	s := Snapshot{Project: r.Project, PreviousBuilds: r.PreviousBuilds, Tasks: r.Tasks, BuildReviews: r.BuildReviews, Findings: r.Findings}
 	if n := len(r.Rounds); n > 0 {
 		s.Round = &r.Rounds[n-1]
 	}
@@ -102,6 +103,9 @@ func (r Records) iterations(taskID string) []HistoryEntry {
 	for _, t := range r.Tasks {
 		tasks[t.ID] = t
 	}
+	for _, t := range r.BuildReviews {
+		tasks[t.ID] = t
+	}
 	var out []HistoryEntry
 	byKey := map[iterationKey]*TaskIteration{}
 	for i := range r.Runs {
@@ -119,10 +123,9 @@ func (r Records) iterations(taskID string) []HistoryEntry {
 		if run.Kind == RunImplement {
 			it.Implementer = run
 		} else if it.Reviewer == nil {
-			// The primary run is created first and owns the combined summary.
 			it.Reviewer = run
 		} else {
-			it.SecondReviewer = run
+			it.AdditionalReviewers = append(it.AdditionalReviewers, *run)
 		}
 	}
 	for _, f := range r.Findings {

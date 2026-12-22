@@ -244,9 +244,9 @@ It is told to run the verification commands, keep `.gitignore` correct, stay wit
 }
 ```
 
-An empty `findings` list approves the change for that reviewer. The primary reviewer can return `"confidence": "low"` or `"recommend_second_review": true` to request an independent check. See [parallel correctness reviews](01-workflow.md#parallel-correctness-reviews). `file` and `line` are optional.
+An empty `findings` list approves the change for that reviewer. Claude is the sole task reviewer. See [parallel build reviews](01-workflow.md#parallel-build-reviews) for how Codex, Claude and agy check the integrated build. `file` and `line` are optional.
 
-It is told to run the verification commands itself and not rely on the implementer's claims, to report only problems that should be fixed, and to judge disputes on their merits.
+Task follow-ups receive the latest delta and previous findings for focused verification. Every full build round receives the integrated diff, brief, owner answers, task directory and approved design. Reviewers independently check behavior and judge disputes on their merits.
 
 **Checks:** `findings` is present, and each has a title and a body.
 
@@ -263,7 +263,7 @@ The reviewer examines the diff and relevant callers, dependencies and tests for 
 - Remove redundant or stale code and tests after checking references and identifying which coverage remains.
 - Improve file and directory layout where it clarifies ownership or groups related changes.
 
-Each finding explains the maintenance cost and the smallest effective fix. The reviewer skips stylistic preferences and unrelated refactoring. Later reviews focus on unresolved findings and the effects of fixes, run the verification commands and report anything the cleanup broke as a `defect`.
+Each finding explains the maintenance cost and the smallest effective fix. The reviewer skips stylistic preferences and unrelated refactoring. Later reviews recheck the whole build, verify the fixes and report anything the cleanup broke as a `defect`.
 
 **Checks:** as above, and each `kind` is valid. A `defect` is not accepted on the first iteration, because nothing has been cleaned up yet.
 
@@ -286,15 +286,15 @@ Default behavior, always the same for the same project:
 | Breakdown | Three tasks |
 | Implement | Writes or updates a placeholder file for the task |
 | Correctness review | Task 1 passes on iteration 1, task 2 on iteration 2, task 3 on iteration 3 |
-| Cleanup review | Tasks 1 and 3 have nothing to clean up; task 2 has one finding, fixed by iteration 2 |
+| Build reviews | The integrated build passes correctness and cleanup on their first rounds |
 
 Adding a directive to the project brief triggers the less common paths, from the UI or from a test:
 
 | Directive | Effect |
 |---|---|
 | `[sim:never-pass]` | Task 2 never passes its correctness review, so it reaches five iterations |
-| `[sim:never-clean]` | Task 1 keeps one cleanup finding for all three iterations |
-| `[sim:cleanup-breaks]` | The cleanup of task 2 introduces a defect that is never fixed |
+| `[sim:never-clean]` | The build keeps one cleanup finding for all three iterations |
+| `[sim:cleanup-breaks]` | Build cleanup introduces a defect that is never fixed |
 | `[sim:crash]` | The first implementer turn fails once, then recovers |
 | `[sim:invalid]` | The first breakdown returns invalid output every time until a human retries |
 | `[sim:blocked]` | Task 1 reports it is blocked until retried with guidance |
@@ -321,7 +321,7 @@ The reader drains stdout even after a line exceeds 8 MiB. It discards oversized 
 
 The agy adapter uses `--no-server`, stream JSON for input and output, `--disable-slash-commands` and `--dangerously-skip-permissions`. It resumes by passing the conversation ID to `--conversation`. Its model ID includes effort, defaulting to `gemini-4-neon-xhigh` for all roles.
 
-For Claude Code and Codex the engine requests `high` effort for implementation, including fixes after either review. Claude also receives `high` for scope review and evaluation of a candidate or finished product. All other turns use `xhigh`. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
+For Claude Code and Codex the engine requests `high` effort for task implementation and task fixes. Codex consolidates the three build reports and addresses the findings at `xhigh` in a separate implementer conversation. Claude also receives `high` for scope review and evaluation of a candidate or finished product. All other turns use `xhigh`. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
 
 ## Adding a real agent
 

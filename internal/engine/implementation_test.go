@@ -117,7 +117,7 @@ func TestWholeProject(t *testing.T) {
 	b := newBench(t)
 	conversations := map[string][]string{} // the ids that each role and task resumed
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Task > 0 {
+		if h.Task > 0 || h.BuildReview {
 			k := fmt.Sprintf("%s %d", h.Kind, h.Task)
 			if h.Kind == "review" {
 				k += " " + h.Stage
@@ -128,9 +128,10 @@ func TestWholeProject(t *testing.T) {
 	}
 	id, s := b.build(scratch, "A todo list")
 	b.completed(s, done, done, done)
-	b.expectReviews(s.Tasks[0], 1, 1)
-	b.expectReviews(s.Tasks[1], 2, 2)
-	b.expectReviews(s.Tasks[2], 3, 1)
+	b.expectReviews(s.Tasks[0], 1, 0)
+	b.expectReviews(s.Tasks[1], 2, 0)
+	b.expectReviews(s.Tasks[2], 3, 0)
+	b.expectReviews(s.ReviewAfter(3), 1, 1)
 	b.expectCommitSubjects(id, "main", allCommits)
 	b.expectCleanRepo(id)
 	for _, task := range s.Tasks {
@@ -148,7 +149,7 @@ func TestWholeProject(t *testing.T) {
 			seen[session] = true
 		}
 	}
-	if len(conversations) != 9 {
+	if len(conversations) != 8 {
 		t.Errorf("%d conversations", len(conversations))
 	}
 }
@@ -156,22 +157,26 @@ func TestWholeProject(t *testing.T) {
 func TestReviewLimits(t *testing.T) {
 	for directive, c := range map[string]struct {
 		statuses []project.TaskStatus
-		task     int
 		reviews  [2]int
 	}{
-		"never-pass":     {[]project.TaskStatus{done, issues, done}, 2, [2]int{5, 2}},
-		"never-clean":    {[]project.TaskStatus{done, done, done}, 1, [2]int{1, 3}},
-		"cleanup-breaks": {[]project.TaskStatus{done, issues, done}, 2, [2]int{2, 3}},
+		"never-pass":     {[]project.TaskStatus{done, issues, done}, [2]int{5, 1}},
+		"never-clean":    {[]project.TaskStatus{done, done, done}, [2]int{1, 3}},
+		"cleanup-breaks": {[]project.TaskStatus{done, done, done}, [2]int{1, 3}},
 	} {
 		t.Run(directive, func(t *testing.T) {
 			b := newBench(t)
 			id, s := b.build(scratch, "[sim:"+directive+"]")
 			b.completed(s, c.statuses...)
-			b.expectReviews(s.Tasks[c.task-1], c.reviews[0], c.reviews[1])
-			if len(s.OpenFindings(s.Tasks[c.task-1])) == 0 {
+			review := s.ReviewAfter(3)
+			b.expectReviews(review, c.reviews[0], c.reviews[1])
+			if len(s.OpenFindings(review)) == 0 {
 				t.Error("the open findings are gone")
 			}
-			b.expectCommitSubjects(id, "main", allCommits)
+			commits := allCommits
+			if directive == "cleanup-breaks" {
+				commits = "Address review findings for build 1\n" + commits
+			}
+			b.expectCommitSubjects(id, "main", commits)
 		})
 	}
 }
@@ -335,7 +340,7 @@ func TestDelivery(t *testing.T) {
 		{"x", false, []project.TaskStatus{done, done, done}},
 		{"[sim:never-clean]", false, []project.TaskStatus{done, done, done}},
 		{"[sim:never-pass]", true, []project.TaskStatus{done, issues, done}},
-		{"[sim:cleanup-breaks]", true, []project.TaskStatus{done, issues, done}},
+		{"[sim:cleanup-breaks]", true, []project.TaskStatus{done, done, done}},
 	} {
 		t.Run("pull request "+c.brief, func(t *testing.T) {
 			b := newBench(t)
@@ -345,7 +350,11 @@ func TestDelivery(t *testing.T) {
 			_, s := b.build(d, c.brief)
 			b.completed(s, c.tasks...)
 			p := s.Project
-			if got := branches(t, dir); got != p.WorkBranch+" Task 3: Finishing touches\n"+untouched {
+			tip := "Task 3: Finishing touches"
+			if c.brief == "[sim:cleanup-breaks]" {
+				tip = "Address review findings for build 1"
+			}
+			if got := branches(t, dir); got != p.WorkBranch+" "+tip+"\n"+untouched {
 				t.Errorf("branches %s", got)
 			}
 			want := hosting.PullRequest{Title: p.PRTitle, Body: p.PRBody, Head: p.WorkBranch, Base: "trunk", Draft: c.draft}
@@ -567,7 +576,7 @@ func TestRecovery(t *testing.T) {
 	t.Parallel()
 	plain := newSerialBench(t)
 	_, want := plain.build(d, "[sim:cleanup-breaks]")
-	plain.completed(want, done, issues, done)
+	plain.completed(want, done, done, done)
 
 	b := newSerialBench(t)
 	all := &crashes{count: map[string]int{}}
@@ -586,7 +595,7 @@ func TestRecovery(t *testing.T) {
 		}
 	}
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Task > 0 {
+		if h.Task > 0 || h.BuildReview {
 			_, err := os.Stat(filepath.Join(turn.WorkDir, stray))
 			text, readErr := os.ReadFile(filepath.Join(turn.WorkDir, tracked))
 			if err == nil || readErr != nil || string(text) == "partial" {
@@ -631,7 +640,10 @@ func TestRecovery(t *testing.T) {
 		n++
 	}
 	got := b.snapshot(id)
-	b.completed(got, done, issues, done)
+	b.completed(got, done, done, done)
+	if !got.Progress().HasIssues || got.ReviewAfter(3).Status != issues {
+		t.Error("lost the build defect after recovery")
+	}
 	if n < 100 || len(all.recorded) < 20 {
 		t.Errorf("only %d crashes, %d of them after saving the usage", n, len(all.recorded))
 	}
@@ -678,7 +690,7 @@ func TestRecovery(t *testing.T) {
 	if len(b.hosting.open) != 1 || got.Project.PRURL == "" {
 		t.Errorf("pull requests: %v", b.hosting.open)
 	}
-	if got := branches(t, dir); strings.Count(got, "Task 3") != 2 { // one for each project
+	if got := branches(t, dir); strings.Count(got, "Address review findings for build 1") != 2 { // one for each project
 		t.Errorf("branches: %s", got)
 	}
 }

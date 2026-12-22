@@ -38,7 +38,7 @@ func (a *action) measure(ctx context.Context, sha string) (*project.Measurement,
 		m.Log = "No owner check configured"
 		return m, nil
 	}
-	dir, cleanup, err := a.Workspace.PlannerDir(p)
+	dir, cleanup, err := a.Workspace.TurnDir(p, "")
 	if err != nil {
 		return nil, err
 	}

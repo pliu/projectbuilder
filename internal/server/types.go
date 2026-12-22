@@ -79,6 +79,7 @@ type Project struct {
 	CurrentRuns         []Run                          `json:"current_runs"`
 	Rounds              []Round                        `json:"rounds"`
 	Revisions           []Revision                     `json:"revisions"`
+	BuildReviews        []Task                         `json:"build_reviews"`
 	Tasks               []Task                         `json:"tasks"`
 	Usage               Usage                          `json:"usage"`
 	UsageByRole         map[string]Usage               `json:"usage_by_role"`
@@ -188,6 +189,7 @@ type Comment struct {
 
 // Task includes open defect summaries. TaskDetails adds the document and full reviews.
 type Task struct {
+	AfterTask    int                `json:"after_task"`
 	Build        int                `json:"build"`
 	Defects      []Defect           `json:"defects"`
 	Number       int                `json:"number"`
@@ -220,14 +222,16 @@ type TaskDetails struct {
 
 // Iteration is one pass through a review loop, with every finding of its review.
 type Iteration struct {
-	Task           int           `json:"task"`
-	TaskTitle      string        `json:"task_title"`
-	Stage          project.Stage `json:"stage"`
-	Iteration      int           `json:"iteration"`
-	Implementer    *Run          `json:"implementer"`
-	Reviewer       *Run          `json:"reviewer"`
-	SecondReviewer *Run          `json:"second_reviewer"`
-	Findings       []Finding     `json:"findings"`
+	AfterTask           int           `json:"after_task"`
+	Task                int           `json:"task"`
+	TaskTitle           string        `json:"task_title"`
+	Stage               project.Stage `json:"stage"`
+	Iteration           int           `json:"iteration"`
+	Implementer         *Run          `json:"implementer"`
+	Reviewer            *Run          `json:"reviewer"`
+	SecondReviewer      *Run          `json:"second_reviewer"` // compatibility with older clients
+	AdditionalReviewers []Run         `json:"additional_reviewers"`
+	Findings            []Finding     `json:"findings"`
 }
 
 type Finding struct {

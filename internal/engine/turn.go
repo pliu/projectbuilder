@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/claude"
+	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
@@ -19,8 +20,13 @@ import (
 func (a *action) turn(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	run := project.NewRun(a.snapshot, a.Action, time.Now())
-	if a.secondReviewer != "" {
-		run.Agent = a.secondReviewer
+	switch {
+	case a.reviewer != "":
+		run.Agent = a.reviewer
+	case run.Kind == project.RunReview && !a.Agents.TestOnly(run.Agent):
+		run.Agent = claude.Name
+	case run.Kind == project.RunImplement && a.task().IsBuildReview() && !a.Agents.TestOnly(run.Agent):
+		run.Agent = codex.Name
 	}
 	a.log = a.log.With("run", run.ID)
 	in := a.promptInput(run)
@@ -53,7 +59,7 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	}
 	turn.Prompt, turn.Log = prompt, log
 	if run.Role() == project.RolePlanner || a.independent() {
-		dir, cleanup, err := a.Workspace.PlannerDir(p)
+		dir, cleanup, err := a.Workspace.TurnDir(p, a.reviewer)
 		if err != nil {
 			return nil, err
 		}
@@ -77,24 +83,16 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 		}
 		return nil, err
 	}
-	// A finished primary must not occupy a slot while its peer is still working.
-	release := sync.OnceFunc(g.release)
-	defer release()
+	defer g.release()
 	if i := p.Improvement; i.Live() && i.Expired(time.Now()) {
 		a.run.StartedAt = time.Time{}
 		return project.ImprovementResult{Action: a.Kind, Limit: project.DeadlineReached}, nil
-	}
-	if run.Kind == project.RunReview && run.Stage == project.StageCorrectness && a.secondReviewer == "" {
-		return a.correctnessReview(ctx, func() (project.Result, error) {
-			defer release()
-			return a.executeTurn(ctx, ag, g, turn, dir)
-		})
 	}
 	return a.executeTurn(ctx, ag, g, turn, dir)
 }
 
 func (a *action) independent() bool {
-	return a.secondReviewer != "" || a.run.Independent()
+	return a.reviewer != "" || a.run.Independent()
 }
 
 func (a *action) executeTurn(ctx context.Context, ag agent.Agent, g *gate, turn agent.Turn, dir workspace.RunDir) (project.Result, error) {
@@ -114,9 +112,6 @@ func (a *action) begin(ctx context.Context, ag agent.Agent, g *gate) error {
 	held := func(until time.Time) {
 		a.run.NotBefore = until
 		a.updateRun(ctx)
-	}
-	if a.secondReviewer != "" {
-		held = nil
 	}
 	for {
 		err := g.acquire(ctx, a.run.NotBefore, held)
@@ -173,8 +168,8 @@ func unavailable(ag agent.Agent) error {
 // interrupted completes the record of a turn whose result is not used. If the turn met
 // a usage limit, that stays on record, since it concerns the agent.
 func (a *action) interrupted(ctx context.Context) {
-	if a.secondRun != nil {
-		a.interruptRun(ctx, a.secondRun)
+	for i := range a.reviewRuns {
+		a.interruptRun(ctx, &a.reviewRuns[i])
 	}
 	if a.run == nil {
 		return

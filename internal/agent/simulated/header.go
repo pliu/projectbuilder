@@ -18,7 +18,7 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 		Kind: string(d.Kind), Project: d.Project.Name, Brief: markdown.Shorten(d.Project.Brief, 500),
 		Revision: d.Project.CurrentRevision, Guidance: d.Guidance != "", Directives: Directives(d.Project.Brief),
 		PreviousTasks: d.Previous.LastTask, PreviousRevision: d.Previous.Revision, Round: len(d.Rounds),
-		Task: d.Task.Number, Stage: string(d.Task.Stage), Iteration: d.Task.Iteration, Attempt: d.Attempt, Limited: d.Limited,
+		BuildReview: d.Task.IsBuildReview(), Task: d.Task.Number, Stage: string(d.Task.Stage), Iteration: d.Task.Iteration, Attempt: d.Attempt, Limited: d.Limited,
 	}
 	if i := d.Project.Improvement; i.Live() {
 		h.Cycle = i.Current().Number
@@ -42,6 +42,7 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 
 // Header is the first line of a simulated turn's prompt.
 type Header struct {
+	BuildReview      bool            `json:"build_review,omitempty"`
 	Product          bool            `json:"product,omitempty"`
 	Repaired         bool            `json:"repaired,omitempty"`
 	Criteria         int             `json:"criteria,omitempty"`

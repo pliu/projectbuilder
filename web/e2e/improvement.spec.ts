@@ -32,7 +32,12 @@ test("assisted improvement keeps the baseline until accepted", async ({ page, ap
   await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByRole("heading", { name: "Compare the results" })).toBeVisible({ timeout: 60000 });
   expect(head()).toBe(initial.builds[0]!.end_sha);
-  await page.reload();
+  const pending = await app.get<Project>(`/projects/${id}`);
+  await app.stop();
+  await app.start();
+  await page.goto(app.url + `/projects/${id}`);
+  const restored = await app.get<Project>(`/projects/${id}`);
+  expect(restored.improvement?.cycles.at(-1)?.candidate).toBe(pending.improvement?.cycles.at(-1)?.candidate);
   await page.getByRole("button", { name: "Accept improvement" }).click();
   await completed(page);
   expect(head()).not.toBe(initial.builds[0]!.end_sha);

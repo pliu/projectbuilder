@@ -55,7 +55,7 @@ export function ActionPanel({ project: p, actions }: Props) {
     case "active": {
       const run = p.current_run;
       if (p.current_runs.length > 1) return (
-        <Panel title={`Parallel correctness review of task ${run?.task}`}>
+        <Panel title={`Parallel ${run?.stage || "correctness"} review of ${run?.task ? `task ${run.task}` : `build ${run?.build}`}`}>
           {p.current_runs.map(r => (
             <p key={r.id}>
               <strong>{r.agent}</strong> · {isHeld(r) ? "Waiting until " + formatTime(r.not_before)
@@ -157,7 +157,9 @@ function Cancelled({ project: p }: { project: Project }) {
 }
 
 function Completed({ project: p, actions }: Props) {
-  const issues = (p.improvement ? p.tasks.filter(t => t.build === p.accepted) : currentTasks(p)).filter((t) => t.status === "done_with_issues");
+  const tasks = p.improvement ? p.tasks.filter(t => t.build === p.accepted) : currentTasks(p);
+  const review = p.build_reviews.find(r => r.after_task === tasks.at(-1)?.number && r.finished_at);
+  const issues = (review ? [review] : tasks).filter(t => t.status === "done_with_issues");
   return (
     <Panel title={issues.length > 0 ? "Completed with open issues" : "Completed"}>
       <Result project={p} />

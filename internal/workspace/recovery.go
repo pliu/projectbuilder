@@ -19,16 +19,24 @@ const (
 
 // Checkouts gives startup cleanup the root and names of turn working directories.
 func (d Disk) Checkouts() (string, []string) {
-	return d.dir, []string{repoName, plannerName, candidateName}
+	return d.dir, []string{repoName, plannerName, candidateName, "review-claude", "review-codex", "review-agy"}
 }
 
-// PlannerDir holds a disposable checkout. Remove it through the same project root.
-func (d Disk) PlannerDir(p project.Project) (string, func(), error) {
+// TurnDir gives concurrent build reviewers separate disposable checkouts.
+func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(), error) {
+	name := plannerName
+	switch reviewer {
+	case "":
+	case "claude", "codex", "agy":
+		name = "review-" + reviewer
+	default:
+		return "", nil, fs.ErrInvalid
+	}
 	root, err := open(d.ProjectDir(p))
 	if err != nil {
 		return "", nil, err
 	}
-	return filepath.Join(root.Name(), plannerName), func() { defer root.Close(); root.RemoveAll(plannerName) }, nil
+	return filepath.Join(root.Name(), name), func() { defer root.Close(); root.RemoveAll(name) }, nil
 }
 
 // The repo and reset marker must always belong to the same checkout.

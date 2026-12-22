@@ -210,14 +210,18 @@ func implement(h Header) written {
 		}
 		responses = append(responses, object{"finding_id": id, "action": action, "note": note})
 	}
+	if h.BuildReview {
+		w := written{message: "Responded to the build review", result: object{"kind": "done", "summary": "Rechecked the integrated placeholders.", "responses": responses}}
+		if h.Stage == "cleanup" && directed(h, "cleanup-breaks") {
+			w.repo = map[string]string{placeholder(h.PreviousTasks + 2): ""}
+		}
+		return w
+	}
 	summary := fmt.Sprintf("Wrote a placeholder for task %d.", h.Task)
 	if len(h.Findings) > 0 {
 		summary = fmt.Sprintf("Updated the placeholder for task %d after %s review %d.", h.Task, h.Stage, h.Iteration-1)
 	}
 	content := render("placeholder.md", h)
-	if h.Task-h.PreviousTasks == 2 && h.Stage == "cleanup" && directed(h, "cleanup-breaks") {
-		content = "" // which fails the task's verification
-	}
 	return written{message: summary,
 		result: object{"kind": "done", "summary": summary, "responses": responses},
 		repo:   map[string]string{placeholder(h.Task): content},
@@ -225,6 +229,9 @@ func implement(h Header) written {
 }
 
 func review(h Header) written {
+	if h.BuildReview {
+		h.Task = h.PreviousTasks + 2
+	}
 	n := h.Task - h.PreviousTasks
 	if n > 3 {
 		n = 1
@@ -239,14 +246,14 @@ func review(h Header) written {
 	}
 	if h.Stage == "cleanup" {
 		switch {
-		case n == 1 && directed(h, "never-clean"):
+		case directed(h, "never-clean"):
 			report("cleanup", "The placeholder repeats itself", "It is still longer than it needs to be, as [sim:never-clean] asks. Say everything once.")
-		case n == 2 && h.Iteration == 1:
+		case directed(h, "cleanup-breaks") && h.Iteration == 1:
 			report("cleanup", "The placeholder could be shorter", "Two sentences say the same thing. Keep the first.")
-		case n == 2 && directed(h, "cleanup-breaks"):
+		case directed(h, "cleanup-breaks"):
 			report("defect", "The cleanup broke the placeholder", "The file is empty, so the task's verification fails, as [sim:cleanup-breaks] asks.")
 		}
-	} else if h.Iteration < n || n == 2 && directed(h, "never-pass") {
+	} else if (!h.BuildReview && h.Iteration < n) || n == 2 && directed(h, "never-pass") {
 		report("defect", "The last change is out of date", fmt.Sprintf("The placeholder must say that it was changed in iteration %d.", h.Iteration+1))
 		if n == 3 && h.Iteration == 1 {
 			report("defect", "The wording is unclear", "It isn't obvious that this file is a placeholder.")

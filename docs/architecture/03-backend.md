@@ -258,7 +258,7 @@ The registry identifies test agents by their optional `TestOnly` method. Creatio
 | `SIMULATED_DELAY` | `2s` | Duration of a simulated turn |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Push simulated work for real; only for testing on a throwaway repo |
 
-The limits of five correctness iterations, three cleanup iterations and three attempts are constants in `project`.
+The limits in `project` allow five correctness reviews per task, five full correctness reviews per build and three full cleanup reviews per build. Failed turns have a separate three-attempt limit.
 
 ## Testing
 

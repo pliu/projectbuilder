@@ -29,10 +29,18 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 		}
 	}
 	var defects []project.Finding
+	build := accepted.Number
+	if d.Kind == project.RunEvaluate {
+		build = s.BuildNumber()
+	}
+	var tasks []project.Task
 	for _, t := range s.Tasks {
-		if s.TaskBuild(t.Number) == accepted.Number {
-			defects = append(defects, s.OpenFindings(t)...)
+		if s.TaskBuild(t.Number) == build {
+			tasks = append(tasks, t)
 		}
+	}
+	for _, t := range s.ReviewedWork(tasks) {
+		defects = append(defects, s.OpenFindings(t)...)
 	}
 	data, err := json.Marshal(map[string]any{"cycle": c, "recent_backlog": history, "open_findings": defects, "accepted_brief": accepted.Brief})
 	if err != nil {

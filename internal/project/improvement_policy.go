@@ -86,7 +86,7 @@ func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 		c.Verdict = VerdictFail
 		c.Reason = "Required check failed"
 	}
-	for _, t := range s.BuildTasks() {
+	for _, t := range s.ReviewedWork(s.BuildTasks()) {
 		if t.Status == TaskDoneWithIssues {
 			c.Verdict = VerdictFail
 			c.Reason = "Unresolved defects"

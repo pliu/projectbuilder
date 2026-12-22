@@ -22,7 +22,7 @@ var ErrInvalidFile = safefile.ErrInvalid
 // exist returns an fs.ErrNotExist error.
 type Workspace interface {
 	ProjectDir(p project.Project) string
-	PlannerDir(p project.Project) (string, func(), error)
+	TurnDir(p project.Project, reviewer string) (string, func(), error)
 	MarkReset(p project.Project, sha string) error
 	PendingReset(p project.Project) (bool, error)
 	ClearReset(p project.Project) error

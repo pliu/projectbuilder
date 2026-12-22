@@ -42,9 +42,8 @@ type (
 	// Reviewed carries every problem that is still open. Ids, the stage and
 	// the iteration are assigned by Advance.
 	Reviewed struct {
-		Summary       string
-		Findings      []Finding
-		SecondOpinion bool
+		Summary  string
+		Findings []Finding
 	}
 	TaskFinalized struct{ Commit string }
 	// Delivered describes the pull request, if there is one. In a dry run only
@@ -235,7 +234,14 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		if err := b.advanceTask(s, &t, r); err != nil {
 			return err
 		}
-		b.Tasks = []Task{t}
+		if t.IsBuildReview() {
+			b.BuildReview = &t
+		} else {
+			b.Tasks = []Task{t}
+			if t.Finished() && t.Number == s.Tasks[len(s.Tasks)-1].Number {
+				b.startBuildReview(s, t)
+			}
+		}
 	}
 	return nil
 }
@@ -356,11 +362,16 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 		if len(answers) > 0 {
 			return errors.New("there are responses to unknown findings")
 		}
+		t.PreviousCheckpointSHA = t.CheckpointSHA
 		t.Status, t.CheckpointSHA, t.ImplementerSummary = TaskReviewing, r.CheckpointSHA, r.Summary
-		b.event(EventTaskImplemented, "Implemented task %d, %s iteration %d", t.Number, t.Stage, t.Iteration)
+		b.event(EventTaskImplemented, "Implemented changes for %s, %s iteration %d", t.Label(), t.Stage, t.Iteration)
 	case Reviewed:
 		return b.review(t, r)
 	case TaskFinalized:
+		if !t.IsBuildReview() && t.Stage == StageCleanup && t.Status != TaskFinalizing {
+			// Preserve the last completed review of an interrupted legacy cleanup.
+			t.Iteration = max(1, t.Iteration-1)
+		}
 		t.Status, t.CommitSHA, t.FinishedAt = TaskDone, r.Commit, b.now
 		// The task is finished either way, so its open findings don't change.
 		for _, f := range s.OpenFindings(*t) {
@@ -369,9 +380,9 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 			}
 		}
 		if t.Status == TaskDone {
-			b.event(EventTaskFinished, "Finished task %d", t.Number)
+			b.event(EventTaskFinished, "Finished %s", t.Label())
 		} else {
-			b.event(EventTaskFinished, "Finished task %d with open issues", t.Number)
+			b.event(EventTaskFinished, "Finished %s with open issues", t.Label())
 		}
 	}
 	return nil
@@ -398,13 +409,13 @@ func (b *builder) review(t *Task, r Reviewed) error {
 		f.ResponseAction, f.ResponseNote = "", ""
 		b.Findings = append(b.Findings, f)
 	}
-	b.event(EventTaskReviewed, "Reviewed task %d, %s iteration %d: %s",
-		t.Number, t.Stage, t.Iteration, count(len(r.Findings), "finding"))
+	b.event(EventTaskReviewed, "Reviewed %s, %s iteration %d: %s",
+		t.Label(), t.Stage, t.Iteration, count(len(r.Findings), "finding"))
 
 	switch {
 	case len(r.Findings) > 0 && t.Iteration < t.Stage.MaxIterations():
 		t.Status, t.Iteration = TaskImplementing, t.Iteration+1
-	case t.Stage == StageCorrectness:
+	case t.IsBuildReview() && t.Stage == StageCorrectness:
 		// Cleanup begins with a review, so the status stays the same.
 		t.Stage, t.Iteration = StageCleanup, 1
 	default:

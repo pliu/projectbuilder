@@ -21,9 +21,6 @@ func (a *action) checkoutTurn(ctx context.Context, dir string) error {
 		docs = p.DocsDir()
 	}
 	sha := savedCommit(a.snapshot)
-	if a.secondReviewer != "" {
-		sha = a.task().CheckpointSHA
-	}
 	if a.Kind == project.InspectProduct || a.Kind == project.RankProposals {
 		sha = p.Improvement.Current().Base
 		docs = p.DocsDir()
@@ -39,10 +36,14 @@ func (a *action) promptInput(run project.Run) roles.Input {
 		in.DesignDir = workspace.DesignDir(a.Workspace, p, p.CurrentRevision)
 	}
 	if t, ok := a.snapshot.CurrentTask(); ok && !t.IsRepair() {
-		in.TaskFile = workspace.TaskFile(a.Workspace, p, a.snapshot.TaskBuild(t.Number), t.Path)
+		if t.IsBuildReview() {
+			in.TaskDir = workspace.TaskFile(a.Workspace, p, a.snapshot.BuildNumber(), "")
+		} else {
+			in.TaskFile = workspace.TaskFile(a.Workspace, p, a.snapshot.TaskBuild(t.Number), t.Path)
+		}
 	}
 	in.Rounds, in.Revisions, in.Runs = a.rounds, a.revisions, a.runs
-	if run.Kind == project.RunReview && run.Stage == project.StageCorrectness {
+	if run.Kind == project.RunReview {
 		// A retry should only describe this reviewer's previous attempts.
 		in.Runs = nil
 		for _, prior := range a.runs {
@@ -64,17 +65,23 @@ func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, err
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return agent.Turn{}, err
 	}
+	if conversation.Agent != a.run.Agent {
+		conversation = project.Conversation{}
+	}
 	turn := agent.Turn{
 		WorkDir: a.repo(), OutputDir: in.OutputDir,
 		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
 		Effort: "xhigh",
 	}
 	role := a.run.Role()
-	if role == project.RoleImplementer || (a.run.Agent == claude.Name && role == project.RoleEvaluator) {
+	if (role == project.RoleImplementer && !a.task().IsBuildReview()) || (a.run.Agent == claude.Name && role == project.RoleEvaluator) {
 		turn.Effort = "high"
 	}
 	if in.DesignDir != "" {
 		turn.ReadDirs = append(turn.ReadDirs, in.DesignDir)
+	}
+	if in.TaskDir != "" {
+		turn.ReadDirs = append(turn.ReadDirs, in.TaskDir)
 	}
 	if in.TaskFile != "" {
 		turn.ReadDirs = append(turn.ReadDirs, filepath.Dir(in.TaskFile))

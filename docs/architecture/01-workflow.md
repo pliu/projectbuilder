@@ -72,7 +72,7 @@ The [owner guide](../../README.md#improve-a-completed-project) covers strategies
 |---|---|---|
 | Inspect and rank | The reviewer inspects the baseline and the planner ranks proposals | End if none qualify. Otherwise the owner chooses, or delegation picks the first proposal |
 | Prepare | Run the owner's check in a fresh clone and create `candidate/` from the baseline | Turn the proposal into a brief |
-| Build | Reuse planning, design approval, breakdown, implementation and task reviews | The last task leads to measurement. Ordinary builds get a final product review before delivery |
+| Build | Reuse planning, design approval, breakdown, implementation and task reviews | The full build reviews lead to measurement. Ordinary builds get a final product review before delivery |
 | Measure and evaluate | Compare the candidate with the baseline, excluding the design directory | Review evidence, rerun checks, reject or accept. A failed check, empty diff or unresolved defect blocks acceptance |
 | Promote | Fast-forward the clean accepted checkout in `repo/` to the candidate commit | Reassess from the new baseline or finish |
 | Publish | An explicit request delivers outstanding accepted changes to GitHub or previews the PR | A later manual delivery also includes pending changes |
@@ -118,60 +118,41 @@ Tasks must be ordered so that each one builds on finished work. The repo should 
 
 ## Implementation
 
-Each task goes through two stages in order. The **correctness** stage makes it work. The **cleanup** stage makes it simple.
+### Task correctness
 
-```
- correctness, iteration = 1
- loop:
-   implementer turn      first: the task document
-                         later: the findings from the last review
-   save a checkpoint commit
-   reviewer turn         sees the task, the design, and the diff since the task began
-   no findings, or iteration == 5?   go to cleanup, keeping any findings
-   iteration += 1
+For each numbered task, the implementer makes the initial change and the server saves a checkpoint. The first correctness review compares that checkpoint with the task's starting commit. Each subsequent review checks the diff from the preceding checkpoint, all previous findings and disputes, and any new regressions. Reviewers run focused checks and expand verification as needed. Even an empty diff requires judgment on disputed findings.
 
- cleanup, iteration = 1
- loop:
-   cleanup review turn   sees the same diff and the code around it
-   no findings, or iteration == 3?   finish the task, keeping any findings
-   iteration += 1
-   implementer turn      the cleanup findings
-   save a checkpoint commit
+The loop ends when clean or after five reviews, including the first. Between reviews the implementer must fix or dispute every finding. The server squashes the task's changes into one commit and moves to the next task. No task starts a cleanup stage.
 
- squash the task's checkpoints into one commit, if anything changed
- any open defects?       the task is done_with_issues; otherwise done
-```
+### Full build reviews
 
-### Parallel correctness reviews
+Finalizing the last task starts a separate review of the integrated build in the same transaction. The reviewer checks user journeys, cross-module behavior, failure paths and regressions against the brief, owner answers and approved design. It reassesses any outstanding task defects. Each pass compares the current checkpoint with the design commit, covering all tasks and any review fixes.
 
-On the first correctness pass the engine scores added and removed lines in recognized source files since the task began. Each signal counts once. These are heuristics based on paths and code patterns.
+1. Run up to five full correctness reviews with up to four rounds of fixes or disputes.
+2. Run up to three full cleanup reviews with up to two rounds of fixes or disputes.
+3. Squash any build review fixes into a separate commit on top of the last task. Skip the commit if the tree did not change.
+4. Evaluate the result or measure and evaluate the candidate.
 
-| Signal | Points |
-|---|---|
-| Concurrency or asynchronous work | 4 |
-| Persistence or migrations | 4 |
-| Timing, retries or distributed work | 4 |
-| Public API declarations | 2 |
-| No test files changed | 2 |
-| Over 300 changed source lines | 1 |
-| Over 8 changed source files | 1 |
+Each stage ends early when clean. The completed build review determines which defects remain for acceptance, delivery and project status. Earlier task verdicts remain in history. Review work has separate conversations, findings, usage and logs. It does not consume a task number.
 
-At 4 or more points the engine starts agy alongside the project's reviewer. Any one of the first three signals in production code qualifies, even when the task includes tests. A test-only or documentation-only change scores zero. Later passes start both reviewers when the implementer disputes a finding. If the primary reviewer reports low confidence or requests a second opinion on a solo pass, agy checks the same checkpoint afterward, subject to the improvement limits. Simulated reviewers and agy as the primary reviewer always run alone.
+### Parallel build reviews
 
-The second reviewer uses a fresh conversation and a disposable checkout. Both runs have separate logs and usage. Their findings form one review iteration. Matching titles at the same file and compatible line numbers are combined, keeping distinct evidence. Either reviewer can keep a defect open. A pause interrupts both runs. If agy is unavailable, fails or hits its quota, the summary records the gap and the primary review stands. A failure to save usage stops the action.
+Claude checks numbered tasks alone, including disputed findings. For every full build correctness and cleanup round, Claude, Codex and agy independently inspect the same checkpoint. Each reviewer starts a fresh conversation in a separate disposable checkout. Usage, logs and reports are recorded separately. A pause interrupts all three turns. A failed or quota-limited reviewer leaves the round pending. On retry the worker revalidates saved successful reports for that build review, stage and iteration and runs the missing checks. A missing CLI requires attention. Simulated reviews stay local.
+
+Each finding retains the agent name and its own response ID. When another fix turn is available, Codex receives every reviewer summary and finding in its separate implementer session at `xhigh` effort. It groups duplicates, checks conflicting claims against the product, implements justified changes once and responds to every ID. The number of reviewers supporting a finding does not determine its validity. A clean round ends the stage. The last allowed review records any remaining findings without a further unreviewed edit.
 
 ### Cleanup review
 
-The cleanup reviewer looks for ways to reduce complexity, make modules easier to change independently, remove redundant or stale code and tests, and improve file and directory layout. The review covers the task's changes and the surrounding code needed to assess them. Each finding explains a concrete maintenance cost and proposes a small change that preserves the approved design, documented interfaces and distinct test coverage.
+The cleanup reviewer looks for ways to reduce complexity, make modules easier to change independently, remove redundant or stale code and tests, and improve file and directory layout. The review covers the entire build's changes and the surrounding code needed to assess them. Each finding explains a concrete maintenance cost and proposes a small change that preserves the approved design, documented interfaces and distinct test coverage.
 
 Changes must not alter behavior. From the second cleanup review on, the reviewer also runs the verification commands and checks that the cleanup broke nothing. Its findings are therefore of two kinds:
 
-- **`cleanup`**: something could be simpler. If still open at the end, it is recorded, and the task can still be `done`.
-- **`defect`**: the cleanup broke something. If still open at the end, the task is `done_with_issues`.
+- **`cleanup`**: something could be simpler. If still open at the end, it is recorded, and the build review can still be `done`.
+- **`defect`**: the cleanup broke something. If still open at the end, the build review is `done_with_issues`.
 
 Findings from the correctness stage are always defects. The cleanup reviewer is told which are still open and doesn't repeat them.
 
-The cleanup review uses the project's reviewer agent in a separate conversation, so it isn't attached to what it said during the correctness review.
+Each cleanup reviewer starts independently of the correctness conversations.
 
 ### Rules
 
@@ -179,16 +160,16 @@ The cleanup review uses the project's reviewer agent in a separate conversation,
 - **The implementer may dispute a finding** with a reason. The reviewer sees it and either drops the finding or reports it again.
 - **The reviewer cannot change code.** After its turn, the repo is reset to the checkpoint.
 - **Agents cannot change the approved design.** The design directory is restored before each checkpoint. If the design can't be implemented as written, the implementer reports that it is blocked.
-- **Conversations last for one task.** The implementer, the reviewer and the cleanup reviewer each keep their own conversation across iterations and start fresh on the next task.
+- **Conversations are scoped to a task or a build review.** Each role starts fresh for the integrated build. The task reviewer and task implementer keep their own conversations between rounds. Full build reviewers start fresh each round. The build implementer keeps its own session across fixes.
 - **An implementer turn without changes is still reviewed**, since the task may already be satisfied or every finding disputed.
 
 ## Final product review
 
-For a standard build, `Next` selects `EvaluateProduct` after the last task. This uses the configured reviewer with a fresh conversation and a disposable checkout of the saved task commit. The reviewer checks the brief, owner answers and approved design against integrated behavior and reports concrete observations. A simulated reviewer on a real build cannot grant automatic approval. A candidate uses `EvaluateCandidate` instead, combining the same journey checks with its baseline comparison and proposal criteria.
+For a standard build, `Next` selects `EvaluateProduct` after the build reviews. This uses the configured reviewer with a fresh conversation and a disposable checkout of the final reviewed commit. The reviewer checks the brief, owner answers and approved design against integrated behavior and reports concrete observations. A simulated reviewer on a real build cannot grant automatic approval. A candidate uses `EvaluateCandidate` instead, combining the same journey checks with its baseline comparison and proposal criteria.
 
 A successful turn records its verdict, evidence and commit in the same transaction as the state change. A pass starts delivery. Fail and inconclusive keep the project in `implementation` with state `waiting`. The owner can ask for another review or add a repair task. Only an inconclusive verdict permits explicit delivery approval. A malformed response follows the regular retry policy.
 
-Repair instructions are saved with the task so a restart can resume it. The checkout must be clean at the reviewed commit before starting a repair. The repair goes through both task review stages, then the product is reviewed again. The latest report stays with the build when it is archived. Earlier attempts remain in Turns. Retrying delivery uses the same saved commit and does not repeat the evaluation.
+Repair instructions are saved with the task so a restart can resume it. The checkout must be clean at the reviewed commit before starting a repair. The repair receives task correctness checks followed by fresh full build reviews and another product evaluation. The latest report stays with the build when it is archived. Earlier attempts remain in Turns. Retrying delivery uses the same saved commit and does not repeat the evaluation.
 
 ## Delivery
 

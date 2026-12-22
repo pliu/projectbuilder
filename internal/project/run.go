@@ -59,10 +59,8 @@ func NewRun(s Snapshot, a Action, now time.Time) Run {
 		r.Session = i.Current().Session
 		r.Cycle = i.Current().Number
 	}
-	for _, t := range s.Tasks {
-		if t.ID == a.TaskID {
-			r.Stage, r.Iteration = t.Stage, t.Iteration
-		}
+	if t, ok := s.CurrentTask(); ok && t.ID == a.TaskID {
+		r.Stage, r.Iteration = t.Stage, t.Iteration
 	}
 	r.Agent = s.Project.Agents.For(r.Role())
 	return r
@@ -242,13 +240,13 @@ type HistoryEntry struct {
 // first cleanup iteration, which starts with a review, and Reviewer is nil
 // until the review is done.
 type TaskIteration struct {
-	Task           Task
-	Stage          Stage
-	Iteration      int
-	Implementer    *Run
-	Reviewer       *Run
-	SecondReviewer *Run
-	Findings       []Finding
+	Task                Task
+	Stage               Stage
+	Iteration           int
+	Implementer         *Run
+	Reviewer            *Run
+	AdditionalReviewers []Run
+	Findings            []Finding
 }
 
 func (r Run) Independent() bool {

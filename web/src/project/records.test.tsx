@@ -20,10 +20,12 @@ const ended = { status: "succeeded", finished_at: "2026-12-03T10:03:12Z", durati
 const iteration = (change: Partial<Iteration> = {}): Iteration => ({
   task: 1,
   task_title: "Storage",
+  after_task: 0,
   stage: "correctness",
   iteration: 1,
   implementer: run({ id: "i1", kind: "implement", summary: "Wrote it", cost_usd: 0.5, cost_source: "reported", ...ended }),
   second_reviewer: null,
+  additional_reviewers: [],
   reviewer: run({ id: "r1", kind: "review", summary: "Two problems", agent: "codex", ...ended }),
   findings: [
     finding({ title: "Loses data", body: "On a crash", file: "a.go", line: 12, response_action: "fixed", response_note: "Syncs now" }),
@@ -109,7 +111,7 @@ test("a task shows its document, stages, findings and responses", async () => {
 
 test("a parallel review shows the combined summary once and links to both turns", async () => {
   const second = run({ id: "r2", agent: "agy", kind: "review", summary: "Extra evidence", ...ended });
-  const details = { ...task(), document: "x", iterations: [iteration({ second_reviewer: second })] };
+  const details = { ...task(), document: "x", iterations: [iteration({ second_reviewer: second, additional_reviewers: [second] })] };
   await open("tasks/1", {}, { "GET /projects/p1/tasks/1": () => details });
   expect(await screen.findByText("Two problems")).toBeInTheDocument();
   expect(screen.queryByText("Extra evidence")).not.toBeInTheDocument();

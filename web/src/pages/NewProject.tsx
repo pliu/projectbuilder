@@ -203,8 +203,12 @@ function Form({ meta }: { meta: Meta }) {
               </Field>
             ))}
           </div>
-          {agents.reviewer !== "agy" && meta.agents.some((a) => a.name === agents.reviewer && !a.test_only) && (
-            <p className="quiet">When available, agy automatically joins correctness reviews for complex changes, disputes and second opinions. It can read the repository and use your agy quota.</p>
+          {meta.agents.some((a) => a.name === agents.reviewer && !a.test_only) && (
+            <p className="quiet">
+              The selected reviewer handles critique, scope and evaluation. Claude checks each task.
+              Claude, Codex and agy review the full build in parallel for correctness and cleanup.
+              All three need repository access and available quota. Codex consolidates their findings and makes fixes.
+            </p>
           )}
         </fieldset>
 

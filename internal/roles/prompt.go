@@ -24,6 +24,7 @@ type Input struct {
 	// Absolute paths.
 	OutputDir string // where the agent writes its result
 	DesignDir string // the latest revision's documents, for planning
+	TaskDir   string // documents for the entire build
 	TaskFile  string // the task's document, for work on a task
 }
 
@@ -58,10 +59,12 @@ type Context struct {
 	Output          string
 	DesignDir       string
 	TaskFile        string
+	TaskDir         string
 	Rounds          []project.QuestionRound
 	Revision        *project.DesignRevision // the one that got comments
 	EarlierComments []earlierComment
 	Task            project.Task
+	Reports         []project.Run     // independent build review summaries
 	Findings        []project.Finding // from the last review
 	OpenDefects     []project.Finding // from the correctness stage, for the cleanup review
 	Cleanup         bool
@@ -84,7 +87,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	d := Context{
 		Kind: in.Action.RunKind(), Attempt: 1,
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
-		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile,
+		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile, TaskDir: in.TaskDir,
 	}
 	d.Imported = p.Source == project.SourceGit && p.Improvement != nil && acceptedPrevious.Number == 0
 	d.Baseline = p.PlanningBaseline(in.Action.Kind)
@@ -102,6 +105,8 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 			if t.IsRepair() {
 				d.Repaired = true
 			}
+		}
+		for _, t := range in.Snapshot.ReviewedWork(in.Snapshot.BuildTasks()) {
 			d.OpenDefects = append(d.OpenDefects, in.Snapshot.OpenFindings(t)...)
 		}
 	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
@@ -121,6 +126,25 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 			return "", err
 		}
 		d.Task, d.Findings, d.Cleanup = t, in.Snapshot.FindingsToAddress(t), t.Stage == project.StageCleanup
+		if t.IsBuildReview() {
+			d.ownerAnswers(in)
+			if in.Action.Kind == project.DoImplement {
+				for _, r := range in.Runs {
+					if r.TaskID == t.ID && r.Kind == project.RunReview && r.Stage == t.Stage && r.Iteration == t.Iteration-1 && r.Status == project.RunSucceeded {
+						d.Reports = append(d.Reports, r)
+					}
+				}
+			}
+			if in.Action.Kind == project.DoReview && !d.Cleanup && t.Iteration == 1 {
+				for _, task := range in.Snapshot.BuildTasks() {
+					for _, f := range in.Snapshot.OpenFindings(task) {
+						if f.Kind == project.KindDefect {
+							d.OpenDefects = append(d.OpenDefects, f)
+						}
+					}
+				}
+			}
+		}
 		if in.Action.Kind == project.DoReview && d.Cleanup {
 			name = "cleanup"
 			d.LaterCleanup = t.Iteration > 1

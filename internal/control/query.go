@@ -80,6 +80,7 @@ type Project struct {
 	Rounds              []project.QuestionRound
 	Revisions           []project.DesignRevision
 	Tasks               []Task
+	BuildReviews        []Task
 	Usage               project.UsageReport
 }
 
@@ -111,9 +112,7 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 		pending, err := s.Workspace.PendingReset(p.Project)
 		p.RecoveryPending = busy || pending || err != nil
 	}
-	for _, t := range snapshot.ProgressTasks() {
-		p.Progress.Add(t)
-	}
+	p.Progress = snapshot.Progress()
 	runs := records.Runs
 	accepted := snapshot.Accepted()
 	p.Accepted = accepted.Number
@@ -134,6 +133,9 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	for _, t := range snapshot.Tasks {
 		p.Tasks = append(p.Tasks, newTask(snapshot, t, p.Usage))
 	}
+	for _, t := range snapshot.BuildReviews {
+		p.BuildReviews = append(p.BuildReviews, newTask(snapshot, t, p.Usage))
+	}
 	p.Rounds, p.Revisions = records.Rounds, records.Revisions
 	if len(p.Revisions) > 0 && slices.Contains(p.AllowedActions, project.ActionApprove) {
 		r := &p.Revisions[len(p.Revisions)-1]
@@ -149,7 +151,7 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 }
 
 func newTask(s project.Snapshot, t project.Task, u project.UsageReport) Task {
-	out := Task{Task: t, Build: s.TaskBuild(t.Number), Usage: u.ByTask[t.ID]}
+	out := Task{Task: t, Build: s.TaskBuild(max(t.Number, t.AfterTask)), Usage: u.ByTask[t.ID]}
 	for _, f := range s.OpenFindings(t) {
 		if f.Kind == project.KindDefect {
 			out.Defects = append(out.Defects, f)

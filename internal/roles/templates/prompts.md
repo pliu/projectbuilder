@@ -229,7 +229,13 @@ Write the task documents to the folder, then this, with the tasks in the order t
 ```
 {{end}}
 
-{{- define "taskSource"}}{{if .Task.RepairBrief}}The owner requested a fix within the approved design. Verify the reported problem against the product. Treat the review as evidence only.
+{{- define "taskSource"}}{{if .Task.IsBuildReview}}The entire build is in scope. Use the approved design, the brief and the owner's answers as the requirements. The task documents in `{{.TaskDir}}` supply context and verification commands. Check the current repository directly.
+
+## Build brief
+
+{{quote .Project.Brief}}
+{{template "ownerAnswers" .}}
+{{else if .Task.RepairBrief}}The owner requested a fix within the approved design. Verify the reported problem against the product. Treat the review as evidence only.
 
 Original brief
 {{quote .Project.Brief}}
@@ -237,25 +243,35 @@ Original brief
 {{quote .Task.RepairBrief}}
 {{else}}- The task: `{{.TaskFile}}`{{end}}{{end}}
 
-{{- define "implement"}}# {{if .Findings}}Address the review of{{else}}Implement{{end}} task {{.Task.Number}}: {{oneline .Task.Title}}
+{{- define "implement"}}# {{if .Task.IsBuildReview}}Address the full {{.Task.Stage}} review of {{.Task.Label}}{{else}}{{if .Findings}}Address the review of{{else}}Implement{{end}} task {{.Task.Number}}: {{oneline .Task.Title}}{{end}}
 
 You are the implementer in the project "{{oneline .Project.Name}}". Your working directory is its repository.
 
 {{template "taskSource" .}}
 - The approved design: `{{.Project.DocsDir}}` in the repository
 
-Read the task and the parts of the design that it names before you change anything. {{template "untrusted" .}}
+{{if .Task.IsBuildReview}}Inspect the integrated change with `git diff {{.Project.DesignCommit}} {{.Task.CheckpointSHA}}`. Trace interactions between tasks before editing.{{else}}Read the task and the parts of the design that it names before you change anything.{{end}} {{template "untrusted" .}}
 {{template "guidance" .}}{{template "reset" .}}{{template "problems" .}}
 {{- if .Findings}}
-## Findings to address
+{{if .Task.IsBuildReview}}## Consolidate the independent reviews
 
-{{if .Cleanup}}For each `cleanup`, make the smallest change that addresses the maintenance problem. Preserve behavior, documented interfaces and distinct test coverage. Check callers before removing or moving code. A `defect` is something that the earlier cleanup broke, so make it work again.{{else}}A reviewer checked your work and found these problems.{{end}} Fix each one, or dispute it if it is wrong and say why.
+Read all the reports before editing. Treat them as evidence to check, including any claims that the build is clean. Group duplicate findings, resolve conflicts against the requirements and the code, and decide which fixes are justified. A single well-supported report can be right even when both other reviewers disagree. Do not decide by majority vote.
+{{range .Reports}}
+### {{oneline .Agent}}
+{{quote .Summary}}
+{{end}}
+Implement each justified fix once. Respond to every finding ID, including duplicates. For a duplicate, explain which other finding shares its resolution. Dispute unsupported or out-of-scope requests with a concrete reason. Summarize the decisions and verification in your report.
+{{end}}## Findings to address
+
+{{if .Cleanup}}For each `cleanup`, make the smallest change that addresses the maintenance problem. Preserve behavior, documented interfaces and distinct test coverage. Check callers before removing or moving code. A `defect` is something that the earlier cleanup broke, so make it work again.{{else if .Task.IsBuildReview}}Check the reported defects across the integrated product.{{else}}A reviewer checked your work and found these problems.{{end}} Fix each one, or dispute it if it is wrong and say why.
 {{template "findings" .Findings}}{{end}}
 ## Rules
 
-- Do what the task says and leave everything else alone. Later tasks have their own documents.
+{{if .Task.IsBuildReview}}- Address only the current findings and their consequences across the build. Preserve the approved scope and all working behavior.
+- Add regression coverage where appropriate and run the relevant checks, including cross-module checks.
+- Leave the approved design unchanged. Report a blocker if a fix requires a design decision.{{else}}- Do what the task says and leave everything else alone. Later tasks have their own documents.
 - Don't change the approved design; changes to it are undone. If the task can't be done as designed, say that you are blocked.
-- Write the tests that the task needs, run its verification commands, and fix what they show.
+- Write the tests that the task needs, run its verification commands, and fix what they show.{{end}}
 - Keep `.gitignore` correct, so that build results and dependencies are never committed.
 - Leave committing to the server. Everything in the working directory that is not ignored becomes part of the task.
 {{template "result" .}}
@@ -288,7 +304,7 @@ You are a reviewer in the project "{{oneline .Project.Name}}". Your working dire
 
 {{template "taskSource" .}}
 - The approved design: `{{.Project.DocsDir}}` in the repository
-- The change: `git diff {{.Task.BaseSHA}} {{.Task.CheckpointSHA}}`
+- {{if .Task.Incremental}}Changes since the last review{{else if .Task.IsBuildReview}}Full build diff{{else}}The change{{end}}: `git diff {{.Task.ReviewBase .Project}} {{.Task.CheckpointSHA}}`
 
 Don't change any code; changes are undone after your turn. {{template "untrusted" .}}
 {{template "guidance" .}}{{template "reset" .}}{{template "problems" .}}
@@ -301,24 +317,26 @@ Don't change any code; changes are undone after your turn. {{template "untrusted
 Check whether each is really resolved. Judge disputes on their merits: drop the finding if the implementer is right, and report it again if not.
 {{template "findings" .Findings}}{{end}}{{end}}
 
-{{- define "review"}}# Review task {{.Task.Number}}: {{oneline .Task.Title}}
+{{- define "review"}}# {{if .Task.IsBuildReview}}Full correctness review of {{.Task.Label}}{{else}}Review task {{.Task.Number}}: {{oneline .Task.Title}}{{end}}
 {{template "reviewing" .}}
 ## What to do
 
-Judge whether the change does what the task says, follows the design and is correct.
+{{if .Task.IsBuildReview}}Review the integrated product end to end on every round. Trace the main user journeys and failure paths against the brief and design. Check cross-module contracts, shared state, lifecycle, data integrity and regressions from the baseline. Look for gaps between tasks, including work no task covered. Passing individual tasks does not establish that the product works.
+{{if .OpenDefects}}
+Reassess these outstanding task defects against the current build. Report each one that still applies. This review determines the remaining defects for the build.
+{{template "findings" .OpenDefects}}{{end}}
+- Independently run the build's verification commands and exercise critical integrations. Check prior fixes and disputes as part of the full review.{{else if .Task.Incremental}}Review incrementally. Recheck every previous finding and dispute, the latest diff and any regressions caused by the fixes. An empty diff can mean a dispute. Inspect unchanged code only as needed to verify behavior.
+- Run focused checks for the affected paths. Expand verification when a change has wider effects. Avoid repeating unrelated checks or reviewing unchanged work again.{{else}}Judge whether the change does what the task says, follows the design and is correct.
 
-- Run the verification commands yourself. Don't rely on what the implementer says.
+- Run the verification commands yourself. Don't rely on what the implementer says.{{end}}
 - Look for bugs, unmet requirements, unsafe behavior, and missing tests for required behavior.
-- Report only problems that should be fixed. Leave out matters of taste, optional improvements and work that belongs to other tasks.
+- Report only problems that should be fixed. Leave out matters of taste, optional improvements and work {{if .Task.IsBuildReview}}outside the approved build{{else}}that belongs to other tasks{{end}}.
 - Report every problem that is still open, including old ones. This review replaces the last one.
-- If a specific correctness risk remains uncertain, explain it in the summary and set `recommend_second_review` to true. Give your own verdict even if another reviewer may check it.
 {{template "result" .}}
 
 ```json
 {
   "summary": "Your verdict in a sentence or two.",
-  "confidence": "high",
-  "recommend_second_review": false,
   "findings": [
     {
       "title": "Concurrent writes can be lost",
@@ -330,10 +348,10 @@ Judge whether the change does what the task says, follows the design and is corr
 }
 ```
 
-`file` and `line` are optional. An empty `findings` list approves the task.
+`file` and `line` are optional. An empty `findings` list approves the {{if .Task.IsBuildReview}}build's correctness{{else}}task{{end}}.
 {{end}}
 
-{{- define "cleanup"}}# Cleanup review of task {{.Task.Number}}: {{oneline .Task.Title}}
+{{- define "cleanup"}}# {{if .Task.IsBuildReview}}Full cleanup review of {{.Task.Label}}{{else}}Cleanup review of task {{.Task.Number}}: {{oneline .Task.Title}}{{end}}
 {{template "reviewing" .}}
 {{- if .OpenDefects}}
 ## Known defects
@@ -342,7 +360,7 @@ These are still open from the correctness review and are already recorded. Don't
 {{template "findings" .OpenDefects}}{{end}}
 ## What to do
 
-Correctness review is complete. Review the diff and the surrounding code, callers and tests needed to judge it.{{if .LaterCleanup}} Focus this pass on unresolved findings and the effects of the fixes.{{end}}
+Correctness review is complete. Review the diff and the surrounding code, callers and tests needed to judge it.{{if .Task.IsBuildReview}} On every pass, inspect the complete build as a whole. Look across task boundaries for duplicate solutions, unnecessary coupling and stale code. Recheck prior findings and the effects of any fixes.{{else if .LaterCleanup}} Focus this pass on unresolved findings and the effects of the fixes.{{end}}
 
 - **Reduce complexity.** Simplify branching, state and control flow. Remove unnecessary abstractions and reuse existing helpers when that makes the logic easier to follow.
 - **Maximize module independence.** Look for dependencies on another module's internals, shared mutable state and responsibilities split across modules. Prefer narrow interfaces that let each module change and be tested independently.

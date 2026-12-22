@@ -25,17 +25,26 @@ export function TaskList({ project: p }: { project: Project }) {
 function Tasks({ project: p, tasks }: { project: Project; tasks: Project["tasks"] }) {
   if (tasks.length === 0) return <p>Tasks are written after you approve the design.</p>;
   return (
-    <ol className="tasks">
-      {tasks.map((t) => (
-        <li key={t.number}>
-          <Link to={`/projects/${p.id}/tasks/${t.number}`}>
-            {t.number}. {t.title}
-          </Link>
-          <span className={t.status === "done_with_issues" ? "attention" : undefined}>{taskStatus(t)}</span>
-          {t.usage.turns > 0 && <UsageTotal usage={t.usage} />}
-        </li>
+    <>
+      <ol className="tasks">
+        {tasks.map((t) => (
+          <li key={t.number}>
+            <Link to={`/projects/${p.id}/tasks/${t.number}`}>
+              {t.number}. {t.title}
+            </Link>
+            <span className={t.status === "done_with_issues" ? "attention" : undefined}>{taskStatus(t)}</span>
+            {t.usage.turns > 0 && <UsageTotal usage={t.usage} />}
+          </li>
+        ))}
+      </ol>
+      {p.build_reviews.filter(r => r.build === tasks[0]?.build).map(r => (
+        <section key={r.after_task}>
+          <h3><Link to={`/projects/${p.id}/history?show=build-review-${r.after_task}`}>Build review after task {r.after_task}</Link></h3>
+          <p className={r.status === "done_with_issues" ? "attention" : undefined}>{taskStatus(r)}</p>
+          <UsageTotal usage={r.usage} />
+        </section>
       ))}
-    </ol>
+    </>
   );
 }
 

@@ -103,6 +103,7 @@ export interface Project {
   current_runs: Run[];
   rounds: Round[];
   revisions: Revision[];
+  build_reviews: Task[];
   tasks: Task[];
   usage: Usage;
   usage_by_role: { [key: string]: Usage};
@@ -215,6 +216,7 @@ export interface Comment {
  * Task includes open defect summaries. TaskDetails adds the document and full reviews.
  */
 export interface Task {
+  after_task: number /* int */;
   build: number /* int */;
   defects: Defect[];
   number: number /* int */;
@@ -249,13 +251,15 @@ export interface TaskDetails extends Task {
  * Iteration is one pass through a review loop, with every finding of its review.
  */
 export interface Iteration {
+  after_task: number /* int */;
   task: number /* int */;
   task_title: string;
   stage: Stage;
   iteration: number /* int */;
   implementer: Run | null;
   reviewer: Run | null;
-  second_reviewer: Run | null;
+  second_reviewer: Run | null; // compatibility with older clients
+  additional_reviewers: Run[];
   findings: Finding[];
 }
 export interface Finding {

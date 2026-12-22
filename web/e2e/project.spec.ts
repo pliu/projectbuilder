@@ -75,7 +75,12 @@ test("from an idea to finished work", async ({ page, app }) => {
   // Tasks
   await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await expect(page.locator(".tasks li")).toHaveText([/1\. Storage.*Done/, /2\. Interface.*Done/, /3\. Finishing touches.*Done/]);
+  await page.getByRole("link", { name: "Build review after task 3" }).click();
+  await expect(page.locator(".history .entry")).toHaveCount(2);
+  await expect(page.locator(".history")).toContainText("Full correctness review of build 1");
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.getByRole("link", { name: "3. Finishing touches" }).click();
+  await expect(page.getByRole("heading", { name: "Cleanup" })).toHaveCount(0);
   await expect(page.getByText("Disputed:")).toBeVisible();
 
   // History has every exchange
@@ -84,6 +89,8 @@ test("from an idea to finished work", async ({ page, app }) => {
   for (const text of ["My family", "A thousand tasks", "Use a single file", "Keep it small", "Approved by local"]) {
     await expect(history).toContainText(text);
   }
+  await expect(history).toContainText("Full correctness review of build 1");
+  await expect(history).toContainText("Full cleanup review of build 1");
   const entries = await app.get<HistoryEntry[]>(`/projects/${id}/history`);
   await expect(history.locator(".entry")).toHaveCount(entries.length);
   const answered = { comments: 0, findings: 0 };
@@ -236,7 +243,7 @@ test("unknown costs are not counted as nothing", async ({ page, app }) => {
   await completed(page);
   await page.getByRole("link", { name: "Turns" }).click();
   const total = page.getByRole("table", { name: "Totals" }).getByRole("row", { name: /^Project/ });
-  await expect(total).toContainText(/at least \$[\d.]+ \(10 turns unknown\), simulated/);
+  await expect(total).toContainText(/at least \$[\d.]+ \(8 turns unknown\), simulated/);
   await expect(page.getByRole("table", { name: "Totals" })).not.toContainText("$0.00");
 });
 
@@ -291,6 +298,7 @@ test("continue an existing repo on the same branch across a restart", async ({ p
   const second = await app.get<Project>(path);
   expect(second.folder).toBe(first.folder);
   expect(second.builds).toHaveLength(2);
+  expect(second.build_reviews.map(r => [r.build, r.after_task])).toEqual([[1, 3], [2, 6]]);
   expect(second.builds[0]).toEqual(first.builds[0]);
   expect(second.builds[1]?.start_sha).toBe(end);
   expect(second.builds[1]?.end_sha).toBe(app.git(checkout, "rev-parse", "HEAD"));
@@ -316,6 +324,7 @@ test("an owner can request fixes after a failed product review", async ({ page, 
   await completed(page);
   const project = await app.get<Project>("/projects/" + id);
   expect(project.tasks).toHaveLength(4);
+  expect(project.build_reviews.map(r => r.after_task)).toEqual([3, 4]);
   expect(project.builds[0]?.product_review).toMatchObject({ verdict: "pass", commit: project.builds[0]?.end_sha });
   expect((await app.runs(id)).filter(r => r.kind === "evaluate")).toHaveLength(2);
 });

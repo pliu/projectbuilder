@@ -139,6 +139,7 @@ CREATE TABLE tasks (
     started_at          TEXT,
     finished_at         TEXT,
     repair_brief        TEXT NOT NULL DEFAULT '',
+    previous_checkpoint_sha TEXT NOT NULL DEFAULT '',
     UNIQUE (project_id, number),
     UNIQUE (project_id, id) -- for the foreign key in runs
 );

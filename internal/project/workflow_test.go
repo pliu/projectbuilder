@@ -65,6 +65,13 @@ func (w *world) commit(c Change) {
 			w.s.Tasks = append(w.s.Tasks, t)
 		}
 	}
+	if r := c.BuildReview; r != nil {
+		if i := slices.IndexFunc(w.s.BuildReviews, func(o Task) bool { return o.ID == r.ID }); i >= 0 {
+			w.s.BuildReviews[i] = *r
+		} else {
+			w.s.BuildReviews = append(w.s.BuildReviews, *r)
+		}
+	}
 	for _, f := range c.Findings {
 		if i := slices.IndexFunc(w.s.Findings, func(o Finding) bool { return o.ID == f.ID }); i >= 0 {
 			w.s.Findings[i] = f
@@ -210,14 +217,17 @@ func TestWholeProject(t *testing.T) {
 		w.implement()
 		w.expect(PhaseImplementation, StateActive, DoReview)
 		w.advance(Reviewed{})
-		w.expect(PhaseImplementation, StateActive, DoReview)
-		if cur, _ := w.s.CurrentTask(); cur.Stage != StageCleanup || cur.Iteration != 1 {
-			t.Fatalf("cleanup should start with a review: %+v", cur)
-		}
-		w.advance(Reviewed{})
 		w.expect(PhaseImplementation, StateActive, FinalizeTask)
 		w.advance(TaskFinalized{"f"})
 	}
+	for _, stage := range []Stage{StageCorrectness, StageCleanup} {
+		w.expect(PhaseImplementation, StateActive, DoReview)
+		if cur, _ := w.s.CurrentTask(); cur.AfterTask != 2 || cur.Stage != stage || cur.Iteration != 1 || cur.ReviewBase(w.s.Project) != "d2" {
+			t.Fatalf("expected full %s review: %+v", stage, cur)
+		}
+		w.advance(Reviewed{})
+	}
+	w.advance(TaskFinalized{"f"})
 	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
 	w.advance(ProductReview{Verdict: VerdictPass, Summary: "Ready", Evidence: []string{"Verified both tasks together"}})
 	w.expect(PhaseDelivery, StateActive, Deliver)
@@ -362,10 +372,9 @@ func TestNeverPassingTask(t *testing.T) {
 		t.Fatalf("%d implementer and %d reviewer turns", w.count(DoImplement), w.count(DoReview))
 	}
 	cur, _ := w.s.CurrentTask()
-	if cur.Stage != StageCleanup || len(w.s.OpenFindings(cur)) != 1 || len(w.s.FindingsToAddress(cur)) != 0 {
-		t.Fatalf("cleanup should follow, with the defect open but not to be addressed: %+v", cur)
+	if cur.Status != TaskFinalizing || cur.Stage != StageCorrectness || len(w.s.OpenFindings(cur)) != 1 {
+		t.Fatalf("task should finish with its last defect: %+v", cur)
 	}
-	w.advance(Reviewed{})
 	w.advance(TaskFinalized{"f"})
 	if w.s.Tasks[0].Status != TaskDoneWithIssues || len(w.s.OpenFindings(w.s.Tasks[0])) != 1 {
 		t.Errorf("task: %+v", w.s.Tasks[0])
@@ -383,16 +392,13 @@ func TestPassingClosesEarlierFindings(t *testing.T) {
 		t.Errorf("response not saved: %+v", f)
 	}
 	w.advance(Reviewed{})
-	w.advance(Reviewed{Findings: []Finding{cleanup}})
-	w.implement()
-	w.advance(Reviewed{})
 	w.advance(TaskFinalized{"f"})
 	if task := w.s.Tasks[0]; task.Status != TaskDone || len(w.s.OpenFindings(task)) != 0 || task.Iteration != 2 {
 		t.Errorf("task: %+v, open %+v", task, w.s.OpenFindings(task))
 	}
 }
 
-func TestNeverCleanTask(t *testing.T) {
+func TestNeverCleanBuild(t *testing.T) {
 	for _, tc := range []struct {
 		last Finding
 		want TaskStatus
@@ -400,6 +406,8 @@ func TestNeverCleanTask(t *testing.T) {
 		w := newWorld(t)
 		w.startFirstTask(1)
 		w.implement()
+		w.advance(Reviewed{})
+		w.advance(TaskFinalized{"task"})
 		w.advance(Reviewed{})
 		w.actions = nil
 		w.advance(Reviewed{Findings: []Finding{cleanup}})
@@ -412,7 +420,7 @@ func TestNeverCleanTask(t *testing.T) {
 		}
 		w.expect(PhaseImplementation, StateActive, FinalizeTask)
 		w.advance(TaskFinalized{"f"})
-		if got := w.s.Tasks[0]; got.Status != tc.want || len(w.s.OpenFindings(got)) != 1 {
+		if got := w.s.ReviewAfter(1); got.Status != tc.want || len(w.s.OpenFindings(got)) != 1 {
 			t.Errorf("%s left open: task is %s", tc.last.Kind, got.Status)
 		}
 	}
@@ -644,5 +652,42 @@ func TestDeliveredMustFitTheKind(t *testing.T) {
 				t.Errorf("%s: not saved", kind)
 			}
 		}
+	}
+}
+
+func TestBuildReviewReassessesTaskDefects(t *testing.T) {
+	w := newWorld(t)
+	w.startFirstTask(1)
+	for range MaxCorrectnessIterations {
+		w.implement()
+		w.advance(Reviewed{Findings: []Finding{defect}})
+	}
+	w.advance(TaskFinalized{"task"})
+	if !w.s.Progress().HasIssues || w.s.Progress().TasksTotal != 1 {
+		t.Fatal(w.s.Progress())
+	}
+	w.advance(Reviewed{Findings: []Finding{defect}})
+	w.implement()
+	w.advance(Reviewed{})
+	w.advance(Reviewed{})
+	w.advance(TaskFinalized{"reviewed"})
+	if w.s.Progress().HasIssues || w.s.Progress().TasksFinished != 1 || len(w.s.OpenFindings(w.s.Tasks[0])) != 1 {
+		t.Fatalf("reassessment lost history or retained stale defect: %+v", w.s)
+	}
+	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
+}
+
+func TestResumeOldTaskCleanup(t *testing.T) {
+	w := newWorld(t)
+	w.startFirstTask(1)
+	w.implement()
+	task := &w.s.Tasks[0]
+	task.Stage, task.Status, task.Iteration = StageCleanup, TaskImplementing, 3
+	w.s.Findings = []Finding{{TaskID: task.ID, Iteration: 2, Stage: StageCleanup, Kind: KindDefect}}
+	w.expect(PhaseImplementation, StateActive, FinalizeTask)
+	w.advance(TaskFinalized{"old-checkpoint"})
+	review, ok := w.s.CurrentTask()
+	if !ok || !review.IsBuildReview() || review.CheckpointSHA != "old-checkpoint" || len(w.s.OpenFindings(w.s.Tasks[0])) != 1 {
+		t.Fatal(w.s)
 	}
 }

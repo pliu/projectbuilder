@@ -81,14 +81,21 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 				return fmt.Errorf("save task: %w", err)
 			}
 		}
+		if r := c.BuildReview; r != nil {
+			if err := tasks.save(ctx, q, taskArgs(*r)...); err != nil {
+				return fmt.Errorf("save build review: %w", err)
+			}
+		}
 		if err := saveFindings(ctx, q, id, c.Findings); err != nil {
 			return fmt.Errorf("save findings: %w", err)
 		}
-		for _, run := range []*project.Run{c.Run, c.SecondRun} {
-			if run == nil {
-				continue
+		if c.Run != nil {
+			if err := updateRun(ctx, q, *c.Run); err != nil {
+				return fmt.Errorf("save run: %w", err)
 			}
-			if err := updateRun(ctx, q, *run); err != nil {
+		}
+		for _, run := range c.ReviewRuns {
+			if err := updateRun(ctx, q, run); err != nil {
 				return fmt.Errorf("save run: %w", err)
 			}
 		}

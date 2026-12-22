@@ -70,8 +70,14 @@ export function Overview({ project: p }: { project: Project }) {
           <dd>{p.agents.planner}</dd>
           <dt>Implementer</dt>
           <dd>{p.agents.implementer}</dd>
-          <dt>Reviewer</dt>
+          <dt>Critique, scope and evaluation</dt>
           <dd>{p.agents.reviewer}</dd>
+          <dt>Task review</dt>
+          <dd>{p.agents.reviewer === "simulated" ? "simulated" : "claude"}</dd>
+          <dt>Build reviews</dt>
+          <dd>{p.agents.reviewer === "simulated" ? "simulated" : "claude, codex and agy"}</dd>
+          <dt>Build fixes</dt>
+          <dd>{p.agents.implementer === "simulated" ? "simulated" : "codex"}</dd>
         </dl>
       </section>
       <Details project={p} />

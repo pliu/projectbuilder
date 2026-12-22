@@ -73,7 +73,7 @@ const (
 	RoleCleanupReviewer Role = "cleanup_reviewer"
 )
 
-// Agents names the agent for each role. The reviewer does both kinds of review.
+// Agents holds project choices. The engine routes real task reviews and full build reviews separately.
 type Agents struct {
 	Planner, Implementer, Reviewer string
 }
@@ -243,18 +243,20 @@ func (s Stage) MaxIterations() int {
 type Task struct {
 	ID        string
 	ProjectID string
-	Number    int // order, from 1
+	Number    int // order, from 1, or zero for a build review
+	AfterTask int // last task covered by a build review
 	Document
-	Status             TaskStatus
-	Stage              Stage
-	Iteration          int // within the stage
-	BaseSHA            string
-	CheckpointSHA      string
-	CommitSHA          string
-	RepairBrief        string // owner-requested task recorded inline after product review
-	ImplementerSummary string
-	StartedAt          time.Time
-	FinishedAt         time.Time
+	Status                TaskStatus
+	Stage                 Stage
+	Iteration             int // within the stage
+	BaseSHA               string
+	CheckpointSHA         string
+	PreviousCheckpointSHA string
+	CommitSHA             string
+	RepairBrief           string // owner-requested task recorded inline after product review
+	ImplementerSummary    string
+	StartedAt             time.Time
+	FinishedAt            time.Time
 }
 
 // Finished reports whether no work is left on the task.
@@ -338,6 +340,7 @@ type Snapshot struct {
 	Round          *QuestionRound  // latest, answered or not
 	Revision       *DesignRevision // latest, with its comments
 	Tasks          []Task          // in order
+	BuildReviews   []Task          // separate from the numbered tasks
 	Findings       []Finding       // at least the open ones of every task
 }
 
@@ -349,9 +352,15 @@ func (s Snapshot) CurrentTask() (Task, bool) {
 	if s.Project.Phase == PhaseCompleted {
 		return Task{}, false
 	}
-	for _, t := range s.BuildTasks() {
+	tasks := s.BuildTasks()
+	for _, t := range tasks {
 		if !t.Finished() {
 			return t, true
+		}
+	}
+	if len(tasks) > 0 {
+		if r := s.ReviewAfter(tasks[len(tasks)-1].Number); r.IsBuildReview() && !r.Finished() {
+			return r, true
 		}
 	}
 	return Task{}, false
@@ -401,9 +410,10 @@ type Change struct {
 	Round       *QuestionRound
 	Revisions   []DesignRevision // with their documents and comments
 	Tasks       []Task
+	BuildReview *Task
 	Findings    []Finding
-	Run         *Run // the finished turn
-	SecondRun   *Run // independent correctness review, committed with its findings
+	Run         *Run  // the finished turn
+	ReviewRuns  []Run // independent build reviews, committed with their findings
 	Events      []Event
 }
 

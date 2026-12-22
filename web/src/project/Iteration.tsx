@@ -26,7 +26,7 @@ interface Props {
 /** What the implementer did, what the reviewer found, and the responses. */
 export function IterationView({ projectId, iteration: it, all, finished }: Props) {
   // Its implementer responds to the findings.
-  const next = all.find((o) => o.task === it.task && o.stage === it.stage && o.iteration === it.iteration + 1);
+  const next = all.find((o) => o.task === it.task && o.after_task === it.after_task && o.stage === it.stage && o.iteration === it.iteration + 1);
   return (
     <div className="iteration">
       {it.implementer && (
@@ -39,9 +39,12 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
       {it.reviewer && (
         <section>
           <h4>Reviewer: {it.findings.length === 0 ? "nothing found" : count(it.findings.length, "finding")}</h4>
-          <TurnLink projectId={projectId} run={it.reviewer} />
-          {it.second_reviewer && <div><TurnLink projectId={projectId} run={it.second_reviewer} /></div>}
-          <Markdown text={it.reviewer.summary} />
+          {[it.reviewer, ...it.additional_reviewers].map((r, i) => (
+            <div key={r.id}>
+              <TurnLink projectId={projectId} run={r} />
+              {(i === 0 || it.after_task > 0) && <Markdown text={r.summary} />}
+            </div>
+          ))}
           {it.findings.length > 0 && (
             <ul className="comments">
               {it.findings.map((f) => (

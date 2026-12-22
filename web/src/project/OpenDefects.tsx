@@ -5,8 +5,8 @@ import { FindingLocation } from "./Iteration";
 export function OpenDefects({ task: t }: { task: Task }) {
   return (
     <li>
-      Task {t.number}, {t.title}: {count(t.open_defects, "open defect")}
-      <ul aria-label={`Task ${t.number}`}>
+      {t.after_task ? `Build ${t.build}` : `Task ${t.number}, ${t.title}`}: {count(t.open_defects, "open defect")}
+      <ul aria-label={t.after_task ? `Build ${t.build}` : `Task ${t.number}`}>
         {t.defects.map((f) => (
           <li key={f.id}>
             {f.title}

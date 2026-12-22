@@ -95,7 +95,7 @@ Each row holds an earlier cycle in full, including its comparison. The project I
 
 ### previous_builds
 
-Starting another build archives the completed build here. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields, product review and completion time. Build numbers start at 1. The current build uses the project’s brief and base SHA. Its end SHA is the final task commit when delivery completes.
+Starting another build archives the completed build here. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields, product review and completion time. Build numbers start at 1. The current build uses the project’s brief and base SHA. Its end SHA is the final reviewed commit, including any build review fixes.
 
 The transaction that accepts a follow-up brief archives the previous build, clears the planner session, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. Manual builds use the accepted checkout. Each improvement attempt uses a separate candidate checkout until promotion.
 
@@ -111,6 +111,8 @@ Comments belong to the revision they were written about. The response is filled 
 
 ### tasks
 
+The table stores numbered tasks and build reviews. A build review uses the negative of its last covered task number as a private storage key. This preserves the foreign keys for findings and runs without consuming a task number. The API exposes reviews separately with a positive `after_task`. A repair task gets a new number and a new review, preserving earlier results.
+
 | Column | Notes |
 |---|---|
 | `id`, `project_id`, `number`, `title`, `path` | `number` sets the order |
@@ -119,6 +121,7 @@ Comments belong to the revision they were written about. The response is filled 
 | `stage` | `correctness` or `cleanup` |
 | `iteration` | Within the stage: 0 before the task starts, then 1 to 5 for correctness and 1 to 3 for cleanup |
 | `base_sha` | Commit the task started from |
+| `previous_checkpoint_sha` | Preceding checkpoint for incremental task reviews, including fixes that made no edits |
 | `checkpoint_sha` | Last saved commit; what the repo is reset to |
 | `commit_sha` | The squashed commit, once finished; `base_sha` if the task changed nothing |
 | `implementer_summary` | From the latest implementer turn, for the reviewer. Earlier ones are kept in `runs.summary` |
@@ -190,4 +193,4 @@ A crash before step 3 leaves the old state, and repeating the action overwrites 
 
 ## Database initialization
 
-The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It opens databases at the current schema version and refuses a different version without attempting an upgrade. SQLite uses WAL mode and enforces foreign keys.
+The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). Version 8 adds the previous checkpoint in a transaction when opening version 7. The first resumed review falls back to the full task range if that checkpoint is missing. Tasks interrupted during legacy cleanup finalize their saved changes and proceed to the build review. Other schema versions are refused. SQLite uses WAL mode and enforces foreign keys.

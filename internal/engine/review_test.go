@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,52 +18,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-func TestReviewRisk(t *testing.T) {
-	change := func(file, content string) string {
-		return "diff --git " + file + " " + file + "\n--- /dev/null\n+++ " + file + "\n@@ -0,0 +1 @@\n" + content + "\n"
-	}
-	test := change("worker_test.go", "+func TestWorker() { go task() }")
-	for _, tc := range []struct {
-		diff string
-		want int
-	}{
-		{test + change("README.md", "+func Open() { retry() }"), 0},
-		{change("tests/queue.ts", "+await db.commit()") + change("queue.spec.ts", "+timeout"), 0},
-		{change("latest.go", "+go work()") + test, parallelReviewThreshold},
-		{change("FooTest.java", "+public int work()"), 0},
-		{change("worker.go", "+// await db.commit()"), 0},
-		{change("worker.go", "+func helper() {}"), 2},
-		{change("worker.go", "+var m sync.Mutex\n+var m2 sync.Mutex") + test, parallelReviewThreshold},
-		{change("worker.go", "+time.NewTimer(delay)") + test, parallelReviewThreshold},
-		{change("client.go", "+retryWithBackoff()") + test, parallelReviewThreshold},
-		{change("worker.go", "+var m sync.Mutex\n-time.After(timeout)") + test, 2 * parallelReviewThreshold},
-		{change("worker.go", "+func Start() {}") + test, 2},
-		{change("worker.go", "+func Start() {}"), 4},
-		{change("store.rs", "+transaction.commit()") + test, parallelReviewThreshold},
-		{change("db.js", "+await db.commit()") + test, 2 * parallelReviewThreshold},
-		{change("worker.go", strings.Repeat("+x\n", 301)), 3},
-		{strings.Repeat(change("worker.go", "+x"), 9) + test, 1},
-	} {
-		if got, why := reviewRisk(tc.diff); got != tc.want {
-			t.Errorf("score %d (%s), want %d for %.100s", got, why, tc.want, tc.diff)
-		}
-	}
-}
-
-func TestMergeReviews(t *testing.T) {
-	first := project.Reviewed{Findings: []project.Finding{{File: "x.go", Title: "Lost update!", Body: "Evidence"}}}
-	second := project.Reviewed{Findings: []project.Finding{
-		{File: "./x.go", Line: 7, Title: "Lost update", Body: "Other evidence"},
-		{File: "x.go", Line: 7, Title: "Broken deadline", Body: "Another defect"},
-		{File: "y.go", Line: 7, Title: "Lost update", Body: "Different file"},
-	}}
-	got := mergeReviews(first, second, "claude", "risk 5")
-	if len(got.Findings) != 3 || got.Findings[0].Line != 7 || !strings.Contains(got.Findings[0].Body, "Other evidence") || !strings.Contains(got.Findings[1].Body, "[agy]") {
-		t.Fatal(got)
-	}
-}
-
-// Give both test programs the real-agent policy while keeping every call local.
+// Give the test programs the real-agent policy while keeping every call local.
 type reviewAgent struct {
 	*testAgent
 	name string
@@ -70,173 +27,261 @@ type reviewAgent struct {
 func (r reviewAgent) Name() string   { return r.name }
 func (r reviewAgent) TestOnly() bool { return false }
 
-func reviewBench(t *testing.T) (*bench, *testAgent) {
+// The build reviewers inspect the whole integrated diff even on follow-ups.
+// Only their fixes are squashed, leaving the three task commits intact.
+func TestBuildReviewCheckpoints(t *testing.T) {
 	b := newBench(t)
-	other := &testAgent{Agent: simulated.New(0)}
-	registry, err := agent.NewRegistry(nil, reviewAgent{b.agent, simulated.Name}, reviewAgent{other, agy.Name})
+	var previous, design string
+	var rounds []string
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind == "review" && h.Task == 2 {
+			head := runGit(t, turn.WorkDir, "rev-parse", "HEAD")
+			if h.Iteration == 2 && !strings.Contains(turn.Prompt, "git diff "+previous+" "+head) {
+				t.Error("task follow-up lost its incremental range")
+			}
+			previous = head
+		}
+		if !h.BuildReview {
+			return run(ctx, turn)
+		}
+		if design == "" {
+			design = runGit(t, turn.WorkDir, "rev-parse", "HEAD~3")
+		}
+		if h.Kind == "implement" {
+			if len(h.Findings) != 1 {
+				t.Errorf("build implementer got %v", h.Findings)
+			}
+			if err := os.WriteFile(filepath.Join(turn.WorkDir, h.Stage+".txt"), []byte("fixed"), 0600); err != nil {
+				return nil, err
+			}
+			return run(ctx, turn)
+		}
+		head := runGit(t, turn.WorkDir, "rev-parse", "HEAD")
+		if !strings.Contains(turn.Prompt, "git diff "+design+" "+head) || !strings.Contains(turn.Prompt, "entire build") {
+			t.Errorf("incomplete %s review range for %s", h.Stage, head)
+		}
+		rounds = append(rounds, fmt.Sprintf("%s %d", h.Stage, h.Iteration))
+		if h.Iteration == 1 {
+			kind := "defect"
+			if h.Stage == "cleanup" {
+				kind = "cleanup"
+			}
+			data := fmt.Sprintf(`{"summary":"Check the integration","findings":[{"kind":"%s","title":"across tasks","body":"evidence"}]}`, kind)
+			return &agent.Result{}, os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(data), 0600)
+		}
+		if !strings.Contains(turn.Prompt, "across tasks") {
+			t.Error("missing previous finding")
+		}
+		return run(ctx, turn)
+	}
+	id, s := b.build(scratch, "Holistic review")
+	b.completed(s, done, done, done)
+	if strings.Join(rounds, ",") != "correctness 1,correctness 2,cleanup 1,cleanup 2" {
+		t.Fatal(rounds)
+	}
+	r := s.ReviewAfter(3)
+	if s.Project.DesignCommit != design || r.BaseSHA != s.Tasks[2].CommitSHA || r.CommitSHA != s.Build().EndSHA || r.CommitSHA != s.Project.ProductReview.Commit || r.CommitSHA != b.git(id, "rev-parse", "HEAD") {
+		t.Fatalf("wrong review boundaries %+v", r)
+	}
+	if got := b.git(id, "diff", "--name-only", r.BaseSHA, r.CommitSHA); got != "cleanup.txt\ncorrectness.txt" {
+		t.Fatal(got)
+	}
+	b.expectCommitSubjects(id, "main", "Address review findings for build 1\n"+allCommits)
+}
+
+func reviewBench(t *testing.T) (*bench, map[string]*testAgent) {
+	b := newBench(t)
+	programs := map[string]*testAgent{}
+	all := []agent.Agent{reviewAgent{b.agent, simulated.Name}}
+	for _, name := range []string{"claude", "codex", "agy"} {
+		programs[name] = &testAgent{Agent: simulated.New(0)}
+		all = append(all, reviewAgent{programs[name], name})
+		b.engine.gates[name] = newGate(1)
+	}
+	registry, err := agent.NewRegistry(nil, all...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	registry.Refresh(t.Context())
 	b.engine.Agents = registry
-	b.engine.gates[agy.Name] = newGate(1)
-	return b, other
+	return b, programs
 }
 
-func addComplexity(turn agent.Turn, h simulated.Header) error {
-	if h.Kind == "implement" && h.Task == 1 && h.Iteration == 1 {
-		// Concurrency alone should trigger a second review even with tests.
-		if err := os.WriteFile(filepath.Join(turn.WorkDir, "worker_test.go"), []byte("package worker\nimport \"testing\"\nfunc TestWork(t *testing.T) { work() }\n"), 0600); err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(turn.WorkDir, "worker.go"), []byte("package worker\nfunc work() { go func() {}() }\n"), 0600)
-	}
-	return nil
-}
-
-func TestParallelCorrectness(t *testing.T) {
-	b, other := reviewBench(t)
-	primary := make(chan agent.Turn, 1)
-	peer := make(chan struct{})
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if err := addComplexity(turn, h); err != nil {
-			return nil, err
-		}
-		if h.Kind == "review" && h.Task == 1 && h.Stage == "correctness" && h.Iteration == 1 {
-			select {
-			case primary <- turn:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-			select {
-			case <-peer:
-			case <-time.After(10 * time.Second):
-				return nil, errors.New("secondary review did not overlap")
-			}
-		}
-		if h.Kind == "implement" && h.Task == 1 && h.Iteration == 2 && len(h.Findings) != 2 {
-			t.Errorf("implementer received %v", h.Findings)
-		}
-		return run(ctx, turn)
-	}
-	other.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Kind != "review" || h.Stage != "correctness" || turn.SessionID != "" || turn.Effort != "xhigh" {
-			return nil, errors.New("wrong reviewer context")
-		}
-		findings := "[]"
-		if h.Task == 1 && h.Iteration == 1 {
-			select {
-			case p := <-primary:
-				if turn.WorkDir == p.WorkDir || turn.OutputDir == p.OutputDir || runGit(t, p.WorkDir, "rev-parse", "HEAD") != runGit(t, turn.WorkDir, "rev-parse", "HEAD") {
-					t.Error("reviewers need separate copies of the same checkpoint")
+func TestParallelBuildReviews(t *testing.T) {
+	b, programs := reviewBench(t)
+	var mu sync.Mutex
+	dirs := map[string]map[string]bool{}
+	ready := map[string]chan struct{}{"correctness": make(chan struct{}), "cleanup": make(chan struct{})}
+	for name, program := range programs {
+		program.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+			if !h.BuildReview {
+				if h.Kind != "review" || name != "claude" || h.Stage != "correctness" {
+					t.Errorf("unexpected task turn: %s %+v", name, h)
 				}
-			case <-ctx.Done():
-				return nil, ctx.Err()
+				return run(ctx, turn)
 			}
-			close(peer)
-			if err := os.WriteFile(filepath.Join(turn.WorkDir, "peer-only"), []byte("isolated"), 0600); err != nil {
-				return nil, err
+			if turn.Effort != "xhigh" {
+				t.Errorf("%s %s effort %s", name, h.Kind, turn.Effort)
 			}
-			findings = `[{"title":"race","body":"write races with callback"},{"title":"timeout","body":"deadline not enforced"}]`
+			if h.Kind == "implement" {
+				if name != "codex" || len(h.Findings) != 3 {
+					t.Errorf("wrong implementer or lost findings: %s %+v", name, h)
+				}
+				for _, source := range buildReviewers {
+					if !strings.Contains(turn.Prompt, "["+source+"]") || !strings.Contains(turn.Prompt, "Verdict of "+source) {
+						t.Errorf("lost %s evidence", source)
+					}
+				}
+				if !strings.Contains(turn.Prompt, "Group duplicate findings") || strings.HasPrefix(turn.SessionID, "review-") {
+					t.Error("missing independent consolidation")
+				}
+				return run(ctx, turn)
+			}
+			if turn.SessionID != "" {
+				t.Error("reviewer resumed a conversation")
+			}
+			findings := "[]"
+			if h.Iteration == 1 {
+				mu.Lock()
+				if dirs[h.Stage] == nil {
+					dirs[h.Stage] = map[string]bool{}
+				}
+				dirs[h.Stage][turn.WorkDir] = true
+				if len(dirs[h.Stage]) == 3 {
+					close(ready[h.Stage])
+				}
+				mu.Unlock()
+				select {
+				case <-ready[h.Stage]:
+				case <-time.After(10 * time.Second):
+					return nil, errors.New("reviewers did not overlap in separate checkouts")
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				if err := os.WriteFile(filepath.Join(turn.WorkDir, "review-only"), []byte(name), 0600); err != nil {
+					return nil, err
+				}
+				kind := "defect"
+				if h.Stage == "cleanup" {
+					kind = "cleanup"
+				}
+				findings = fmt.Sprintf(`[{"title":"Same title","body":"%s evidence","kind":"%s"}]`, name, kind)
+			} else if !strings.Contains(turn.Prompt, "disputed") {
+				t.Error("lost implementer dispute")
+			}
+			cost := 0.25
+			data := fmt.Sprintf(`{"summary":"Verdict of %s","findings":%s}`, name, findings)
+			return &agent.Result{SessionID: "review-" + name, CostUSD: &cost, CostSource: agent.CostCalculated}, os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(data), 0600)
 		}
-		if h.Task == 1 && h.Iteration == 2 && !strings.Contains(turn.Prompt, "disputed") {
-			t.Error("missing dispute")
-		}
-		data := fmt.Sprintf(`{"summary":"Checked independently","findings":%s}`, findings)
-		cost := 0.25
-		return &agent.Result{Model: "gemini-4-neon-xhigh", SessionID: "agy-only", CostUSD: &cost, CostSource: agent.CostCalculated}, os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(data), 0600)
 	}
-	id, s := b.build(scratch, "Parallel review")
+	id, s := b.build(scratch, "Three reviewers")
 	b.completed(s, done, done, done)
-	if _, err := os.Stat(filepath.Join(b.repo(id), "peer-only")); !os.IsNotExist(err) {
-		t.Fatal("peer edited primary")
-	}
-	var peerRuns int
-	for _, r := range b.runs(id) {
-		if r.Agent == agy.Name && r.TaskID == s.Tasks[0].ID {
-			peerRuns++
-			if r.Status != project.RunSucceeded || r.CostUSD == nil || *r.CostUSD != 0.25 || r.Stage != project.StageCorrectness {
-				t.Fatalf("peer run %+v", r)
-			}
-		}
-	}
-	if peerRuns != 2 {
-		t.Fatalf("got %d peer turns, want one for complexity and one for dispute", peerRuns)
+	r := s.ReviewAfter(3)
+	if _, err := os.Stat(filepath.Join(b.repo(id), "review-only")); !os.IsNotExist(err) {
+		t.Error("reviewer edits leaked")
 	}
 	records, err := b.store.Records(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := records.TaskIterations(s.Tasks[0].ID)[0]
-	if first.SecondReviewer == nil || first.SecondReviewer.Agent != agy.Name || first.Reviewer == nil ||
-		first.Reviewer.Agent != simulated.Name || !strings.Contains(first.Reviewer.Summary, "Checked independently") || len(first.Findings) != 2 {
-		t.Fatalf("combined history: %+v", first)
+	counts := map[string]int{}
+	for _, turn := range records.Runs {
+		if turn.Kind != project.RunReview {
+			continue
+		}
+		if turn.TaskID != r.ID {
+			if turn.Agent != "claude" {
+				t.Errorf("task reviewer %s", turn.Agent)
+			}
+			continue
+		}
+		if turn.CostUSD == nil || *turn.CostUSD != 0.25 || turn.Status != project.RunSucceeded {
+			t.Errorf("lost reviewer turn: %+v", turn)
+		}
+		counts[turn.Agent]++
 	}
-	conversation, err := b.store.Conversation(t.Context(), project.ConversationKey{ProjectID: id, Role: project.RoleReviewer, TaskID: s.Tasks[0].ID})
-	if err != nil || conversation.Agent == agy.Name || conversation.SessionID == "agy-only" {
-		t.Fatal("peer replaced primary conversation", err)
+	for _, name := range buildReviewers {
+		if counts[name] != 4 {
+			t.Errorf("review counts %v", counts)
+		}
+	}
+	iterations := records.TaskIterations(r.ID)
+	if len(iterations) != 4 {
+		t.Fatal(iterations)
+	}
+	for _, it := range iterations {
+		if it.Reviewer == nil || len(it.AdditionalReviewers) != 2 {
+			t.Error("missing reviewer history")
+		}
+		if it.Iteration == 1 && len(it.Findings) != 3 {
+			t.Error("missing finding")
+		}
+		if it.Iteration == 2 && (it.Implementer == nil || it.Implementer.Agent != "codex") {
+			t.Error("missing codex turn")
+		}
 	}
 }
 
 func TestParallelReviewPause(t *testing.T) {
-	b, other := reviewBench(t)
-	started := make(chan struct{})
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if err := addComplexity(turn, h); err != nil {
-			return nil, err
+	b, programs := reviewBench(t)
+	started := make(chan struct{}, 3)
+	for _, program := range programs {
+		program.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+			if !h.BuildReview {
+				return run(ctx, turn)
+			}
+			started <- struct{}{}
+			<-ctx.Done()
+			return nil, ctx.Err()
 		}
-		return run(ctx, turn)
 	}
-	other.hook = func(ctx context.Context, _ agent.Turn, _ simulated.Header, _ runFunc) (*agent.Result, error) {
-		close(started)
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
-	id := b.approved(scratch, "Pause both reviews")
-	select {
-	case <-started:
-	case <-time.After(20 * time.Second):
-		t.Fatal("second reviewer did not start")
+	id := b.approved(scratch, "Pause three reviews")
+	for range 3 {
+		select {
+		case <-started:
+		case <-time.After(30 * time.Second):
+			t.Fatal("missing reviewer")
+		}
 	}
 	b.command(id, project.Pause{})
-	b.expect(id, project.PhaseImplementation, project.StatePaused)
-	var interrupted int
+	s := b.expect(id, project.PhaseImplementation, project.StatePaused)
+	n := 0
 	for _, r := range b.runs(id) {
-		if r.Kind == project.RunReview {
+		if r.TaskID == s.ReviewAfter(3).ID {
 			if r.Status != project.RunInterrupted {
-				t.Fatalf("review after pause: %+v", r)
+				t.Fatal(r)
 			}
-			interrupted++
+			n++
 		}
 	}
-	if interrupted != 2 {
-		t.Fatalf("interrupted %d reviewers", interrupted)
+	if n != 3 {
+		t.Errorf("interrupted %d reviewers", n)
 	}
 }
 
-func TestSecondOpinionQuota(t *testing.T) {
-	b, other := reviewBench(t)
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Kind == "review" && h.Stage == "correctness" && h.Task == 1 {
-			return &agent.Result{}, os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(`{"summary":"Check","confidence":"low","findings":[]}`), 0600)
+func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {
+	b, programs := reviewBench(t)
+	var attempts atomic.Int32
+	programs[agy.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Stage == "correctness" && attempts.Add(1) == 1 {
+			return nil, &agent.LimitError{Agent: agy.Name, RetryAt: time.Now().Add(50 * time.Millisecond)}
 		}
 		return run(ctx, turn)
 	}
-	other.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {
-		return nil, &agent.LimitError{Agent: agy.Name, RetryAt: time.Now().Add(time.Hour)}
-	}
-	id, s := b.build(scratch, "Second opinion with quota limit")
+	id, s := b.build(scratch, "Keep completed reports")
 	b.completed(s, done, done, done)
-	var limited, incomplete int
+	var limited, finished int
 	for _, r := range b.runs(id) {
-		if r.Agent == agy.Name && r.Status == project.RunLimited {
-			limited++
+		if r.TaskID != s.ReviewAfter(3).ID || r.Stage != project.StageCorrectness {
+			continue
 		}
-		if strings.Contains(r.Summary, "Second review incomplete") {
-			incomplete++
+		if r.Status == project.RunLimited {
+			limited++
+		} else if r.Status == project.RunSucceeded {
+			finished++
 		}
 	}
-	if limited != 1 || incomplete != 1 {
-		t.Fatalf("limited %d incomplete %d", limited, incomplete)
+	if limited != 1 || finished != 3 || attempts.Load() != 2 {
+		t.Fatalf("limited %d finished %d attempts %d", limited, finished, attempts.Load())
 	}
 }
