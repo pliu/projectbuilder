@@ -330,7 +330,7 @@ func TestReviewDirectives(t *testing.T) {
 		cleanup     []int
 		statuses    []project.TaskStatus
 	}{
-		"never-pass":     {[3][]int{{0}, {1, 1, 1, 1, 1}, {2, 1, 0}}, clean, []project.TaskStatus{done, issues, done}},
+		"never-pass":     {[3][]int{{0}, {1, 1, 1}, {2, 1, 0}}, clean, []project.TaskStatus{done, issues, done}},
 		"never-clean":    {correct, []int{1, 1, 1}, []project.TaskStatus{done, done, done}},
 		"cleanup-breaks": {correct, []int{1, 1, 1}, []project.TaskStatus{done, done, done}},
 	} {

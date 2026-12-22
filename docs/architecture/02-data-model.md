@@ -124,7 +124,8 @@ The table stores numbered tasks and build reviews. A build review uses the negat
 | `repair_brief` | Inline instructions for a repair task, which has an empty path |
 | `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done` or `done_with_issues` |
 | `stage` | `correctness` or `cleanup` |
-| `iteration` | Within the stage: 0 before the task starts, then 1 to 5 for correctness and 1 to 3 for cleanup |
+| `iteration` | 0 before the task starts, then 1 to 3 within each stage. Older correctness reviews can reach 5 |
+| `final_correctness_round` | Last correctness round when a build review enters cleanup. Zero for earlier builds and tasks without a recorded final round |
 | `base_sha` | Commit the task started from |
 | `previous_checkpoint_sha` | Preceding checkpoint for incremental task reviews, including fixes that made no edits |
 | `checkpoint_sha` | Last saved commit; what the repo is reset to |
@@ -136,7 +137,7 @@ The table stores numbered tasks and build reviews. A build review uses the negat
 
 `id`, `task_id`, `stage`, `iteration`, `kind` (`defect` or `cleanup`), `position`, `title`, `body`, `file`, `line`, `response_action` (`fixed`, `disputed` or empty), `response_note`
 
-A task's open findings are those from the latest review of each stage, so findings need no status of their own. Findings from earlier reviews are kept with their responses.
+Reviewers reassess the previous round's findings and responses. After a stage, only unanswered or disputed findings from the final review remain open. Earlier rounds stay in history. For legacy builds that already entered cleanup, only unanswered correctness findings remain open.
 
 ### runs
 
@@ -198,4 +199,4 @@ A crash before step 3 leaves the old state, and repeating the action overwrites 
 
 ## Database initialization
 
-The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). Version 8 adds the previous checkpoint in a transaction when opening version 7. The first resumed review falls back to the full task range if that checkpoint is missing. Tasks interrupted during legacy cleanup finalize their saved changes and proceed to the build review. Other schema versions are refused. SQLite uses WAL mode and enforces foreign keys.
+The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). Version 9 upgrades versions 7 and 8 in one transaction. It pairs each global implementation attempt with the preceding review by shifting its round number down by one. It also shifts an in-progress build response and adds `final_correctness_round`. Version 7 additionally needs the previous checkpoint column. The first resumed review falls back to the full task range if that checkpoint is missing. Tasks interrupted during legacy cleanup finalize their saved changes and proceed to the build review. Other schema versions are refused. SQLite uses WAL mode and enforces foreign keys.

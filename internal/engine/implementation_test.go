@@ -159,7 +159,7 @@ func TestReviewLimits(t *testing.T) {
 		statuses []project.TaskStatus
 		reviews  [2]int
 	}{
-		"never-pass":     {[]project.TaskStatus{done, issues, done}, [2]int{5, 1}},
+		"never-pass":     {[]project.TaskStatus{done, issues, done}, [2]int{3, 1}},
 		"never-clean":    {[]project.TaskStatus{done, done, done}, [2]int{1, 3}},
 		"cleanup-breaks": {[]project.TaskStatus{done, done, done}, [2]int{1, 3}},
 	} {
@@ -168,7 +168,19 @@ func TestReviewLimits(t *testing.T) {
 			id, s := b.build(scratch, "[sim:"+directive+"]")
 			b.completed(s, c.statuses...)
 			review := s.ReviewAfter(3)
+			if directive == "never-pass" {
+				b.expectReviews(s.Tasks[1], 3, 0)
+			}
 			b.expectReviews(review, c.reviews[0], c.reviews[1])
+			var responses []int
+			for _, run := range b.runs(id) {
+				if run.TaskID == review.ID && run.Kind == project.RunImplement {
+					responses = append(responses, run.Iteration)
+				}
+			}
+			if !slices.Equal(responses, []int{1, 2, 3}) {
+				t.Errorf("build responses: %v", responses)
+			}
 			if len(s.OpenFindings(review)) == 0 {
 				t.Error("the open findings are gone")
 			}

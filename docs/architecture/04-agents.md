@@ -198,7 +198,7 @@ The planner is told to use Mermaid for diagrams, in fenced `mermaid` blocks, and
 
 ### Implementer
 
-**Receives:** the task document and the design. On later iterations, also the findings of the last review with their ids. In the cleanup stage it is told to keep behavior and documented interfaces unchanged.
+The task implementer receives the task document, the design and any findings from the previous iteration. The build implementer receives all reports and findings from the current round and must preserve behavior and documented interfaces during cleanup. On the final response of each stage it must run the verification suite and report any gaps.
 
 **Returns:**
 
@@ -291,7 +291,7 @@ Adding a directive to the project brief triggers the less common paths, from the
 
 | Directive | Effect |
 |---|---|
-| `[sim:never-pass]` | Task 2 never passes its correctness review, so it reaches five iterations |
+| `[sim:never-pass]` | Task 2 never passes its correctness review, so it reaches three iterations |
 | `[sim:never-clean]` | The build keeps one cleanup finding for all three iterations |
 | `[sim:cleanup-breaks]` | Build cleanup introduces a defect that is never fixed |
 | `[sim:crash]` | The first implementer turn fails once, then recovers |

@@ -15,6 +15,9 @@ func finished() project.Snapshot {
 	finding := func(task, title string, stage project.Stage, iteration int, kind project.FindingKind) project.Finding {
 		return project.Finding{TaskID: task, Title: title, Body: "Body.", Stage: stage, Iteration: iteration, Kind: kind}
 	}
+	// This saved task reached the former five-round correctness limit.
+	resolved := finding("b", "Resolved", project.StageCorrectness, 4, project.KindDefect)
+	resolved.ResponseAction = project.ResponseFixed
 	disputed := finding("b", "Broken by cleanup", project.StageCleanup, 3, project.KindDefect)
 	disputed.File, disputed.Line, disputed.ResponseAction, disputed.ResponseNote = "a.go", 7, project.ResponseDisputed, "It is fine."
 	return project.Snapshot{
@@ -23,7 +26,7 @@ func finished() project.Snapshot {
 		Tasks:    []project.Task{task("a", 1, project.TaskDone), task("b", 2, project.TaskDoneWithIssues)},
 		Findings: []project.Finding{
 			finding("a", "Could be shorter", project.StageCleanup, 3, project.KindCleanup),
-			finding("b", "Resolved", project.StageCorrectness, 4, project.KindDefect),
+			resolved,
 			finding("b", "Loses data", project.StageCorrectness, 5, project.KindDefect),
 			disputed,
 		},
@@ -121,7 +124,7 @@ func TestManyTasks(t *testing.T) {
 	for n := range 1000 {
 		id := strconv.Itoa(n)
 		s.Tasks = append(s.Tasks, project.Task{ID: id, Number: n + 1, Document: project.Document{Title: "A task"}, Status: project.TaskDoneWithIssues, Stage: project.StageCleanup, Iteration: 1})
-		s.Findings = append(s.Findings, project.Finding{TaskID: id, Title: "A defect", Body: "B", Stage: project.StageCorrectness, Iteration: 5, Kind: project.KindDefect})
+		s.Findings = append(s.Findings, project.Finding{TaskID: id, Title: "A defect", Body: "B", Stage: project.StageCorrectness, Iteration: project.MaxCorrectnessIterations, Kind: project.KindDefect})
 	}
 	body := DescribePullRequest(s).Body
 	if n := strings.Count(body, ": A defect\n"); n != 1000 || strings.Count(body, ". A task (") != 1000 || len([]rune(body)) > maxBody {

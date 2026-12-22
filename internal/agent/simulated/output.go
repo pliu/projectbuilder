@@ -205,7 +205,8 @@ func implement(h Header) written {
 	responses := []object{}
 	for i, id := range h.Findings {
 		action, note := "fixed", "Updated the placeholder file."
-		if i == 1 {
+		// Persistent simulated failures stay open even after the final response.
+		if i == 1 || h.BuildReview && (directed(h, "never-pass") || directed(h, "never-clean") || directed(h, "cleanup-breaks")) {
 			action, note = "disputed", "The simulated implementer thinks that this is fine as it is."
 		}
 		responses = append(responses, object{"finding_id": id, "action": action, "note": note})

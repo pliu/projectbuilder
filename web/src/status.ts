@@ -1,4 +1,4 @@
-import { maxIterations, type Phase, type Project, type ProjectSummary, type Run, type RunState, type Task } from "./api/types";
+import { maxIterations, type Phase, type Project, type ProjectSummary, type Run, type RunState, type Stage, type Task } from "./api/types";
 import { count, formatTime } from "./format";
 
 export interface Status {
@@ -50,13 +50,21 @@ export function byUrgency(projects: ProjectSummary[]): { project: ProjectSummary
     .sort((a, b) => order.indexOf(a.status.kind) - order.indexOf(b.status.kind));
 }
 
-/** Says where a task is or ended, such as "In review: correctness, iteration 2 of 5". */
+/** Older builds may have progressed beyond the current limit. */
+export function reviewIteration(stage: Stage, iteration: number, build = false): string {
+  const limit = maxIterations[stage];
+  const label = `${build ? "round" : "iteration"} ${iteration}`;
+  return iteration > limit ? label : `${label} of ${limit}`;
+}
+
+/** Says where a task is or ended, such as "In review: correctness, iteration 2 of 3". */
 export function taskStatus(t: Task): string {
-  const where = `${t.stage}, iteration ${t.iteration} of ${maxIterations[t.stage]}`;
+  const where = `${t.stage}, ${reviewIteration(t.stage, t.iteration, t.after_task > 0)}`;
   switch (t.status) {
     case "pending":
       return "Not started";
     case "implementing":
+      if (t.after_task) return `Addressing findings: ${where}`;
       return `In progress: ${where}`;
     case "reviewing":
       return `In review: ${where}`;

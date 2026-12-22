@@ -230,7 +230,7 @@ func TestParallelBuildReviews(t *testing.T) {
 		if it.Iteration == 1 && len(it.Findings) != 3 {
 			t.Error("missing finding")
 		}
-		if it.Iteration == 2 && (it.Implementer == nil || it.Implementer.Agent != "codex") {
+		if it.Iteration == 1 && (it.Implementer == nil || it.Implementer.Agent != "codex") {
 			t.Error("missing codex turn")
 		}
 	}

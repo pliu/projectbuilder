@@ -368,7 +368,7 @@ func TestNeverPassingTask(t *testing.T) {
 		w.implement()
 		w.advance(Reviewed{Findings: []Finding{defect}})
 	}
-	if w.count(DoImplement) != 5 || w.count(DoReview) != 5 {
+	if w.count(DoImplement) != 3 || w.count(DoReview) != 3 {
 		t.Fatalf("%d implementer and %d reviewer turns", w.count(DoImplement), w.count(DoReview))
 	}
 	cur, _ := w.s.CurrentTask()
@@ -398,31 +398,60 @@ func TestPassingClosesEarlierFindings(t *testing.T) {
 	}
 }
 
-func TestNeverCleanBuild(t *testing.T) {
-	for _, tc := range []struct {
-		last Finding
-		want TaskStatus
-	}{{cleanup, TaskDone}, {defect, TaskDoneWithIssues}} {
+func TestBuildReviewRounds(t *testing.T) {
+	for _, disputed := range []bool{false, true} {
 		w := newWorld(t)
 		w.startFirstTask(1)
 		w.implement()
 		w.advance(Reviewed{})
 		w.advance(TaskFinalized{"task"})
-		w.advance(Reviewed{})
 		w.actions = nil
-		w.advance(Reviewed{Findings: []Finding{cleanup}})
-		w.implement()
-		w.advance(Reviewed{Findings: []Finding{cleanup}})
-		w.implement()
-		w.advance(Reviewed{Findings: []Finding{tc.last}})
-		if w.count(DoReview) != 3 || w.count(DoImplement) != 2 {
-			t.Errorf("%d cleanup reviews and %d implementer turns", w.count(DoReview), w.count(DoImplement))
+		for _, stage := range []Stage{StageCorrectness, StageCleanup} {
+			for round := 1; round <= 3; round++ {
+				r := w.s.ReviewAfter(1)
+				if r.Stage != stage || r.Status != TaskReviewing || r.Iteration != round {
+					t.Fatalf("want %s review %d, got %+v", stage, round, r)
+				}
+				f := defect
+				if stage == StageCleanup && round == 1 {
+					f = cleanup
+				}
+				w.advance(Reviewed{Findings: []Finding{f}})
+				r = w.s.ReviewAfter(1)
+				findings := w.s.FindingsToAddress(r)
+				if r.Status != TaskImplementing || r.Iteration != round || len(findings) != 1 || findings[0].Iteration != round {
+					t.Fatalf("want %s response %d, got %+v, findings %+v", stage, round, r, findings)
+				}
+				if round < 3 || disputed {
+					w.advance(Implemented{CheckpointSHA: "checked", Responses: []Response{{findings[0].ID, ResponseDisputed, "No repro"}}})
+				} else {
+					w.implement()
+				}
+			}
 		}
 		w.expect(PhaseImplementation, StateActive, FinalizeTask)
-		w.advance(TaskFinalized{"f"})
-		if got := w.s.ReviewAfter(1); got.Status != tc.want || len(w.s.OpenFindings(got)) != 1 {
-			t.Errorf("%s left open: task is %s", tc.last.Kind, got.Status)
+		w.advance(TaskFinalized{"reviewed"})
+		got := w.s.ReviewAfter(1)
+		want, n := TaskDone, 0
+		if disputed {
+			want, n = TaskDoneWithIssues, 2
 		}
+		if got.Status != want || len(w.s.BuildDefects()) != n || w.count(DoReview) != 6 || w.count(DoImplement) != 6 {
+			t.Fatalf("review %+v, defects %+v, actions %v", got, w.s.BuildDefects(), w.actions)
+		}
+	}
+}
+
+func TestLegacyCorrectnessFindings(t *testing.T) {
+	// Old builds could enter cleanup after five correctness reviews.
+	r := Task{ID: "r", AfterTask: 1, Stage: StageCleanup, Iteration: 1, Status: TaskReviewing}
+	s := Snapshot{Findings: []Finding{
+		{TaskID: r.ID, Stage: StageCorrectness, Iteration: 3, ResponseAction: ResponseDisputed},
+		{TaskID: r.ID, Stage: StageCorrectness, Iteration: 4, ResponseAction: ResponseFixed},
+		{TaskID: r.ID, Stage: StageCorrectness, Iteration: 5},
+	}}
+	if got := s.OpenFindings(r); len(got) != 1 || got[0].Iteration != 5 {
+		t.Fatalf("open legacy findings: %+v", got)
 	}
 }
 

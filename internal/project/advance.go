@@ -365,6 +365,13 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 		t.PreviousCheckpointSHA = t.CheckpointSHA
 		t.Status, t.CheckpointSHA, t.ImplementerSummary = TaskReviewing, r.CheckpointSHA, r.Summary
 		b.event(EventTaskImplemented, "Implemented changes for %s, %s iteration %d", t.Label(), t.Stage, t.Iteration)
+		if t.IsBuildReview() {
+			if t.Iteration >= t.Stage.MaxIterations() {
+				t.finishStage()
+			} else {
+				t.Iteration++
+			}
+		}
 	case Reviewed:
 		return b.review(t, r)
 	case TaskFinalized:
@@ -413,15 +420,27 @@ func (b *builder) review(t *Task, r Reviewed) error {
 		t.Label(), t.Stage, t.Iteration, count(len(r.Findings), "finding"))
 
 	switch {
-	case len(r.Findings) > 0 && t.Iteration < t.Stage.MaxIterations():
+	case len(r.Findings) == 0:
+		t.finishStage()
+	case t.IsBuildReview():
+		// Build rounds start with review and end with the response.
+		t.Status = TaskImplementing
+	case t.Iteration < t.Stage.MaxIterations():
+		// Numbered tasks start the next round with implementation.
 		t.Status, t.Iteration = TaskImplementing, t.Iteration+1
-	case t.IsBuildReview() && t.Stage == StageCorrectness:
-		// Cleanup begins with a review, so the status stays the same.
-		t.Stage, t.Iteration = StageCleanup, 1
 	default:
-		t.Status = TaskFinalizing
+		t.finishStage()
 	}
 	return nil
+}
+
+func (t *Task) finishStage() {
+	if t.IsBuildReview() && t.Stage == StageCorrectness {
+		t.FinalCorrectnessRound = t.Iteration
+		t.Stage, t.Iteration, t.Status = StageCleanup, 1, TaskReviewing
+		return
+	}
+	t.Status = TaskFinalizing
 }
 
 func byID(rs []Response) (map[string]Response, error) {

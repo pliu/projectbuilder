@@ -8,7 +8,7 @@ import { Field } from "../components/Field";
 import { Markdown } from "../components/Markdown";
 import { useDraft } from "../draft";
 import { count, formatTime } from "../format";
-import { currentTasks, isHeld } from "../status";
+import { currentTasks, isHeld, reviewIteration } from "../status";
 import { useComments } from "./comments";
 import { Decision, type ReviewActions } from "./Decision";
 import { turnsPath } from "../routes";
@@ -54,8 +54,8 @@ export function ActionPanel({ project: p, actions }: Props) {
       );
     case "active": {
       const run = p.current_run;
-      if (p.current_runs.length > 1) return (
-        <Panel title={`Parallel ${run?.stage || "correctness"} review of ${run?.task ? `task ${run.task}` : `build ${run?.build}`}`}>
+      if (p.current_runs.length > 1 && run?.stage) return (
+        <Panel title={`Parallel ${run.stage} review of ${run.task ? `task ${run.task}` : `build ${run.build}`}, ${reviewIteration(run.stage, run.iteration, run.task === 0)}`}>
           {p.current_runs.map(r => (
             <p key={r.id}>
               <strong>{r.agent}</strong> · {isHeld(r) ? "Waiting until " + formatTime(r.not_before)

@@ -18,7 +18,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 8
+const schemaVersion = 9
 
 // Store keeps everything in one database file.
 type Store struct{ db *sql.DB }
@@ -62,7 +62,18 @@ func (s *Store) initialize(ctx context.Context) error {
 			if _, err := q.ExecContext(ctx, "ALTER TABLE tasks ADD COLUMN previous_checkpoint_sha TEXT NOT NULL DEFAULT ''"); err != nil {
 				return err
 			}
-			_, err := q.ExecContext(ctx, "PRAGMA user_version = 8")
+			version = 8
+		}
+		if version == 8 {
+			// Build fixes used to carry the number of the next review.
+			// Shift all attempts with their active turn so retries still match.
+			_, err := q.ExecContext(ctx, `
+				ALTER TABLE tasks ADD COLUMN final_correctness_round INTEGER NOT NULL DEFAULT 0;
+				UPDATE runs SET iteration = iteration - 1
+					WHERE kind = 'implement' AND iteration > 1 AND task_id IN (SELECT id FROM tasks WHERE number < 0);
+				UPDATE tasks SET iteration = iteration - 1
+					WHERE number < 0 AND status = 'implementing' AND iteration > 1;
+				PRAGMA user_version = 9;`)
 			return err
 		}
 		var empty bool

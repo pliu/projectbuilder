@@ -23,7 +23,7 @@ export type RunKind = "inspect" | "rank" | "scope" | "evaluate" | "plan" | "brea
 export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "limited" | "interrupted";
 export type CostSource = "reported" | "calculated" | "simulated" | "unknown";
 
-export const maxIterations: Record<Stage, number> = { correctness: 5, cleanup: 3 };
+export const maxIterations: Record<Stage, number> = { correctness: 3, cleanup: 3 };
 
 //////////
 // source: types.go

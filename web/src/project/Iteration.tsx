@@ -25,17 +25,20 @@ interface Props {
 
 /** What the implementer did, what the reviewer found, and the responses. */
 export function IterationView({ projectId, iteration: it, all, finished }: Props) {
-  // Its implementer responds to the findings.
-  const next = all.find((o) => o.task === it.task && o.after_task === it.after_task && o.stage === it.stage && o.iteration === it.iteration + 1);
+  // Task responses start the next iteration. Build responses end this round.
+  const build = it.after_task > 0;
+  const next = build ? undefined : all.find((o) => o.task === it.task && o.stage === it.stage && o.iteration === it.iteration + 1);
+  const final = finished || (!build && it.iteration >= maxIterations[it.stage] && !next);
+  const implementation = it.implementer && (
+    <section>
+      <h4>{build ? "Implementer response" : "Implementer"}</h4>
+      <TurnLink projectId={projectId} run={it.implementer} />
+      <Markdown text={it.implementer.summary} />
+    </section>
+  );
   return (
     <div className="iteration">
-      {it.implementer && (
-        <section>
-          <h4>Implementer</h4>
-          <TurnLink projectId={projectId} run={it.implementer} />
-          <Markdown text={it.implementer.summary} />
-        </section>
-      )}
+      {!build && implementation}
       {it.reviewer && (
         <section>
           <h4>{it.review_complete
@@ -50,7 +53,7 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
           {it.findings.length > 0 && (
             <ul className="comments">
               {it.findings.map((f) => (
-                <FindingView key={f.id} finding={f} final={(finished || it.iteration >= maxIterations[it.stage]) && !next} />
+                <FindingView key={f.id} finding={f} final={final} />
               ))}
             </ul>
           )}
@@ -61,6 +64,7 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
           )}
         </section>
       )}
+      {build && implementation}
     </div>
   );
 }

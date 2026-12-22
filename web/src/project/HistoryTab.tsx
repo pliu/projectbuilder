@@ -113,7 +113,7 @@ function Entry({ project: p, item: entry, all, iterations }: EntryProps) {
 function title({ round, revision, iteration, event }: HistoryEntry): string {
   if (round) return `Questions, round ${round.number}`;
   if (revision) return `Design revision ${revision.number}`;
-  if (iteration?.after_task) return `Full ${iteration.stage} review of ${iteration.task_title} after task ${iteration.after_task}, iteration ${iteration.iteration}`;
+  if (iteration?.after_task) return `Full ${iteration.stage} review of ${iteration.task_title} after task ${iteration.after_task}, round ${iteration.iteration}`;
   if (iteration) return `Task ${iteration.task}, ${iteration.task_title}: ${iteration.stage}, iteration ${iteration.iteration}`;
   return (event?.type === "failed" ? "Stopped by a problem" : "Retried") + (event?.task ? ` (task ${event.task})` : "");
 }

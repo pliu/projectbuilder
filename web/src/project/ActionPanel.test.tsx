@@ -32,11 +32,13 @@ test.each<[string, Partial<Project>]>([
   ["Adding the approved design to the repo", { phase: "breakdown" }],
   ["Planner is splitting the design into tasks", { phase: "breakdown", current_run: run({ kind: "breakdown" }) }],
   ["Starting the next step", { phase: "implementation" }],
-  ["Implementer is working on task 2, iteration 1 of 5", turn({ kind: "implement", stage: "correctness", iteration: 1 })],
-  ["Reviewer is checking task 2, iteration 3 of 5", turn({ kind: "review", stage: "correctness", iteration: 3 })],
-  ["Addressing findings from the full cleanup review of build 2, iteration 2 of 3", turn({ task: 0, build: 2, kind: "implement", stage: "cleanup", iteration: 2 })],
-  ["Running the full cleanup review of build 2, iteration 1 of 3", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1 })],
-  ["Waiting until claude is free: cleanup review, build 2, iteration 1", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1, status: "queued" })],
+  ["Implementer is working on task 2, iteration 1 of 3", turn({ kind: "implement", stage: "correctness", iteration: 1 })],
+  ["Reviewer is checking task 2, iteration 3 of 3", turn({ kind: "review", stage: "correctness", iteration: 3 })],
+  ["Running the full correctness review of build 2, round 3 of 3", turn({ task: 0, build: 2, kind: "review", stage: "correctness", iteration: 3 })],
+  ["Running the full correctness review of build 2, round 4", turn({ task: 0, build: 2, kind: "review", stage: "correctness", iteration: 4 })],
+  ["Addressing findings from the full cleanup review of build 2, round 2 of 3", turn({ task: 0, build: 2, kind: "implement", stage: "cleanup", iteration: 2 })],
+  ["Running the full cleanup review of build 2, round 1 of 3", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1 })],
+  ["Waiting until claude is free: build 2 · cleanup review, round 1", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1, status: "queued" })],
   ["Delivering the result", { phase: "delivery" }],
 ])("an active project: %s", (text, change) => {
   show(change);
@@ -44,11 +46,11 @@ test.each<[string, Partial<Project>]>([
 });
 
 test("parallel reviewers each have a live log", () => {
-  const primary = run({ kind: "review", agent: "claude", task: 0, build: 2, stage: "cleanup", id: "first" });
+  const primary = run({ kind: "review", agent: "claude", task: 0, build: 2, stage: "cleanup", iteration: 1, id: "first" });
   const second = run({ ...primary, agent: "agy", id: "second", status: "queued" });
   const third = run({ ...primary, agent: "codex", id: "third" });
   show({ current_run: primary, current_runs: [primary, second, third] });
-  expect(title()).toBe("Parallel cleanup review of build 2");
+  expect(title()).toBe("Parallel cleanup review of build 2, round 1 of 3");
   expect(screen.getByRole("link", { name: "codex log" })).toHaveAttribute("href", "/projects/p1/turns/third");
   expect(screen.getByRole("link", { name: "claude log" })).toHaveAttribute("href", "/projects/p1/turns/first");
   expect(screen.getByRole("link", { name: "agy log" })).toHaveAttribute("href", "/projects/p1/turns/second");

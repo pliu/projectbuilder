@@ -247,9 +247,9 @@ type HistoryEntry struct {
 	Event     *Event // a failure, or a retry with its guidance
 }
 
-// TaskIteration is one pass through a review loop. Implementer is nil for the
-// first cleanup iteration, which starts with a review, and Reviewer is nil
-// until the review is done.
+// TaskIteration groups a task implementation with its review, or a build
+// review with the implementation responding to it. Clean build rounds have
+// no implementer.
 type TaskIteration struct {
 	ReviewComplete      bool
 	Task                Task

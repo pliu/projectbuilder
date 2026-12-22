@@ -75,7 +75,7 @@ test("lists tasks with status, time and cost", async () => {
   });
   expect(items().map((i) => i.textContent)).toEqual([
     expect.stringMatching(/^1\. StorageDone: cleanup, iteration 3 of 33m 12s.*\$1\.84/),
-    expect.stringMatching(/^2\. InterfaceIn review: correctness, iteration 2 of 5.*at least \$1\.84/),
+    expect.stringMatching(/^2\. InterfaceIn review: correctness, iteration 2 of 3.*at least \$1\.84/),
     "3. RestNot started",
   ]);
 });
@@ -93,7 +93,7 @@ test("a task shows its document, stages, findings and responses", async () => {
   };
   await open("tasks/1", { tasks: [details] }, { "GET /projects/p1/tasks/1": () => details });
   expect(await screen.findByRole("heading", { name: "Task 1: Storage" })).toBeInTheDocument();
-  expect(screen.getByText(/Done: correctness, iteration \d of 5, 1 optional suggestion open/)).toHaveTextContent("commit 0123456789");
+  expect(screen.getByText(/Done: correctness, iteration \d of 3, 1 optional suggestion open/)).toHaveTextContent("commit 0123456789");
   expect(screen.getByText("Storage document")).toBeInTheDocument();
 
   const correctness = within(screen.getByRole("heading", { name: "Correctness" }).parentElement!);
@@ -238,6 +238,29 @@ const rows = (table: HTMLElement) =>
     .getAllByRole("row")
     .slice(1)
     .map((r) => [...r.children].map((c) => c.textContent));
+
+test("build turns match each response to the parallel review in the same round", async () => {
+  const round = { task: 0, build: 3, cycle: 3, iteration: 1, stage: "correctness" } as const;
+  await open("turns", {}, {
+    "GET /projects/p1/runs": () => [
+      run({ ...round, id: "fix", kind: "implement", agent: "codex" }),
+      run({ ...round, id: "review", kind: "review" }),
+    ],
+  });
+  await screen.findByRole("link", { name: "Build 3 · Cycle 3 · Response to correctness review, round 1" });
+  expect(screen.getByRole("link", { name: "Build 3 · Cycle 3 · Correctness review, round 1" })).toBeInTheDocument();
+});
+
+test("the last build round can still receive a response after review", async () => {
+  const first = iteration({ after_task: 3, task: 0, task_title: "build 1" });
+  const last = { ...first, iteration: 3, implementer: null, findings: [finding({ response_action: "" })] };
+  await open("history", {}, {
+    "GET /projects/p1/history": () => [first, last].map(it => entry(ended.finished_at, { iteration: it })),
+  });
+  await screen.findByText("No response yet");
+  expect(screen.getByText(/Full correctness review .*round 1/).parentElement).toHaveTextContent(/Two problems.*Implementer response.*Wrote it/);
+  expect(screen.queryByText(/Responses in iteration/)).toBeNull();
+});
 
 test("has a row for each turn, whatever came of it", async () => {
   vi.useFakeTimers({ now: new Date("2026-12-03T10:00:05Z"), toFake: ["Date", "setInterval", "clearInterval"] });

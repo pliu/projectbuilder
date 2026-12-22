@@ -1,10 +1,14 @@
-import { maxIterations, type Project, type Run } from "./api/types";
-import { isHeld } from "./status";
+import type { Project, Run } from "./api/types";
+import { isHeld, reviewIteration } from "./status";
 
 /** Says what a turn is about, such as "Review, task 2, iteration 3". */
 export function runTitle(run: Run): string {
-  const where = run.task > 0 ? `, task ${run.task}, iteration ${run.iteration}` :
-    run.stage ? `, build ${run.build}, iteration ${run.iteration}` : "";
+  if (run.task === 0 && run.stage) {
+    const review = run.stage === "cleanup" ? "Cleanup review" : "Correctness review";
+    const action = run.kind === "implement" ? `Response to ${review.toLowerCase()}` : review;
+    return `${action}, round ${run.iteration}`;
+  }
+  const where = `, task ${run.task}, iteration ${run.iteration}`;
   switch (run.kind) {
     case "inspect":
       return "Inspecting the product";
@@ -26,7 +30,7 @@ export function runTitle(run: Run): string {
 }
 
 function running(run: Run): string {
-  const iteration = run.stage && `iteration ${run.iteration} of ${maxIterations[run.stage]}`;
+  const iteration = run.stage && reviewIteration(run.stage, run.iteration, run.task === 0);
   if (run.task === 0 && run.stage) {
     const action = run.kind === "implement" ? "Addressing findings from" : "Running";
     return `${action} the full ${run.stage} review of build ${run.build}, ${iteration}`;
@@ -52,7 +56,10 @@ function running(run: Run): string {
 export function activity(project: Project): string {
   const run = project.current_run;
   if (isHeld(run)) return `${run.agent} has reached its usage limit`;
-  if (run?.status === "queued") return `Waiting until ${run.agent} is free: ${runTitle(run).toLowerCase()}`;
+  if (run?.status === "queued") {
+    const build = run.task === 0 && run.stage ? `build ${run.build} · ` : "";
+    return `Waiting until ${run.agent} is free: ${build}${runTitle(run).toLowerCase()}`;
+  }
   if (run) return running(run);
   switch (project.improvement?.stage) {
     case "prepare": return "Checking the baseline";

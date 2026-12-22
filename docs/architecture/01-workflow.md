@@ -125,14 +125,14 @@ Tasks must be ordered so that each one builds on finished work. The repo should 
 
 For each numbered task, the implementer makes the initial change and the server saves a checkpoint. The first correctness review compares that checkpoint with the task's starting commit. Each subsequent review checks the diff from the preceding checkpoint, all previous findings and disputes, and any new regressions. Reviewers run focused checks and expand verification as needed. Even an empty diff requires judgment on disputed findings.
 
-The loop ends when clean or after five reviews, including the first. Between reviews the implementer must fix or dispute every finding. The server squashes the task's changes into one commit and moves to the next task. No task starts a cleanup stage.
+The loop ends when clean or after three reviews, including the first. Between reviews the implementer must fix or dispute every finding. The server squashes the task's changes into one commit and moves to the next task. No task starts a cleanup stage.
 
 ### Full build reviews
 
 Finalizing the last task starts a separate repository-wide review in the same transaction. On every correctness and cleanup round, each reviewer inventories tracked files and inspects every area, including unchanged modules unrelated to the current build. The reviewer reports pre-existing problems as well as regressions and summarizes coverage, verification and any gaps. Correctness checks cover user journeys, cross-module behavior, failure paths, existing contracts and the requirements in the brief, owner answers and approved design. After a repair, it reassesses open defects from the latest full review and subsequent tasks. Reviewers, the build implementer and the final evaluator receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final evaluation. The diff from the design commit to the current checkpoint helps reviewers identify regressions. An empty diff still requires a full audit.
 
-1. Run up to five full correctness reviews with up to four rounds of fixes or disputes.
-2. Run up to three full cleanup reviews with up to two rounds of fixes or disputes.
+1. Run up to three rounds of full correctness review followed by implementation.
+2. Run up to three rounds of full architecture and cleanup review followed by implementation.
 3. Squash any build review fixes into a separate commit on top of the last task. Skip the commit if the tree did not change.
 4. Evaluate the result or measure and evaluate the candidate.
 
@@ -142,7 +142,7 @@ Each stage ends early when clean. The completed build review determines which de
 
 Claude checks numbered tasks alone, including disputed findings. For every full build correctness and cleanup round, Claude, Codex and agy independently inspect the same checkpoint. Each reviewer starts a fresh conversation in a separate disposable checkout. Usage, logs and reports are recorded separately. Each validated report is saved independently. A pause or restart interrupts only outstanding turns. A failed or quota-limited reviewer leaves the round pending. On retry the worker revalidates saved successful reports for that build review, stage and iteration and runs the missing checks. A missing CLI requires attention. Simulated reviews stay local.
 
-Each finding retains the agent name and its own response ID. When another fix turn is available, Codex receives every reviewer summary and finding in its separate implementer session at `xhigh` effort. It groups duplicates, checks conflicting claims against the product, implements justified changes once and responds to every ID. Codex can address findings in previously unchanged files. It must preserve the approved design and request an owner decision if a necessary fix conflicts with explicit restrictions. The number of reviewers supporting a finding does not determine its validity. A clean round ends the stage. The last allowed review records any remaining findings without a further unreviewed edit.
+Each finding retains the agent name and its own response ID. Whenever a round has findings, Codex receives every reviewer summary and finding in its separate implementer session at `xhigh` effort. It groups duplicates, checks conflicting claims against the product, implements justified changes once and responds to every ID. Codex can address findings in previously unchanged files. It must preserve the approved design and request an owner decision if a necessary fix conflicts with explicit restrictions. The number of reviewers supporting a finding does not determine its validity. A clean round ends the stage. Round three includes a final response when there are findings. Codex must verify its changes and report any gaps. There is no fourth review. Findings marked fixed close, and disputed findings from that round remain open for evaluation.
 
 ### Cleanup review
 
@@ -160,11 +160,11 @@ Each cleanup reviewer starts independently of the correctness conversations.
 ### Rules
 
 - **Only material issues merit a finding.** Correctness findings identify a violated requirement or contract, a realistic trigger and the impact, supported by a reproduction, a failing test or a concrete code path. Rare serious failures still qualify. Architecture findings identify a specific maintenance cost worth the risk of changing the code. Reviewers omit cosmetic preferences and speculative concerns. They apply the same threshold to prior findings on each pass. An empty list ends the stage.
-- **The implementer may dispute a finding** with a reason. The reviewer sees it and either drops the finding or reports it again.
+- **The implementer may dispute a finding** with a reason. When another round follows, reviewers reassess the dispute and either drop the finding or report it again.
 - **The reviewer cannot change code.** After its turn, the repo is reset to the checkpoint.
 - **Agents cannot change the approved design.** The design directory is restored before each checkpoint. If the design can't be implemented as written, the implementer reports that it is blocked.
 - **Conversations are scoped to a task or a build review.** Each role starts fresh for the integrated build. The task reviewer and task implementer keep their own conversations between rounds. Full build reviewers start fresh each round. The build implementer keeps its own session across fixes.
-- **An implementer turn without changes is still reviewed**, since the task may already be satisfied or every finding disputed.
+- **A numbered task still gets a review after an implementation without changes.** The task may already be satisfied or every finding disputed.
 
 ## Final product review
 
@@ -212,7 +212,7 @@ Nothing said during a project is overwritten or deleted, including after it comp
 
 - Every question round, with the answers given
 - Every design revision, with each comment and the planner's response to it, and who approved it
-- Every review iteration of every task, in both stages, with the implementer's summary, the reviewer's summary, and each finding with the implementer's response
+- Each task implementation with its review, and each full build review with its reports, findings and implementer response
 - Each failure that stopped the project, and the guidance given when retrying. If that happened during a task, they name it, except those from before database version 2
 
 ## Failures

@@ -12,7 +12,7 @@ import (
 
 // Limits on the review loops and on automatic retries.
 const (
-	MaxCorrectnessIterations = 5
+	MaxCorrectnessIterations = 3
 	MaxCleanupIterations     = 3
 	MaxAttempts              = 3
 )
@@ -224,7 +224,7 @@ const (
 	TaskDoneWithIssues TaskStatus = "done_with_issues"
 )
 
-// Stage is one of the two review loops a task goes through.
+// Stage identifies the review loop for a task or build.
 type Stage string
 
 const (
@@ -249,6 +249,7 @@ type Task struct {
 	Status                TaskStatus
 	Stage                 Stage
 	Iteration             int // within the stage
+	FinalCorrectnessRound int // retained during build cleanup, zero for legacy reviews
 	BaseSHA               string
 	CheckpointSHA         string
 	PreviousCheckpointSHA string
@@ -370,7 +371,7 @@ func (s Snapshot) CurrentTask() (Task, bool) {
 func (s Snapshot) OpenFindings(t Task) []Finding {
 	var open []Finding
 	for _, f := range s.Findings {
-		if f.TaskID == t.ID && f.Iteration == t.openIteration(f.Stage) {
+		if f.TaskID == t.ID && t.findingOpen(f) {
 			open = append(open, f)
 		}
 	}
@@ -383,21 +384,25 @@ func (s Snapshot) FindingsToAddress(t Task) []Finding {
 	return slices.DeleteFunc(s.OpenFindings(t), func(f Finding) bool { return f.Stage != t.Stage })
 }
 
-// openIteration returns the iteration whose findings are still open in a stage, or
-// 0 if there can be none.
-func (t Task) openIteration(s Stage) int {
-	switch {
-	case s == StageCorrectness && t.Stage == StageCleanup:
-		// The stage ended either with a clean review, which leaves no findings,
-		// or at its limit. So only findings from the limit can still be open.
-		return MaxCorrectnessIterations
-	case s != t.Stage:
-		return 0
-	case t.Status == TaskFinalizing || t.Finished():
-		return t.Iteration
-	default:
-		return max(0, t.Iteration-1)
+func (t Task) findingOpen(f Finding) bool {
+	if t.Stage == StageCleanup && f.Stage == StageCorrectness {
+		if t.FinalCorrectnessRound == 0 {
+			// Legacy cleanup began after a review without a response turn.
+			return f.ResponseAction == ""
+		}
+		return f.Iteration == t.FinalCorrectnessRound && f.ResponseAction != ResponseFixed
 	}
+	if f.Stage != t.Stage {
+		return false
+	}
+	if t.Status == TaskFinalizing || t.Finished() {
+		return f.Iteration == t.Iteration && f.ResponseAction != ResponseFixed
+	}
+	if t.IsBuildReview() && t.Status == TaskImplementing {
+		return f.Iteration == t.Iteration
+	}
+	// A reviewer reassesses all responses from the preceding round.
+	return f.Iteration == t.Iteration-1
 }
 
 // Change is the result of one workflow step, written in one transaction.

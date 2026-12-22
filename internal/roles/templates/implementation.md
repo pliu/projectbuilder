@@ -25,7 +25,8 @@ Dispute suggestions that amount to personal preference, hypothetical concerns wi
 ## Rules
 
 {{if .Task.IsBuildReview}}- Address only the current findings and their consequences anywhere in the repository. Preserve working behavior and respect the owner's explicit restrictions. If a necessary fix exceeds those restrictions, report a blocker and request a decision.
-- Add regression coverage where appropriate and run the relevant checks, including cross-module checks.
+- Add regression coverage where appropriate and run the relevant checks, including cross-module checks.{{if ge .Task.Iteration .Task.Stage.MaxIterations}}
+- This is the final response for this stage. Run the repository's verification suite and the build's verification commands after editing. Report results and any gaps. Only mark a finding fixed when you have verified the fix. Disputed defects remain open for evaluation.{{end}}
 - Leave the approved design unchanged. Report a blocker if a fix requires a design decision.{{else}}- Do what the task says and leave everything else alone. Later tasks have their own documents.
 - Don't change the approved design; changes to it are undone. If the task can't be done as designed, say that you are blocked.
 - Write the tests that the task needs, run its verification commands, and fix what they show.{{end}}

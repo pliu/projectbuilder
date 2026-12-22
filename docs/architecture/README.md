@@ -67,9 +67,9 @@ The central idea: **the next action is always computed from stored state.** The 
 
 These were not specified. Please check them; each is cheap to change now.
 
-1. **What an iteration is.** Count each review round once. A task begins with implementation. The full build starts with review and gets up to four correctness fixes. The loop always ends on a review, so the recorded issues describe the code as it stands.
-2. **Issues left after iteration five.** The task is marked `done_with_issues`, the open findings are kept and shown, and work moves on. The full build review reassesses those findings. Remaining build defects make the pull request a draft when supported.
-3. **Cleanup limits.** The whole build gets at most three cleanup reviews, with up to two rounds of changes between them. Cleanup suggestions still open after that are recorded but don't count as issues, because the code already works. A defect introduced by the cleanup does count.
+1. **What an iteration is.** Each numbered task gets up to three rounds of implementation followed by review. Each global stage gets up to three rounds of review followed by implementation. A clean review ends either loop immediately.
+2. **Issues left after iteration three.** The task is marked `done_with_issues`, the open findings are kept and shown, and work moves on. The full build review reassesses those findings. Remaining build defects make the pull request a draft when supported.
+3. **Cleanup limits.** Codex can respond to all three cleanup reviews, including the last. Cleanup suggestions still open after that are recorded but don't count as issues, because the code already works. A defect introduced by the cleanup does count.
 4. **No approval of the task breakdown.** Approving the design starts breakdown and then implementation without another stop. You can pause whenever agents are working.
 5. **Order.** Tasks within a project run one at a time. Different projects run in parallel, up to a limit per agent.
 6. **Human controls.** Pause, resume, retry and cancel exist in addition to the actions you described.

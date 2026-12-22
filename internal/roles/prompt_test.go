@@ -78,7 +78,11 @@ func withFindings(in Input) Input {
 	finding := func(id string, stage project.Stage, iteration int) project.Finding {
 		return project.Finding{ID: id, TaskID: t.ID, Stage: stage, Iteration: iteration, Kind: project.KindDefect, Title: "Title of " + id, Body: "Body of " + id + ".\nMore."}
 	}
-	a, b := finding("f1", t.Stage, t.Iteration-1), finding("f2", t.Stage, t.Iteration-1)
+	round := t.Iteration - 1
+	if t.IsBuildReview() && t.Status == project.TaskImplementing {
+		round = t.Iteration
+	}
+	a, b := finding("f1", t.Stage, round), finding("f2", t.Stage, round)
 	a.File, a.Line = "store.go", 88
 	if t.Status == project.TaskReviewing {
 		a.ResponseAction = project.ResponseFixed
@@ -87,7 +91,7 @@ func withFindings(in Input) Input {
 	if t.Stage == project.StageCleanup {
 		a.Kind = project.KindCleanup
 	}
-	if t.Iteration > 1 {
+	if round > 0 {
 		in.Snapshot.Findings = []project.Finding{a, b}
 	}
 	if t.Stage == project.StageCleanup {
@@ -136,32 +140,42 @@ func onBuild(kind project.ActionKind, stage project.Stage, iteration int) Input 
 	in.TaskDir, in.TaskFile = "/data/tasks", ""
 	if kind == project.DoImplement {
 		for _, name := range []string{"claude", "codex", "agy"} {
-			in.Runs = append(in.Runs, project.Run{Kind: project.RunReview, Agent: name, TaskID: t.ID, Stage: t.Stage, Iteration: t.Iteration - 1, Status: project.RunSucceeded, Summary: "Report from " + name})
+			in.Runs = append(in.Runs, project.Run{Kind: project.RunReview, Agent: name, TaskID: t.ID, Stage: t.Stage, Iteration: t.Iteration, Status: project.RunSucceeded, Summary: "Report from " + name})
 		}
 	}
 	return in
 }
 
+func TestFinalBuildResponse(t *testing.T) {
+	for _, stage := range []project.Stage{project.StageCorrectness, project.StageCleanup} {
+		in := withFindings(onBuild(project.DoImplement, stage, stage.MaxIterations()))
+		got, err := Prompt(in, nil)
+		if err != nil || !strings.Contains(got, "final response for this stage") || !strings.Contains(got, "Report from agy") {
+			t.Fatalf("missing final verification or reviewer reports for %s: %v", stage, err)
+		}
+	}
+}
+
 func TestSavedPrompts(t *testing.T) {
 	for name, in := range map[string]Input{
-		"plan-first":          planning(),
-		"plan-feedback":       afterFeedback(),
-		"plan-retry":          retried(afterFeedback(), project.RunPlan),
-		"breakdown-first":     breakdown(),
-		"breakdown-retry":     retried(breakdown(), project.RunBreakdown),
-		"implement-first":     onTask(project.DoImplement, project.StageCorrectness, 1),
-		"implement-later":     withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)),
-		"implement-cleanup":   withFindings(onBuild(project.DoImplement, project.StageCleanup, 2)),
-		"implement-retry":     retried(withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), project.RunImplement),
-		"review-first":        onTask(project.DoReview, project.StageCorrectness, 1),
-		"review-later":        withFindings(onTask(project.DoReview, project.StageCorrectness, 2)),
-		"review-retry":        retried(withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), project.RunReview),
-		"build-correctness":   onBuild(project.DoReview, project.StageCorrectness, 1),
-		"build-consolidation": withFindings(onBuild(project.DoImplement, project.StageCorrectness, 2)),
-		"cleanup-first":       onBuild(project.DoReview, project.StageCleanup, 1),
-		"cleanup-later":       withFindings(onBuild(project.DoReview, project.StageCleanup, 2)),
-		"cleanup-retry":       retried(withFindings(onBuild(project.DoReview, project.StageCleanup, 2)), project.RunReview),
-		"cleanup-after-five":  withFindings(onBuild(project.DoReview, project.StageCleanup, 1)),
+		"plan-first":           planning(),
+		"plan-feedback":        afterFeedback(),
+		"plan-retry":           retried(afterFeedback(), project.RunPlan),
+		"breakdown-first":      breakdown(),
+		"breakdown-retry":      retried(breakdown(), project.RunBreakdown),
+		"implement-first":      onTask(project.DoImplement, project.StageCorrectness, 1),
+		"implement-later":      withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)),
+		"implement-cleanup":    withFindings(onBuild(project.DoImplement, project.StageCleanup, 2)),
+		"implement-retry":      retried(withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), project.RunImplement),
+		"review-first":         onTask(project.DoReview, project.StageCorrectness, 1),
+		"review-later":         withFindings(onTask(project.DoReview, project.StageCorrectness, 2)),
+		"review-retry":         retried(withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), project.RunReview),
+		"build-correctness":    onBuild(project.DoReview, project.StageCorrectness, 1),
+		"build-consolidation":  withFindings(onBuild(project.DoImplement, project.StageCorrectness, 2)),
+		"cleanup-first":        onBuild(project.DoReview, project.StageCleanup, 1),
+		"cleanup-later":        withFindings(onBuild(project.DoReview, project.StageCleanup, 2)),
+		"cleanup-retry":        retried(withFindings(onBuild(project.DoReview, project.StageCleanup, 2)), project.RunReview),
+		"cleanup-with-defects": withFindings(onBuild(project.DoReview, project.StageCleanup, 1)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := Prompt(in, nil)
@@ -373,7 +387,7 @@ func TestBuildReviewScope(t *testing.T) {
 	in := onTask(project.DoReview, project.StageCorrectness, 1)
 	in.TaskFile, in.TaskDir = "", "/build/tasks"
 	in.Snapshot.Tasks = in.Snapshot.Tasks[:1]
-	in.Snapshot.Findings = []project.Finding{{TaskID: "t1", Stage: project.StageCorrectness, Iteration: 5, Kind: project.KindDefect, Title: "Lost write"}}
+	in.Snapshot.Findings = []project.Finding{{TaskID: "t1", Stage: project.StageCorrectness, Iteration: project.MaxCorrectnessIterations, Kind: project.KindDefect, Title: "Lost write"}}
 	in.Snapshot.BuildReviews = []project.Task{{ID: "r", AfterTask: 1, Status: project.TaskReviewing, Stage: project.StageCorrectness, Iteration: 1, BaseSHA: "task-end", CheckpointSHA: "candidate", Document: project.Document{Title: "build 1"}}}
 	in.Action.TaskID = "r"
 	got, _ := prompt(t, in)

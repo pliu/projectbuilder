@@ -129,7 +129,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 			d.ownerAnswers(in)
 			if in.Action.Kind == project.DoImplement {
 				for _, r := range in.Runs {
-					if r.TaskID == t.ID && r.Kind == project.RunReview && r.Stage == t.Stage && r.Iteration == t.Iteration-1 && r.Status == project.RunSucceeded {
+					if r.TaskID == t.ID && r.Kind == project.RunReview && r.Stage == t.Stage && r.Iteration == t.Iteration && r.Status == project.RunSucceeded {
 						d.Reports = append(d.Reports, r)
 					}
 				}

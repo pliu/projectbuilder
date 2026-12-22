@@ -172,7 +172,7 @@ func scanComment(r scanner) (c project.Comment, err error) {
 	return c, err
 }
 
-const taskColumns = "id, project_id, number, title, path, status, stage, iteration, base_sha, checkpoint_sha, commit_sha, implementer_summary, started_at, finished_at, repair_brief, previous_checkpoint_sha"
+const taskColumns = "id, project_id, number, title, path, status, stage, iteration, base_sha, checkpoint_sha, commit_sha, implementer_summary, started_at, finished_at, repair_brief, previous_checkpoint_sha, final_correctness_round"
 
 func taskArgs(t project.Task) []any {
 	// Build reviews share the relationships to findings, turns and sessions.
@@ -183,12 +183,12 @@ func taskArgs(t project.Task) []any {
 		number = -t.AfterTask
 	}
 	return []any{t.ID, t.ProjectID, number, t.Title, t.Path, t.Status, t.Stage, t.Iteration, t.BaseSHA, t.CheckpointSHA, t.CommitSHA,
-		t.ImplementerSummary, ts(t.StartedAt), ts(t.FinishedAt), t.RepairBrief, t.PreviousCheckpointSHA}
+		t.ImplementerSummary, ts(t.StartedAt), ts(t.FinishedAt), t.RepairBrief, t.PreviousCheckpointSHA, t.FinalCorrectnessRound}
 }
 
 func scanTask(r scanner) (t project.Task, err error) {
 	err = r.Scan(&t.ID, &t.ProjectID, &t.Number, &t.Title, &t.Path, &t.Status, &t.Stage, &t.Iteration, &t.BaseSHA, &t.CheckpointSHA, &t.CommitSHA,
-		&t.ImplementerSummary, timeInto{&t.StartedAt}, timeInto{&t.FinishedAt}, &t.RepairBrief, &t.PreviousCheckpointSHA)
+		&t.ImplementerSummary, timeInto{&t.StartedAt}, timeInto{&t.FinishedAt}, &t.RepairBrief, &t.PreviousCheckpointSHA, &t.FinalCorrectnessRound)
 	return decodeTaskNumber(t), err
 }
 

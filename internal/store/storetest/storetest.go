@@ -179,9 +179,9 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	complete(t, revision)
 	// Number and AfterTask are mutually exclusive. Exercise both row types.
 	review := fullTask("review", "p", 0)
-	review.AfterTask = 2
-	fields := tasks[0]
-	fields.AfterTask = review.AfterTask
+	review.AfterTask, review.FinalCorrectnessRound = 2, 3
+	fields := review
+	fields.Number = tasks[0].Number
 	complete(t, fields)
 	complete(t, findings[0])
 
