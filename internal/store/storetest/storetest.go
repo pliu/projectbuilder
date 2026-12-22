@@ -29,7 +29,9 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		"ContinueBuild":        testContinueBuild,
 		"Conversations":        testConversations,
 		"InterruptOpenRuns":    testInterruptOpenRuns,
+		"Recovery":             testRecovery,
 		"List":                 testList,
+		"ListBuildProgress":    testListBuildProgress,
 		"ActiveProjects":       testActiveProjects,
 		"Events":               testEvents,
 		"EventTypes":           testEventTypes,
@@ -489,6 +491,11 @@ func testTotals(t *testing.T, s store.Store) {
 	add("2", project.RunImplement, project.StageCorrectness, "a", project.RunFailed, new(0.25), project.CostSimulated)
 	add("3", project.RunReview, project.StageCorrectness, "b", project.RunLimited, nil, project.CostUnknown)
 	add("4", project.RunReview, project.StageCleanup, "b", project.RunInterrupted, new(1.0), project.CostCalculated)
+	// Open turns and queued attempts interrupted before launch must not count.
+	add("5", project.RunPlan, "", "b", project.RunRunning, new(99.0), project.CostReported)
+	neverStarted := run("6", "p")
+	neverStarted.Status = project.RunInterrupted
+	ok(t, s.CreateRun(ctx, neverStarted, event("p", project.EventRunChanged, 1)))
 
 	want := project.UsageTotals{Turns: 4, Duration: 4 * time.Second, CostUSD: 1.75, UnknownCost: 1, Simulated: true, Estimated: true}
 	equal(t, "list", get[[]project.Summary](t)(s.ListProjects(ctx))[0].Usage, want)
@@ -508,6 +515,12 @@ func testTotals(t *testing.T, s store.Store) {
 		},
 		ByTask: map[string]project.UsageTotals{"t": {Turns: 3, Duration: 3 * time.Second, CostUSD: 1.25, UnknownCost: 1, Simulated: true, Estimated: true}},
 	})
+	// Fractional costs expose any rounding differences between list and detail.
+	for i := range 10 {
+		add(fmt.Sprintf("fraction%d", i), project.RunPlan, "", "a", project.RunSucceeded, new(0.1), project.CostReported)
+	}
+	report := project.NewUsageReport(get[[]project.Run](t)(s.Runs(ctx, "p")))
+	equal(t, "fractional totals", get[[]project.Summary](t)(s.ListProjects(ctx))[0].Usage, report.Total)
 }
 
 func testContinueBuild(t *testing.T, s store.Store) {
@@ -619,6 +632,30 @@ func testInterruptOpenRuns(t *testing.T, s store.Store) {
 	equal(t, "nothing left", len(get[[]project.Event](t)(s.ProjectEvents(ctx, "p", 0, 100))), len(events))
 }
 
+func testRecovery(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	active := create(t, s, full("active"))
+	done := full("done")
+	done.Phase, done.State = project.PhaseCompleted, project.StateFinished
+	create(t, s, done)
+	for i, v := range []struct {
+		id, agent string
+		until     time.Time
+	}{{"done", "a", at(8)}, {"active", "a", at(4)}, {"active", "b", at(5)}, {"active", "c", time.Time{}}} {
+		r := run(fmt.Sprint(i), v.id)
+		r.Agent, r.NotBefore = v.agent, v.until
+		if v.id == "done" {
+			r.Status = project.RunLimited
+		}
+		ok(t, s.CreateRun(ctx, r, event(v.id, project.EventRunChanged, 1)))
+	}
+	ok(t, s.InterruptOpenRuns(ctx))
+	projects, holds, err := s.Recovery(ctx)
+	ok(t, err)
+	equal(t, "reset candidates", projects, []project.Project{active})
+	equal(t, "holds", holds, map[string]time.Time{"a": at(8), "b": at(5)})
+}
+
 func testList(t *testing.T, s store.Store) {
 	ctx := t.Context()
 	old, recent := full("old"), full("recent")
@@ -646,6 +683,34 @@ func testList(t *testing.T, s store.Store) {
 		{Project: c.Project, Progress: project.Progress{TasksTotal: 3, TasksFinished: 2, HasIssues: true}, CurrentTask: 2, CurrentRun: &current,
 			Usage: project.UsageTotals{Turns: 2, Duration: 2 * time.Second, CostUSD: 1, UnknownCost: 1, Simulated: true}},
 	})
+}
+
+func testListBuildProgress(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	p := create(t, s, full("p"))
+	c := change(p)
+	c.Tasks = []project.Task{fullTask("one", p.ID, 1), fullTask("two", p.ID, 2), fullTask("three", p.ID, 3)}
+	for i := range c.Tasks {
+		c.Tasks[i].Status = project.TaskDoneWithIssues
+	}
+	// The first build's full review cleared its issues. Two rejected builds
+	// follow it, including one whose cycle has moved into archived history.
+	review := fullTask("review", p.ID, 0)
+	review.AfterTask, review.Status = 1, project.TaskDone
+	c.BuildReview = &review
+	c.Archive = &project.Build{Number: 1, LastTask: 1, Revision: 1, FinishedAt: at(2)}
+	ok(t, s.Commit(ctx, p.ID, c))
+	c = change(c.Project)
+	c.Archive = &project.Build{Number: 2, LastTask: 2, Revision: 2, FinishedAt: at(3)}
+	c.Project.Phase, c.Project.State = project.PhaseCompleted, project.StateFinished
+	c.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Cycles: []project.Cycle{
+		{Number: 1, Build: 2, Decision: project.CycleRejected},
+		{Number: 2, Build: 3, Decision: project.CycleRejected},
+	}}
+	ok(t, s.Commit(ctx, p.ID, c))
+	details := get[project.Snapshot](t)(s.Snapshot(ctx, p.ID))
+	equal(t, "accepted build", details.Progress(), project.Progress{TasksTotal: 1, TasksFinished: 1})
+	equal(t, "list", get[[]project.Summary](t)(s.ListProjects(ctx))[0].Progress, details.Progress())
 }
 
 func testActiveProjects(t *testing.T, s store.Store) {

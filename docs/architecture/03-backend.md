@@ -68,6 +68,7 @@ All three functions are pure, so the whole workflow can be tested with tables an
 type Store interface {
     CreateProject(ctx context.Context, p project.Project, ev project.Event) error
     ListProjects(ctx context.Context) ([]project.Summary, error)
+    Recovery(ctx context.Context) ([]project.Project, map[string]time.Time, error)
     Work(ctx context.Context, id string) (project.Records, error) // active workflow and turn inputs
     Snapshot(ctx context.Context, id string) (project.Snapshot, error)
     Records(ctx context.Context, id string) (project.Records, error) // snapshot inputs and runs together
@@ -107,6 +108,8 @@ type Store interface {
 ```
 
 `Change` carries everything a transition can write: new project state, a question round, a revision, design comments and their responses, tasks, findings and the finished run. Conversations are saved by `RecordUsage` instead, so that they survive a discarded result. One method for all transitions keeps the atomic step in a single place.
+
+The project list uses task numbers and statuses for progress. The store streams usage in creation order and loads full run records only for open turns. Startup reads projects eligible for checkout recovery and the latest hold per agent across all projects, including completed ones.
 
 Live updates read the latest event ID with one indexed maximum query. Each log poll uses a single join from the run to its project folder. Both operations avoid loading the project workflow.
 

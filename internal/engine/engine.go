@@ -80,15 +80,17 @@ func (e *Engine) Start(ctx context.Context) error {
 	if err := e.Store.InterruptOpenRuns(ctx); err != nil {
 		return err
 	}
-	projects, err := e.Store.ListProjects(ctx)
+	projects, holds, err := e.Store.Recovery(ctx)
 	if err != nil {
 		return err
 	}
-	if err := e.restoreHolds(ctx, projects); err != nil {
-		return err
+	for name, until := range holds {
+		if g := e.gates[name]; g != nil {
+			g.hold(until)
+		}
 	}
 	for _, p := range projects {
-		e.tryReset(ctx, p.Project)
+		e.tryReset(ctx, p)
 	}
 	// Projects that are woken from here on are not missed.
 	e.mu.Lock()
@@ -100,23 +102,6 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	for _, id := range ids {
 		e.Wake(id)
-	}
-	return nil
-}
-
-// restoreHolds holds the agents whose usage limits have not reset yet. Every run
-// that met a limit has its time, whatever became of the run.
-func (e *Engine) restoreHolds(ctx context.Context, projects []project.Summary) error {
-	for _, p := range projects {
-		runs, err := e.Store.Runs(ctx, p.Project.ID)
-		if err != nil {
-			return err
-		}
-		for _, r := range runs {
-			if g := e.gates[r.Agent]; g != nil {
-				g.hold(r.NotBefore)
-			}
-		}
 	}
 	return nil
 }

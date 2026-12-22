@@ -154,9 +154,13 @@ type UsageTotals struct {
 
 // Add includes a run if it counts as a turn.
 func (u *UsageTotals) Add(r Run) {
-	if !r.isTurn() {
-		return
+	if r.isTurn() {
+		u.AddTurn(r.RunUsage)
 	}
+}
+
+// AddTurn adds usage when the caller has verified the turn started and ended.
+func (u *UsageTotals) AddTurn(r RunUsage) {
 	u.Turns++
 	if r.Duration != nil {
 		u.Duration += *r.Duration

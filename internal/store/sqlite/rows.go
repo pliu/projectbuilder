@@ -189,10 +189,14 @@ func taskArgs(t project.Task) []any {
 func scanTask(r scanner) (t project.Task, err error) {
 	err = r.Scan(&t.ID, &t.ProjectID, &t.Number, &t.Title, &t.Path, &t.Status, &t.Stage, &t.Iteration, &t.BaseSHA, &t.CheckpointSHA, &t.CommitSHA,
 		&t.ImplementerSummary, timeInto{&t.StartedAt}, timeInto{&t.FinishedAt}, &t.RepairBrief, &t.PreviousCheckpointSHA)
+	return decodeTaskNumber(t), err
+}
+
+func decodeTaskNumber(t project.Task) project.Task {
 	if t.Number < 0 {
 		t.AfterTask, t.Number = -t.Number, 0
 	}
-	return t, err
+	return t
 }
 
 const findingColumns = "id, task_id, stage, iteration, kind, title, body, file, line, response_action, response_note"
