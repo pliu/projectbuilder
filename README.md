@@ -233,7 +233,7 @@ Set these as environment variables:
 | `DEFAULT_PLANNER` | `codex` | Planner and manager (ranks improvement proposals) |
 | `DEFAULT_IMPLEMENTER` | `codex` | Implementer |
 | `DEFAULT_REVIEWER` | `claude` | Correctness and cleanup reviewer, critic and evaluator |
-| `CLAUDE_MODEL` | `opus` | The model for Claude Code. `opus` is the latest Opus |
+| `CLAUDE_MODEL` | `claude-opus-5-6` | Claude Opus 5.6. Set `opus` to follow Claude Code's Opus alias. |
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
 | `AGENT_TIMEOUT` | `60m` | The limit for one agent turn |
 | `MAX_CONCURRENCY` | `2` | How many turns each agent may run at once |
@@ -242,7 +242,7 @@ Set these as environment variables:
 | `SIMULATED_DELAY` | `2s` | How long a simulated turn takes |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Allows opting in to real pull requests for simulated work. The form warns when this applies. Use only on a throwaway repo |
 
-ProjectBuilder passes `--model` to both CLIs, overriding their local model defaults. Each model setting applies to every role that uses that CLI. On every turn, ProjectBuilder requests `high` reasoning effort for the implementer and `xhigh` for all other roles, including the manager and cleanup reviewer.
+ProjectBuilder passes `--model` to both CLIs, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Both CLIs use `high` effort for implementation. Claude also uses `high` for scope review and final evaluation. All other roles use `xhigh`, including the critic, correctness reviewer and cleanup reviewer.
 
 ## Where things are
 

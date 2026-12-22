@@ -12,7 +12,7 @@ import (
 )
 
 const reply = `cat <<'EOF'
-{"type":"system","subtype":"init","model":"claude-opus-5-5"}
+{"type":"system","subtype":"init","model":"claude-opus-5-6"}
 {"type":"assistant","message":{"content":[{"type":"text","text":"I'll look."},{"type":"tool_use","id":"1","name":"Bash","input":{"command":"ls","description":"List"}}]},"parent_tool_use_id":null}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"main.go"}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"2","name":"Read","input":{"file_path":"main.go"}}]}}
@@ -39,7 +39,7 @@ func TestTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Message != "Done." || got.Model != "claude-opus-5-5" || got.CostSource != agent.CostReported || math.Abs(*got.CostUSD-0.15) > 1e-9 ||
+	if got.Message != "Done." || got.Model != "claude-opus-5-6" || got.CostSource != agent.CostReported || math.Abs(*got.CostUSD-0.15) > 1e-9 ||
 		*got.Usage != (agent.Usage{InputTokens: 111, OutputTokens: 21, CachedInputTokens: 31, CacheWriteTokens: 41}) {
 		t.Errorf("got %+v, %+v", got, got.Usage)
 	}
@@ -55,7 +55,8 @@ func TestTurns(t *testing.T) {
 		t.Errorf("prompt %q", f.Input())
 	}
 
-	// The totals include the first turn.
+	// Resume with an explicit model pin. The totals include the first turn.
+	a = New("claude-opus-5-6")
 	second, _ := clitest.Turn(t)
 	second.Effort = "high"
 	second.SessionID, second.ResumeState = got.SessionID, got.ResumeState
@@ -64,7 +65,7 @@ func TestTurns(t *testing.T) {
 		*again.Usage != (agent.Usage{InputTokens: 1, OutputTokens: 1, CachedInputTokens: 1, CacheWriteTokens: 1}) {
 		t.Errorf("got %+v, %+v, %v", again, again.Usage, err)
 	}
-	if !strings.Contains(f.Args("2"), "--resume "+got.SessionID) || !strings.Contains(f.Args("2"), "--effort high") {
+	if !strings.Contains(f.Args("2"), "--resume "+got.SessionID) || !strings.Contains(f.Args("2"), "--model claude-opus-5-6") || !strings.Contains(f.Args("2"), "--effort high") {
 		t.Error(f.Args("2"))
 	}
 }

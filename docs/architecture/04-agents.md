@@ -318,7 +318,7 @@ The reader drains stdout even after a line exceeds 8 MiB. It discards oversized 
 | Usage limit | An event with the reset time, or the text of the error | Text of the error, with the reset time |
 | Turned off | Background tasks, which would keep it from ending; memory, which a reviewer would share with the implementer; connectors to the user's accounts; tools for scheduling and for other sessions | |
 
-The engine requests `high` effort for implementation, including fixes after either review, and `xhigh` for every other role. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
+The engine requests `high` effort for implementation, including fixes after either review. Claude also receives `high` for scope review and evaluation of a candidate or finished product. All other turns use `xhigh`. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
 
 ## Adding a real agent
 

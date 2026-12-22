@@ -37,28 +37,31 @@ func TestTurnEffort(t *testing.T) {
 	b := newBench(t)
 	a := action{Engine: b.engine, snapshot: b.snapshot(b.create("test effort"))}
 	for _, tc := range []struct {
-		kind  project.RunKind
-		stage project.Stage
-		want  string
+		kind   project.RunKind
+		stage  project.Stage
+		claude string
+		codex  string
 	}{
-		{project.RunInspect, "", "xhigh"},
-		{project.RunRank, "", "xhigh"},
-		{project.RunPlan, "", "xhigh"},
-		{project.RunScope, "", "xhigh"},
-		{project.RunBreakdown, "", "xhigh"},
-		{project.RunImplement, project.StageCorrectness, "high"},
-		{project.RunImplement, project.StageCleanup, "high"},
-		{project.RunReview, project.StageCorrectness, "xhigh"},
-		{project.RunReview, project.StageCleanup, "xhigh"},
-		{project.RunEvaluate, "", "xhigh"},
+		{project.RunInspect, "", "xhigh", "xhigh"},
+		{project.RunRank, "", "xhigh", "xhigh"},
+		{project.RunPlan, "", "xhigh", "xhigh"},
+		{project.RunScope, "", "high", "xhigh"},
+		{project.RunBreakdown, "", "xhigh", "xhigh"},
+		{project.RunImplement, project.StageCorrectness, "high", "high"},
+		{project.RunImplement, project.StageCleanup, "high", "high"},
+		{project.RunReview, project.StageCorrectness, "xhigh", "xhigh"},
+		{project.RunReview, project.StageCleanup, "xhigh", "xhigh"},
+		{project.RunEvaluate, "", "high", "xhigh"},
 	} {
-		a.run = &project.Run{ProjectID: a.snapshot.Project.ID, Kind: tc.kind, Stage: tc.stage}
-		turn, err := a.agentTurn(t.Context(), roles.Input{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if turn.Effort != tc.want {
-			t.Errorf("%s %s: effort %q, want %q", tc.kind, tc.stage, turn.Effort, tc.want)
+		for name, want := range map[string]string{"claude": tc.claude, "codex": tc.codex} {
+			a.run = &project.Run{ProjectID: a.snapshot.Project.ID, Agent: name, Kind: tc.kind, Stage: tc.stage}
+			turn, err := a.agentTurn(t.Context(), roles.Input{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if turn.Effort != want {
+				t.Errorf("%s %s %s: effort %q, want %q", name, tc.kind, tc.stage, turn.Effort, want)
+			}
 		}
 	}
 }

@@ -43,7 +43,7 @@ func Load(getenv func(string) string) (Config, error) {
 		DefaultPlanner:         r.text("DEFAULT_PLANNER", "codex"),
 		DefaultImplementer:     r.text("DEFAULT_IMPLEMENTER", "codex"),
 		DefaultReviewer:        r.text("DEFAULT_REVIEWER", "claude"),
-		ClaudeModel:            r.text("CLAUDE_MODEL", "opus"),
+		ClaudeModel:            r.text("CLAUDE_MODEL", "claude-opus-5-6"),
 		CodexModel:             r.text("CODEX_MODEL", "gpt-6.3-astra"),
 		AgentTimeout:           r.duration("AGENT_TIMEOUT", "60m", false),
 		MaxConcurrency:         r.positive("MAX_CONCURRENCY", "2"),

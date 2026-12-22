@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/claude"
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
@@ -56,7 +57,8 @@ func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, err
 		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
 		Effort: "xhigh",
 	}
-	if a.run.Role() == project.RoleImplementer {
+	role := a.run.Role()
+	if role == project.RoleImplementer || (a.run.Agent == claude.Name && role == project.RoleEvaluator) {
 		turn.Effort = "high"
 	}
 	if in.DesignDir != "" {
