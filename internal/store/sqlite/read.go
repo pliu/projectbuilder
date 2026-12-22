@@ -161,14 +161,6 @@ func (s *Store) Runs(ctx context.Context, projectID string) ([]project.Run, erro
 	return runsOf(ctx, s.db, projectID)
 }
 
-func (s *Store) Rounds(ctx context.Context, projectID string) (out []project.QuestionRound, err error) {
-	err = s.tx(ctx, func(q querier) error {
-		out, err = roundsOf(ctx, q, projectID, 0)
-		return err
-	})
-	return out, err
-}
-
 func (s *Store) Revisions(ctx context.Context, projectID string) (out []project.DesignRevision, err error) {
 	err = s.tx(ctx, func(q querier) error {
 		out, err = revisionsOf(ctx, q, projectID, 0)

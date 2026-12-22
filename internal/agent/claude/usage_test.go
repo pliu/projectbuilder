@@ -8,7 +8,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/cli/clitest"
 )
 
-func TestAuditUsage(t *testing.T) {
+func TestModelUsageWithoutPrice(t *testing.T) {
 	clitest.New(t, Name, `echo '{"type":"result","is_error":false,"modelUsage":{"a":{"inputTokens":99}}}'`)
 	in, _ := clitest.Turn(t)
 	got, err := New("opus").Run(t.Context(), in)

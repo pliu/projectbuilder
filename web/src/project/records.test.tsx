@@ -263,7 +263,6 @@ test("has a row for each turn, whatever came of it", async () => {
   expect(table()[0]).toEqual(["claude", "Running", "7s", ""]);
 });
 
-// The API's totals don't say yet whether they have calculated costs.
 test("a calculated cost is marked in its row and counted in the total", async () => {
   const total = usage({ turns: 1, cost_usd: 0.21 });
   await open(

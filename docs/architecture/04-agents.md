@@ -65,11 +65,10 @@ The engine measures time, the same way for every agent. Cost comes from the adap
 | Agent | What the CLI reports | Cost |
 |---|---|---|
 | Claude Code | Cost and tokens, as running totals for the conversation | `reported`, as the increase since the last turn |
-| Grok | Cost of the turn | `reported` |
 | Codex | Tokens, as running totals for the conversation | `calculated` from the increase since the last turn |
 | agy | Conversation token totals and the model in the init event | `calculated` from the increase since the last turn |
 
-Claude Code (2.1.334), Codex (0.173.0) and agy (1.6.1) were checked. The Grok row still needs verification. Codex does not name its model, so the cost is calculated for `CODEX_MODEL`.
+Claude Code (2.1.334), Codex (0.173.0) and agy (1.6.1) were checked. Codex does not name its model, so the cost is calculated for `CODEX_MODEL`.
 
 `agent/pricing` holds list prices per million tokens for each model and is the only place costs are calculated. It starts from codey's tables. Rules:
 

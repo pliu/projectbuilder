@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestAuditClock(t *testing.T) {
+func TestNextClockRepeatedHour(t *testing.T) {
 	zone, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)

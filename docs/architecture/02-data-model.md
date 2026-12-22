@@ -19,6 +19,9 @@ Documents are files because agents read them directly and you may want to open o
   projects/
     todo-app-3f9a1c2e/                  <slug>-<suffix>
       planner/                          temporary checkout for a planner turn
+      review-<agent>/                   temporary checkout for one build reviewer
+      candidate/                        improvement checkout, separate from the accepted repo
+      reset-candidate                   recovery marker for the candidate
       repo/                             the git working copy
         docs/architecture/todo-app/     approved design, committed
       reset-to                          only while the repo has changes to undo; the commit to return to comes from the database

@@ -3,7 +3,7 @@
 package roles
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,11 +28,11 @@ type Input struct {
 	TaskFile  string // the task's document, for work on a task
 }
 
-//go:embed templates/prompts.md
-var templateText string
+//go:embed templates/*.md
+var templateFiles embed.FS
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{"quote": markdown.Quote, "oneline": markdown.OneLine}).
-	Parse(templateText))
+	ParseFS(templateFiles, "templates/*.md"))
 
 // Prefixer optionally adds agent-specific context to a rendered prompt.
 type Prefixer interface {

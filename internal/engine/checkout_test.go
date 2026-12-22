@@ -38,7 +38,7 @@ func TestCancelImplement(t *testing.T) {
 }
 
 // Model an existing PR on the work branch with a different base. The provider
-// detects this before pushing, as covered by hosting.TestAuditBase.
+// detects this before pushing, as covered by hosting.TestRejectMismatchedPRBase.
 func TestTargetConflict(t *testing.T) {
 	dir, d := remote(t)
 	d.GitHub = true

@@ -74,9 +74,9 @@ func onTask(kind project.ActionKind, stage project.Stage, iteration int) Input {
 }
 
 func withFindings(in Input) Input {
-	t := in.Snapshot.Tasks[1]
+	t, _ := in.Snapshot.CurrentTask()
 	finding := func(id string, stage project.Stage, iteration int) project.Finding {
-		return project.Finding{ID: id, TaskID: "t2", Stage: stage, Iteration: iteration, Kind: project.KindDefect, Title: "Title of " + id, Body: "Body of " + id + ".\nMore."}
+		return project.Finding{ID: id, TaskID: t.ID, Stage: stage, Iteration: iteration, Kind: project.KindDefect, Title: "Title of " + id, Body: "Body of " + id + ".\nMore."}
 	}
 	a, b := finding("f1", t.Stage, t.Iteration-1), finding("f2", t.Stage, t.Iteration-1)
 	a.File, a.Line = "store.go", 88
@@ -87,7 +87,9 @@ func withFindings(in Input) Input {
 	if t.Stage == project.StageCleanup {
 		a.Kind = project.KindCleanup
 	}
-	in.Snapshot.Findings = []project.Finding{finding("old", t.Stage, t.Iteration-2), a, b}
+	if t.Iteration > 1 {
+		in.Snapshot.Findings = []project.Finding{a, b}
+	}
 	if t.Stage == project.StageCleanup {
 		in.Snapshot.Findings = append(in.Snapshot.Findings, finding("open-defect", project.StageCorrectness, project.MaxCorrectnessIterations))
 	}
@@ -124,24 +126,42 @@ func prompt(t *testing.T, in Input) (string, Context) {
 	return text, c.Context
 }
 
+func onBuild(kind project.ActionKind, stage project.Stage, iteration int) Input {
+	in := onTask(kind, stage, iteration)
+	t := in.Snapshot.Tasks[1]
+	t.Number, t.AfterTask = 0, 1
+	t.Document = project.Document{Title: "build 1"}
+	in.Snapshot.Tasks = in.Snapshot.Tasks[:1]
+	in.Snapshot.BuildReviews = []project.Task{t}
+	in.TaskDir, in.TaskFile = "/data/tasks", ""
+	if kind == project.DoImplement {
+		for _, name := range []string{"claude", "codex", "agy"} {
+			in.Runs = append(in.Runs, project.Run{Kind: project.RunReview, Agent: name, TaskID: t.ID, Stage: t.Stage, Iteration: t.Iteration - 1, Status: project.RunSucceeded, Summary: "Report from " + name})
+		}
+	}
+	return in
+}
+
 func TestSavedPrompts(t *testing.T) {
 	for name, in := range map[string]Input{
-		"plan-first":         planning(),
-		"plan-feedback":      afterFeedback(),
-		"plan-retry":         retried(afterFeedback(), project.RunPlan),
-		"breakdown-first":    breakdown(),
-		"breakdown-retry":    retried(breakdown(), project.RunBreakdown),
-		"implement-first":    onTask(project.DoImplement, project.StageCorrectness, 1),
-		"implement-later":    withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)),
-		"implement-cleanup":  withFindings(onTask(project.DoImplement, project.StageCleanup, 2)),
-		"implement-retry":    retried(withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), project.RunImplement),
-		"review-first":       onTask(project.DoReview, project.StageCorrectness, 1),
-		"review-later":       withFindings(onTask(project.DoReview, project.StageCorrectness, 2)),
-		"review-retry":       retried(withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), project.RunReview),
-		"cleanup-first":      onTask(project.DoReview, project.StageCleanup, 1),
-		"cleanup-later":      withFindings(onTask(project.DoReview, project.StageCleanup, 2)),
-		"cleanup-retry":      retried(withFindings(onTask(project.DoReview, project.StageCleanup, 2)), project.RunReview),
-		"cleanup-after-five": withFindings(onTask(project.DoReview, project.StageCleanup, 1)),
+		"plan-first":          planning(),
+		"plan-feedback":       afterFeedback(),
+		"plan-retry":          retried(afterFeedback(), project.RunPlan),
+		"breakdown-first":     breakdown(),
+		"breakdown-retry":     retried(breakdown(), project.RunBreakdown),
+		"implement-first":     onTask(project.DoImplement, project.StageCorrectness, 1),
+		"implement-later":     withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)),
+		"implement-cleanup":   withFindings(onBuild(project.DoImplement, project.StageCleanup, 2)),
+		"implement-retry":     retried(withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), project.RunImplement),
+		"review-first":        onTask(project.DoReview, project.StageCorrectness, 1),
+		"review-later":        withFindings(onTask(project.DoReview, project.StageCorrectness, 2)),
+		"review-retry":        retried(withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), project.RunReview),
+		"build-correctness":   onBuild(project.DoReview, project.StageCorrectness, 1),
+		"build-consolidation": withFindings(onBuild(project.DoImplement, project.StageCorrectness, 2)),
+		"cleanup-first":       onBuild(project.DoReview, project.StageCleanup, 1),
+		"cleanup-later":       withFindings(onBuild(project.DoReview, project.StageCleanup, 2)),
+		"cleanup-retry":       retried(withFindings(onBuild(project.DoReview, project.StageCleanup, 2)), project.RunReview),
+		"cleanup-after-five":  withFindings(onBuild(project.DoReview, project.StageCleanup, 1)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := Prompt(in, nil)

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestAuditBase(t *testing.T) {
+func TestRejectMismatchedPRBase(t *testing.T) {
 	f := newFake(t)
 	f.addPR("me/x", pr.Head, false)
 	f.prs[0]["base"] = map[string]any{"ref": "other"}

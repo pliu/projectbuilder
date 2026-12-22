@@ -190,7 +190,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	equal(t, "snapshot", get[project.Snapshot](t)(s.Snapshot(ctx, "p")), project.Snapshot{
 		Project: c.Project, Round: &round, Revision: &revision, Tasks: tasks, BuildReviews: []project.Task{review}, Findings: findings,
 	})
-	equal(t, "rounds", get[[]project.QuestionRound](t)(s.Rounds(ctx, "p")), []project.QuestionRound{round})
+	equal(t, "rounds", get[project.Records](t)(s.Records(ctx, "p")).Rounds, []project.QuestionRound{round})
 	equal(t, "revisions", get[[]project.DesignRevision](t)(s.Revisions(ctx, "p")), []project.DesignRevision{revision})
 
 	r := project.Run{Session: "session", Cycle: 2, Build: 1,

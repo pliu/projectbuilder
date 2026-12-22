@@ -94,7 +94,6 @@ type Store interface {
     // Read-only queries for the UI.
     Run(ctx context.Context, id string) (project.Run, error)
     Runs(ctx context.Context, projectID string) ([]project.Run, error)
-    Rounds(ctx context.Context, projectID string) ([]project.QuestionRound, error)
     Revisions(ctx context.Context, projectID string) ([]project.DesignRevision, error) // with comments
     History(ctx context.Context, projectID string) ([]project.HistoryEntry, error)     // oldest first
     Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)

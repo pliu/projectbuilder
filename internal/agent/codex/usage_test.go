@@ -6,7 +6,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/cli/clitest"
 )
 
-func TestAuditUsage(t *testing.T) {
+func TestMissingUsagePreservesResumeState(t *testing.T) {
 	clitest.New(t, Name, `echo '{"type":"thread.started","thread_id":"t1"}'
 echo '{"type":"turn.completed"}'`)
 	in, _ := clitest.Turn(t)

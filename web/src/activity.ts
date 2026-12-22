@@ -42,9 +42,8 @@ function running(run: Run): string {
     case "breakdown":
       return "Planner is splitting the design into tasks";
     case "implement":
-      return `Implementer is ${run.stage === "cleanup" ? "cleaning up" : "working on"} task ${run.task}, ${iteration}`;
+      return `Implementer is working on task ${run.task}, ${iteration}`;
     case "review":
-      if (run.stage === "cleanup") return `Cleanup review of task ${run.task}, ${iteration}`;
       return `Reviewer is checking task ${run.task}, ${iteration}`;
   }
 }

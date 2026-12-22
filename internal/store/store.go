@@ -92,7 +92,6 @@ type Store interface {
 	Run(ctx context.Context, id string) (project.Run, error)
 	// Runs returns a project's runs in the order they were created.
 	Runs(ctx context.Context, projectID string) ([]project.Run, error)
-	Rounds(ctx context.Context, projectID string) ([]project.QuestionRound, error)
 	// Revisions includes each revision's documents and comments.
 	Revisions(ctx context.Context, projectID string) ([]project.DesignRevision, error)
 	// History returns the project's exchanges, oldest first.

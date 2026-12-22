@@ -58,7 +58,7 @@ The central idea: **the next action is always computed from stored state.** The 
 | From-scratch project | Local git repo only |
 | Design feedback | Comments on individual documents and on the design as a whole; the planner responds to each |
 | History | Every question, answer, design comment, review finding and response is kept and shown in one place |
-| Cleanup review | After a task passes its review, a second review looks for duplication and needless complexity |
+| Cleanup review | After full build correctness, reviewers look across the product for duplication and unnecessary complexity |
 | Time and cost | Recorded for every agent turn, including failed ones; calculated from tokens when the agent reports no cost, if the tokens and their price are known |
 | Diagrams | Mermaid diagrams in documents are drawn in the UI |
 | Follow-up work | Start a manual build or assess the accepted commit for improvements |

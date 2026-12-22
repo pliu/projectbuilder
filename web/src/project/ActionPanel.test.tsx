@@ -34,9 +34,9 @@ test.each<[string, Partial<Project>]>([
   ["Starting the next step", { phase: "implementation" }],
   ["Implementer is working on task 2, iteration 1 of 5", turn({ kind: "implement", stage: "correctness", iteration: 1 })],
   ["Reviewer is checking task 2, iteration 3 of 5", turn({ kind: "review", stage: "correctness", iteration: 3 })],
-  ["Implementer is cleaning up task 2, iteration 2 of 3", turn({ kind: "implement", stage: "cleanup", iteration: 2 })],
-  ["Cleanup review of task 2, iteration 1 of 3", turn({ kind: "review", stage: "cleanup", iteration: 1 })],
-  ["Waiting until claude is free: cleanup review, task 2, iteration 1", turn({ kind: "review", stage: "cleanup", iteration: 1, status: "queued" })],
+  ["Addressing findings from the full cleanup review of build 2, iteration 2 of 3", turn({ task: 0, build: 2, kind: "implement", stage: "cleanup", iteration: 2 })],
+  ["Running the full cleanup review of build 2, iteration 1 of 3", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1 })],
+  ["Waiting until claude is free: cleanup review, build 2, iteration 1", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1, status: "queued" })],
   ["Delivering the result", { phase: "delivery" }],
 ])("an active project: %s", (text, change) => {
   show(change);

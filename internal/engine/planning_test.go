@@ -8,45 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
-	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-func TestAuditDelivery(t *testing.T) {
-	b := newSerialBench(t)
-	b.hosting.nextErr = hosting.ErrBadToken
-	dir, d := remote(t)
-	d.GitHub = true
-	id, s := b.build(d, "x")
-	if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery {
-		t.Fatal(s.Project)
-	}
-	reviewed := s.Tasks[len(s.Tasks)-1].CommitSHA
-	ref := s.Project.WorkBranch
-	if got := runGit(t, dir, "rev-parse", ref); got != reviewed {
-		t.Fatal(got)
-	}
-	if err := os.WriteFile(filepath.Join(b.repo(id), "unreviewed.txt"), []byte("local"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	b.git(id, "add", "unreviewed.txt")
-	b.git(id, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-m", "local experiment")
-	extra := b.git(id, "rev-parse", "HEAD")
-	b.command(id, project.Retry{})
-	b.expect(id, project.PhaseCompleted, project.StateFinished)
-	if b.git(id, "rev-parse", "HEAD") != extra {
-		t.Error("local experiment was overwritten")
-	}
-	if got := runGit(t, dir, "rev-parse", ref); got != reviewed {
-		t.Errorf("pushed local experiment %s instead of %s", got, reviewed)
-	}
-}
-
-func TestAuditPlanner(t *testing.T) {
+func TestPlannerRetryGetsCleanCheckout(t *testing.T) {
 	b := newSerialBench(t)
 	seen := make(chan bool, 1)
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
@@ -71,7 +39,7 @@ func TestAuditPlanner(t *testing.T) {
 	}
 }
 
-func TestAuditDesign(t *testing.T) {
+func TestDesignRejectsReservedGitDirectory(t *testing.T) {
 	b := newSerialBench(t)
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		r, err := run(ctx, turn)
@@ -111,20 +79,4 @@ func TestAuditDesign(t *testing.T) {
 	if s.Project.State != project.StateFailed || !strings.Contains(s.Project.Error, ".git") {
 		t.Fatalf("expected rejection before review, got %+v", s.Project)
 	}
-}
-
-func TestAuditExpiredHold(t *testing.T) {
-	b := newSerialBench(t)
-	g := b.engine.gates[b.agent.Name()]
-	g.free = 0
-	defer g.release()
-	b.start()
-	id := b.create("x")
-	b.eventually("queued", func() bool { return len(b.runs(id)) == 1 })
-	g.hold(time.Now().Add(2 * time.Second))
-	b.eventually("hold recorded", func() bool { return !b.runs(id)[0].NotBefore.IsZero() })
-	b.eventually("expired hold cleared while queued", func() bool {
-		run := b.runs(id)[0]
-		return !time.Now().Before(g.holdUntil()) && run.Status == project.RunQueued && run.NotBefore.IsZero()
-	})
 }

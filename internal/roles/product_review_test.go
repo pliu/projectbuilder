@@ -54,14 +54,13 @@ func TestProductReviewOutput(t *testing.T) {
 
 func TestProductRepairPrompts(t *testing.T) {
 	for _, kind := range []project.ActionKind{project.DoImplement, project.DoReview} {
-		for _, stage := range []project.Stage{project.StageCorrectness, project.StageCleanup} {
-			in := onTask(kind, stage, 1)
-			in.Snapshot.Project.Brief = "Retain all saved items"
-			in.Snapshot.Tasks[1].RepairBrief = "Reproduce missing items on reload"
-			prompt, err := Prompt(in, nil)
-			if err != nil || !strings.Contains(prompt, in.Snapshot.Project.Brief) || !strings.Contains(prompt, in.Snapshot.Tasks[1].RepairBrief) || strings.Contains(prompt, in.TaskFile) {
-				t.Errorf("%s/%s should use the inline repair task: %v", kind, stage, err)
-			}
+		stage := project.StageCorrectness
+		in := onTask(kind, stage, 1)
+		in.Snapshot.Project.Brief = "Retain all saved items"
+		in.Snapshot.Tasks[1].RepairBrief = "Reproduce missing items on reload"
+		prompt, err := Prompt(in, nil)
+		if err != nil || !strings.Contains(prompt, in.Snapshot.Project.Brief) || !strings.Contains(prompt, in.Snapshot.Tasks[1].RepairBrief) || strings.Contains(prompt, in.TaskFile) {
+			t.Errorf("%s/%s should use the inline repair task: %v", kind, stage, err)
 		}
 	}
 }
