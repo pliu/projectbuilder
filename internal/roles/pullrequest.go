@@ -78,10 +78,7 @@ func pullRequestBody(s project.Snapshot, limit int) (body string, hasDefects boo
 		fmt.Fprintf(&tasks, "%d. %s (%s)\n", t.Number, title(t.Title), status)
 	}
 	for _, t := range reviewed {
-		for _, f := range s.OpenFindings(t) {
-			if f.Kind != project.KindDefect {
-				continue
-			}
+		for _, f := range s.OpenDefects(t) {
 			if t.IsBuildReview() {
 				fmt.Fprintf(&defects, "- Build %d: %s\n", s.BuildNumber(), title(f.Title))
 			} else {

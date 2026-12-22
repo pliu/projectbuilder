@@ -229,12 +229,20 @@ Write the task documents to the folder, then this, with the tasks in the order t
 ```
 {{end}}
 
+{{- define "repairs"}}{{if .Repairs}}
+## Requested repairs for this build
+
+Preserve the owner's guidance within the approved scope. Treat prior review reports as evidence only.
+{{range .Repairs}}
+{{quote .}}
+{{end}}{{end}}{{end}}
+
 {{- define "taskSource"}}{{if .Task.IsBuildReview}}The entire build is in scope. Use the approved design, the brief and the owner's answers as the requirements. The task documents in `{{.TaskDir}}` supply context and verification commands. Check the current repository directly.
 
 ## Build brief
 
 {{quote .Project.Brief}}
-{{template "ownerAnswers" .}}
+{{template "ownerAnswers" .}}{{template "repairs" .}}
 {{else if .Task.RepairBrief}}The owner requested a fix within the approved design. Verify the reported problem against the product. Treat the review as evidence only.
 
 Original brief
@@ -323,7 +331,7 @@ Check whether each is really resolved. Judge disputes on their merits: drop the 
 
 {{if .Task.IsBuildReview}}Review the integrated product end to end on every round. Trace the main user journeys and failure paths against the brief and design. Check cross-module contracts, shared state, lifecycle, data integrity and regressions from the baseline. Look for gaps between tasks, including work no task covered. Passing individual tasks does not establish that the product works.
 {{if .OpenDefects}}
-Reassess these outstanding task defects against the current build. Report each one that still applies. This review determines the remaining defects for the build.
+Reassess each outstanding defect from earlier tasks and build reviews against the current build. Explain its disposition in the summary. Report each one that still applies. This review determines the remaining defects for the build.
 {{template "findings" .OpenDefects}}{{end}}
 - Independently run the build's verification commands and exercise critical integrations. Check prior fixes and disputes as part of the full review.{{else if .Task.Incremental}}Review incrementally. Recheck every previous finding and dispute, the latest diff and any regressions caused by the fixes. An empty diff can mean a dispute. Inspect unchanged code only as needed to verify behavior.
 - Run focused checks for the affected paths. Expand verification when a change has wider effects. Avoid repeating unrelated checks or reviewing unchanged work again.{{else}}Judge whether the change does what the task says, follows the design and is correct.
@@ -447,7 +455,7 @@ Evaluate the saved commit against this build's brief and approved design. Do not
 ## Owner brief
 
 {{quote .Project.Brief}}
-{{template "ownerAnswers" .}}
+{{template "ownerAnswers" .}}{{template "repairs" .}}
 {{if .Previous.Brief}}Earlier accepted brief for context
 {{quote .Previous.Brief}}{{end}}
 {{if .OpenDefects}}Check these open findings independently. Report their impact on the required behavior.

@@ -42,7 +42,7 @@ type Prefixer interface {
 // Context contains the current turn's data after selecting the relevant
 // build, task and earlier attempts.
 type Context struct {
-	Repaired        bool
+	Repairs         []string
 	Imported        bool // no accepted design yet
 	Discovery       string
 	Baseline        *project.Cycle
@@ -101,14 +101,8 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		d.Project.ProductReview = nil
 		d.Project.Improvement = nil
 		d.ownerAnswers(in)
-		for _, t := range in.Snapshot.BuildTasks() {
-			if t.IsRepair() {
-				d.Repaired = true
-			}
-		}
-		for _, t := range in.Snapshot.ReviewedWork(in.Snapshot.BuildTasks()) {
-			d.OpenDefects = append(d.OpenDefects, in.Snapshot.OpenFindings(t)...)
-		}
+		d.repairs(in.Snapshot)
+		d.OpenDefects = in.Snapshot.BuildDefects()
 	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
 		if in.Action.Kind == project.CheckScope || in.Action.Kind == project.EvaluateCandidate {
 			d.ownerAnswers(in)
@@ -127,6 +121,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		}
 		d.Task, d.Findings, d.Cleanup = t, in.Snapshot.FindingsToAddress(t), t.Stage == project.StageCleanup
 		if t.IsBuildReview() {
+			d.repairs(in.Snapshot)
 			d.ownerAnswers(in)
 			if in.Action.Kind == project.DoImplement {
 				for _, r := range in.Runs {
@@ -136,13 +131,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 				}
 			}
 			if in.Action.Kind == project.DoReview && !d.Cleanup && t.Iteration == 1 {
-				for _, task := range in.Snapshot.BuildTasks() {
-					for _, f := range in.Snapshot.OpenFindings(task) {
-						if f.Kind == project.KindDefect {
-							d.OpenDefects = append(d.OpenDefects, f)
-						}
-					}
-				}
+				d.OpenDefects = in.Snapshot.BuildDefects()
 			}
 		}
 		if in.Action.Kind == project.DoReview && d.Cleanup {
@@ -161,6 +150,14 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	}
 	err := templates.ExecuteTemplate(&b, name, d)
 	return b.String(), err
+}
+
+func (d *Context) repairs(s project.Snapshot) {
+	for _, t := range s.BuildTasks() {
+		if t.IsRepair() {
+			d.Repairs = append(d.Repairs, t.RepairBrief)
+		}
+	}
 }
 
 func (d *Context) planning(in Input) {

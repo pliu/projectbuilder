@@ -126,7 +126,7 @@ The loop ends when clean or after five reviews, including the first. Between rev
 
 ### Full build reviews
 
-Finalizing the last task starts a separate review of the integrated build in the same transaction. The reviewer checks user journeys, cross-module behavior, failure paths and regressions against the brief, owner answers and approved design. It reassesses any outstanding task defects. Each pass compares the current checkpoint with the design commit, covering all tasks and any review fixes.
+Finalizing the last task starts a separate review of the integrated build in the same transaction. The reviewer checks user journeys, cross-module behavior, failure paths and regressions against the brief, owner answers and approved design. After a repair, it reassesses open defects from the latest full review and subsequent tasks. Reviewers, the build implementer and the final evaluator receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final evaluation. Each pass compares the current checkpoint with the design commit, covering all tasks and any review fixes.
 
 1. Run up to five full correctness reviews with up to four rounds of fixes or disputes.
 2. Run up to three full cleanup reviews with up to two rounds of fixes or disputes.

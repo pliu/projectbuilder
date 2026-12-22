@@ -14,7 +14,7 @@ import (
 // PromptPrefix serializes only the details needed for deterministic simulation.
 func (*Agent) PromptPrefix(d roles.Context) string {
 	h := Header{
-		Product: d.Kind == project.RunEvaluate && !d.Project.Improvement.Live(), Repaired: d.Repaired,
+		Product: d.Kind == project.RunEvaluate && !d.Project.Improvement.Live(), Repaired: len(d.Repairs) > 0,
 		Kind: string(d.Kind), Project: d.Project.Name, Brief: markdown.Shorten(d.Project.Brief, 500),
 		Revision: d.Project.CurrentRevision, Guidance: d.Guidance != "", Directives: Directives(d.Project.Brief),
 		PreviousTasks: d.Previous.LastTask, PreviousRevision: d.Previous.Revision, Round: len(d.Rounds),

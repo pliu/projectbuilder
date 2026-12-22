@@ -218,14 +218,6 @@ type Progress struct {
 	HasIssues                 bool
 }
 
-func (p *Progress) Add(t Task) {
-	p.TasksTotal++
-	if t.Finished() {
-		p.TasksFinished++
-	}
-	p.HasIssues = p.HasIssues || t.Status == TaskDoneWithIssues
-}
-
 // HistoryEntry contains one exchange and, for planning, the turn that produced it.
 type HistoryEntry struct {
 	Planner   *Run

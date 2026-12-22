@@ -97,3 +97,59 @@ func TestReviewersReceiveOnlyCurrentAnswers(t *testing.T) {
 		}
 	}
 }
+
+func TestRepairReviewContext(t *testing.T) {
+	in := onTask(project.DoReview, project.StageCorrectness, 1)
+	s := &in.Snapshot
+	s.PreviousBuilds = []project.Build{{Number: 1, LastTask: 1}}
+	s.Tasks[0].RepairBrief = "unrelated older guidance"
+	for n := 1; n < 3; n++ {
+		s.Tasks[n].Status = project.TaskDoneWithIssues
+		s.Tasks[n].Iteration = 1
+		s.Tasks[n].Stage = project.StageCorrectness
+	}
+	s.Tasks[2].RepairBrief = "Owner guidance: retain CSV"
+	s.BuildReviews = []project.Task{
+		{ID: "earlier", AfterTask: 2, Stage: project.StageCleanup, Status: project.TaskDoneWithIssues, Iteration: 3},
+		{ID: "current", AfterTask: 3, Stage: project.StageCorrectness, Status: project.TaskReviewing, Iteration: 1},
+	}
+	in.Action.TaskID = "current"
+	s.Findings = []project.Finding{
+		{TaskID: "t2", Stage: project.StageCorrectness, Iteration: 1, Kind: project.KindDefect, Title: "superseded issue"},
+		{TaskID: "earlier", Stage: project.StageCleanup, Iteration: 3, Kind: project.KindDefect, Title: "previous build defect"},
+		{TaskID: "earlier", Stage: project.StageCleanup, Iteration: 3, Kind: project.KindCleanup, Title: "optional refactor"},
+		{TaskID: "t3", Stage: project.StageCorrectness, Iteration: 1, Kind: project.KindDefect, Title: "new repair defect"},
+	}
+	check := func(want []string, excluded ...string) {
+		t.Helper()
+		prompt, err := Prompt(in, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range want {
+			if !strings.Contains(prompt, v) {
+				t.Errorf("%s missing %q", in.Action.Kind, v)
+			}
+		}
+		for _, v := range append(excluded, "optional refactor", "superseded issue", "unrelated older guidance") {
+			if strings.Contains(prompt, v) {
+				t.Errorf("%s leaked %q", in.Action.Kind, v)
+			}
+		}
+	}
+	check([]string{"retain CSV", "previous build defect", "new repair defect"})
+	r := &s.BuildReviews[1]
+	r.Status, r.Iteration = project.TaskImplementing, 2
+	in.Action.Kind = project.DoImplement
+	check([]string{"retain CSV"})
+	r.Status, r.Stage, r.Iteration = project.TaskDone, project.StageCleanup, 3
+	s.Findings = append(s.Findings, project.Finding{TaskID: r.ID, Stage: r.Stage, Iteration: 3, Kind: project.KindCleanup, Title: "optional refactor"})
+	in.Action = project.Action{Kind: project.EvaluateProduct}
+	check([]string{"retain CSV"}, "previous build defect", "new repair defect")
+	if s.Progress().HasIssues {
+		t.Fatal("superseded defects count after a clean review")
+	}
+	in.Action.Kind = project.EvaluateCandidate
+	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Cycles: []project.Cycle{{Build: 2}}}
+	check(nil, "previous build defect", "new repair defect")
+}

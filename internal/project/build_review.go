@@ -3,6 +3,7 @@ package project
 import (
 	"cmp"
 	"fmt"
+	"slices"
 )
 
 // Build reviews reuse the task review loop and its findings, but have their
@@ -45,25 +46,38 @@ func (s Snapshot) ReviewAfter(number int) Task {
 // ReviewedWork is authoritative for outstanding findings. Historical task
 // findings remain visible on their original iterations after reassessment.
 func (s Snapshot) ReviewedWork(tasks []Task) []Task {
-	if len(tasks) > 0 {
-		if r := s.ReviewAfter(tasks[len(tasks)-1].Number); r.Finished() {
-			return []Task{r}
+	// A repair appends tasks to the same build. The previous full review
+	// supersedes only the work it covered.
+	for i := len(tasks) - 1; i >= 0; i-- {
+		if r := s.ReviewAfter(tasks[i].Number); r.Finished() {
+			return append([]Task{r}, tasks[i+1:]...)
 		}
 	}
 	return tasks
 }
 
-func (s Snapshot) Progress() Progress {
-	var p Progress
-	tasks := s.ProgressTasks()
-	for _, t := range tasks {
-		p.Add(t)
+// OpenDefects excludes optional cleanup work from release decisions.
+func (s Snapshot) OpenDefects(t Task) []Finding {
+	return slices.DeleteFunc(s.OpenFindings(t), func(f Finding) bool { return f.Kind != KindDefect })
+}
+
+func (s Snapshot) BuildDefects() []Finding {
+	var defects []Finding
+	for _, t := range s.ReviewedWork(s.BuildTasks()) {
+		defects = append(defects, s.OpenDefects(t)...)
 	}
-	if len(tasks) > 0 {
-		if r := s.ReviewAfter(tasks[len(tasks)-1].Number); r.Finished() {
-			p.HasIssues = r.Status == TaskDoneWithIssues
+	return defects
+}
+
+func (s Snapshot) Progress() Progress {
+	tasks := s.ProgressTasks()
+	p := Progress{TasksTotal: len(tasks)}
+	for _, t := range tasks {
+		if t.Finished() {
+			p.TasksFinished++
 		}
 	}
+	p.HasIssues = slices.ContainsFunc(s.ReviewedWork(tasks), func(t Task) bool { return t.Status == TaskDoneWithIssues })
 	return p
 }
 

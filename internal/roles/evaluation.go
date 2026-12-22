@@ -40,7 +40,11 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 		}
 	}
 	for _, t := range s.ReviewedWork(tasks) {
-		defects = append(defects, s.OpenFindings(t)...)
+		if d.Kind == project.RunEvaluate {
+			defects = append(defects, s.OpenDefects(t)...)
+		} else {
+			defects = append(defects, s.OpenFindings(t)...)
+		}
 	}
 	data, err := json.Marshal(map[string]any{"cycle": c, "recent_backlog": history, "open_findings": defects, "accepted_brief": accepted.Brief})
 	if err != nil {
