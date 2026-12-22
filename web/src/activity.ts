@@ -1,14 +1,23 @@
 import type { Project, Run } from "./api/types";
 import { isHeld, reviewIteration } from "./status";
 
-/** Says what a turn is about, such as "Review, task 2, iteration 3". */
+/** A cycle can start before it has a build. Manual builds have no cycle. */
 export function runTitle(run: Run): string {
+  const parts = [];
+  if (run.cycle > 0) parts.push(`Cycle ${run.cycle}`);
+  if (run.build > 0) parts.push(`Build ${run.build}`);
+  if (run.task > 0) parts.push(`Task ${run.task}`);
+  parts.push(turnAction(run));
+  return parts.join(" · ");
+}
+
+function turnAction(run: Run): string {
   if (run.task === 0 && run.stage) {
     const review = run.stage === "cleanup" ? "Cleanup review" : "Correctness review";
     const action = run.kind === "implement" ? `Response to ${review.toLowerCase()}` : review;
     return `${action}, round ${run.iteration}`;
   }
-  const where = `, task ${run.task}, iteration ${run.iteration}`;
+  const iteration = `, iteration ${run.iteration}`;
   switch (run.kind) {
     case "inspect":
       return "Inspecting the product";
@@ -23,9 +32,9 @@ export function runTitle(run: Run): string {
     case "breakdown":
       return "Breakdown into tasks";
     case "implement":
-      return (run.stage === "cleanup" ? "Cleanup" : "Implementation") + where;
+      return (run.stage === "cleanup" ? "Cleanup" : "Implementation") + iteration;
     case "review":
-      return (run.stage === "cleanup" ? "Cleanup review" : "Review") + where;
+      return (run.stage === "cleanup" ? "Cleanup review" : "Review") + iteration;
   }
 }
 
@@ -40,7 +49,7 @@ function running(run: Run): string {
     case "rank":
     case "scope":
     case "evaluate":
-      return runTitle(run);
+      return turnAction(run);
     case "plan":
       return "Planner is working on the design";
     case "breakdown":
@@ -57,8 +66,7 @@ export function activity(project: Project): string {
   const run = project.current_run;
   if (isHeld(run)) return `${run.agent} has reached its usage limit`;
   if (run?.status === "queued") {
-    const build = run.task === 0 && run.stage ? `build ${run.build} · ` : "";
-    return `Waiting until ${run.agent} is free: ${build}${runTitle(run).toLowerCase()}`;
+    return `Waiting until ${run.agent} is free: ${runTitle(run).toLowerCase()}`;
   }
   if (run) return running(run);
   switch (project.improvement?.stage) {

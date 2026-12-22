@@ -26,7 +26,7 @@ const turn = (change: Partial<Run>): Partial<Project> => ({ phase: "implementati
 test.each<[string, Partial<Project>]>([
   ["Preparing the repo", { phase: "setup" }],
   ["Planner is working on the design", { current_run: run() }],
-  ["Waiting until claude is free: inspecting the product", { current_run: run({ kind: "inspect", status: "queued" }) }],
+  ["Waiting until claude is free: cycle 1 · inspecting the product", { current_run: run({ kind: "inspect", status: "queued", cycle: 1, build: 0 }) }],
   ["Evaluating the candidate", { current_run: run({ kind: "evaluate", session: "session" }) }],
   ["Reviewing the finished product", { current_run: run({ kind: "evaluate" }) }],
   ["Adding the approved design to the repo", { phase: "breakdown" }],

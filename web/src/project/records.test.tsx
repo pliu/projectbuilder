@@ -239,6 +239,28 @@ const rows = (table: HTMLElement) =>
     .slice(1)
     .map((r) => [...r.children].map((c) => c.textContent));
 
+test("turns show cycle, build and task in order whenever assigned", async () => {
+  await open("turns", {}, {
+    "GET /projects/p1/runs": () => [
+      run({ id: "inspect", kind: "inspect", cycle: 1, build: 0 }),
+      run({ id: "rank", kind: "rank", cycle: 1, build: 0 }),
+      run({ id: "plan", kind: "plan", cycle: 1, build: 1 }),
+      run({ id: "task", kind: "implement", cycle: 1, build: 1, task: 2, stage: "correctness", iteration: 1 }),
+      run({ id: "later", kind: "plan", cycle: 1, build: 4 }),
+      run({ id: "manual", kind: "plan", cycle: 0, build: 1 }),
+    ],
+  });
+  await screen.findByRole("link", { name: "Cycle 1 · Inspecting the product" });
+  expect(rows(screen.getAllByRole("table")[1]!).map(([title]) => title)).toEqual([
+    "Cycle 1 · Inspecting the product",
+    "Cycle 1 · Ranking improvement proposals",
+    "Cycle 1 · Build 1 · Planning",
+    "Cycle 1 · Build 1 · Task 2 · Implementation, iteration 1",
+    "Cycle 1 · Build 4 · Planning",
+    "Build 1 · Planning",
+  ]);
+});
+
 test("build turns match each response to the parallel review in the same round", async () => {
   const round = { task: 0, build: 3, cycle: 3, iteration: 1, stage: "correctness" } as const;
   await open("turns", {}, {
@@ -247,8 +269,8 @@ test("build turns match each response to the parallel review in the same round",
       run({ ...round, id: "review", kind: "review" }),
     ],
   });
-  await screen.findByRole("link", { name: "Build 3 · Cycle 3 · Response to correctness review, round 1" });
-  expect(screen.getByRole("link", { name: "Build 3 · Cycle 3 · Correctness review, round 1" })).toBeInTheDocument();
+  await screen.findByRole("link", { name: "Cycle 3 · Build 3 · Response to correctness review, round 1" });
+  expect(screen.getByRole("link", { name: "Cycle 3 · Build 3 · Correctness review, round 1" })).toBeInTheDocument();
 });
 
 test("the last build round can still receive a response after review", async () => {
@@ -273,7 +295,7 @@ test("has a row for each turn, whatever came of it", async () => {
       run({ id: "1", cost_usd: 0.21, cost_source: "calculated", ...ended }),
     ],
   });
-  await screen.findByRole("link", { name: "Cleanup review, task 1, iteration 2" });
+  await screen.findByRole("link", { name: "Build 1 · Task 1 · Cleanup review, iteration 2" });
   const table = () => rows(screen.getAllByRole("table")[1]!).map(([, agent, result, , time, cost]) => [agent, result, time, cost]);
   expect(table()).toEqual([
     ["claude", "Running", "5s", ""],
@@ -330,13 +352,13 @@ test("a turn opens with its tokens, prompt, error and log", async () => {
     "GET /runs/x/log?offset=4": () => logChunk("two\n", 8),
     "GET /runs/x/log?offset=8": () => logChunk("", 8),
   });
-  fireEvent.click(await screen.findByRole("link", { name: "Planning" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Build 1 · Planning" }));
   expect(screen.getByText("It crashed")).toBeInTheDocument();
   expect(screen.getByText("15,000")).toBeInTheDocument();
   expect(screen.getByText("Output tokens").nextSibling).toHaveTextContent("unknown");
   expect(await screen.findByText("Do it")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByLabelText("Log").textContent).toBe("one\ntwo\n"));
-  fireEvent.click(screen.getByRole("link", { name: "Planning" }));
+  fireEvent.click(screen.getByRole("link", { name: "Build 1 · Planning" }));
   expect(screen.queryByLabelText("Log")).not.toBeInTheDocument();
 });
 
