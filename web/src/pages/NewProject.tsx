@@ -105,25 +105,14 @@ function Form({ meta }: { meta: Meta }) {
   };
 
   return (
-    <form ref={form} onSubmit={submit} noValidate>
+    <form className="new-project" ref={form} onSubmit={submit} noValidate>
       {/* Edits made while it is being sent would be lost. */}
       <fieldset className="form" disabled={isPending}>
         {problem && <ErrorNotice>{problem}</ErrorNotice>}
         <Field label="Name" error={fields["name"]}>
           {(control) => <input {...control} value={draft.name} onChange={(e) => set({ name: e.target.value })} />}
         </Field>
-        {!improving && (
-          <Field
-            label="What should be built?"
-            hint="Say what it is for, what it must do, and what you already know about how. The planner asks about the rest."
-            error={fields["brief"]}
-          >
-            {(control) => (
-              <textarea {...control} rows={10} value={draft.brief} onChange={(e) => set({ brief: e.target.value })} />
-            )}
-          </Field>
-        )}
-        <fieldset>
+        <fieldset className="project-options">
           <legend>Start from</legend>
           <label className="choice">
             <input type="radio" name="source" checked={!isGit} onChange={() => set({ kind: "new" })} />
@@ -162,7 +151,7 @@ function Form({ meta }: { meta: Meta }) {
         </fieldset>
 
         {isGit && (
-          <fieldset>
+          <fieldset className="project-options">
             <legend>How should work begin?</legend>
             <label className="choice">
               <input type="radio" name="mode" checked={!improving} onChange={() => set({ improve: false })} />
@@ -174,12 +163,22 @@ function Form({ meta }: { meta: Meta }) {
             </label>
           </fieldset>
         )}
-        {improving && (
+        {improving ? (
           <>
             <p className="quiet">Inspect the selected branch and suggest improvements. You choose what to build unless you delegate approval.</p>
             {fields["improvement"] && <ErrorNotice>{fields["improvement"]}</ErrorNotice>}
             <ImprovementFields draft={settings} onChange={settings => set({ settings })} errors={{ ...fields, ...invalid }} />
           </>
+        ) : (
+          <Field
+            label="What should be built?"
+            hint="Describe the goal and requirements. The planner will ask about anything unclear."
+            error={fields["brief"]}
+          >
+            {(control) => (
+              <textarea {...control} rows={5} value={draft.brief} onChange={(e) => set({ brief: e.target.value })} />
+            )}
+          </Field>
         )}
 
         <fieldset>
@@ -226,7 +225,7 @@ function Form({ meta }: { meta: Meta }) {
 
         <Field label="Notes (optional)" hint="For you. Agents don't see them.">
           {(control) => (
-            <textarea {...control} rows={3} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
+            <textarea {...control} rows={2} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
           )}
         </Field>
 

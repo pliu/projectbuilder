@@ -119,6 +119,7 @@ test("from an idea to finished work", async ({ page, app }) => {
   await expect(costs).toHaveCount((await app.runs(id)).length);
   const sum = (await costs.allTextContents()).reduce((total, text) => total + Number(/^\$([\d.]+) \(simulated\)$/.exec(text)![1]), 0);
   const total = `$${sum.toFixed(2)}, simulated`;
+  await page.getByText("Usage breakdown").click();
   await expect(page.getByRole("table", { name: "Totals" }).getByRole("row", { name: /^Project/ })).toContainText(total);
   await expect(page.locator(".page-head")).toContainText(total);
   await page.goto(app.url);
@@ -171,7 +172,11 @@ test("an existing repo gets a branch and is left alone", async ({ page, app }) =
   await completed(page);
   const p = await app.get<Project>(`/projects/${id}`);
   expect(p.source.base_branch).toBe("trunk");
-  await expect(page.getByText(p.source.work_branch)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Completed" }).getByText(p.source.work_branch)).toBeVisible();
+  const details = page.getByRole("complementary", { name: "Project details" });
+  await expect(details.getByText(p.source.work_branch)).toBeHidden();
+  await details.getByText("Repository and agents").click();
+  await expect(details.getByText(p.source.work_branch)).toBeVisible();
   expect(commitSubjects(app, p.folder, p.source.work_branch)).toEqual([...commits, "Theirs"]);
   expect(app.git(repo, "show-ref")).toBe(before);
 });
@@ -212,6 +217,12 @@ test("a project can be paused and resumed", async ({ page, app }) => {
 test("a blocked task continues with guidance", async ({ page, app }) => {
   await createBlockedProject(page, app);
   await page.getByLabel("Guidance (optional)").fill("Use port 80");
+  await page.getByRole("link", { name: "Turns" }).click();
+  await expect(page.getByLabel("Guidance (optional)")).toBeHidden();
+  await page.getByLabel("Filter by result").selectOption("failed");
+  await expect(page.locator(".turn-row")).toHaveCount(1);
+  await page.getByRole("link", { name: "View error and retry" }).click();
+  await expect(page.getByLabel("Guidance (optional)")).toHaveValue("Use port 80");
   await page.getByRole("button", { name: "Retry" }).click();
   await completed(page);
   await page.getByRole("link", { name: "History" }).click();
@@ -242,6 +253,7 @@ test("unknown costs are not counted as nothing", async ({ page, app }) => {
   await createApprovedProject(page, app, "x [sim:no-cost]");
   await completed(page);
   await page.getByRole("link", { name: "Turns" }).click();
+  await page.getByText("Usage breakdown").click();
   const total = page.getByRole("table", { name: "Totals" }).getByRole("row", { name: /^Project/ });
   await expect(total).toContainText(/at least \$[\d.]+ \(8 turns unknown\), simulated/);
   await expect(page.getByRole("table", { name: "Totals" })).not.toContainText("$0.00");

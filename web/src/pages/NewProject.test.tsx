@@ -128,7 +128,7 @@ test("errors appear at their fields, and nothing is lost", async () => {
   type("Name", "Todo app");
   fireEvent.click(screen.getByLabelText("Existing git repo"));
   submit();
-  await waitFor(() => expect(screen.getByLabelText("What should be built?")).toHaveFocus());
+  await waitFor(() => expect(screen.getByLabelText("Address")).toHaveFocus());
   expect(screen.getByRole("alert")).toHaveTextContent("Check the marked fields");
   expect(screen.getByLabelText("What should be built?")).toHaveAccessibleDescription(/is required$/);
   expect(screen.getByLabelText("Address")).toBeInvalid();

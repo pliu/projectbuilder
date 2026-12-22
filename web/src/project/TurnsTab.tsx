@@ -1,10 +1,11 @@
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import { runTitle } from "../activity";
+import { turnAction, turnContext } from "../activity";
 import { useRun, useRuns } from "../api/queries";
 import type { Project, Run, Usage } from "../api/types";
 import { Elapsed } from "../components/Elapsed";
 import { Loading } from "../components/Notice";
-import { formatTime, runCost, runTime, totalCost, totalTime } from "../format";
+import { count, formatTime, runCost, runTime, totalCost, totalTime } from "../format";
 import { isHeld } from "../status";
 import { turnsPath } from "../routes";
 import { RunLog } from "./RunLog";
@@ -12,31 +13,53 @@ import { RunLog } from "./RunLog";
 export function TurnsTab({ project: p }: { project: Project }) {
   const { run: opened } = useParams();
   const { data: runs, error } = useRuns(p.id);
+  const [agent, setAgent] = useState("");
+  const [status, setStatus] = useState("");
   if (!runs) return <Loading error={error} />;
   if (runs.length === 0) return <p>Every turn of an agent appears here, with its time and cost.</p>;
+  const agents = [...new Set(runs.map(r => r.agent))].sort();
+  const shown = runs.filter(r => (!agent || r.agent === agent) && (!status || r.status === status));
   return (
-    <>
-      <Totals project={p} />
-      <div className="table">
-        <table className="turns">
-          <thead>
-            <tr>
-              <th>Turn</th>
-              <th>Agent and model</th>
-              <th>Result</th>
-              <th>Started</th>
-              <th>Time</th>
-              <th>Cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            {runs.map((r) => (
-              <Row key={r.id} projectId={p.id} run={r} open={r.id === opened} />
-            ))}
-          </tbody>
-        </table>
+    <section className="turn-list">
+      <div className="turn-tools">
+        <h2>{count(shown.length, "turn")}</h2>
+        <select aria-label="Filter by agent" value={agent} onChange={e => setAgent(e.target.value)}>
+          <option value="">All agents</option>
+          {agents.map(a => <option key={a}>{a}</option>)}
+        </select>
+        <select aria-label="Filter by result" value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="">All results</option>
+          {Object.entries(results).map(([key, text]) => <option key={key} value={key}>{key === "queued" ? "Queued" : text}</option>)}
+        </select>
       </div>
-    </>
+      <details className="usage-details">
+        <summary>Usage breakdown</summary>
+        <Totals project={p} />
+      </details>
+      {shown.length === 0 ? (
+        <p role="status">No matching turns. <button type="button" className="link" onClick={() => { setAgent(""); setStatus(""); }}>Clear filters</button></p>
+      ) : (
+        <div className="table">
+          <table className="turns" aria-label="Agent turns">
+            <thead>
+              <tr>
+                <th>Turn</th>
+                <th>Agent and model</th>
+                <th>Result</th>
+                <th>Started</th>
+                <th>Time</th>
+                <th>Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <Row key={r.id} projectId={p.id} run={r} open={r.id === opened} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -97,19 +120,27 @@ const results: Record<Run["status"], string> = {
 };
 
 function Row({ projectId, run: r, open }: { projectId: string; run: Run; open: boolean }) {
+  const link = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (open) link.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
+  const context = turnContext(r);
+  const action = turnAction(r);
   return (
     <>
-      <tr>
+      <tr className="turn-row">
         <td>
-          <Link to={turnsPath(projectId, open ? undefined : r.id)} aria-expanded={open}>
-            {runTitle(r)}
+          <Link ref={link} to={turnsPath(projectId, open ? undefined : r.id)} aria-expanded={open}
+            aria-label={context ? `${context} · ${action}` : action}>
+            {context && <span className="turn-context">{context}<span className="visually-hidden"> · </span></span>}
+            {action}
           </Link>
         </td>
         <td>
           {r.agent}
-          {r.model && `, ${r.model}`}
+          {r.model && <span className="model"><span className="visually-hidden">, </span>{r.model}</span>}
         </td>
-        <td>{isHeld(r) ? `Held by a limit until ${formatTime(r.not_before)}` : results[r.status]}</td>
+        <td><span className={`result result-${r.status}`}>{isHeld(r) ? `Held by a limit until ${formatTime(r.not_before)}` : results[r.status]}</span></td>
         <td>{r.started_at && formatTime(r.started_at)}</td>
         <td>{r.status === "running" && r.started_at ? <Elapsed since={r.started_at} /> : runTime(r)}</td>
         <td>{runCost(r)}</td>

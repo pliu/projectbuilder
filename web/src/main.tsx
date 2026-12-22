@@ -5,6 +5,8 @@ import { BrowserRouter } from "react-router";
 import { ApiError } from "./api/client";
 import { App } from "./App";
 import "./styles.css";
+import "./project/workspace.css";
+import "./project/turns.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");

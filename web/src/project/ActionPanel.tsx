@@ -56,13 +56,16 @@ export function ActionPanel({ project: p, actions }: Props) {
       const run = p.current_run;
       if (p.current_runs.length > 1 && run?.stage) return (
         <Panel title={`Parallel ${run.stage} review of ${run.task ? `task ${run.task}` : `build ${run.build}`}, ${reviewIteration(run.stage, run.iteration, run.task === 0)}`}>
-          {p.current_runs.map(r => (
-            <p key={r.id}>
-              <strong>{r.agent}</strong> · {isHeld(r) ? "Waiting until " + formatTime(r.not_before)
-                : r.status === "running" && r.started_at ? <Elapsed since={r.started_at} /> : "Queued"}
-              {" · "}<Link to={turnsPath(p.id, r.id)}>{r.agent} log</Link>
-            </p>
-          ))}
+          <div className="reviewers">
+            {p.current_runs.map(r => (
+              <Link key={r.id} to={turnsPath(p.id, r.id)} aria-label={`${r.agent} log`}>
+                <strong>{r.agent}</strong>
+                <span>{isHeld(r) ? "Waiting until " + formatTime(r.not_before)
+                  : r.status === "running" && r.started_at ? <Elapsed since={r.started_at} /> : "Queued"}</span>
+                <span>Log →</span>
+              </Link>
+            ))}
+          </div>
         </Panel>
       );
       return (

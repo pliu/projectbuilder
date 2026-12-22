@@ -40,14 +40,19 @@ export function Improvements({ project: p, actions }: Props) {
   if (!i || !cycle || i.stage === "finished" || i.stage === "setup") return null;
   return (
     <section className="panel improvement" aria-label="Improvement session">
-      <div className="page-head">
+      <div className="session-head">
         <h2>Improvement cycle {cycle.number} of {cycle.settings.max_cycles}</h2>
-        <span className="quiet">{cycle.settings.strategy} · {cycle.settings.automatic ? "Delegated" : "Assisted"}</span>
-        <span>${p.spent.toFixed(2)}{p.unknown && " + unknown costs"}</span>
+        <span>{cycle.settings.automatic ? "Delegated" : "Assisted"} · {cycle.settings.strategy}</span>
+        <span>${p.spent.toFixed(2)} spent{p.unknown && " + unknown costs"}</span>
       </div>
-      <p>{cycle.settings.mission}</p>
       {cycle.selected && !can("reject") && <p><strong>{cycle.proposals.find(v => v.id === cycle.selected)?.title}</strong></p>}
-      <p className="quiet">Baseline <code>{cycle.base.slice(0, 10)}</code> · {i.deadline ? "Until " + formatTime(i.deadline) : "No time limit"}</p>
+      <p className="quiet">{i.deadline ? "Until " + formatTime(i.deadline) : "No time limit"}</p>
+      <details>
+        <summary>Mission and scope</summary>
+        <p>{cycle.settings.mission}</p>
+        <p>{cycle.settings.scope}</p>
+        <p className="quiet">Baseline <code>{cycle.base.slice(0, 10)}</code></p>
+      </details>
       {cycle.backlog_age > 0 && <p className="quiet">Using the backlog ranked {cycle.backlog_age} {cycle.backlog_age === 1 ? "cycle" : "cycles"} ago.</p>}
       {i.stage !== "select" && <Backlog cycle={cycle} />}
       {i.next_mission && <p>Next mission · {i.next_mission}</p>}
@@ -75,10 +80,10 @@ export function Improvements({ project: p, actions }: Props) {
             </form>
           </details>
         )}
-        <div className="buttons">
+        <div className="buttons session-actions">
           {can("stop") && <button className="button" onClick={() => send("stop")}>Stop after cycle</button>}
           {can("discard") && (
-            <ConfirmButton key={p.version} label="Discard and stop" disabled={actions.pending} question="Stop this session and discard the current attempt? Previously accepted work stays in place."
+            <ConfirmButton key={p.version} className="button button-danger" label="Discard and stop" disabled={actions.pending} question="Stop this session and discard the current attempt? Previously accepted work stays in place."
               confirm="Discard attempt" refuse="Keep working" onConfirm={() => send("discard")} />
           )}
         </div>

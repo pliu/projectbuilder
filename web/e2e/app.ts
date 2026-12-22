@@ -151,6 +151,7 @@ export async function createApprovedProject(page: Page, app: App, brief: string,
   await skipQuestions(page);
   await page.getByRole("link", { name: "Open the design" }).click();
   await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("navigation", { name: "Project", exact: true }).getByRole("link", { name: "Overview" }).click();
   return id;
 }
 
@@ -162,6 +163,6 @@ export async function createBlockedProject(page: Page, app: App): Promise<string
 }
 
 export const completed = (page: Page) =>
-  expect(page.getByRole("heading", { name: "Completed", exact: true })).toBeVisible({ timeout: 60_000 });
+  expect(page.locator(".project-title").getByText("Completed", { exact: true })).toBeVisible({ timeout: 60_000 });
 
 export { expect };

@@ -2,16 +2,15 @@ import type { Project, Run } from "./api/types";
 import { isHeld, reviewIteration } from "./status";
 
 /** A cycle can start before it has a build. Manual builds have no cycle. */
-export function runTitle(run: Run): string {
+export function turnContext(run: Run): string {
   const parts = [];
   if (run.cycle > 0) parts.push(`Cycle ${run.cycle}`);
   if (run.build > 0) parts.push(`Build ${run.build}`);
   if (run.task > 0) parts.push(`Task ${run.task}`);
-  parts.push(turnAction(run));
   return parts.join(" · ");
 }
 
-function turnAction(run: Run): string {
+export function turnAction(run: Run): string {
   if (run.task === 0 && run.stage) {
     const review = run.stage === "cleanup" ? "Cleanup review" : "Correctness review";
     const action = run.kind === "implement" ? `Response to ${review.toLowerCase()}` : review;
@@ -66,7 +65,8 @@ export function activity(project: Project): string {
   const run = project.current_run;
   if (isHeld(run)) return `${run.agent} has reached its usage limit`;
   if (run?.status === "queued") {
-    return `Waiting until ${run.agent} is free: ${runTitle(run).toLowerCase()}`;
+    const title = [turnContext(run), turnAction(run)].filter(Boolean).join(" · ");
+    return `Waiting until ${run.agent} is free: ${title.toLowerCase()}`;
   }
   if (run) return running(run);
   switch (project.improvement?.stage) {

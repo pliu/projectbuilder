@@ -251,7 +251,7 @@ test("turns show cycle, build and task in order whenever assigned", async () => 
     ],
   });
   await screen.findByRole("link", { name: "Cycle 1 · Inspecting the product" });
-  expect(rows(screen.getAllByRole("table")[1]!).map(([title]) => title)).toEqual([
+  expect(rows(screen.getByRole("table", { name: "Agent turns" })).map(([title]) => title)).toEqual([
     "Cycle 1 · Inspecting the product",
     "Cycle 1 · Ranking improvement proposals",
     "Cycle 1 · Build 1 · Planning",
@@ -259,6 +259,31 @@ test("turns show cycle, build and task in order whenever assigned", async () => 
     "Cycle 1 · Build 4 · Planning",
     "Build 1 · Planning",
   ]);
+});
+
+test("filters combine and clear without changing the project usage", async () => {
+  await open("turns", { usage: usage({ turns: 3 }) }, {
+    "GET /projects/p1/runs": () => [
+      run({ id: "one", agent: "codex", status: "failed" }),
+      run({ id: "two", agent: "codex", ...ended }),
+      run({ id: "three", agent: "claude", ...ended }),
+    ],
+  });
+  const agent = await screen.findByLabelText("Filter by agent");
+  const result = screen.getByLabelText("Filter by result");
+  expect(screen.getByText("Usage breakdown").parentElement).not.toHaveAttribute("open");
+  fireEvent.change(agent, { target: { value: "codex" } });
+  expect(screen.getByText("2 turns")).toBeVisible();
+  fireEvent.change(result, { target: { value: "failed" } });
+  expect(screen.getByText("1 turn")).toBeVisible();
+  expect(screen.getByText("Failed", { selector: ".result" })).toBeVisible();
+  fireEvent.click(screen.getByText("Usage breakdown"));
+  expect(rows(screen.getByRole("table", { name: "Totals" }))[0]?.[1]).toBe("3");
+  fireEvent.change(agent, { target: { value: "claude" } });
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByText("3 turns")).toBeVisible();
+  expect(agent).toHaveValue("");
+  expect(result).toHaveValue("");
 });
 
 test("build turns match each response to the parallel review in the same round", async () => {
@@ -296,7 +321,7 @@ test("has a row for each turn, whatever came of it", async () => {
     ],
   });
   await screen.findByRole("link", { name: "Build 1 · Task 1 · Cleanup review, iteration 2" });
-  const table = () => rows(screen.getAllByRole("table")[1]!).map(([, agent, result, , time, cost]) => [agent, result, time, cost]);
+  const table = () => rows(screen.getByRole("table", { name: "Agent turns" })).map(([, agent, result, , time, cost]) => [agent, result, time, cost]);
   expect(table()).toEqual([
     ["claude", "Running", "5s", ""],
     ["claude, opus", "Failed", "1s", "unknown"],
@@ -316,6 +341,7 @@ test("a calculated cost is marked in its row and counted in the total", async ()
     { "GET /projects/p1/runs": () => [run({ agent: "codex", cost_usd: 0.21, cost_source: "calculated", ...ended })] },
   );
   expect(await screen.findByRole("cell", { name: "$0.21 (estimated)" })).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Usage breakdown"));
   const table = rows(screen.getByRole("table", { name: "Totals" }));
   expect(table.map((r) => r[3])).toEqual(["$0.21", "$0.21", "$0.21"]);
 });
@@ -331,7 +357,8 @@ test("totals match the header and never hide what is unknown", async () => {
     },
     { "GET /projects/p1/runs": () => [run(ended)] },
   );
-  const table = rows(await screen.findByRole("table", { name: "Totals" }));
+  fireEvent.click(await screen.findByText("Usage breakdown"));
+  const table = rows(screen.getByRole("table", { name: "Totals" }));
   expect(table.map(([name]) => name)).toEqual(["Project", "Planner", "Reviewer", "Agent: claude", "Agent: codex"]);
   const costs = Object.fromEntries(table.map((r) => [r[0], r[3]]));
   expect(costs["Project"]).toMatch(/at least \$1\.84.*2 turns/);

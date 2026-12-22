@@ -21,7 +21,6 @@ export function Overview({ project: p }: { project: Project }) {
   const latest = p.builds.at(-1);
   return (
     <div className="overview">
-      <ImprovementHistory project={p} />
       <section>
         <h2>{briefHeading(p)}</h2>
         <p className="text">{p.brief || p.improvement?.cycles.at(-1)?.settings.mission}</p>
@@ -30,6 +29,7 @@ export function Overview({ project: p }: { project: Project }) {
           <ReviewReport review={latest.product_review} />
         )}
       </section>
+      <ImprovementHistory project={p} />
       {p.builds.length > 1 && (
         <section>
           <h2>Previous builds</h2>
@@ -55,8 +55,15 @@ export function Overview({ project: p }: { project: Project }) {
           })}
         </section>
       )}
-      <section>
-        <h2>Setup</h2>
+    </div>
+  );
+}
+
+export function ProjectInfo({ project: p }: { project: Project }) {
+  return (
+    <div className="project-settings">
+      <details>
+        <summary>Repository and agents</summary>
         <dl className="facts">
           <dt>Started from</dt>
           <dd>{p.source.kind === "new" ? "Scratch" : `${p.source.url}, branch ${p.source.base_branch}`}</dd>
@@ -79,7 +86,7 @@ export function Overview({ project: p }: { project: Project }) {
           <dt>Build fixes</dt>
           <dd>{p.reviews.build_implementer}</dd>
         </dl>
-      </section>
+      </details>
       <Details project={p} />
     </div>
   );
@@ -143,8 +150,8 @@ function Details({ project: p }: { project: Project }) {
   };
 
   return (
-    <section>
-      <h2>Name and notes</h2>
+    <details>
+      <summary>Name and notes</summary>
       <form onSubmit={submit}>
         {/* Edits made while it is being saved would be lost. */}
         <fieldset className="form" disabled={update.pending}>
@@ -175,6 +182,6 @@ function Details({ project: p }: { project: Project }) {
           </div>
         </fieldset>
       </form>
-    </section>
+    </details>
   );
 }

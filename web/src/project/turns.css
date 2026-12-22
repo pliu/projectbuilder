@@ -1,0 +1,230 @@
+/* Turn filters and usage */
+.turn-list > .table {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.turn-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  font-size: 0.875rem;
+}
+
+.turn-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.turn-tools h2 {
+  margin-right: 0.5rem;
+}
+
+.turn-tools select {
+  padding: 0.45rem 0.625rem;
+  max-width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.usage-details summary {
+  color: var(--blue);
+  font-weight: 550;
+}
+
+.usage-details[open],
+.turn-list > .table,
+.turn-list > p {
+  grid-column: 1 / -1;
+}
+
+.usage-details[open] .table {
+  margin-top: 0.75rem;
+}
+
+.turns,
+.totals {
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  width: 100%;
+}
+
+.turns :is(th, td) {
+  padding: 0.75rem 1rem;
+  border: 0;
+  vertical-align: middle;
+}
+
+.turns th {
+  color: var(--quiet);
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+
+.turns td {
+  border-top: 1px solid var(--line);
+}
+
+.turns :is(th, td):nth-child(n+5) {
+  text-align: right;
+}
+
+.turn-row:hover,
+.turn-row:has([aria-expanded="true"]) {
+  background: var(--page);
+}
+
+.turn-row a {
+  position: relative;
+  padding-left: 1.25rem;
+  display: block;
+  font-weight: 550;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.turn-row a::before {
+  position: absolute;
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  top: calc(50% - 4px);
+  left: 0;
+  border: solid var(--quiet);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+.turn-row a[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+
+.turn-row a:hover, .turn-row a[aria-expanded="true"] {
+  color: var(--blue);
+  text-decoration: underline;
+}
+
+.turn-context,
+.model {
+  display: block;
+  font-weight: 400;
+  font-size: 0.8125rem;
+  color: var(--quiet);
+}
+
+.result {
+  color: var(--quiet);
+}
+
+.result-succeeded::before {
+  background: var(--positive);
+}
+
+.result-running {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.result-failed {
+  color: var(--error);
+}
+
+.result-limited {
+  color: var(--signal);
+}
+
+@media (max-width: 55rem) {
+  .turns, .turns tbody, .turns tr, .turns td {
+    display: block;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .turns thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .turns .turn-row {
+    padding: 0.875rem;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.375rem 0.75rem;
+  }
+
+  .turns tr + .turn-row {
+    border-top: 1px solid var(--line);
+  }
+
+  .turns .turn-row td {
+    border: 0;
+    padding: 0;
+  }
+
+  .turn-row td:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .turn-row td:nth-child(3) {
+    text-align: right;
+  }
+
+  .turn-row td:nth-child(4) {
+    color: var(--quiet);
+  }
+
+  .turn-row td:nth-child(6) {
+    grid-column: 1 / -1;
+  }
+
+  .turn-row td:nth-child(4)::before {
+    content: "Started ";
+  }
+
+  .turn-row td:nth-child(5):not(:empty)::before {
+    content: "Time ";
+  }
+
+  .turn-row td:nth-child(6):not(:empty)::before {
+    content: "Cost ";
+  }
+}
+
+@media (max-width: 42rem) {
+  .turn-tools {
+    display: contents;
+  }
+
+  .turn-tools h2 {
+    grid-area: 1 / 1;
+  }
+
+  .turn-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .turn-tools select {
+    grid-row: 2;
+  }
+
+  .usage-details {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+
+  .usage-details[open] {
+    grid-row: 3;
+    text-align: left;
+  }
+}

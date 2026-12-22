@@ -1,18 +1,20 @@
 :root {
   color-scheme: light dark;
-  --page: light-dark(#f5f7f9, #12181f);
+  --page: light-dark(#f6f8fb, #12181f);
   --surface: light-dark(#ffffff, #1a222b);
-  --line: light-dark(#d3dae1, #33404d);
-  --ink: light-dark(#17222e, #e4eaf0);
-  --quiet: light-dark(#566473, #9eacba);
-  --blue: light-dark(#1b5a9c, #7db4ec);
+  --line: light-dark(#dce2ea, #33404d);
+  --ink: light-dark(#18243b, #e4eaf0);
+  --quiet: light-dark(#56657a, #9eacba);
+  --blue: light-dark(#265ac5, #7db4ec);
   --on-blue: light-dark(#ffffff, #0e1a26);
   /* Only for what needs the user. */
   --signal: light-dark(#a34700, #ffb066);
   --signal-soft: light-dark(#fff1e0, #3a2a18);
   --error: light-dark(#b3261e, #ff9d94);
   --error-soft: light-dark(#fdecea, #3d1f1d);
-  --radius: 4px;
+  --radius: 8px;
+  --accent-soft: light-dark(#eaf1ff, #1c304a);
+  --positive: light-dark(#16745f, #71d6b0);
   font: 16px/1.5 system-ui, sans-serif;
   color: var(--ink);
   background: var(--page);
@@ -27,7 +29,7 @@ body {
 }
 
 main {
-  max-width: 68rem;
+  max-width: 74rem;
   margin: 0 auto;
   padding: 1.5rem 1rem 4rem;
 }
@@ -65,12 +67,41 @@ a {
 /* Layout */
 
 .topbar {
-  padding: 0.625rem 1rem;
+  padding: 0 1rem;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 
+.topbar-inner {
+  max-width: 72rem;
+  margin: auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 3.5rem;
+}
+
+.all-projects {
+  color: var(--quiet);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.all-projects:hover {
+  color: var(--blue);
+  text-decoration: underline;
+}
+
+.brand svg {
+  color: var(--blue);
+}
+
 .brand {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+  font-size: 1.125rem;
+  letter-spacing: -0.025em;
   color: inherit;
   font-weight: 650;
   text-decoration: none;
@@ -110,7 +141,7 @@ a {
   color: var(--blue);
   text-decoration: none;
   background: var(--surface);
-  border: 1px solid currentColor;
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   cursor: pointer;
 }
@@ -119,6 +150,15 @@ a {
   color: var(--on-blue);
   background: var(--blue);
   border-color: var(--blue);
+}
+
+.button:not(:disabled):hover {
+  border-color: var(--blue);
+  box-shadow: 0 1px 3px #1023481a;
+}
+
+.button-primary:not(:disabled):hover {
+  filter: brightness(0.92);
 }
 
 .button:disabled {
@@ -198,6 +238,38 @@ fieldset {
   align-items: baseline;
   gap: 0.5rem;
   padding: 0.25rem 0;
+}
+
+.new-project {
+  margin-top: 1.25rem;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  max-width: 48rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.new-project > .form {
+  margin: 0;
+  gap: 1.125rem;
+}
+
+.project-options > .choice {
+  display: inline-flex;
+  margin-right: 1.25rem;
+  padding-block: 0.5rem;
+  cursor: pointer;
+}
+
+.new-project input {
+  accent-color: var(--blue);
+}
+
+.new-project .notice {
+  color: var(--signal);
+  background: var(--signal-soft);
+  margin: 0;
+  font-size: 0.875rem;
 }
 
 .nested {
@@ -368,8 +440,9 @@ fieldset {
 
 .phase-track {
   display: block;
-  height: 0.5rem;
-  margin-bottom: 0.25rem;
+  border-radius: 4px;
+  height: 0.3rem;
+  margin-bottom: 0.4rem;
   background: var(--line);
 }
 
@@ -377,6 +450,7 @@ fieldset {
   display: block;
   height: 100%;
   background: var(--blue);
+  border-radius: inherit;
   transition: width 0.4s;
 }
 
@@ -386,7 +460,7 @@ fieldset {
 }
 
 .phase[aria-current] .phase-track {
-  outline: 2px solid var(--blue);
+  background: color-mix(in srgb, var(--blue) 28%, var(--surface));
 }
 
 .phase-tasks {
@@ -538,14 +612,15 @@ code {
 .tabs {
   display: flex;
   gap: 1.25rem;
-  margin: 1.75rem 0 1.25rem;
+  margin: 0 0 1.5rem;
   overflow-x: auto;
   border-bottom: 1px solid var(--line);
 }
 
 .tabs a {
-  padding: 0.375rem 0;
+  padding: 0.7rem 0.25rem;
   color: var(--quiet);
+  font-size: 0.9375rem;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -556,13 +631,14 @@ code {
 
 .tabs a[aria-current="page"] {
   font-weight: 600;
-  color: var(--ink);
-  border-bottom: 3px solid var(--blue);
+  color: var(--blue);
+  border-bottom: 2px solid var(--blue);
 }
 
 .overview {
   display: grid;
-  gap: 2rem;
+  gap: 1.5rem;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .overview .text {
@@ -877,6 +953,13 @@ td {
   list-style: none;
 }
 
+.tasks {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
 .tasks li,
 .events li {
   display: grid;
@@ -885,13 +968,43 @@ td {
   border-bottom: 1px solid var(--line);
 }
 
+.tasks li {
+  align-items: center;
+  padding: 0.875rem 1rem;
+  font-size: 0.875rem;
+  color: var(--quiet);
+}
+
+.tasks li:last-child {
+  border-bottom: 0;
+}
+
+.tasks a {
+  font-weight: 550;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.tasks a:hover {
+  color: var(--blue);
+  text-decoration: underline;
+}
+
+.tasks li:has(.attention) {
+  background: var(--signal-soft);
+}
+
 .events {
   margin-bottom: 1rem;
 }
 
 @media (min-width: 48rem) {
   .tasks li {
-    grid-template-columns: minmax(0, 1fr) 20rem 14rem;
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 27%) minmax(12rem, 21%);
+  }
+
+  .tasks .usage {
+    justify-content: end;
   }
 
   .events li {
@@ -960,23 +1073,6 @@ h4 {
   margin: 0 0 0.75rem 1rem;
 }
 
-.totals {
-  margin-bottom: 1.5rem;
-}
-
-.turns,
-.totals {
-  font-variant-numeric: tabular-nums;
-}
-
-.turns {
-  width: 100%;
-}
-
-.turns tbody {
-  background: var(--surface);
-}
-
 .run {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1001,10 +1097,6 @@ h4 {
 .improvement {
   overflow-wrap: anywhere;
   min-width: 0;
-}
-
-.panel + .improvement {
-  margin-top: 0.75rem;
 }
 
 .improvement label, .improvement details {
@@ -1032,7 +1124,12 @@ h4 {
   max-width: 100%;
 }
 
-.improvement article {
+.proposal summary h3 {
+  display: inline;
+  font-size: 0.9375rem;
+}
+
+.improvement .proposal {
   padding: 0.75rem 0;
   border-top: 1px solid var(--line);
 }
