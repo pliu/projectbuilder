@@ -32,7 +32,9 @@ Read all the reports before editing. Treat them as evidence to check, including 
 Implement each justified fix once. Respond to every finding ID, including duplicates. For a duplicate, explain which other finding shares its resolution. Explain each dispute with concrete evidence. A file's absence from the diff is never grounds for a dispute. Summarize the decisions and verification in your report.
 ## Findings to address
 
-Check the reported defects across the integrated product. Fix each one, or dispute it if it is wrong and say why.
+Dispute suggestions that amount to personal preference, hypothetical concerns without evidence or negligible improvements. Explain why in the response for that finding. Preserve explicit requirements and address serious failures even when rare.
+
+Check the reported defects across the integrated product. Fix each justified issue. Give a concrete reason for every dispute.
 
 ### f1: Title of f1
 

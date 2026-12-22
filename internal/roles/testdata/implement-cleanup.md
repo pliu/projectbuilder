@@ -32,7 +32,9 @@ Read all the reports before editing. Treat them as evidence to check, including 
 Implement each justified fix once. Respond to every finding ID, including duplicates. For a duplicate, explain which other finding shares its resolution. Explain each dispute with concrete evidence. A file's absence from the diff is never grounds for a dispute. Summarize the decisions and verification in your report.
 ## Findings to address
 
-For each `cleanup`, make the smallest change that addresses the maintenance problem. Preserve behavior, documented interfaces and distinct test coverage. Check callers before removing or moving code. A `defect` is something that the earlier cleanup broke, so make it work again. Fix each one, or dispute it if it is wrong and say why.
+Dispute suggestions that amount to personal preference, hypothetical concerns without evidence or negligible improvements. Explain why in the response for that finding. Preserve explicit requirements and address serious failures even when rare.
+
+For each justified `cleanup`, make the smallest change that addresses the maintenance problem. Preserve behavior, documented interfaces and distinct test coverage. Check callers before removing or moving code. A `defect` is something that the earlier cleanup broke, so make it work again. Fix each justified issue. Give a concrete reason for every dispute.
 
 ### f1: Title of f1
 

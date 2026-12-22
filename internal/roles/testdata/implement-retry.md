@@ -27,7 +27,9 @@ Correct all of these.
 
 ## Findings to address
 
-A reviewer checked your work and found these problems. Fix each one, or dispute it if it is wrong and say why.
+Dispute suggestions that amount to personal preference, hypothetical concerns without evidence or negligible improvements. Explain why in the response for that finding. Preserve explicit requirements and address serious failures even when rare.
+
+A reviewer checked your work and found these problems. Fix each justified issue. Give a concrete reason for every dispute.
 
 ### f1: Title of f1
 

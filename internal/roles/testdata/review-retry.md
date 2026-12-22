@@ -33,7 +33,7 @@ Correct all of these.
 
 ## Findings of the last review
 
-Check whether each is really resolved. Judge disputes on their merits: drop the finding if the implementer is right, and report it again if not.
+Reassess each finding against the current code and the implementer's response. Drop resolved, unsupported and minor points. Keep a disputed issue only if the evidence still meets the reporting threshold.
 
 ### f1: Title of f1
 
@@ -61,9 +61,12 @@ Implementer's response: **disputed**
 
 Review incrementally. Recheck every previous finding and dispute, the latest diff and any regressions caused by the fixes. An empty diff can mean a dispute. Inspect unchanged code only as needed to verify behavior.
 - Run focused checks for the affected paths. Expand verification when a change has wider effects. Avoid repeating unrelated checks or reviewing unchanged work again.
-- Look for bugs, unmet requirements, unsafe behavior, and missing tests for required behavior.
-- Report only problems that should be fixed. Leave out matters of taste, optional improvements and work that belongs to other tasks.
-- Report every problem that is still open, including old ones. This review replaces the last one.
+
+## What merits a finding
+
+Report only issues worth another fix and review round. Skip cosmetic changes, naming preferences, speculative concerns and suggestions with negligible benefit. Respect explicit requirements. Group symptoms with the same root cause. Apply this threshold to new and previous findings alike. Return `"findings": []` when nothing qualifies, even if you can imagine further improvements. This report replaces the previous one.
+
+For each defect, identify the violated requirement or contract, a realistic trigger and the impact. Support it with a reproduction, a failing test or a concrete code path. Include rare but serious failures such as lost writes or deadlocks. Flag missing tests only when explicitly required or when a specific high-impact regression could escape existing checks. Skip feature requests and work that belongs to other tasks.
 
 ## Output
 
@@ -79,7 +82,7 @@ Only files in that folder count. When everything else is done, write the file `r
   "findings": [
     {
       "title": "Concurrent writes can be lost",
-      "body": "What goes wrong, in which situation, and what is expected instead.",
+      "body": "Two saves can read the same version before either writes. The second write then silently overwrites the first despite both saves reporting success.",
       "file": "store.go",
       "line": 88
     }

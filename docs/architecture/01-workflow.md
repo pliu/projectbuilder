@@ -159,7 +159,7 @@ Each cleanup reviewer starts independently of the correctness conversations.
 
 ### Rules
 
-- **Reviewers report every open issue each time**, so each review replaces the last one of its stage. An empty list is approval. There are no minor or optional findings: if something isn't worth fixing, it isn't reported.
+- **Only material issues merit a finding.** Correctness findings identify a violated requirement or contract, a realistic trigger and the impact, supported by a reproduction, a failing test or a concrete code path. Rare serious failures still qualify. Architecture findings identify a specific maintenance cost worth the risk of changing the code. Reviewers omit cosmetic preferences and speculative concerns. They apply the same threshold to prior findings on each pass. An empty list ends the stage.
 - **The implementer may dispute a finding** with a reason. The reviewer sees it and either drops the finding or reports it again.
 - **The reviewer cannot change code.** After its turn, the repo is reset to the checkpoint.
 - **Agents cannot change the approved design.** The design directory is restored before each checkpoint. If the design can't be implemented as written, the implementer reports that it is blocked.
