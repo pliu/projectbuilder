@@ -633,8 +633,17 @@ func TestRecovery(t *testing.T) {
 		}
 		b.stop()
 		if current.place == "usage" {
-			// A killed server would not have undone anything after the turn.
-			edit(b.workspace.RepoDir(s.Project))
+			// Only the implementer and the simulated task/build reviewer
+			// work in this checkout. A hard crash leaves their reset marker,
+			// even if the test's graceful shutdown already removed it.
+			r := b.lastRun(id)
+			if r.Kind == project.RunImplement || r.Kind == project.RunReview {
+				state := b.snapshot(id)
+				if err := b.workspace.MarkReset(state.Project, state.SavedCommit()); err != nil {
+					t.Fatal(err)
+				}
+				edit(b.workspace.RepoDir(state.Project))
+			}
 		}
 		restart()
 		n++

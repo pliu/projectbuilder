@@ -191,7 +191,7 @@ An excerpt; `web/src/api/types.ts` has every field:
 
 `build_reviews` contains the full review after each completed set of tasks, including any owner-requested repairs. It has the same status, usage and findings fields as a task, with `number` zero and `after_task` identifying the last task covered. Build review runs have `task` zero and a review stage. History uses the same `after_task` identifier to group their iterations. Only numbered tasks count toward task progress.
 
-`current_runs` lists all queued and running turns in creation order. `current_run` is the first or null. For parallel build reviews, the iteration’s `reviewer` and `additional_reviewers` contain all successful turns with their individual summaries. For compatibility `second_reviewer` also links to the first additional turn. Each finding includes its reviewer’s name in the body.
+`current_runs` lists all queued and running turns in creation order. `current_run` is the first or null. For parallel build reviews, `review_complete` becomes true when the combined findings have committed. Until then, an empty findings list is provisional. The iteration’s `reviewer` and `additional_reviewers` contain all successful turns with their individual summaries. For compatibility `second_reviewer` also links to the first additional turn. Each finding includes its reviewer’s name in the body.
 
 `usage` totals every turn, including failed and interrupted ones. `unknown_duration` and `unknown_cost` count the turns missing from each sum, `simulated` is true if any cost is simulated, and `estimated` if any is calculated from tokens. The project list includes the same totals. Each run has its own `started_at`, `finished_at`, `duration_ms`, `model`, token counts, `cost_usd` and `cost_source`.
 

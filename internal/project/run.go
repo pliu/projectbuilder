@@ -232,6 +232,7 @@ type HistoryEntry struct {
 // first cleanup iteration, which starts with a review, and Reviewer is nil
 // until the review is done.
 type TaskIteration struct {
+	ReviewComplete      bool
 	Task                Task
 	Stage               Stage
 	Iteration           int

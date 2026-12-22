@@ -24,7 +24,7 @@ const iteration = (change: Partial<Iteration> = {}): Iteration => ({
   stage: "correctness",
   iteration: 1,
   implementer: run({ id: "i1", kind: "implement", summary: "Wrote it", cost_usd: 0.5, cost_source: "reported", ...ended }),
-  second_reviewer: null,
+  review_complete: true, second_reviewer: null,
   additional_reviewers: [],
   reviewer: run({ id: "r1", kind: "review", summary: "Two problems", agent: "codex", ...ended }),
   findings: [
@@ -118,6 +118,13 @@ test("a parallel review shows the combined summary once and links to both turns"
   for (const id of ["r1", "r2"]) {
     expect(screen.getAllByRole("link", { name: "Turn" }).map(link => link.getAttribute("href"))).toContain(`/projects/p1/turns/${id}`);
   }
+});
+
+test("partial review reports cannot imply a clean review", async () => {
+  const partial = iteration({ after_task: 1, task: 0, review_complete: false, findings: [] });
+  await open("history", {}, { "GET /projects/p1/history": () => [entry(ended.finished_at, { iteration: partial })] });
+  expect(await screen.findByText("Review incomplete · 1 report received")).toBeInTheDocument();
+  expect(screen.queryByText("Reviewer: nothing found")).not.toBeInTheDocument();
 });
 
 test("a finding can wait for a response", async () => {

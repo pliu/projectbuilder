@@ -168,16 +168,10 @@ func unavailable(ag agent.Agent) error {
 // interrupted completes the record of a turn whose result is not used. If the turn met
 // a usage limit, that stays on record, since it concerns the agent.
 func (a *action) interrupted(ctx context.Context) {
-	for i := range a.reviewRuns {
-		a.interruptRun(ctx, &a.reviewRuns[i])
-	}
 	if a.run == nil {
 		return
 	}
-	a.interruptRun(ctx, a.run)
-}
-
-func (a *action) interruptRun(ctx context.Context, run *project.Run) {
+	run := a.run
 	run.Status, run.FinishedAt = project.RunInterrupted, time.Now()
 	// While the server is live, a terminal write must finish before another
 	// turn can start. On shutdown the startup sweep is the fallback.

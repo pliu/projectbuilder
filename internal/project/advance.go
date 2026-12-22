@@ -144,7 +144,11 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error) {
 			b.Project.Guidance = ""
 		}
 	}
-	b.endRun(o, f)
+	if o.Run != nil {
+		run := *o.Run
+		run.Finish(o.Result, o.Now)
+		b.Run = &run
+	}
 	return b.Change, nil
 }
 
@@ -163,19 +167,16 @@ func (b *builder) fail(f Failed) {
 	b.event(EventFailed, "Failed during %s: %s", p.Phase, f.Message)
 }
 
-// endRun completes the record of the turn, if there was one.
-func (b *builder) endRun(o Outcome, f Failed) {
-	if o.Run == nil {
-		return
-	}
-	run := *o.Run
-	if result, ok := o.Result.(ImprovementResult); ok && result.Limit != "" && run.StartedAt.IsZero() {
-		run.FinishedAt, run.Status, run.Summary = o.Now, RunInterrupted, result.Limit.Message()
+// Finish records a terminal result, whether the turn ran alone or in parallel.
+func (run *Run) Finish(result Result, now time.Time) {
+	run.FinishedAt = now
+	if r, ok := result.(ImprovementResult); ok && r.Limit != NoLimit && run.StartedAt.IsZero() {
+		run.Status, run.Summary = RunInterrupted, r.Limit.Message()
 		run.NotBefore = time.Time{}
-		b.Run = &run
 		return
 	}
-	run.FinishedAt, run.Summary, run.Error = o.Now, summary(o.Result), f.Message
+	f, _ := result.(Failed)
+	run.Summary, run.Error = summary(result), f.Message
 	switch f.Kind {
 	case "":
 		run.Status = RunSucceeded
@@ -184,7 +185,6 @@ func (b *builder) endRun(o Outcome, f Failed) {
 	default:
 		run.Status = RunFailed
 	}
-	b.Run = &run
 }
 
 func (b *builder) succeed(s Snapshot, result Result) error {

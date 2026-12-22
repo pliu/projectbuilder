@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -19,7 +18,6 @@ import (
 var buildReviewers = [...]string{claude.Name, codex.Name, agy.Name}
 
 type reviewReport struct {
-	run     *project.Run
 	review  project.Reviewed
 	failure project.Result
 	err     error
@@ -51,7 +49,7 @@ func (a *action) buildReview(ctx context.Context) (project.Result, error) {
 		}
 		ag, ok := a.Agents.Get(name)
 		if !ok || !a.available(ctx, ag) {
-			return nil, fmt.Errorf("build %s review requires %s: %w", t.Stage, name, errUnavailable)
+			return nil, fmt.Errorf("build %s reviewer %q %w. Check installation and login, then retry", t.Stage, name, errUnavailable)
 		}
 		pending = append(pending, i)
 	}
@@ -67,18 +65,13 @@ func (a *action) buildReview(ctx context.Context) (project.Result, error) {
 	var failure project.Result
 	var errs []error
 	var combined project.Reviewed
-	var summaries []string
 	for i, r := range reports {
-		if r.run != nil {
-			a.reviewRuns = append(a.reviewRuns, *r.run)
-		}
 		if r.err != nil {
 			errs = append(errs, fmt.Errorf("%s review: %w", buildReviewers[i], r.err))
 		}
 		if r.failure != nil {
 			failure = r.failure
 		}
-		summaries = append(summaries, buildReviewers[i]+": "+r.review.Summary)
 		// Give the implementer every observation with its own response ID.
 		// Similar titles or a clean vote cannot erase conflicting evidence.
 		for _, f := range r.review.Findings {
@@ -92,40 +85,45 @@ func (a *action) buildReview(ctx context.Context) (project.Result, error) {
 	if failure != nil {
 		return failure, nil
 	}
-	combined.Summary = strings.Join(summaries, "\n\n")
 	return combined, nil
 }
 
+// A report belongs to the immutable checkpoint for this stage and round.
+// Persist it before waiting for peers. Only the merged findings and workflow
+// transition need to commit together.
 func (a *action) reviewTurn(ctx context.Context) (report reviewReport) {
+	var result project.Result
 	defer func() {
 		if v := recover(); v != nil {
 			report.err = a.panicked(v)
 		}
-		if run := a.run; run != nil {
-			report.run = run
-			run.FinishedAt = time.Now()
-			if report.err != nil {
-				run.Status, run.Error = project.RunFailed, report.err.Error()
+		if a.run == nil {
+			return
+		}
+		saveCtx := context.WithoutCancel(ctx)
+		if report.err != nil {
+			if ctx.Err() != nil {
+				a.interrupted(saveCtx)
+				return
 			}
+			result = project.Failed{Kind: failureKind(report.err), Message: report.err.Error()}
+		}
+		a.run.Finish(result, time.Now())
+		if err := a.persist(saveCtx, func() error { return a.Store.UpdateRun(saveCtx, *a.run, runEvent(*a.run)) }); err != nil {
+			report.err = fmt.Errorf("save reviewer result: %w: %w", errNotSaved, err)
+			a.interrupted(saveCtx)
 		}
 	}()
-	out, err := a.turn(ctx)
-	if err != nil {
-		report.err = err
-		return
-	}
-	switch v := out.(type) {
-	case project.Reviewed:
-		a.run.Status, a.run.Summary = project.RunSucceeded, v.Summary
-		report.review = v
-	case project.Failed:
-		a.run.Status, a.run.Error = project.RunLimited, v.Message
-		report.failure = v
-	case project.ImprovementResult:
-		a.run.Status = project.RunInterrupted
-		report.failure = v
-	default:
-		report.err = errors.New("reviewer returned no verdict")
+	result, report.err = a.turn(ctx)
+	if report.err == nil {
+		switch v := result.(type) {
+		case project.Reviewed:
+			report.review = v
+		case project.Failed, project.ImprovementResult:
+			report.failure = v
+		default:
+			report.err = errors.New("reviewer returned no verdict")
+		}
 	}
 	return
 }

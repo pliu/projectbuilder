@@ -121,7 +121,8 @@ func newIteration(i project.TaskIteration) Iteration {
 		second = &additional[0]
 	}
 	return Iteration{
-		AfterTask: i.Task.AfterTask, Task: i.Task.Number, TaskTitle: i.Task.Title, Stage: i.Stage, Iteration: i.Iteration,
+		ReviewComplete: i.ReviewComplete,
+		AfterTask:      i.Task.AfterTask, Task: i.Task.Number, TaskTitle: i.Task.Title, Stage: i.Stage, Iteration: i.Iteration,
 		Implementer: maybe(i.Implementer, run), Reviewer: maybe(i.Reviewer, run),
 		SecondReviewer: second, AdditionalReviewers: additional, Findings: each(i.Findings, newFinding),
 	}

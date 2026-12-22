@@ -251,6 +251,7 @@ export interface TaskDetails extends Task {
  * Iteration is one pass through a review loop, with every finding of its review.
  */
 export interface Iteration {
+  review_complete: boolean;
   after_task: number /* int */;
   task: number /* int */;
   task_title: string;

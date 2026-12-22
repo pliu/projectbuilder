@@ -137,7 +137,7 @@ Each stage ends early when clean. The completed build review determines which de
 
 ### Parallel build reviews
 
-Claude checks numbered tasks alone, including disputed findings. For every full build correctness and cleanup round, Claude, Codex and agy independently inspect the same checkpoint. Each reviewer starts a fresh conversation in a separate disposable checkout. Usage, logs and reports are recorded separately. A pause interrupts all three turns. A failed or quota-limited reviewer leaves the round pending. On retry the worker revalidates saved successful reports for that build review, stage and iteration and runs the missing checks. A missing CLI requires attention. Simulated reviews stay local.
+Claude checks numbered tasks alone, including disputed findings. For every full build correctness and cleanup round, Claude, Codex and agy independently inspect the same checkpoint. Each reviewer starts a fresh conversation in a separate disposable checkout. Usage, logs and reports are recorded separately. Each validated report is saved independently. A pause or restart interrupts only outstanding turns. A failed or quota-limited reviewer leaves the round pending. On retry the worker revalidates saved successful reports for that build review, stage and iteration and runs the missing checks. A missing CLI requires attention. Simulated reviews stay local.
 
 Each finding retains the agent name and its own response ID. When another fix turn is available, Codex receives every reviewer summary and finding in its separate implementer session at `xhigh` effort. It groups duplicates, checks conflicting claims against the product, implements justified changes once and responds to every ID. The number of reviewers supporting a finding does not determine its validity. A clean round ends the stage. The last allowed review records any remaining findings without a further unreviewed edit.
 
@@ -201,7 +201,7 @@ Delivery pushes the saved final commit by SHA, including on retries. If that com
 | Cancel | The unfinished build named in the request | Stops the turn and keeps the folder at the last accepted commit |
 | Edit name or notes | Always | No effect on the workflow; if anything changed, the timeline says who did it, and for a name the old and new one |
 
-Pausing discards the turn in progress. It costs at most one turn and makes the result predictable. Any other combination is rejected with a conflict error.
+Pausing discards work still in progress. Completed reports remain available when the round resumes. Any other combination is rejected with a conflict error.
 
 ## History
 

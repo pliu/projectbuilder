@@ -94,11 +94,6 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 				return fmt.Errorf("save run: %w", err)
 			}
 		}
-		for _, run := range c.ReviewRuns {
-			if err := updateRun(ctx, q, run); err != nil {
-				return fmt.Errorf("save run: %w", err)
-			}
-		}
 		for _, e := range c.Events {
 			if err := insertEvent(ctx, q, id, e); err != nil {
 				return fmt.Errorf("save event: %w", err)

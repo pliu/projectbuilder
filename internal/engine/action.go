@@ -23,14 +23,13 @@ import (
 type action struct {
 	*Engine
 	project.Action
-	log        *slog.Logger
-	snapshot   project.Snapshot
-	rounds     []project.QuestionRound
-	revisions  []project.DesignRevision
-	runs       []project.Run
-	run        *project.Run  // the agent's turn, once it has been recorded
-	reviewRuns []project.Run // completed together with the build review
-	reviewer   string        // only set on a build reviewer
+	log       *slog.Logger
+	snapshot  project.Snapshot
+	rounds    []project.QuestionRound
+	revisions []project.DesignRevision
+	runs      []project.Run
+	run       *project.Run // the agent's turn, once it has been recorded
+	reviewer  string       // only set on a build reviewer
 }
 
 // perform carries out the action.
@@ -137,10 +136,6 @@ func (a *action) save(ctx context.Context, result project.Result) error {
 		change, err := project.Advance(a.snapshot, a.Action, outcome)
 		if err != nil {
 			return err
-		}
-		change.ReviewRuns = a.reviewRuns
-		for _, r := range a.reviewRuns {
-			change.Events = append(change.Events, runEvent(r))
 		}
 		err = a.persist(ctx, func() error {
 			return a.Store.Commit(context.WithoutCancel(ctx), a.snapshot.Project.ID, change)

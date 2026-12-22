@@ -222,6 +222,7 @@ type TaskDetails struct {
 
 // Iteration is one pass through a review loop, with every finding of its review.
 type Iteration struct {
+	ReviewComplete      bool          `json:"review_complete"`
 	AfterTask           int           `json:"after_task"`
 	Task                int           `json:"task"`
 	TaskTitle           string        `json:"task_title"`

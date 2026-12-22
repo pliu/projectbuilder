@@ -285,3 +285,68 @@ func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {
 		t.Fatalf("limited %d finished %d attempts %d", limited, finished, attempts.Load())
 	}
 }
+
+func TestParallelReportsSurviveInterruption(t *testing.T) {
+	for _, mode := range []string{"pause", "restart"} {
+		t.Run(mode, func(t *testing.T) {
+			b, _ := reviewBench(t)
+			registry := b.engine.Agents
+			gate := b.engine.gates[agy.Name]
+			if err := gate.acquire(t.Context(), time.Time{}, func(time.Time) {}); err != nil {
+				t.Fatal(err)
+			}
+			id := b.approved(scratch, "Two completed reviewers")
+			b.eventually("two saved reports", func() bool {
+				rid := b.snapshot(id).ReviewAfter(3).ID
+				if rid == "" {
+					return false
+				}
+				count := 0
+				for _, r := range b.runs(id) {
+					if r.Kind == project.RunReview && r.Stage == project.StageCorrectness && r.Status == project.RunSucceeded && r.TaskID == rid {
+						count++
+					}
+				}
+				return count == 2
+			})
+			records, err := b.store.Records(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rid := records.Snapshot().ReviewAfter(3).ID
+			its := records.TaskIterations(rid)
+			if len(its) != 1 || its[0].ReviewComplete || len(its[0].AdditionalReviewers) != 1 {
+				t.Fatal("wrong partial history", its)
+			}
+			if mode == "restart" {
+				b.stop()
+				b.restart(func(e *Engine) {
+					e.Agents = registry
+					for _, name := range buildReviewers {
+						e.gates[name] = newGate(1)
+					}
+				})
+				b.start()
+			} else {
+				b.command(id, project.Pause{})
+				b.expect(id, project.PhaseImplementation, project.StatePaused)
+				gate.release()
+				b.command(id, project.Resume{})
+			}
+			b.completed(b.settle(id), done, done, done)
+			records, err = b.store.Records(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			its = records.TaskIterations(rid)
+			if len(its) < 1 || !its[0].ReviewComplete || len(its[0].AdditionalReviewers) != 2 {
+				t.Fatal("wrong final history", its)
+			}
+			for _, r := range records.Runs {
+				if r.TaskID == rid && r.Status == project.RunInterrupted && (r.Agent != agy.Name || r.Error != "") {
+					t.Errorf("unexpected interruption %+v", r)
+				}
+			}
+		})
+	}
+}

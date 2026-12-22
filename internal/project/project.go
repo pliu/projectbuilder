@@ -412,8 +412,7 @@ type Change struct {
 	Tasks       []Task
 	BuildReview *Task
 	Findings    []Finding
-	Run         *Run  // the finished turn
-	ReviewRuns  []Run // independent build reviews, committed with their findings
+	Run         *Run // the finished turn
 	Events      []Event
 }
 

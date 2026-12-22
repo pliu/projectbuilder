@@ -123,6 +123,9 @@ func (r Records) iterations(taskID string) []HistoryEntry {
 		if run.Kind == RunImplement {
 			it.Implementer = run
 		} else if it.Reviewer == nil {
+			// A completed peer can be visible before the group commits its findings.
+			t := it.Task
+			it.ReviewComplete = !(t.IsBuildReview() && t.Status == TaskReviewing && t.Stage == k.stage && t.Iteration == k.iteration)
 			it.Reviewer = run
 		} else {
 			it.AdditionalReviewers = append(it.AdditionalReviewers, *run)
