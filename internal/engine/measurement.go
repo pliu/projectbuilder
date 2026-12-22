@@ -19,6 +19,8 @@ import (
 
 const checkLogLimit = 8192
 
+var errCheckExpired = errors.New("improvement deadline reached before verification")
+
 type checkLog struct{ data bytes.Buffer }
 
 func (l *checkLog) Write(p []byte) (int, error) {
@@ -57,7 +59,12 @@ func (a *action) measure(ctx context.Context, sha string) (*project.Measurement,
 	cmd.WaitDelay = time.Second
 	var log checkLog
 	cmd.Stdout, cmd.Stderr = &log, &log
+	// Diff generation and checkout may have used the remaining time.
+	// A concurrent extension causes save to retry from fresh state.
 	start := time.Now()
+	if p.Improvement.Expired(start) {
+		return nil, errCheckExpired
+	}
 	err = subprocess.Run(limited, cmd, syscall.SIGKILL)
 	m.Milliseconds = time.Since(start).Milliseconds()
 	if limited.Err() != nil {

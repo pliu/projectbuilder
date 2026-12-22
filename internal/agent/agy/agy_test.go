@@ -93,3 +93,13 @@ func TestAvailable(t *testing.T) {
 		"echo 'not authenticated'": false, "echo 'network down'; exit 1": true,
 	})
 }
+
+func TestProseDoesNotHoldQuota(t *testing.T) {
+	clitest.New(t, Name, `echo '{"event":"result","result":{"status":"SUCCESS","response":"Checked rate limit middleware."}}'
+ exit 1`)
+	in, _ := clitest.Turn(t)
+	_, err := New("").Run(t.Context(), in)
+	if _, held := errors.AsType[*agent.LimitError](err); err == nil || held {
+		t.Fatalf("expected ordinary process failure, got %v", err)
+	}
+}

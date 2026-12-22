@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
@@ -53,6 +54,9 @@ func (a *action) prepareCandidate(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	m, err := a.measure(ctx, c.Base)
+	if errors.Is(err, errCheckExpired) {
+		return project.ImprovementResult{Action: project.PrepareCandidate, Limit: project.DeadlineReached}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -81,6 +85,9 @@ func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
 	}
 	r.Diff = markdown.Shorten(diff, 24000)
 	r.Measurement, err = a.measure(ctx, r.Candidate)
+	if errors.Is(err, errCheckExpired) {
+		return project.ImprovementResult{Action: project.MeasureCandidate, Limit: project.DeadlineReached}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -746,13 +746,13 @@ func testHistory(t *testing.T, s store.Store) {
 	equal(t, "history", got, []project.HistoryEntry{
 		{At: at(1), Round: &round},
 		{At: at(2), Revision: &revision},
-		{At: at(10), Iteration: &project.TaskIteration{Task: task, Stage: project.StageCorrectness, Iteration: 1,
+		{At: at(10), Iteration: &project.TaskIteration{ReviewComplete: true, Task: task, Stage: project.StageCorrectness, Iteration: 1,
 			Implementer: new(runs["impl"]), Reviewer: new(runs["review"]), Findings: []project.Finding{defect}}},
 		{At: at(12), Event: &failed},
 		{At: at(13), Event: &retried},
-		{At: at(14), Iteration: &project.TaskIteration{Task: task, Stage: project.StageCorrectness, Iteration: 2,
+		{At: at(14), Iteration: &project.TaskIteration{ReviewComplete: true, Task: task, Stage: project.StageCorrectness, Iteration: 2,
 			Implementer: new(runs["impl2"]), Reviewer: new(runs["review2"]), Findings: []project.Finding{defect2}}},
-		{At: at(16), Iteration: &project.TaskIteration{Task: task, Stage: project.StageCleanup, Iteration: 1,
+		{At: at(16), Iteration: &project.TaskIteration{ReviewComplete: true, Task: task, Stage: project.StageCleanup, Iteration: 1,
 			Reviewer: new(runs["clean"]), Findings: []project.Finding{dup}}},
 	})
 	equal(t, "findings", get[project.Records](t)(s.Records(ctx, "p")).Findings, []project.Finding{defect, defect2, dup})

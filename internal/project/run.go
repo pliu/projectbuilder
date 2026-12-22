@@ -91,6 +91,21 @@ func (r Run) Conversation() ConversationKey {
 	return ConversationKey{ProjectID: r.ProjectID, Role: r.Role(), TaskID: r.TaskID}
 }
 
+// PreferCurrent chooses the earliest running turn, then the earliest
+// queued turn without a hold, then a held turn. Input is in creation order.
+func (r Run) PreferCurrent(current *Run) bool {
+	if r.Ended() {
+		return false
+	}
+	if current == nil {
+		return true
+	}
+	if r.Status != current.Status {
+		return r.Status == RunRunning
+	}
+	return r.Status == RunQueued && r.NotBefore.IsZero() && !current.NotBefore.IsZero()
+}
+
 // Ended reports whether the attempt is over.
 func (r Run) Ended() bool { return r.Status != RunQueued && r.Status != RunRunning }
 

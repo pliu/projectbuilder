@@ -87,7 +87,7 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 		for _, r := range runs {
 			sum := index[r.ProjectID]
 			sum.Usage.Add(r)
-			if !r.Ended() {
+			if r.PreferCurrent(sum.CurrentRun) {
 				sum.CurrentRun = &r
 				sum.CurrentTask = numbers[r.TaskID]
 			}

@@ -120,11 +120,13 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 		p.PRURL, p.PRTitle, p.PRBody = accepted.PRURL, accepted.PRTitle, accepted.PRBody
 	}
 	p.Spent, p.Unknown = p.Improvement.Spend(runs)
+	var current *project.Run
 	for _, r := range runs {
 		if !r.Ended() {
 			run := newRun(r, snapshot.Tasks)
 			p.CurrentRuns = append(p.CurrentRuns, run)
-			if p.CurrentRun == nil {
+			if r.PreferCurrent(current) {
+				current = &r
 				p.CurrentRun = &run
 			}
 		}

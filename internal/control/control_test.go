@@ -908,3 +908,29 @@ func TestCheckoutRecoveryNotice(t *testing.T) {
 		t.Fatal("cleanup is complete")
 	}
 }
+
+func TestParallelActivityIsConsistent(t *testing.T) {
+	for _, heldFirst := range []bool{true, false} {
+		b := newBench(t)
+		id := b.create()
+		ctx := t.Context()
+		now := time.Now()
+		for _, held := range []bool{heldFirst, !heldFirst} {
+			r := project.Run{ID: project.NewID(), ProjectID: id, Agent: "working", Kind: project.RunReview, Status: project.RunRunning, CreatedAt: now, StartedAt: now}
+			if held {
+				r.Agent, r.Status, r.NotBefore, r.StartedAt = "held", project.RunQueued, now.Add(time.Hour), time.Time{}
+			}
+			if err := b.Store.CreateRun(ctx, r, project.Event{ProjectID: id, Type: project.EventRunChanged, CreatedAt: now}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		list, err := b.Projects(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		detail := b.get(id)
+		if len(detail.CurrentRuns) != 2 || list[0].CurrentRun.Agent != "working" || list[0].CurrentRun.ID != detail.CurrentRun.ID {
+			t.Fatalf("inconsistent activity: %+v, %+v", list[0].CurrentRun, detail.CurrentRun)
+		}
+	}
+}

@@ -76,7 +76,9 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	if err == nil && s.result.Status == "SUCCESS" {
 		return r, nil
 	}
-	detail := cmp.Or(s.result.Error, stderr, s.result.Response)
+	// Assistant prose can describe quotas or missing conversations even
+	// when a later process error is unrelated. Only trust error channels.
+	detail := cmp.Or(s.result.Error, stderr)
 	if t.SessionID != "" && strings.Contains(detail, fmt.Sprintf("conversation %q not found", t.SessionID)) {
 		return r, missing
 	}
@@ -87,7 +89,7 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	if err == nil {
 		err = errors.New("no successful result")
 	}
-	return r, fmt.Errorf("%s: %w: %s", Name, err, cli.Shorten(detail, 2000))
+	return r, fmt.Errorf("%s: %w: %s", Name, err, cli.Shorten(cmp.Or(detail, s.result.Response), 2000))
 }
 
 var quota = regexp.MustCompile(`(?i)resource_exhausted|quota (?:has been )?(?:exhausted|exceeded|limit)|(?:usage|rate) limit|exhausted your (?:model )?quota|reached (?:your |the )?(?:model )?quota`)
