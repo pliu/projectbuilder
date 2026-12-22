@@ -45,6 +45,28 @@ func TestAssistedBacklog(t *testing.T) {
 	}
 }
 
+func TestTenProposalsRefreshAfterFiveCycles(t *testing.T) {
+	var priorities [10]string
+	for n := range priorities {
+		priorities[n] = "high"
+	}
+	w := rankedSession(t, true, priorities[:]...)
+	p := &w.s.Project
+	first := p.Improvement.Current()
+	first.Settings.MaxCycles = 10
+	for n := range 5 {
+		w.expect(PhaseCompleted, StateActive, PrepareCandidate)
+		c := p.Improvement.Current()
+		if len(c.Proposals) != 10-n || c.Selected != first.Proposals[n].ID || c.Proposals[len(c.Proposals)-1].ID != first.Proposals[9].ID {
+			t.Fatalf("lost ranking in cycle %d: %+v", c.Number, c.Proposals)
+		}
+		c.Candidate = fmt.Sprintf("accepted-%d", n)
+		p.Improvement.Stage = ImprovementPromote
+		w.advance(ImprovementResult{Action: PromoteCandidate})
+	}
+	w.expect(PhaseCompleted, StateActive, InspectProduct)
+}
+
 func TestBacklogRefresh(t *testing.T) {
 	for _, tc := range []struct {
 		name, mission, remaining string

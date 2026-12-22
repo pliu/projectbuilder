@@ -110,7 +110,7 @@ Enter the extra time, check the new deadline and choose **Apply extension**.
 Time is added to the existing deadline, up to 30 days total. The current turn
 continues and the cycle limit stays in place.
 
-The critic inspects the working product, then the planner ranks up to five
+The critic inspects the working product, then the planner ranks up to ten
 proposals with priorities, evidence, expected benefits and acceptance criteria.
 Open **Improvement backlog** to see the remaining ideas while a build runs.
 ProjectBuilder saves their order and your choices across restarts.

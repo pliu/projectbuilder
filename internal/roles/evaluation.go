@@ -8,6 +8,8 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
+const maxProposals = 10
+
 func (d *Context) improvementContext(s project.Snapshot) error {
 	i := s.Project.Improvement
 	c := *i.Current()
@@ -124,8 +126,8 @@ func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.
 	}
 	switch kind {
 	case project.RankProposals:
-		if v.Proposals == nil || len(v.Proposals) > 5 {
-			o.problem("supply zero to five proposals")
+		if v.Proposals == nil || len(v.Proposals) > maxProposals {
+			o.problem("supply zero to %d proposals", maxProposals)
 		}
 		for _, p := range v.Proposals {
 			if p.Priority != "high" && p.Priority != "medium" && p.Priority != "low" {

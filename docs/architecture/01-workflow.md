@@ -71,7 +71,7 @@ The [owner guide](../../README.md#improve-a-completed-project) covers strategies
 | Stage | What happens | Next step |
 |---|---|---|
 | Start cycle | Reuse the remaining ranking when eligible | Choose directly from the backlog or inspect and rank |
-| Inspect and rank | The reviewer inspects the baseline and the planner ranks up to five proposals | End if none qualify. Otherwise the owner chooses, or delegation picks the first eligible proposal |
+| Inspect and rank | The reviewer inspects the baseline and the planner ranks up to ten proposals | End if none qualify. Otherwise the owner chooses, or delegation picks the first eligible proposal |
 | Prepare | Run the owner's check in a fresh clone and create `candidate/` from the baseline | Turn the proposal into a brief |
 | Build | Reuse planning, design approval, breakdown, implementation and task reviews | The full build reviews lead to measurement. Ordinary builds get a final product review before delivery |
 | Measure and evaluate | Compare the candidate with the baseline, excluding the design directory | Review evidence, rerun checks, reject or accept. A failed check, empty diff or unresolved defect blocks acceptance |

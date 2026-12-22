@@ -8,6 +8,28 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
+func TestProposalLimit(t *testing.T) {
+	in := planning()
+	in.Action.Kind = project.RankProposals
+	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementRank, Cycles: []project.Cycle{{Base: "abc"}}}
+	if text, _ := prompt(t, in); !strings.Contains(text, "Rank up to 10 distinct improvements") {
+		t.Fatal("ranking prompt has the wrong proposal limit")
+	}
+	var proposals []string
+	for i := range 11 {
+		proposals = append(proposals, fmt.Sprintf(`{"title":"Idea %d","priority":"medium","evidence":"Extra step","benefit":"Faster","effort":"small","criteria":["One click"]}`, i))
+	}
+	for _, n := range []int{0, 10, 11} {
+		raw := `{"summary":"ranked","proposals":[` + strings.Join(proposals[:n], ",") + `]}`
+		r, problems := read(t, in, map[string]string{"result.json": raw})
+		if n == 11 {
+			expect(t, "over limit", problems, "zero to 10 proposals")
+		} else if len(problems) != 0 || len(r.(project.ImprovementResult).Proposals) != n {
+			t.Fatalf("expected %d proposals, got %v with problems %v", n, r, problems)
+		}
+	}
+}
+
 func TestRankPriorities(t *testing.T) {
 	in := planning()
 	in.Action.Kind = project.RankProposals

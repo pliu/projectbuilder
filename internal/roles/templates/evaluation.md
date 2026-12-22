@@ -19,7 +19,7 @@ Return {"summary":"observations and evidence"}. Limit summary to 16000 bytes.
 {{end}}
 
 {{- define "rank"}}# Prioritize improvements
-Act as product manager. Use the critique and recent backlog. Rank up to five distinct improvements by user impact, confidence, effort and fit.
+Act as product manager. Use the critique and recent backlog. Rank up to {{maxProposals}} distinct improvements by user impact, confidence, effort and fit.
 Rank in descending priority order. Use high for significant user problems or mission blockers, medium for material improvements, and low for minor polish with limited impact. Only high and medium items qualify for automatic selection. Do not fill a quota.
 Each must be worthwhile alone and within scope. Reassess earlier open or deferred proposals using current evidence and include any that still merit a place in the backlog. Only add features when explicitly allowed. Do not repeat dismissed, rejected or completed changes without new evidence.
 Prefer deferred work when relevant. Return an empty proposals array with a reason if nothing merits a change.

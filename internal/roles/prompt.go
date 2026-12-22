@@ -31,7 +31,11 @@ type Input struct {
 //go:embed templates/*.md
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("").Funcs(template.FuncMap{"quote": markdown.Quote, "oneline": markdown.OneLine}).
+var templates = template.Must(template.New("").Funcs(template.FuncMap{
+	"quote":        markdown.Quote,
+	"oneline":      markdown.OneLine,
+	"maxProposals": func() int { return maxProposals },
+}).
 	ParseFS(templateFiles, "templates/*.md"))
 
 // Prefixer optionally adds agent-specific context to a rendered prompt.
