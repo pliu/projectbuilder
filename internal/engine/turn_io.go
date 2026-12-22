@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/pliu/projectbuilder/internal/agent"
-	"github.com/pliu/projectbuilder/internal/agent/claude"
+	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
@@ -33,13 +33,13 @@ func (a *action) promptInput(run project.Run) roles.Input {
 	p := a.snapshot.Project
 	in := roles.Input{Action: a.Action, Snapshot: a.snapshot, OutputDir: a.Workspace.RunDir(p, run.ID).Output()}
 	if p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" && (a.Kind == project.RunPlanner || a.Kind == project.CheckScope) {
-		in.DesignDir = workspace.DesignDir(a.Workspace, p, p.CurrentRevision)
+		in.DesignDir = a.Workspace.DesignDir(p, p.CurrentRevision)
 	}
 	if t, ok := a.snapshot.CurrentTask(); ok && !t.IsRepair() {
 		if t.IsBuildReview() {
-			in.TaskDir = workspace.TaskFile(a.Workspace, p, a.snapshot.BuildNumber(), "")
+			in.TaskDir = a.Workspace.TaskFile(p, a.snapshot.BuildNumber(), "")
 		} else {
-			in.TaskFile = workspace.TaskFile(a.Workspace, p, a.snapshot.TaskBuild(t.Number), t.Path)
+			in.TaskFile = a.Workspace.TaskFile(p, a.snapshot.TaskBuild(t.Number), t.Path)
 		}
 	}
 	in.Rounds, in.Revisions, in.Runs = a.rounds, a.revisions, a.runs
@@ -71,11 +71,7 @@ func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, err
 	turn := agent.Turn{
 		WorkDir: a.repo(), OutputDir: in.OutputDir,
 		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
-		Effort: "xhigh",
-	}
-	role := a.run.Role()
-	if (role == project.RoleImplementer && !a.task().IsBuildReview()) || (a.run.Agent == claude.Name && role == project.RoleEvaluator) {
-		turn.Effort = "high"
+		Effort: routing.Effort(*a.run, a.task().IsBuildReview()),
 	}
 	if in.DesignDir != "" {
 		turn.ReadDirs = append(turn.ReadDirs, in.DesignDir)

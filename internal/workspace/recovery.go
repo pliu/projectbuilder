@@ -18,19 +18,22 @@ const (
 )
 
 // Checkouts gives startup cleanup the root and names of turn working directories.
-func (d Disk) Checkouts() (string, []string) {
-	return d.dir, []string{repoName, plannerName, candidateName, "review-claude", "review-codex", "review-agy"}
+func (d Disk) Checkouts(reviewers []string) (string, []string) {
+	names := []string{repoName, plannerName, candidateName}
+	for _, reviewer := range reviewers {
+		names = append(names, "review-"+reviewer)
+	}
+	return d.dir, names
 }
 
 // TurnDir gives concurrent build reviewers separate disposable checkouts.
 func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(), error) {
 	name := plannerName
-	switch reviewer {
-	case "":
-	case "claude", "codex", "agy":
+	if reviewer != "" {
+		if !filepath.IsLocal(reviewer) || filepath.Base(reviewer) != reviewer || reviewer == "." {
+			return "", nil, fs.ErrInvalid
+		}
 		name = "review-" + reviewer
-	default:
-		return "", nil, fs.ErrInvalid
 	}
 	root, err := open(d.ProjectDir(p))
 	if err != nil {

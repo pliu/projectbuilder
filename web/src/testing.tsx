@@ -262,6 +262,7 @@ export const project = (change: Partial<Project> = {}): Project => ({
   folder: "/home/me/projectbuilder/projects/todo-app-1",
   source: { kind: "new", url: "", base_branch: "", work_branch: "main" },
   agents: simulated,
+  reviews: { task_reviewer: "simulated", build_reviewers: ["simulated"], build_implementer: "simulated" },
   allowed_actions: ["pause", "cancel"],
   rounds: [],
   revisions: [],
@@ -281,6 +282,7 @@ export const meta = (change: Partial<Meta> = {}): Meta => ({
     { name: "simulated", test_only: true, available: true },
   ],
   defaults: simulated,
+  reviews: { task_reviewer: "claude", build_reviewers: ["claude", "codex", "agy"], build_implementer: "codex" },
   has_github_token: false,
   ...change,
 });

@@ -15,7 +15,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/store"
-	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
 // cancellingStore calls a function when the engine has finished its recovery and is
@@ -103,7 +102,7 @@ func TestChangedResetFile(t *testing.T) {
 	b, id := stoppedReview(t, project.Cancel{Build: 1})
 	s := b.snapshot(id)
 	for _, note := range []string{"", "nonsense", s.Project.BaseSHA} {
-		if err := os.WriteFile(workspace.ResetFile(b.workspace, s.Project), []byte(note), 0o644); err != nil {
+		if err := os.WriteFile(b.workspace.ResetFile(s.Project), []byte(note), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		b.restart()
@@ -123,7 +122,7 @@ func TestNoteInCompletedProject(t *testing.T) {
 	b.completed(s, done, done, done)
 	b.stop()
 	mine := filepath.Join(b.repo(id), "mine.txt")
-	err := cmp.Or(os.WriteFile(mine, nil, 0o644), os.WriteFile(workspace.ResetFile(b.workspace, s.Project), nil, 0o644))
+	err := cmp.Or(os.WriteFile(mine, nil, 0o644), os.WriteFile(b.workspace.ResetFile(s.Project), nil, 0o644))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +280,7 @@ exec "$REAL_GIT" "$@"
 func TestResetFileStaysInProjectFolder(t *testing.T) {
 	b, id := stoppedReview(t, project.Cancel{Build: 1})
 	p := b.snapshot(id).Project
-	dir, outside := filepath.Dir(workspace.ResetFile(b.workspace, p)), t.TempDir()
+	dir, outside := filepath.Dir(b.workspace.ResetFile(p)), t.TempDir()
 	b.rename(dir, dir+".away")
 	if err := os.Symlink(outside, dir); err != nil {
 		t.Fatal(err)
@@ -297,7 +296,7 @@ func TestResetFileStaysInProjectFolder(t *testing.T) {
 // Agents can write to the project folder.
 func TestPlantedResetFile(t *testing.T) {
 	b, id := stoppedReview(t, project.Cancel{Build: 1})
-	file := workspace.ResetFile(b.workspace, b.snapshot(id).Project)
+	file := b.workspace.ResetFile(b.snapshot(id).Project)
 	outside := filepath.Join(t.TempDir(), "x")
 	for name, plant := range map[string]func() error{
 		"folder": func() error {

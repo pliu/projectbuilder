@@ -95,7 +95,7 @@ func (a *testAgent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error
 type bench struct {
 	*testing.T
 	store     store.Store
-	workspace *workspace.Disk
+	workspace workspace.Disk
 	agent     *testAgent
 	hosting   *fakeHosting
 	engine    *Engine
@@ -116,7 +116,7 @@ func newSerialBench(t *testing.T, change ...func(*Engine)) *bench {
 		t.Fatal(err)
 	}
 	disk := workspace.NewDisk(dir)
-	b := &bench{T: t, store: db, workspace: &disk, agent: &testAgent{Agent: simulated.New(0)}, hosting: &fakeHosting{}, slots: 2}
+	b := &bench{T: t, store: db, workspace: disk, agent: &testAgent{Agent: simulated.New(0)}, hosting: &fakeHosting{}, slots: 2}
 	b.restart(change...)
 	t.Cleanup(func() {
 		b.stop()

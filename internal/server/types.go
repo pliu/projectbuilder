@@ -11,6 +11,7 @@ import (
 
 // Meta is the answer to GET /api/meta.
 type Meta struct {
+	Reviews        Reviews       `json:"reviews"`
 	Agents         []AgentStatus `json:"agents"`
 	Defaults       Agents        `json:"defaults"`
 	HasGitHubToken bool          `json:"has_github_token"`
@@ -20,6 +21,13 @@ type AgentStatus struct {
 	Name      string `json:"name"`
 	Available bool   `json:"available"`
 	TestOnly  bool   `json:"test_only"`
+}
+
+// Reviews gives the real review policy in Meta and resolved roles in Project.
+type Reviews struct {
+	TaskReviewer     string   `json:"task_reviewer"`
+	BuildReviewers   []string `json:"build_reviewers"`
+	BuildImplementer string   `json:"build_implementer"`
 }
 
 // Agents names the agent for each role.
@@ -53,6 +61,7 @@ type ProjectSummary struct {
 
 // Project is everything the project page needs except document text.
 type Project struct {
+	Reviews             Reviews                        `json:"reviews"`
 	Version             int                            `json:"version"`
 	Improvement         *Improvement                   `json:"improvement"`
 	Spent               float64                        `json:"spent"`

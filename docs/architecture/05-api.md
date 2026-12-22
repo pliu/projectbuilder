@@ -95,7 +95,7 @@ Repeating an action gets a 409 if it is no longer allowed, or if its round or re
 
 ## Creating a project
 
-Use the agent names returned by `GET /api/meta`. The examples below use a server started with `ENABLE_SIMULATED_AGENT=true`. A standalone server with the default configuration offers `claude` and `codex`.
+Use the agent names returned by `GET /api/meta`. The examples below use a server started with `ENABLE_SIMULATED_AGENT=true`. A standalone server with the default configuration offers `claude`, `codex` and `agy`. The `reviews` object lists the task reviewer, build reviewers and build implementer. Metadata gives the real-agent policy and each project returns its resolved assignments.
 
 ```json
 {

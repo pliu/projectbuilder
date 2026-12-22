@@ -180,7 +180,7 @@ func (b *bench) reviewing() string {
 	id := b.create()
 	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
 	b.advance(id, project.DesignWritten{Summary: "S", Documents: []project.Document{{Path: "overview.md", Title: "Overview"}, {Path: "modules/a.md", Title: "A"}}})
-	dir := workspace.DesignDir(b.Workspace, b.get(id).Project, 1)
+	dir := b.Workspace.DesignDir(b.get(id).Project, 1)
 	b.write(filepath.Join(dir, "overview.md"), "# Overview")
 	b.write(filepath.Join(dir, "modules/a.md"), "# A")
 	return id
@@ -617,7 +617,7 @@ func TestQueries(t *testing.T) {
 	}
 	b.advance(id, project.DesignPublished{Commit: "d"})
 	b.advance(id, project.TasksWritten{Tasks: []project.Document{{Path: "001.md", Title: "One"}, {Path: "002.md", Title: "Two"}}})
-	b.write(workspace.TaskFile(b.Workspace, b.get(id).Project, 1, "001.md"), "# One")
+	b.write(b.Workspace.TaskFile(b.get(id).Project, 1, "001.md"), "# One")
 	b.advance(id, project.TaskStarted{BaseSHA: "d"})
 	b.advance(id, project.Implemented{Summary: "I", CheckpointSHA: "c"})
 	b.advance(id, project.Reviewed{Summary: "R", Findings: []project.Finding{{Title: "F", Body: "B"}}})
@@ -637,7 +637,7 @@ func TestQueries(t *testing.T) {
 	if err != nil || task.Document != "# One" || len(task.Iterations) != 1 || len(task.Iterations[0].Findings) != 1 || task.OpenDefects != 1 || task.Usage.Turns != 2 {
 		t.Errorf("task %+v, %v", task, err)
 	}
-	if err := os.Remove(workspace.TaskFile(b.Workspace, p.Project, 1, "001.md")); err != nil {
+	if err := os.Remove(b.Workspace.TaskFile(p.Project, 1, "001.md")); err != nil {
 		t.Fatal(err)
 	}
 	if defects := b.get(id).Tasks[0].Defects; len(defects) != 1 || defects[0].Title != "F" {
@@ -762,7 +762,7 @@ func TestApprovalUsesReviewedBytes(t *testing.T) {
 	id := b.reviewing()
 	p := b.get(id)
 	doc := "overview.md"
-	file := filepath.Join(workspace.DesignDir(b.Workspace, p.Project, 1), doc)
+	file := filepath.Join(b.Workspace.DesignDir(p.Project, 1), doc)
 	b.write(file, "edited")
 	if err := b.Approve(t.Context(), id, 1, p.Revisions[0].Hashes); !errors.Is(err, project.ErrConflict) || !strings.Contains(err.Error(), doc) {
 		t.Fatalf("stale approval: %v", err)
@@ -793,7 +793,7 @@ func TestMissingReviewDocument(t *testing.T) {
 	b := newBench(t)
 	id := b.reviewing()
 	p := b.get(id)
-	if err := os.Remove(filepath.Join(workspace.DesignDir(b.Workspace, p.Project, 1), "overview.md")); err != nil {
+	if err := os.Remove(filepath.Join(b.Workspace.DesignDir(p.Project, 1), "overview.md")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Design(t.Context(), id, 1, "overview.md"); !errors.Is(err, store.ErrNotFound) {

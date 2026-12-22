@@ -63,6 +63,12 @@ function Form({ meta }: { meta: Meta }) {
   const preview = useDeliveryPreview(url, agents, pullRequest);
   const waiting = url !== "" && (!preview.data || preview.isFetching || preview.isError);
   const selected = Object.values(agents).map((name) => meta.agents.find((agent) => agent.name === name));
+  const liveReviews = meta.agents.some(a => a.name === agents.reviewer && !a.test_only);
+  const buildFixes = meta.agents.some(a => a.name === agents.implementer && a.test_only)
+    ? agents.implementer : meta.reviews.build_implementer;
+  const required = new Set(liveReviews ? [meta.reviews.task_reviewer, ...meta.reviews.build_reviewers] : []);
+  required.add(buildFixes);
+  const unavailable = [...required].filter(name => !meta.agents.some(a => a.name === name && a.available));
   const missing = selected.includes(undefined);
   const real = selected.some((agent) => agent && !agent.test_only);
   const testing = selected.some((agent) => agent?.test_only);
@@ -203,11 +209,17 @@ function Form({ meta }: { meta: Meta }) {
               </Field>
             ))}
           </div>
-          {meta.agents.some((a) => a.name === agents.reviewer && !a.test_only) && (
+          {liveReviews && (
             <p className="quiet">
-              The selected reviewer handles critique, scope and evaluation. Claude checks each task.
-              Claude, Codex and agy review the full build in parallel for correctness and cleanup.
-              All three need repository access and available quota. Codex consolidates their findings and makes fixes.
+              The selected reviewer handles critique, scope and evaluation. {meta.reviews.task_reviewer} checks each task.
+              {" "}Build reviewers run in parallel for correctness and cleanup ({meta.reviews.build_reviewers.join(", ")}).
+              {" "}{buildFixes} consolidates findings and makes fixes.
+            </p>
+          )}
+          {unavailable.length > 0 && (
+            <p className="problem" role="status">
+              Required review agents unavailable ({unavailable.join(", ")}). Install and sign in before starting
+              to avoid a blocked build after paid work.
             </p>
           )}
         </fieldset>

@@ -14,6 +14,7 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/agy"
+	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/project"
 )
@@ -127,7 +128,7 @@ func TestParallelBuildReviews(t *testing.T) {
 				if name != "codex" || len(h.Findings) != 3 {
 					t.Errorf("wrong implementer or lost findings: %s %+v", name, h)
 				}
-				for _, source := range buildReviewers {
+				for _, source := range routing.Real().BuildReviewers {
 					if !strings.Contains(turn.Prompt, "["+source+"]") || !strings.Contains(turn.Prompt, "Verdict of "+source) {
 						t.Errorf("lost %s evidence", source)
 					}
@@ -200,7 +201,7 @@ func TestParallelBuildReviews(t *testing.T) {
 		}
 		counts[turn.Agent]++
 	}
-	for _, name := range buildReviewers {
+	for _, name := range routing.Real().BuildReviewers {
 		if counts[name] != 4 {
 			t.Errorf("review counts %v", counts)
 		}
@@ -322,7 +323,7 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 				b.stop()
 				b.restart(func(e *Engine) {
 					e.Agents = registry
-					for _, name := range buildReviewers {
+					for _, name := range routing.Real().BuildReviewers {
 						e.gates[name] = newGate(1)
 					}
 				})

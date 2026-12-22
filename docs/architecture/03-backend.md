@@ -113,33 +113,7 @@ Live updates read the latest event ID with one indexed maximum query. Each log p
 
 ## workspace
 
-```go
-type Workspace interface {
-    Create(p project.Project) error
-    ProjectDir(p project.Project) string
-    RepoDir(p project.Project) string
-    PlannerDir(p project.Project) (string, func(), error)
-    MarkReset(p project.Project, sha string) error
-    PendingReset(p project.Project) (bool, error)
-    ClearReset(p project.Project) error
-
-    // RunDir names a run's directory. Prompts contain its output path, so it is
-    // known before NewRun. It also gives access to the saved prompt.
-    RunDir(p project.Project, runID string) RunDir
-    // NewRun creates a run directory and saves the prompt.
-    NewRun(p project.Project, runID, prompt string) (RunDir, error)
-
-    // Use the same RunDir.Files() for validation and import to keep the checked bytes.
-    ImportDesign(p project.Project, output OutputFiles, revision int, files []string) error
-    ImportTasks(p project.Project, output OutputFiles, build int, files []string) error
-    SaveApproval(p project.Project, build int, revision project.DesignRevision) error
-    PublishDesign(p project.Project, build int, revision project.DesignRevision) error
-
-    ReadDesign(p project.Project, build int, revision project.DesignRevision, path string) ([]byte, error)
-    ReadTask(p project.Project, build int, path string) ([]byte, error)
-    OpenLog(p project.Project, runID string) (io.ReadSeekCloser, error)
-}
-```
+`workspace.Disk` owns paths, checkpoint markers and filesystem operations for each project. Its `TurnDir` method creates a disposable planner or reviewer checkout. Startup obtains the same reviewer names from `agent/routing` and supplies them to `Checkouts` when cleaning up interrupted work.
 
 File names come from agents and URLs, so they are untrusted. Access goes through `os.Root`, which blocks paths and links that leave the folder. Only regular `.md` files up to 1 MB are imported. Git reserves `.git` at any depth, including case variants.
 

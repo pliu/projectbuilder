@@ -73,11 +73,11 @@ export function Overview({ project: p }: { project: Project }) {
           <dt>Critique, scope and evaluation</dt>
           <dd>{p.agents.reviewer}</dd>
           <dt>Task review</dt>
-          <dd>{p.agents.reviewer === "simulated" ? "simulated" : "claude"}</dd>
+          <dd>{p.reviews.task_reviewer}</dd>
           <dt>Build reviews</dt>
-          <dd>{p.agents.reviewer === "simulated" ? "simulated" : "claude, codex and agy"}</dd>
+          <dd>{p.reviews.build_reviewers.join(", ")}</dd>
           <dt>Build fixes</dt>
-          <dd>{p.agents.implementer === "simulated" ? "simulated" : "codex"}</dd>
+          <dd>{p.reviews.build_implementer}</dd>
         </dl>
       </section>
       <Details project={p} />

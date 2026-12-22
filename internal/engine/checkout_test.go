@@ -13,7 +13,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
 func TestCancelImplement(t *testing.T) {
@@ -68,7 +67,7 @@ func TestFollowupPublication(t *testing.T) {
 	s := b.untilDesign(id)
 	b.stop()
 	b.command(id, project.Approve{Revision: 2})
-	draft := filepath.Join(workspace.DesignDir(b.workspace, s.Project, 2), "overview.md")
+	draft := filepath.Join(b.workspace.DesignDir(s.Project, 2), "overview.md")
 	if err := os.WriteFile(draft, []byte("later edit"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 )
@@ -63,8 +64,8 @@ func (a *action) review(ctx context.Context) (_ project.Result, err error) {
 	}
 	// Reviewers can't change code, also when they are stopped.
 	defer func() { err = errors.Join(err, a.reset(context.WithoutCancel(ctx), p, sha)) }()
-	if a.task().IsBuildReview() && !a.Agents.TestOnly(p.Agents.Reviewer) {
-		return a.buildReview(ctx)
+	if reviewers := routing.Resolve(a.Agents, p.Agents).BuildReviewers; a.task().IsBuildReview() && len(reviewers) > 1 {
+		return a.buildReview(ctx, reviewers)
 	}
 	return a.turn(ctx)
 }

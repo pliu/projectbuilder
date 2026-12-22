@@ -272,6 +272,15 @@ test("imports for assessment without sending the hidden brief", async () => {
   });
 });
 
+test("warns about missing build reviewers before work starts", async () => {
+  await open();
+  expect(screen.queryByText(/Required review agents unavailable/)).toBeNull();
+  type("Reviewer", "claude");
+  expect(screen.getByText(/Required review agents unavailable/)).toHaveTextContent("codex, agy");
+  type("Reviewer", "simulated");
+  expect(screen.queryByText(/Required review agents unavailable/)).toBeNull();
+});
+
 test("invalid limits cannot start an imported assessment", async () => {
   const { sent } = await open();
   fireEvent.click(screen.getByLabelText("Existing git repo"));

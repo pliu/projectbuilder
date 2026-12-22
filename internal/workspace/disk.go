@@ -21,14 +21,11 @@ type Disk struct {
 	dir string // holds one folder per project
 }
 
-var _ Workspace = Disk{}
-
 // NewDisk returns a workspace that keeps projects in a data directory.
 func NewDisk(dataDir string) Disk { return Disk{dir: filepath.Join(dataDir, "projects")} }
 
 func (d Disk) ProjectDir(p project.Project) string { return filepath.Join(d.dir, p.DirName) }
 
-// Create implements Workspace.
 func (d Disk) Create(p project.Project) error {
 	dir := d.ProjectDir(p)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -50,17 +47,14 @@ func (d Disk) Create(p project.Project) error {
 	return nil
 }
 
-// RepoDir implements Workspace.
 func (d Disk) RepoDir(p project.Project) string {
 	return filepath.Join(d.ProjectDir(p), checkoutFor(p).folder)
 }
 
-// RunDir implements Workspace.
 func (d Disk) RunDir(p project.Project, runID string) RunDir {
 	return RunDir{project: d.ProjectDir(p), id: runID}
 }
 
-// NewRun implements Workspace.
 func (d Disk) NewRun(p project.Project, runID, prompt string) (RunDir, error) {
 	run := d.RunDir(p, runID)
 	dir, err := run.path()
@@ -86,17 +80,14 @@ func (d Disk) NewRun(p project.Project, runID, prompt string) (RunDir, error) {
 	return run, f.WriteFile(path.Join(dir, "prompt.md"), []byte(prompt), 0o644)
 }
 
-// OpenLog implements Workspace.
 func (d Disk) OpenLog(p project.Project, runID string) (io.ReadSeekCloser, error) {
 	return d.RunDir(p, runID).open("log.txt", os.O_RDONLY)
 }
 
-// ImportDesign implements Workspace.
 func (d Disk) ImportDesign(p project.Project, output OutputFiles, revision int, files []string) error {
 	return d.importFrom(p, output, files, designDir(revision))
 }
 
-// ImportTasks implements Workspace.
 func (d Disk) ImportTasks(p project.Project, output OutputFiles, build int, files []string) error {
 	return d.importFrom(p, output, files, buildDir(tasksDir, build))
 }
@@ -182,7 +173,6 @@ func (d Disk) ReadDesign(p project.Project, build int, r project.DesignRevision,
 	return b, err
 }
 
-// ReadTask implements Workspace.
 func (d Disk) ReadTask(p project.Project, build int, name string) ([]byte, error) {
 	return d.read(p, buildDir(tasksDir, build), name)
 }

@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
-	"github.com/pliu/projectbuilder/internal/agent/claude"
-	"github.com/pliu/projectbuilder/internal/agent/codex"
+	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
@@ -20,14 +19,7 @@ import (
 func (a *action) turn(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	run := project.NewRun(a.snapshot, a.Action, time.Now())
-	switch {
-	case a.reviewer != "":
-		run.Agent = a.reviewer
-	case run.Kind == project.RunReview && !a.Agents.TestOnly(run.Agent):
-		run.Agent = claude.Name
-	case run.Kind == project.RunImplement && a.task().IsBuildReview() && !a.Agents.TestOnly(run.Agent):
-		run.Agent = codex.Name
-	}
+	run.Agent = routing.Resolve(a.Agents, p.Agents).Agent(run, a.task().IsBuildReview(), a.reviewer)
 	a.log = a.log.With("run", run.ID)
 	in := a.promptInput(run)
 	ag, ok := a.Agents.Get(run.Agent)

@@ -26,7 +26,7 @@ var ErrNotFound = store.ErrNotFound
 // Deps is what the service works with.
 type Deps struct {
 	Store     store.Store
-	Workspace workspace.Workspace
+	Workspace workspace.Disk
 	Agents    *agent.Registry
 	Hosting   hosting.Provider
 
@@ -148,7 +148,7 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		if guard != nil {
 			p := snapshot.Project
 			if guard.BranchOnly {
-				if err := gitops.CheckBranch(ctx, workspace.AcceptedDir(s.Workspace, p), p.WorkBranch, guard.Commit); err != nil {
+				if err := gitops.CheckBranch(ctx, s.Workspace.AcceptedDir(p), p.WorkBranch, guard.Commit); err != nil {
 					return fmt.Errorf("%w: discard requires branch %s at %s. If the candidate was promoted, save any local edits and retry to record acceptance", project.ErrConflict, p.WorkBranch, guard.Commit)
 				}
 			} else if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, guard.Commit, p.DocsDir()); err != nil {

@@ -21,7 +21,7 @@ import (
 // Deps is what the engine works with.
 type Deps struct {
 	Store     store.Store
-	Workspace workspace.Workspace
+	Workspace workspace.Disk
 	Agents    *agent.Registry
 	Hosting   hosting.Provider
 	Log       *slog.Logger

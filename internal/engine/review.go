@@ -7,15 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pliu/projectbuilder/internal/agent/agy"
-	"github.com/pliu/projectbuilder/internal/agent/claude"
-	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/project"
 )
-
-// Each build reviewer has its own checkout, output directory and fresh
-// conversation. The order here also determines the order of findings.
-var buildReviewers = [...]string{claude.Name, codex.Name, agy.Name}
 
 type reviewReport struct {
 	review  project.Reviewed
@@ -38,9 +31,9 @@ func (a *action) completedReview(t project.Task, name string) (project.Reviewed,
 	return project.Reviewed{}, false
 }
 
-func (a *action) buildReview(ctx context.Context) (project.Result, error) {
+func (a *action) buildReview(ctx context.Context, buildReviewers []string) (project.Result, error) {
 	t := a.task()
-	var reports [len(buildReviewers)]reviewReport
+	reports := make([]reviewReport, len(buildReviewers))
 	var pending []int
 	for i, name := range buildReviewers {
 		if review, ok := a.completedReview(t, name); ok {

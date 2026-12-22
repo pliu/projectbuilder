@@ -60,11 +60,11 @@ func (a *action) prepareCandidate(ctx context.Context) (project.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := workspace.CandidateDir(a.Workspace, p)
+	dir := a.Workspace.CandidateDir(p)
 	if err = gitops.Candidate(ctx, main, dir, p.WorkBranch, c.Base); err != nil {
 		return nil, err
 	}
-	if err = workspace.ClearCandidateReset(a.Workspace, p); err != nil {
+	if err = a.Workspace.ClearCandidateReset(p); err != nil {
 		return nil, err
 	}
 	if err = a.requireClean(ctx, c.Base); err != nil {
@@ -99,7 +99,7 @@ func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
 func (a *action) promoteCandidate(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	c := p.Improvement.Current()
-	main := workspace.AcceptedDir(a.Workspace, p)
+	main := a.Workspace.AcceptedDir(p)
 	if err := gitops.Promote(context.WithoutCancel(ctx), main, a.repo(), p.WorkBranch, c.Base, c.Candidate, p.DocsDir()); err != nil {
 		return nil, fmt.Errorf("%w: %v", errCheckout, err)
 	}
