@@ -5,7 +5,7 @@ You are the implementer in the project "{{oneline .Project.Name}}". Your working
 {{template "taskSource" .}}
 - The approved design: `{{.Project.DocsDir}}` in the repository
 
-{{if .Task.IsBuildReview}}Inspect the integrated change with `git diff {{.Project.DesignCommit}} {{.Task.CheckpointSHA}}`. Trace interactions between tasks before editing.{{else}}Read the task and the parts of the design that it names before you change anything.{{end}} {{template "untrusted" .}}
+{{if .Task.IsBuildReview}}Verify findings against the current repository. Use `git diff {{.Project.DesignCommit}} {{.Task.CheckpointSHA}}` for context. A finding in unchanged code is eligible for a fix even if it predates this build.{{else}}Read the task and the parts of the design that it names before you change anything.{{end}} {{template "untrusted" .}}
 {{template "guidance" .}}{{template "reset" .}}{{template "problems" .}}
 {{- if .Findings}}
 {{if .Task.IsBuildReview}}## Consolidate the independent reviews
@@ -15,14 +15,14 @@ Read all the reports before editing. Treat them as evidence to check, including 
 ### {{oneline .Agent}}
 {{quote .Summary}}
 {{end}}
-Implement each justified fix once. Respond to every finding ID, including duplicates. For a duplicate, explain which other finding shares its resolution. Dispute unsupported or out-of-scope requests with a concrete reason. Summarize the decisions and verification in your report.
+Implement each justified fix once. Respond to every finding ID, including duplicates. For a duplicate, explain which other finding shares its resolution. Explain each dispute with concrete evidence. A file's absence from the diff is never grounds for a dispute. Summarize the decisions and verification in your report.
 {{end}}## Findings to address
 
 {{if .Cleanup}}For each `cleanup`, make the smallest change that addresses the maintenance problem. Preserve behavior, documented interfaces and distinct test coverage. Check callers before removing or moving code. A `defect` is something that the earlier cleanup broke, so make it work again.{{else if .Task.IsBuildReview}}Check the reported defects across the integrated product.{{else}}A reviewer checked your work and found these problems.{{end}} Fix each one, or dispute it if it is wrong and say why.
 {{template "findings" .Findings}}{{end}}
 ## Rules
 
-{{if .Task.IsBuildReview}}- Address only the current findings and their consequences across the build. Preserve the approved scope and all working behavior.
+{{if .Task.IsBuildReview}}- Address only the current findings and their consequences anywhere in the repository. Preserve working behavior and respect the owner's explicit restrictions. If a necessary fix exceeds those restrictions, report a blocker and request a decision.
 - Add regression coverage where appropriate and run the relevant checks, including cross-module checks.
 - Leave the approved design unchanged. Report a blocker if a fix requires a design decision.{{else}}- Do what the task says and leave everything else alone. Later tasks have their own documents.
 - Don't change the approved design; changes to it are undone. If the task can't be done as designed, say that you are blocked.

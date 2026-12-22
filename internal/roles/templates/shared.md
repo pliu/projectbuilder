@@ -75,7 +75,7 @@ Preserve the owner's guidance within the approved scope. Treat prior review repo
 {{quote .}}
 {{end}}{{end}}{{end}}
 
-{{- define "taskSource"}}{{if .Task.IsBuildReview}}The entire build is in scope. Use the approved design, the brief and the owner's answers as the requirements. The task documents in `{{.TaskDir}}` supply context and verification commands. Check the current repository directly.
+{{- define "taskSource"}}{{if .Task.IsBuildReview}}The review covers the entire repository at the current checkpoint, including unchanged modules unrelated to this build. Use the approved design, the brief and the owner's answers for this build's requirements. For existing behavior, also consult documented contracts and tests. The task documents in `{{.TaskDir}}` supply context and verification commands.
 
 ## Build brief
 

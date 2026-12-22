@@ -28,7 +28,7 @@ type reviewAgent struct {
 func (r reviewAgent) Name() string   { return r.name }
 func (r reviewAgent) TestOnly() bool { return false }
 
-// The build reviewers inspect the whole integrated diff even on follow-ups.
+// Reviewers get repository-wide instructions and the full build diff on every pass.
 // Only their fixes are squashed, leaving the three task commits intact.
 func TestBuildReviewCheckpoints(t *testing.T) {
 	b := newBench(t)
@@ -58,7 +58,7 @@ func TestBuildReviewCheckpoints(t *testing.T) {
 			return run(ctx, turn)
 		}
 		head := runGit(t, turn.WorkDir, "rev-parse", "HEAD")
-		if !strings.Contains(turn.Prompt, "git diff "+design+" "+head) || !strings.Contains(turn.Prompt, "entire build") {
+		if !strings.Contains(turn.Prompt, "git diff "+design+" "+head) || !strings.Contains(turn.Prompt, "audit the entire repository") {
 			t.Errorf("incomplete %s review range for %s", h.Stage, head)
 		}
 		rounds = append(rounds, fmt.Sprintf("%s %d", h.Stage, h.Iteration))
@@ -121,12 +121,18 @@ func TestParallelBuildReviews(t *testing.T) {
 				}
 				return run(ctx, turn)
 			}
+			if data, err := os.ReadFile(filepath.Join(turn.WorkDir, "legacy.go")); err != nil || string(data) != "package legacy\n" {
+				t.Errorf("%s %s round %d cannot inspect unchanged code: %v", name, h.Stage, h.Iteration, err)
+			}
 			if turn.Effort != "xhigh" {
 				t.Errorf("%s %s effort %s", name, h.Kind, turn.Effort)
 			}
 			if h.Kind == "implement" {
 				if name != "codex" || len(h.Findings) != 3 {
 					t.Errorf("wrong implementer or lost findings: %s %+v", name, h)
+				}
+				if strings.Count(turn.Prompt, "legacy.go") != len(routing.Real().BuildReviewers) {
+					t.Error("lost findings on unchanged code during consolidation")
 				}
 				for _, source := range routing.Real().BuildReviewers {
 					if !strings.Contains(turn.Prompt, "["+source+"]") || !strings.Contains(turn.Prompt, "Verdict of "+source) {
@@ -166,7 +172,7 @@ func TestParallelBuildReviews(t *testing.T) {
 				if h.Stage == "cleanup" {
 					kind = "cleanup"
 				}
-				findings = fmt.Sprintf(`[{"title":"Same title","body":"%s evidence","kind":"%s"}]`, name, kind)
+				findings = fmt.Sprintf(`[{"title":"Same title","body":"%s evidence","kind":"%s","file":"legacy.go"}]`, name, kind)
 			} else if !strings.Contains(turn.Prompt, "disputed") {
 				t.Error("lost implementer dispute")
 			}
@@ -175,7 +181,14 @@ func TestParallelBuildReviews(t *testing.T) {
 			return &agent.Result{SessionID: "review-" + name, CostUSD: &cost, CostSource: agent.CostCalculated}, os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(data), 0600)
 		}
 	}
-	id, s := b.build(scratch, "Three reviewers")
+	// A pre-existing module is absent from every build diff. All three
+	// reviewers must see it and Codex must receive findings against it.
+	source := t.TempDir()
+	if err := os.WriteFile(filepath.Join(source, "legacy.go"), []byte("package legacy\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	makeRepo(t, source)
+	id, s := b.build(project.Draft{Source: project.SourceGit, RepoURL: source, BaseBranch: "trunk"}, "Three reviewers")
 	b.completed(s, done, done, done)
 	r := s.ReviewAfter(3)
 	if _, err := os.Stat(filepath.Join(b.repo(id), "review-only")); !os.IsNotExist(err) {

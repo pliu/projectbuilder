@@ -387,6 +387,11 @@ func TestBuildReviewScope(t *testing.T) {
 	for _, stage := range []project.Stage{project.StageCorrectness, project.StageCleanup} {
 		r.Stage = stage
 		got, _ = prompt(t, in)
+		for _, want := range []string{"unchanged modules unrelated to this build", "git ls-files", "pre-existing problems", "coverage gaps"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s follow-up missing %q", stage, want)
+			}
+		}
 		if !strings.Contains(got, "git diff d1 candidate") || strings.Contains(got, "git diff previous") || strings.Contains(got, "Lost write") {
 			t.Error(got)
 		}
@@ -398,7 +403,7 @@ func TestIncrementalNoChangeAndLegacyFallback(t *testing.T) {
 	task := &in.Snapshot.Tasks[1]
 	task.PreviousCheckpointSHA = task.CheckpointSHA
 	got, _ := prompt(t, in)
-	if !strings.Contains(got, "git diff bbb bbb") || !strings.Contains(got, "disputed") || !strings.Contains(got, "focused checks") {
+	if strings.Contains(got, "audit the entire repository") || !strings.Contains(got, "git diff bbb bbb") || !strings.Contains(got, "disputed") || !strings.Contains(got, "focused checks") {
 		t.Error(got)
 	}
 	task.PreviousCheckpointSHA = ""
