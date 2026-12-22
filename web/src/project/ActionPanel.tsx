@@ -8,7 +8,7 @@ import { Field } from "../components/Field";
 import { Markdown } from "../components/Markdown";
 import { useDraft } from "../draft";
 import { count, formatTime } from "../format";
-import { currentTasks, isHeld, reviewIteration } from "../status";
+import { isHeld, reviewIteration } from "../status";
 import { useComments } from "./comments";
 import { Decision, type ReviewActions } from "./Decision";
 import { turnsPath } from "../routes";
@@ -55,7 +55,7 @@ export function ActionPanel({ project: p, actions }: Props) {
     case "active": {
       const run = p.current_run;
       if (p.current_runs.length > 1 && run?.stage) return (
-        <Panel title={`Parallel ${run.stage} review of ${run.task ? `task ${run.task}` : `build ${run.build}`}, ${reviewIteration(run.stage, run.iteration, run.task === 0)}`}>
+        <Panel title={`Parallel ${run.stage} review of build ${run.build}, ${reviewIteration(run.stage, run.iteration, true)}`}>
           <div className="reviewers">
             {p.current_runs.map(r => (
               <Link key={r.id} to={turnsPath(p.id, r.id)} aria-label={`${r.agent} log`}>
@@ -160,22 +160,12 @@ function Cancelled({ project: p }: { project: Project }) {
 }
 
 function Completed({ project: p, actions }: Props) {
-  const tasks = p.improvement ? p.tasks.filter(t => t.build === p.accepted) : currentTasks(p);
-  const review = p.build_reviews.find(r => r.after_task === tasks.at(-1)?.number && r.finished_at);
-  const issues = (review ? [review] : tasks).filter(t => t.status === "done_with_issues");
+  const review = p.build_reviews.findLast(r => r.build === p.accepted);
+  const issues = review?.status === "done_with_issues";
   return (
-    <Panel title={issues.length > 0 ? "Completed with open issues" : "Completed"}>
+    <Panel title={issues ? "Completed with open issues" : "Completed"}>
       <Result project={p} />
-      {issues.length > 0 && (
-        <>
-          <h3>Open issues</h3>
-          <ul>
-            {issues.map((t) => (
-              <OpenDefects key={t.number} task={t} />
-            ))}
-          </ul>
-        </>
-      )}
+      {issues && <OpenDefects review={review} />}
       {p.allowed_actions.includes("continue") && <ContinueBuild project={p} actions={actions} />}
     </Panel>
   );

@@ -24,7 +24,7 @@ const iteration = (change: Partial<Iteration> = {}): Iteration => ({
   stage: "correctness",
   iteration: 1,
   implementer: run({ id: "i1", kind: "implement", summary: "Wrote it", cost_usd: 0.5, cost_source: "reported", ...ended }),
-  review_complete: true, second_reviewer: null,
+  review_complete: true,
   additional_reviewers: [],
   reviewer: run({ id: "r1", kind: "review", summary: "Two problems", agent: "codex", ...ended }),
   findings: [
@@ -35,7 +35,7 @@ const iteration = (change: Partial<Iteration> = {}): Iteration => ({
 });
 
 const cleanup = iteration({
-  stage: "cleanup",
+  stage: "cleanup", task: 0, after_task: 1, task_title: "build 1",
   implementer: null,
   findings: [finding({ kind: "cleanup", title: "Repeats itself" })],
 });
@@ -68,16 +68,24 @@ const items = () => within(screen.getAllByRole("list").at(-1)!).getAllByRole("li
 test("lists tasks with status, time and cost", async () => {
   await open("tasks", {
     tasks: [
-      task({ status: "done", stage: "cleanup", iteration: 3, usage: usage() }),
+      task({ status: "done", iteration: 3, usage: usage() }),
       task({ number: 2, title: "Interface", status: "reviewing", iteration: 2, usage: usage({ unknown_cost: 1 }) }),
       task({ number: 3, title: "Rest" }),
     ],
   });
   expect(items().map((i) => i.textContent)).toEqual([
-    expect.stringMatching(/^1\. StorageDone: cleanup, iteration 3 of 33m 12s.*\$1\.84/),
+    expect.stringMatching(/^1\. StorageDone: correctness, iteration 3 of 33m 12s.*\$1\.84/),
     expect.stringMatching(/^2\. InterfaceIn review: correctness, iteration 2 of 3.*at least \$1\.84/),
     "3. RestNot started",
   ]);
+});
+
+test("open cleanup suggestions belong to the build review", async () => {
+  await open("tasks", {
+    tasks: [task({ status: "done", iteration: 1 })],
+    build_reviews: [task({ number: 0, after_task: 1, stage: "cleanup", iteration: 3, status: "done", open_cleanups: 1 })],
+  });
+  expect(screen.getByText("Done: cleanup, round 3 of 3, 1 optional suggestion open")).toBeInTheDocument();
 });
 
 test("without tasks", async () => {
@@ -85,15 +93,15 @@ test("without tasks", async () => {
   expect(screen.getByText("Tasks are written after you approve the design.")).toBeInTheDocument();
 });
 
-test("a task shows its document, stages, findings and responses", async () => {
+test("a task shows its document, iterations, findings and responses", async () => {
   const details: TaskDetails = {
-    ...task({ status: "done", open_cleanups: 1, commit: "0123456789abcdef", finished_at: "2026-12-03T11:00:00Z", usage: usage() }),
+    ...task({ status: "done", iteration: 2, commit: "0123456789abcdef", finished_at: "2026-12-03T11:00:00Z", usage: usage() }),
     document: "# Storage document",
-    iterations: [iteration(), iteration({ iteration: 2, findings: [] }), cleanup],
+    iterations: [iteration(), iteration({ iteration: 2, findings: [] })],
   };
   await open("tasks/1", { tasks: [details] }, { "GET /projects/p1/tasks/1": () => details });
   expect(await screen.findByRole("heading", { name: "Task 1: Storage" })).toBeInTheDocument();
-  expect(screen.getByText(/Done: correctness, iteration \d of 3, 1 optional suggestion open/)).toHaveTextContent("commit 0123456789");
+  expect(screen.getByText(/Done: correctness, iteration 2 of 3/)).toHaveTextContent("commit 0123456789");
   expect(screen.getByText("Storage document")).toBeInTheDocument();
 
   const correctness = within(screen.getByRole("heading", { name: "Correctness" }).parentElement!);
@@ -102,19 +110,16 @@ test("a task shows its document, stages, findings and responses", async () => {
   expect(correctness.getByText(/^Responses in iteration 2/)).toHaveTextContent("Turn");
   expect(correctness.getByText("Reviewer: nothing found")).toBeInTheDocument();
   expect(correctness.getAllByRole("link", { name: "Turn" })[0]).toHaveAttribute("href", "/projects/p1/turns/i1");
-  expect(correctness.queryByText("Repeats itself")).not.toBeInTheDocument();
-
-  const last = within(screen.getByRole("heading", { name: "Cleanup" }).parentElement!);
-  expect(last.getByText("Repeats itself").parentElement).toHaveTextContent("Cleanup, optionalStill open");
-  expect(last.queryByText("Implementer")).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Cleanup" })).not.toBeInTheDocument();
 });
 
-test("a parallel review shows the combined summary once and links to both turns", async () => {
+test("a parallel build review shows each report and links to each turn", async () => {
   const second = run({ id: "r2", agent: "agy", kind: "review", summary: "Extra evidence", ...ended });
-  const details = { ...task(), document: "x", iterations: [iteration({ second_reviewer: second, additional_reviewers: [second] })] };
-  await open("tasks/1", {}, { "GET /projects/p1/tasks/1": () => details });
+  const review = { ...cleanup, additional_reviewers: [second] };
+  await open("history", {}, { "GET /projects/p1/history": () => [entry(ended.finished_at, { iteration: review })] });
   expect(await screen.findByText("Two problems")).toBeInTheDocument();
-  expect(screen.queryByText("Extra evidence")).not.toBeInTheDocument();
+  expect(screen.getByText("Extra evidence")).toBeInTheDocument();
+  expect(screen.getByText("Repeats itself").parentElement).toHaveTextContent("Cleanup, optional");
   for (const id of ["r1", "r2"]) {
     expect(screen.getAllByRole("link", { name: "Turn" }).map(link => link.getAttribute("href"))).toContain(`/projects/p1/turns/${id}`);
   }
@@ -128,8 +133,7 @@ test("partial review reports cannot imply a clean review", async () => {
 });
 
 test("a finding can wait for a response", async () => {
-  const details = { ...task({ status: "implementing", iteration: 1 }), document: "x", iterations: [cleanup] };
-  await open("tasks/1", {}, { "GET /projects/p1/tasks/1": () => details });
+  await open("history", {}, { "GET /projects/p1/history": () => [entry(ended.finished_at, { iteration: cleanup })] });
   expect(await screen.findByText("No response yet")).toBeInTheDocument();
 });
 
@@ -313,14 +317,14 @@ test("has a row for each turn, whatever came of it", async () => {
   vi.useFakeTimers({ now: new Date("2026-12-03T10:00:05Z"), toFake: ["Date", "setInterval", "clearInterval"] });
   await open("turns", {}, {
     "GET /projects/p1/runs": () => [
-      run({ id: "5", kind: "review", stage: "cleanup", task: 1, iteration: 2 }),
+      run({ id: "5", kind: "review", stage: "cleanup", task: 0, iteration: 2 }),
       run({ id: "4", status: "failed", duration_ms: 1000, model: "opus" }),
       run({ id: "3", status: "interrupted" }),
       run({ id: "2", status: "queued", started_at: null }),
       run({ id: "1", cost_usd: 0.21, cost_source: "calculated", ...ended }),
     ],
   });
-  await screen.findByRole("link", { name: "Build 1 · Task 1 · Cleanup review, iteration 2" });
+  await screen.findByRole("link", { name: "Build 1 · Cleanup review, round 2" });
   const table = () => rows(screen.getByRole("table", { name: "Agent turns" })).map(([, agent, result, , time, cost]) => [agent, result, time, cost]);
   expect(table()).toEqual([
     ["claude", "Running", "5s", ""],

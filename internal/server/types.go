@@ -239,7 +239,6 @@ type Iteration struct {
 	Iteration           int           `json:"iteration"`
 	Implementer         *Run          `json:"implementer"`
 	Reviewer            *Run          `json:"reviewer"`
-	SecondReviewer      *Run          `json:"second_reviewer"` // compatibility with older clients
 	AdditionalReviewers []Run         `json:"additional_reviewers"`
 	Findings            []Finding     `json:"findings"`
 }

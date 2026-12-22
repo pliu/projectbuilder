@@ -58,11 +58,6 @@ func Next(s Snapshot) Action {
 			}
 			return Action{Kind: EvaluateProduct}
 		}
-		// A database from before build reviews may be partway through
-		// task cleanup. Keep the latest checkpoint and review it with the build.
-		if !t.IsBuildReview() && t.Stage == StageCleanup {
-			return Action{Kind: FinalizeTask, TaskID: t.ID}
-		}
 		return Action{Kind: taskActions[t.Status], TaskID: t.ID}
 	case PhaseDelivery:
 		return Action{Kind: Deliver}

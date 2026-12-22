@@ -49,7 +49,7 @@ func (s Snapshot) Build() Build {
 		last := s.Tasks[len(s.Tasks)-1]
 		b.LastTask = last.Number
 		if p.Phase == PhaseCompleted && last.Finished() && last.Number > s.Previous().LastTask {
-			b.EndSHA = s.reviewedCommit(last)
+			b.EndSHA = s.ReviewAfter(last.Number).CommitSHA
 		}
 	}
 	return b

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { Failure, fakeServer, later, meta, project, renderApp } from "../testing";
+import { initialSettings } from "../project/improvement/ImprovementFields";
 import type { CreateProjectRequest } from "../api/types";
 
 const type = (label: string | RegExp, value: string) =>
@@ -107,8 +108,9 @@ test("a normal server offers only registered agents", async () => {
 });
 
 test("a saved test agent is never silently replaced by a paid agent", async () => {
-  localStorage.setItem("draft:new-project", JSON.stringify({
+  localStorage.setItem("draft:create-project", JSON.stringify({
     name: "Saved", brief: "Try it", notes: "", kind: "new", url: "", branch: "", agents: { planner: "simulated" },
+    improve: false, pullRequest: false, settings: initialSettings,
   }));
   const { sent } = await open({ "GET /meta": () => meta({
     agents: meta().agents.filter((a) => !a.test_only),
@@ -218,10 +220,10 @@ test("a newer draft from another tab is kept", async () => {
   await open();
   type("Name", "Todo app");
   const other = JSON.stringify({ name: "Other" });
-  localStorage.setItem("draft:new-project", other);
+  localStorage.setItem("draft:create-project", other);
   submit();
   expect(await screen.findByRole("heading", { name: "Todo app" })).toBeInTheDocument();
-  expect(localStorage.getItem("draft:new-project")).toBe(other);
+  expect(localStorage.getItem("draft:create-project")).toBe(other);
 });
 
 test("a server policy change refreshes the preview before a mixed project can be resubmitted", async () => {
@@ -296,10 +298,9 @@ test("invalid limits cannot start an imported assessment", async () => {
 });
 
 test("a saved draft keeps its minutes until the owner changes units", async () => {
-  localStorage.setItem("draft:new-project", JSON.stringify({
-    name: "Saved", brief: "", notes: "", kind: "git", url: "/tmp/existing", branch: "", agents: {}, improve: true,
-    settings: { mission: "Simplify", scope: "UI", strategy: "balanced", max_cycles: "2", minutes: "180",
-      budget: "123", check: "", automatic: false },
+  localStorage.setItem("draft:create-project", JSON.stringify({
+    name: "Saved", brief: "", notes: "", kind: "git", url: "/tmp/existing", branch: "", agents: {}, improve: true, pullRequest: false,
+    settings: { ...initialSettings, mission: "Simplify", scope: "UI", max_cycles: "2", unit: "minutes", duration: "180" },
   }));
   const { sent } = await open();
   expect(screen.getByLabelText("Minutes")).toHaveValue(180);
@@ -309,5 +310,4 @@ test("a saved draft keeps its minutes until the owner changes units", async () =
   await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
   submit();
   await waitFor(() => expect(sent()).toMatchObject([{ improvement: { minutes: 4320 } }]));
-  expect(sent()[0]).not.toHaveProperty("improvement.budget");
 });

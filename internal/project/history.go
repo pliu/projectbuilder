@@ -30,7 +30,6 @@ func (r Records) Snapshot() Snapshot {
 
 // Each successful planner turn commits exactly one output and its event in
 // the same transaction. Use their sequence numbers before sorting for display.
-// Incomplete legacy histories must not link to an unrelated turn.
 func (r Records) linkPlanners(entries []HistoryEntry) {
 	var plans []*Run
 	for i, run := range r.Runs {

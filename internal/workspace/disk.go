@@ -36,7 +36,7 @@ func (d Disk) Create(p project.Project) error {
 		return err
 	}
 	defer f.Close()
-	for _, dir := range []string{"design", tasksDir, "runs"} {
+	for _, dir := range []string{"design", buildDir(tasksDir, 1), "runs"} {
 		if err := safefile.NoLinks(f.Root, dir); err != nil {
 			return err
 		}

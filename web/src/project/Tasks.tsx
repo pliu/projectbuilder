@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useTask } from "../api/queries";
-import type { Project, Stage, TaskDetails } from "../api/types";
+import type { Project, TaskDetails } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { Loading } from "../components/Notice";
 import { UsageTotal } from "../components/UsageTotal";
@@ -70,8 +70,7 @@ export function TaskPage({ project: p }: { project: Project }) {
         <UsageTotal usage={task.usage} />
       </header>
       <Document key={task.number} task={task} />
-      <StageView projectId={p.id} task={task} stage="correctness" title="Correctness" />
-      <StageView projectId={p.id} task={task} stage="cleanup" title="Cleanup" />
+      <TaskIterations projectId={p.id} task={task} />
     </article>
   );
 }
@@ -87,12 +86,12 @@ function Document({ task }: { task: TaskDetails }) {
   );
 }
 
-function StageView({ projectId, task, stage, title }: { projectId: string; task: TaskDetails; stage: Stage; title: string }) {
-  const iterations = task.iterations.filter((it) => it.stage === stage);
+function TaskIterations({ projectId, task }: { projectId: string; task: TaskDetails }) {
+  const { iterations } = task;
   if (iterations.length === 0) return null;
   return (
     <section>
-      <h3>{title}</h3>
+      <h3>Correctness</h3>
       {iterations.map((it) => (
         <details key={it.iteration} open>
           <summary>Iteration {it.iteration}</summary>

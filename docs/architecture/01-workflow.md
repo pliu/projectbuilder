@@ -78,7 +78,7 @@ The [owner guide](../../README.md#improve-a-completed-project) covers strategies
 | Promote | Fast-forward the clean accepted checkout in `repo/` to the candidate commit | Start another cycle from the new baseline or finish |
 | Publish | An explicit request delivers outstanding accepted changes to GitHub or previews the PR | A later manual delivery also includes pending changes |
 
-[Backlog selection](../../internal/project/backlog.go) uses the same transition for a new session and a new cycle. After acceptance or rejection, carry open and deferred proposals forward in rank order if the mission, strategy, scope and resulting baseline match. A ranking lasts five cycles including the first. Only open high- or medium-priority items qualify for reuse and delegation. Legacy rankings without labels remain eligible. A fresh ranking replaces the queue. The critic and ranker receive the latest status for each of up to 20 recent proposal IDs. The planner verifies older evidence against the checkout. Comparison data and verification checks stay with their original cycle.
+[Backlog selection](../../internal/project/backlog.go) uses the same transition for a new session and a new cycle. After acceptance or rejection, carry open and deferred proposals forward in rank order if the mission, strategy, scope and resulting baseline match. A ranking lasts five cycles including the first. Only open high- or medium-priority items qualify for reuse and delegation. A fresh ranking replaces the queue. The critic and ranker receive the latest status for each of up to 20 recent proposal IDs. The planner verifies older evidence against the checkout. Comparison data and verification checks stay with their original cycle.
 
 The engine checks limits before another turn or verification command and again after ranking and evaluation. An expired deadline ends ranking without consuming an idea. At evaluation, a limit prevents another turn while preserving a completed decision. A failed check during a rerun still blocks acceptance if the evaluator cannot run.
 
@@ -213,7 +213,7 @@ Nothing said during a project is overwritten or deleted, including after it comp
 - Every question round, with the answers given
 - Every design revision, with each comment and the planner's response to it, and who approved it
 - Each task implementation with its review, and each full build review with its reports, findings and implementer response
-- Each failure that stopped the project, and the guidance given when retrying. If that happened during a task, they name it, except those from before database version 2
+- Each failure that stopped the project, and the guidance given when retrying. When a failure occurs during a task, the entry names the task
 
 ## Failures
 

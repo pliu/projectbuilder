@@ -38,7 +38,7 @@ export function ImprovementHistory({ project: p }: { project: Project }) {
         {c.backlog_age > 0 && <p>Reused the backlog ranked {c.backlog_age} {c.backlog_age === 1 ? "cycle" : "cycles"} ago.</p>}
         {c.critique && <p className="text">{c.critique}</p>}
         {c.ranking && <p>{c.ranking}</p>}
-        {c.proposals?.map(v => <p key={v.id}>{v.title}{v.priority && " · " + v.priority + " priority"} · {v.status}</p>)}
+        {c.proposals?.map(v => <p key={v.id}>{v.title} · {v.priority} priority · {v.status}</p>)}
         <Evidence id={p.id} cycle={c} />
       </details>
     ))}

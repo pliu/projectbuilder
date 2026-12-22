@@ -10,9 +10,19 @@ import (
 func productReady(t *testing.T) *world {
 	w := newWorld(t)
 	w.s.Project.Phase = PhaseImplementation
-	w.s.Tasks = []Task{{Number: 1, ID: "first", Status: TaskDone, CommitSHA: "saved"}}
+	w.s.Tasks = []Task{{Number: 1, ID: "first", Status: TaskDone, CommitSHA: "task"}}
+	w.s.BuildReviews = []Task{{ID: "review", AfterTask: 1, Status: TaskDone, CommitSHA: "saved"}}
 	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
 	return w
+}
+
+func TestProductReviewRequiresFinishedBuildReview(t *testing.T) {
+	w := productReady(t)
+	w.s.BuildReviews = nil
+	result := ProductReview{Verdict: VerdictPass, Summary: "OK", Evidence: []string{"Checked"}}
+	if _, err := Advance(w.s, Next(w.s), Outcome{Result: result}); err == nil {
+		t.Fatal("accepted a task commit without a build review")
+	}
 }
 
 func TestProductReviewGate(t *testing.T) {

@@ -261,9 +261,7 @@ ProjectBuilder passes `--model` to each CLI, overriding their local model defaul
 
 ## Where things are
 
-ProjectBuilder creates schema version 9 and automatically upgrades versions 7 and 8 on startup.
-The upgrade pairs saved build responses with their reviews and preserves project history. Earlier binaries cannot reopen version 9.
-For other versions, set `DATA_DIR` to a fresh directory.
+Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a version 10 database there and reopens it on later runs. It refuses other schema versions.
 
 ```
 ~/projectbuilder/
@@ -273,9 +271,9 @@ For other versions, set `DATA_DIR` to a fresh directory.
     planner/               disposable checkout for planning, checks and evaluation
     candidate/             temporary improvement build
     design/rev-001/        each revision of the design
-    design/approved/       files frozen at the first approval
+    design/approved-001/   files frozen for build 1
     design/approved-002/   files frozen for build 2
-    tasks/                 tasks for the first build
+    tasks-001/             tasks for build 1
     tasks-002/             tasks for build 2
     runs/<turn>/           the prompt, log and output of each agent turn
 ```

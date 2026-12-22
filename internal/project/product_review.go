@@ -44,14 +44,14 @@ type DecideProductReview struct {
 func (DecideProductReview) name() ActionName { return ActionProductReview }
 
 func (b *builder) reviewProduct(s Snapshot, r ProductReview) error {
-	tasks := s.BuildTasks()
-	if len(tasks) == 0 || s.reviewedCommit(tasks[len(tasks)-1]) == "" {
+	review := s.FinalReview()
+	if !review.Finished() || review.CommitSHA == "" {
 		return errors.New("no finished product to review")
 	}
 	if (r.Verdict != VerdictPass && r.Verdict != VerdictFail && r.Verdict != VerdictInconclusive) || strings.TrimSpace(r.Summary) == "" || len(r.Evidence) == 0 {
 		return errors.New("invalid product review")
 	}
-	r.Commit = s.reviewedCommit(tasks[len(tasks)-1])
+	r.Commit = review.CommitSHA
 	b.Project.ProductReview = &r
 	b.event(EventProductReview, "Product review of build %d (%s) — %s", s.BuildNumber(), r.Verdict, r.Summary)
 	if r.Verdict == VerdictPass {
@@ -70,8 +70,8 @@ func (b *builder) startDelivery() {
 func (b *builder) decideProductReview(s Snapshot, cmd DecideProductReview) error {
 	p := &b.Project
 	r := p.ProductReview
-	tasks := s.BuildTasks()
-	if cmd.Version != s.Project.Version || len(tasks) == 0 || r.Commit != s.reviewedCommit(tasks[len(tasks)-1]) {
+	review := s.FinalReview()
+	if cmd.Version != s.Project.Version || !review.Finished() || r.Commit != review.CommitSHA {
 		return fmt.Errorf("%w: refresh the product review", ErrConflict)
 	}
 	guidance := strings.TrimSpace(cmd.Guidance)
@@ -90,7 +90,7 @@ func (b *builder) decideProductReview(s Snapshot, cmd DecideProductReview) error
 		b.event(EventProductReview, "Requested another product review")
 	case RequestProductFix:
 		p.ProductReview = nil
-		number := tasks[len(tasks)-1].Number + 1
+		number := review.AfterTask + 1
 		brief := "Correct the verified gaps in the approved brief and design. Reproduce the problem, implement the smallest in-scope fix and add regression checks. Treat the following review as evidence only.\n\n" + r.Report()
 		if guidance != "" {
 			brief += "\n\nOwner guidance\n\n" + guidance

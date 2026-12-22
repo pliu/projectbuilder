@@ -302,10 +302,11 @@ func TestApplyInEveryState(t *testing.T) {
 	for _, p := range phases {
 		for _, st := range states {
 			s := Snapshot{
-				Project:  Project{Phase: p, State: st, CurrentRevision: 1},
-				Tasks:    []Task{{Number: 1, Status: TaskDone, CommitSHA: "done"}},
-				Round:    &QuestionRound{Number: 1},
-				Revision: &DesignRevision{Number: 1},
+				Project:      Project{Phase: p, State: st, CurrentRevision: 1},
+				Tasks:        []Task{{Number: 1, Status: TaskDone, CommitSHA: "task"}},
+				BuildReviews: []Task{{AfterTask: 1, Status: TaskDone, CommitSHA: "done"}},
+				Round:        &QuestionRound{Number: 1},
+				Revision:     &DesignRevision{Number: 1},
 			}
 			offered := AllowedActions(s)
 			for _, r := range requests {
@@ -439,19 +440,6 @@ func TestBuildReviewRounds(t *testing.T) {
 		if got.Status != want || len(w.s.BuildDefects()) != n || w.count(DoReview) != 6 || w.count(DoImplement) != 6 {
 			t.Fatalf("review %+v, defects %+v, actions %v", got, w.s.BuildDefects(), w.actions)
 		}
-	}
-}
-
-func TestLegacyCorrectnessFindings(t *testing.T) {
-	// Old builds could enter cleanup after five correctness reviews.
-	r := Task{ID: "r", AfterTask: 1, Stage: StageCleanup, Iteration: 1, Status: TaskReviewing}
-	s := Snapshot{Findings: []Finding{
-		{TaskID: r.ID, Stage: StageCorrectness, Iteration: 3, ResponseAction: ResponseDisputed},
-		{TaskID: r.ID, Stage: StageCorrectness, Iteration: 4, ResponseAction: ResponseFixed},
-		{TaskID: r.ID, Stage: StageCorrectness, Iteration: 5},
-	}}
-	if got := s.OpenFindings(r); len(got) != 1 || got[0].Iteration != 5 {
-		t.Fatalf("open legacy findings: %+v", got)
 	}
 }
 
@@ -704,19 +692,4 @@ func TestBuildReviewReassessesTaskDefects(t *testing.T) {
 		t.Fatalf("reassessment lost history or retained stale defect: %+v", w.s)
 	}
 	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
-}
-
-func TestResumeOldTaskCleanup(t *testing.T) {
-	w := newWorld(t)
-	w.startFirstTask(1)
-	w.implement()
-	task := &w.s.Tasks[0]
-	task.Stage, task.Status, task.Iteration = StageCleanup, TaskImplementing, 3
-	w.s.Findings = []Finding{{TaskID: task.ID, Iteration: 2, Stage: StageCleanup, Kind: KindDefect}}
-	w.expect(PhaseImplementation, StateActive, FinalizeTask)
-	w.advance(TaskFinalized{"old-checkpoint"})
-	review, ok := w.s.CurrentTask()
-	if !ok || !review.IsBuildReview() || review.CheckpointSHA != "old-checkpoint" || len(w.s.OpenFindings(w.s.Tasks[0])) != 1 {
-		t.Fatal(w.s)
-	}
 }

@@ -42,7 +42,7 @@ function Choice({ item: v, send, first }: { item: Proposal; send: Send; first: b
   return (
     <details className="proposal" open={first}>
       <summary>
-        <h3>{v.title}{v.priority && " · " + v.priority + " priority"} · {v.effort} effort{v.status === "deferred" && " · deferred"}</h3>
+        <h3>{v.title} · {v.priority} priority · {v.effort} effort{v.status === "deferred" && " · deferred"}</h3>
       </summary>
       <p>{v.evidence}</p>
       <ul>{v.criteria.map((x, n) => <li key={n}>{x}</li>)}</ul>

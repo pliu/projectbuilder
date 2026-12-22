@@ -270,7 +270,7 @@ func TestImplement(t *testing.T) {
 
 func TestReview(t *testing.T) {
 	correctness := onTask(project.DoReview, project.StageCorrectness, 1)
-	cleanup1, cleanup2 := onTask(project.DoReview, project.StageCleanup, 1), onTask(project.DoReview, project.StageCleanup, 2)
+	cleanup1, cleanup2 := onBuild(project.DoReview, project.StageCleanup, 1), onBuild(project.DoReview, project.StageCleanup, 2)
 	for name, c := range map[string]struct {
 		in     Input
 		json   string

@@ -195,8 +195,7 @@ func commitWorkingTree(ctx context.Context, dir, message string, allowEmpty bool
 	return r.commit(ctx, tree, head, message)
 }
 
-// CheckDocuments verifies the paths Git actually recorded, including
-// when publishing a design saved before stricter filename checks.
+// CheckDocuments verifies the paths Git actually recorded against the approved list.
 func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string) error {
 	out, err := (repo{dir: dir}).git(ctx, "ls-tree", "-rz", "--name-only", sha, "--", prefix)
 	if err != nil {

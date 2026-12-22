@@ -375,10 +375,6 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 	case Reviewed:
 		return b.review(t, r)
 	case TaskFinalized:
-		if !t.IsBuildReview() && t.Stage == StageCleanup && t.Status != TaskFinalizing {
-			// Preserve the last completed review of an interrupted legacy cleanup.
-			t.Iteration = max(1, t.Iteration-1)
-		}
 		t.Status, t.CommitSHA, t.FinishedAt = TaskDone, r.Commit, b.now
 		// The task is finished either way, so its open findings don't change.
 		for _, f := range s.OpenFindings(*t) {

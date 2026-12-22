@@ -131,7 +131,7 @@ function Backlog({ cycle }: { cycle: Cycle }) {
       <ol>
         {remaining.map(v => (
           <li key={v.id}>
-            <strong>{v.title}</strong>{v.priority && " · " + v.priority + " priority"}{v.status === "deferred" && " · deferred"}
+            <strong>{v.title}</strong> · {v.priority} priority{v.status === "deferred" && " · deferred"}
             <p>{v.benefit}</p>
           </li>
         ))}

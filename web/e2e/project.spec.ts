@@ -276,7 +276,7 @@ test("an edit made during review needs a new decision and approval freezes the t
   await expect(approve).toHaveCount(0);
   writeFileSync(file, "# Later edit");
   await completed(page);
-  expect(readFileSync(join(folder, "design/approved/overview.md"), "utf8")).toBe("# Revised text");
+  expect(readFileSync(join(folder, "design/approved-001/overview.md"), "utf8")).toBe("# Revised text");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Revised text" })).toBeVisible();
 });

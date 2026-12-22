@@ -31,9 +31,9 @@ export function turnAction(run: Run): string {
     case "breakdown":
       return "Breakdown into tasks";
     case "implement":
-      return (run.stage === "cleanup" ? "Cleanup" : "Implementation") + iteration;
+      return "Implementation" + iteration;
     case "review":
-      return (run.stage === "cleanup" ? "Cleanup review" : "Review") + iteration;
+      return "Review" + iteration;
   }
 }
 

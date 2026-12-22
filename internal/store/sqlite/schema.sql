@@ -29,8 +29,8 @@ CREATE TABLE projects (
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL,
     finished_at       TEXT,
-    improvement       TEXT NOT NULL DEFAULT 'null',
-    product_review    TEXT NOT NULL DEFAULT 'null'
+    improvement       TEXT NOT NULL,
+    product_review    TEXT NOT NULL
 );
 
 -- The current build is on projects until another brief takes its place.
@@ -47,7 +47,7 @@ CREATE TABLE previous_builds (
     pr_title    TEXT NOT NULL,
     pr_body     TEXT NOT NULL,
     finished_at TEXT NOT NULL,
-    product_review TEXT NOT NULL DEFAULT 'null',
+    product_review TEXT NOT NULL,
     PRIMARY KEY (project_id, number)
 );
 
@@ -92,7 +92,7 @@ CREATE TABLE design_revisions (
     decision   TEXT NOT NULL CHECK (decision IN ('pending', 'approved', 'changes_requested')),
     decided_by TEXT NOT NULL,
     decided_at TEXT,
-    approved_hashes TEXT NOT NULL DEFAULT 'null',
+    approved_hashes TEXT NOT NULL,
     PRIMARY KEY (project_id, number)
 );
 
@@ -138,9 +138,9 @@ CREATE TABLE tasks (
     implementer_summary TEXT NOT NULL,
     started_at          TEXT,
     finished_at         TEXT,
-    repair_brief        TEXT NOT NULL DEFAULT '',
-    previous_checkpoint_sha TEXT NOT NULL DEFAULT '',
-    final_correctness_round INTEGER NOT NULL DEFAULT 0,
+    repair_brief        TEXT NOT NULL,
+    previous_checkpoint_sha TEXT NOT NULL,
+    final_correctness_round INTEGER NOT NULL,
     UNIQUE (project_id, number),
     UNIQUE (project_id, id) -- for the foreign key in runs
 );
@@ -186,9 +186,9 @@ CREATE TABLE runs (
     output_tokens       INTEGER,
     cost_usd            REAL,
     cost_source         TEXT NOT NULL DEFAULT 'unknown' CHECK (cost_source IN ('reported', 'calculated', 'simulated', 'unknown')),
-    session             TEXT NOT NULL DEFAULT '',
-    cycle               INTEGER NOT NULL DEFAULT 0,
-    build               INTEGER NOT NULL DEFAULT 0,
+    session             TEXT NOT NULL,
+    cycle               INTEGER NOT NULL,
+    build               INTEGER NOT NULL,
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
 );
 CREATE INDEX runs_by_project ON runs (project_id, seq);
@@ -211,6 +211,6 @@ CREATE TABLE events (
     message    TEXT NOT NULL,
     actor      TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    task       INTEGER NOT NULL DEFAULT 0
+    task       INTEGER NOT NULL
 );
 CREATE INDEX events_by_project ON events (project_id, id);

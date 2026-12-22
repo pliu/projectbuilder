@@ -249,7 +249,7 @@ type Task struct {
 	Status                TaskStatus
 	Stage                 Stage
 	Iteration             int // within the stage
-	FinalCorrectnessRound int // retained during build cleanup, zero for legacy reviews
+	FinalCorrectnessRound int // set when a build enters cleanup
 	BaseSHA               string
 	CheckpointSHA         string
 	PreviousCheckpointSHA string
@@ -386,10 +386,6 @@ func (s Snapshot) FindingsToAddress(t Task) []Finding {
 
 func (t Task) findingOpen(f Finding) bool {
 	if t.Stage == StageCleanup && f.Stage == StageCorrectness {
-		if t.FinalCorrectnessRound == 0 {
-			// Legacy cleanup began after a review without a response turn.
-			return f.ResponseAction == ""
-		}
 		return f.Iteration == t.FinalCorrectnessRound && f.ResponseAction != ResponseFixed
 	}
 	if f.Stage != t.Stage {

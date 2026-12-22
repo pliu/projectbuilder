@@ -55,8 +55,7 @@ func (c *Cycle) canReuseRanking(next Cycle) bool {
 func (c *Cycle) nextProposal() *Proposal {
 	for n := range c.Proposals {
 		v := &c.Proposals[n]
-		// Rankings saved before priority labels contained only worthwhile choices.
-		if v.Status == "open" && v.Priority != "low" {
+		if v.Status == "open" && (v.Priority == "high" || v.Priority == "medium") {
 			return v
 		}
 	}

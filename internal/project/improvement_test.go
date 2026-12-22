@@ -12,7 +12,8 @@ func newSession(t *testing.T) *world {
 	w.s.Project.Phase = PhaseCompleted
 	w.s.Project.State = StateFinished
 	w.s.Project.CurrentRevision = 1
-	w.s.Tasks = []Task{{Number: 1, Status: TaskDone, CommitSHA: "good"}}
+	w.s.Tasks = []Task{{Number: 1, Status: TaskDone, CommitSHA: "task"}}
+	w.s.BuildReviews = []Task{{ID: "review", AfterTask: 1, Status: TaskDone, CommitSHA: "good"}}
 	w.must(Improve{Version: w.s.Project.Version, Operation: "start", Settings: ImprovementSettings{
 		Mission: "Simplify entry", Scope: "Entry form only", Strategy: "simplify", MaxCycles: 3, Minutes: 90,
 	}})

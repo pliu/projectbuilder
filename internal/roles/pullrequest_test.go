@@ -9,25 +9,25 @@ import (
 )
 
 func finished() project.Snapshot {
-	task := func(id string, n int, status project.TaskStatus) project.Task {
-		return project.Task{ID: id, Number: n, Document: project.Document{Title: "Task " + id}, Status: status, Stage: project.StageCleanup, Iteration: 3}
+	task := func(id string, n int) project.Task {
+		return project.Task{ID: id, Number: n, Document: project.Document{Title: "Task " + id}, Status: project.TaskDone, Stage: project.StageCorrectness, Iteration: 1}
 	}
-	finding := func(task, title string, stage project.Stage, iteration int, kind project.FindingKind) project.Finding {
-		return project.Finding{TaskID: task, Title: title, Body: "Body.", Stage: stage, Iteration: iteration, Kind: kind}
+	finding := func(title string, stage project.Stage, kind project.FindingKind) project.Finding {
+		return project.Finding{TaskID: "review", Title: title, Body: "Body.", Stage: stage, Iteration: 3, Kind: kind}
 	}
-	// This saved task reached the former five-round correctness limit.
-	resolved := finding("b", "Resolved", project.StageCorrectness, 4, project.KindDefect)
+	resolved := finding("Resolved", project.StageCorrectness, project.KindDefect)
 	resolved.ResponseAction = project.ResponseFixed
-	disputed := finding("b", "Broken by cleanup", project.StageCleanup, 3, project.KindDefect)
+	disputed := finding("Broken by cleanup", project.StageCleanup, project.KindDefect)
 	disputed.File, disputed.Line, disputed.ResponseAction, disputed.ResponseNote = "a.go", 7, project.ResponseDisputed, "It is fine."
 	return project.Snapshot{
-		Project:  newProject(project.PhaseDelivery),
-		Revision: &project.DesignRevision{Number: 1, Summary: "A CLI and a store."},
-		Tasks:    []project.Task{task("a", 1, project.TaskDone), task("b", 2, project.TaskDoneWithIssues)},
+		Project:      newProject(project.PhaseDelivery),
+		Revision:     &project.DesignRevision{Number: 1, Summary: "A CLI and a store."},
+		Tasks:        []project.Task{task("a", 1), task("b", 2)},
+		BuildReviews: []project.Task{{ID: "review", AfterTask: 2, Status: project.TaskDoneWithIssues, Stage: project.StageCleanup, Iteration: 3, FinalCorrectnessRound: 3}},
 		Findings: []project.Finding{
-			finding("a", "Could be shorter", project.StageCleanup, 3, project.KindCleanup),
+			finding("Could be shorter", project.StageCleanup, project.KindCleanup),
 			resolved,
-			finding("b", "Loses data", project.StageCorrectness, 5, project.KindDefect),
+			finding("Loses data", project.StageCorrectness, project.KindDefect),
 			disputed,
 		},
 	}
@@ -42,17 +42,17 @@ The design is in ` + "`docs/architecture/todo-app`" + `.
 ## Tasks
 
 1. Task a (done)
-2. Task b (unresolved defects)
+2. Task b (done)
 
 ## Unresolved defects
 
 The reviews ended with these problems still open.
 
-- Task 2: Loses data
+- Build 1: Loses data
 
   > Body.
 
-- Task 2: Broken by cleanup
+- Build 1: Broken by cleanup
 
   ` + "`a.go:7`" + `
 
@@ -66,7 +66,7 @@ The reviews ended with these problems still open.
 	tricky := finished()
 	tricky.Tasks[0].Title, tricky.Findings[2].Title = "<!-- Note", "*a* [b](c) `d"
 	body := DescribePullRequest(tricky).Body
-	for _, line := range []string{"1. \\<\\!-- Note (done)\n", "- Task 2: \\*a\\* \\[b\\](c) \\`d\n"} {
+	for _, line := range []string{"1. \\<\\!-- Note (done)\n", "- Build 1: \\*a\\* \\[b\\](c) \\`d\n"} {
 		if !strings.Contains(body, line) {
 			t.Errorf("no line %q in %s", line, body)
 		}
@@ -75,7 +75,7 @@ The reviews ended with these problems still open.
 		t.Errorf("got %+v", pr)
 	}
 	s := finished()
-	s.Findings, s.Tasks[1].Status = s.Findings[:2], project.TaskDone
+	s.Findings, s.BuildReviews[0].Status = s.Findings[:2], project.TaskDone
 	if pr := DescribePullRequest(s); pr.HasDefects || strings.Contains(pr.Body, "defect") || strings.Contains(pr.Body, "shorter") {
 		t.Errorf("without defects: %+v", pr)
 	}
@@ -99,7 +99,7 @@ func TestLongPullRequest(t *testing.T) {
 	if n := len([]rune(pr.Body)); n > maxBody || n < maxBody/4 {
 		t.Errorf("body of %d characters", n)
 	}
-	if n := strings.Count(pr.Body, "\n- "); n != 102 || !strings.Contains(pr.Body, "2. Task b (unresolved defects)") {
+	if n := strings.Count(pr.Body, "\n- "); n != 102 || !strings.Contains(pr.Body, "2. Task b (done)") {
 		t.Errorf("%d defects are listed", n)
 	}
 	if found := headings([]byte(pr.Body)); !found["unresolved defects"] {
@@ -113,7 +113,7 @@ func TestManyDefects(t *testing.T) {
 		s.Findings = append(s.Findings, s.Findings[2])
 	}
 	pr := DescribePullRequest(s)
-	if n := strings.Count(pr.Body, "\n- Task 2: Loses"); n != 2001 || len([]rune(pr.Body)) > maxBody {
+	if n := strings.Count(pr.Body, "\n- Build 1: Loses"); n != 2001 || len([]rune(pr.Body)) > maxBody {
 		t.Errorf("%d defects in %d characters", n, len([]rune(pr.Body)))
 	}
 }
@@ -121,10 +121,11 @@ func TestManyDefects(t *testing.T) {
 func TestManyTasks(t *testing.T) {
 	s := finished()
 	s.Tasks, s.Findings = nil, nil
+	s.BuildReviews[0].AfterTask = 1000
 	for n := range 1000 {
 		id := strconv.Itoa(n)
-		s.Tasks = append(s.Tasks, project.Task{ID: id, Number: n + 1, Document: project.Document{Title: "A task"}, Status: project.TaskDoneWithIssues, Stage: project.StageCleanup, Iteration: 1})
-		s.Findings = append(s.Findings, project.Finding{TaskID: id, Title: "A defect", Body: "B", Stage: project.StageCorrectness, Iteration: project.MaxCorrectnessIterations, Kind: project.KindDefect})
+		s.Tasks = append(s.Tasks, project.Task{ID: id, Number: n + 1, Document: project.Document{Title: "A task"}, Status: project.TaskDone, Stage: project.StageCorrectness, Iteration: 1})
+		s.Findings = append(s.Findings, project.Finding{TaskID: "review", Title: "A defect", Body: "B", Stage: project.StageCorrectness, Iteration: project.MaxCorrectnessIterations, Kind: project.KindDefect})
 	}
 	body := DescribePullRequest(s).Body
 	if n := strings.Count(body, ": A defect\n"); n != 1000 || strings.Count(body, ". A task (") != 1000 || len([]rune(body)) > maxBody {
@@ -136,6 +137,7 @@ func TestPullRequestForLaterBuild(t *testing.T) {
 	s := finished()
 	s.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2}}
 	s.Tasks = append(s.Tasks, project.Task{ID: "c", Number: 3, Status: project.TaskDone, Document: project.Document{Title: "New work"}})
+	s.BuildReviews = append(s.BuildReviews, project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
 	pr := DescribePullRequest(s)
 	if pr.HasDefects || strings.Contains(pr.Body, "Task a") || strings.Contains(pr.Body, "Task b") || !strings.Contains(pr.Body, "3. New work") {
 		t.Fatalf("stale work in PR: %+v", pr)

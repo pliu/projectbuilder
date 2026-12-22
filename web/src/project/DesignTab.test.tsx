@@ -32,7 +32,7 @@ const click = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 const nav = () => within(screen.getByRole("navigation", { name: "Design" }));
 const own = "Comment on this document";
 const whole = "Comment on the whole design";
-const stored = () => localStorage.getItem("draft:comments:p1");
+const stored = () => localStorage.getItem("draft:comments:p1:1");
 
 test("opens documents from the list and from links", async () => {
   await open(reviewing(revision()));
@@ -220,7 +220,7 @@ test("coming back to a newer revision says so until it is dismissed", async () =
   const view = await open(reviewing(first, second));
   expect(screen.getByText(/Revision 2 has replaced revision 1/)).not.toHaveTextContent("comments");
   const newer = '{"revision":2,"comments":[{"document":"","body":"From another tab"}]}';
-  localStorage.setItem("draft:comments:p1", newer);
+  localStorage.setItem("draft:comments:p1:1", newer);
   click("Dismiss");
   expect(stored()).toBe(newer);
   view.unmount();
@@ -309,7 +309,7 @@ test("a document that was edited on disk is read again", async () => {
 test("approving asks about comments from another tab", async () => {
   const { sent } = await open(reviewing(revision()));
   await screen.findByRole("heading", { name: "Text 1" });
-  const key = "draft:comments:p1";
+  const key = "draft:comments:p1:1";
   localStorage.setItem(key, JSON.stringify({ revision: 1, comments: [{ document: "", body: "Wait" }] }));
   click("Approve");
   expect(screen.getByText(/Approve without sending 1 comment/)).toBeInTheDocument();

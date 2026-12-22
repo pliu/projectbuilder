@@ -27,8 +27,8 @@ interface Props {
 export function IterationView({ projectId, iteration: it, all, finished }: Props) {
   // Task responses start the next iteration. Build responses end this round.
   const build = it.after_task > 0;
-  const next = build ? undefined : all.find((o) => o.task === it.task && o.stage === it.stage && o.iteration === it.iteration + 1);
-  const final = finished || (!build && it.iteration >= maxIterations[it.stage] && !next);
+  const next = build ? undefined : all.find((o) => o.task === it.task && o.iteration === it.iteration + 1);
+  const final = finished || (!build && it.iteration === maxIterations[it.stage]);
   const implementation = it.implementer && (
     <section>
       <h4>{build ? "Implementer response" : "Implementer"}</h4>
@@ -44,10 +44,10 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
           <h4>{it.review_complete
             ? "Reviewer: " + (it.findings.length === 0 ? "nothing found" : count(it.findings.length, "finding"))
             : "Review incomplete · " + count(1 + it.additional_reviewers.length, "report") + " received"}</h4>
-          {[it.reviewer, ...it.additional_reviewers].map((r, i) => (
+          {[it.reviewer, ...it.additional_reviewers].map((r) => (
             <div key={r.id}>
               <TurnLink projectId={projectId} run={r} />
-              {(i === 0 || it.after_task > 0) && <Markdown text={r.summary} />}
+              <Markdown text={r.summary} />
             </div>
           ))}
           {it.findings.length > 0 && (

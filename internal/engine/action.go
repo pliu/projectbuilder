@@ -207,7 +207,6 @@ func roomForDesign(repo, docsDir string) error {
 }
 
 // publishDesign commits the approved design as the only change since the start.
-// The committed paths must match the approved list, even for older revisions.
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	// Approval and publication can be separated by a pause or shutdown.

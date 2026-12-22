@@ -25,7 +25,7 @@ test("concurrent edits to the same comment survive and storage events refresh ot
   const second = open();
   act(() => first.result.current.replace("", [{ document: "", body: "first" }]));
   act(() => second.result.current.replace("", [{ document: "", body: "second" }]));
-  act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "draft:comments:concurrent" })); });
+  act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "draft:comments:concurrent:1" })); });
   expect(first.result.current.unsent.map((c) => c.body).sort()).toEqual(["first", "second"]);
 });
 
@@ -61,7 +61,7 @@ test("a cancel confirmation expires when a later build appears", async () => {
 test("an exhausted review stage has no further response pending", () => {
   const it: Iteration = {
     task: 1, after_task: 0, task_title: "Storage", stage: "correctness", iteration: 3,
-    implementer: null, review_complete: true, second_reviewer: null, additional_reviewers: [], reviewer: run({ kind: "review", status: "succeeded" }),
+    implementer: null, review_complete: true, additional_reviewers: [], reviewer: run({ kind: "review", status: "succeeded" }),
     findings: [finding({ title: "Unresolved" })],
   };
   render(

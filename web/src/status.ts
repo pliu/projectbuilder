@@ -39,7 +39,6 @@ export function status(p: State): Status {
 }
 
 export const tasksOfBuild = (p: Project, build: number) => p.tasks.filter((task) => task.build === build);
-export const currentTasks = (p: Project) => tasksOfBuild(p, p.builds.at(-1)?.number ?? 1);
 
 const order: Status["kind"][] = ["needs-you", "active", "paused", "finished"];
 
@@ -50,11 +49,8 @@ export function byUrgency(projects: ProjectSummary[]): { project: ProjectSummary
     .sort((a, b) => order.indexOf(a.status.kind) - order.indexOf(b.status.kind));
 }
 
-/** Older builds may have progressed beyond the current limit. */
 export function reviewIteration(stage: Stage, iteration: number, build = false): string {
-  const limit = maxIterations[stage];
-  const label = `${build ? "round" : "iteration"} ${iteration}`;
-  return iteration > limit ? label : `${label} of ${limit}`;
+  return `${build ? "round" : "iteration"} ${iteration} of ${maxIterations[stage]}`;
 }
 
 /** Says where a task is or ended, such as "In review: correctness, iteration 2 of 3". */

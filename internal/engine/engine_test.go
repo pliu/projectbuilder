@@ -1055,7 +1055,7 @@ func (b *bench) frozenDesign() (string, string) {
 	b.stop()
 	b.command(id, project.Approve{Revision: 1})
 	b.restart()
-	return id, filepath.Join(b.workspace.ProjectDir(p), "design", "approved")
+	return id, filepath.Join(b.workspace.ProjectDir(p), "design", "approved-001")
 }
 
 func TestRenamedDocumentIsNotLeftOut(t *testing.T) {

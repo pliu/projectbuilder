@@ -20,12 +20,8 @@ var ErrInvalidFile = safefile.ErrInvalid
 // tasksDir holds the task documents, within the project folder.
 const tasksDir = "tasks"
 
-// The first build uses the base directory name.
-// Later builds replace only their own task files and frozen design.
+// Each build owns its task files and frozen design.
 func buildDir(dir string, build int) string {
-	if build == 1 {
-		return dir
-	}
 	return fmt.Sprintf("%s-%03d", dir, build)
 }
 

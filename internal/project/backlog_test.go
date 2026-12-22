@@ -136,7 +136,7 @@ func TestBacklogNewSession(t *testing.T) {
 			settings.Automatic = true
 			switch change {
 			case "manual build":
-				w.s.Tasks[0].CommitSHA = "different"
+				w.s.BuildReviews[0].CommitSHA = "different"
 			case "strategy":
 				settings.Strategy = "polish"
 			case "scope":
@@ -181,12 +181,9 @@ func TestBacklogEligibility(t *testing.T) {
 	c := Cycle{Proposals: []Proposal{
 		{ID: "later", Status: "deferred", Priority: "high"},
 		{ID: "minor", Status: "open", Priority: "low"},
+		{ID: "unranked", Status: "open"},
 	}}
 	if c.nextProposal() != nil {
-		t.Fatal("minor and deferred work kept a stale ranking alive")
-	}
-	c.Proposals = append(c.Proposals, Proposal{ID: "legacy", Status: "open"})
-	if got := c.nextProposal(); got == nil || got.ID != "legacy" {
-		t.Fatal("discarded a pre-upgrade proposal")
+		t.Fatal("only open high- or medium-priority work should keep a ranking alive")
 	}
 }

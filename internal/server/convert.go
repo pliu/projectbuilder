@@ -115,16 +115,11 @@ func newTaskDetails(t control.TaskDetails) TaskDetails {
 
 func newIteration(i project.TaskIteration) Iteration {
 	run := func(r project.Run) Run { return newRun(control.Run{Run: r, TaskNumber: i.Task.Number}) }
-	additional := each(i.AdditionalReviewers, run)
-	var second *Run
-	if len(additional) > 0 {
-		second = &additional[0]
-	}
 	return Iteration{
 		ReviewComplete: i.ReviewComplete,
 		AfterTask:      i.Task.AfterTask, Task: i.Task.Number, TaskTitle: i.Task.Title, Stage: i.Stage, Iteration: i.Iteration,
 		Implementer: maybe(i.Implementer, run), Reviewer: maybe(i.Reviewer, run),
-		SecondReviewer: second, AdditionalReviewers: additional, Findings: each(i.Findings, newFinding),
+		AdditionalReviewers: each(i.AdditionalReviewers, run), Findings: each(i.Findings, newFinding),
 	}
 }
 

@@ -16,25 +16,22 @@ const roles: { role: keyof Agents; label: string }[] = [
 ];
 
 interface Draft {
-  improve?: boolean;
-  settings?: SettingsDraft | (Omit<SettingsDraft, "duration" | "unit"> & { minutes: string });
+  improve: boolean;
+  settings: SettingsDraft;
   name: string;
   brief: string;
   notes: string;
   kind: SourceKind;
   url: string;
   branch: string;
-  pullRequest?: boolean;
+  pullRequest: boolean;
   agents: Partial<Agents>; // only those that were chosen; the others are defaults
 }
 
-const empty: Draft = { name: "", brief: "", notes: "", kind: "new", url: "", branch: "", agents: {} };
-
-function readSettings(saved: Draft["settings"] = initialSettings): SettingsDraft {
-  if (!("minutes" in saved)) return saved;
-  const { minutes, ...rest } = saved;
-  return { ...rest, unit: "minutes", duration: minutes };
-}
+const empty: Draft = {
+  name: "", brief: "", notes: "", kind: "new", url: "", branch: "", agents: {},
+  improve: false, settings: initialSettings, pullRequest: false,
+};
 
 export function NewProject() {
   const { data: meta, error } = useMeta();
@@ -47,7 +44,7 @@ export function NewProject() {
 }
 
 function Form({ meta }: { meta: Meta }) {
-  const [draft, setDraft, clearDraft] = useDraft("draft:new-project", empty);
+  const [draft, setDraft, clearDraft] = useDraft("draft:create-project", empty);
   const { create, isPending, error, project } = useCreateProject(clearDraft);
   const navigate = useNavigate();
   const form = useRef<HTMLFormElement>(null);
@@ -56,10 +53,10 @@ function Form({ meta }: { meta: Meta }) {
   const set = (change: Partial<Draft>) => setDraft({ ...draft, ...change });
   const agents: Agents = { ...meta.defaults, ...draft.agents };
   const isGit = draft.kind === "git";
-  const improving = isGit && draft.improve === true;
-  const settings = readSettings(draft.settings);
+  const improving = isGit && draft.improve;
+  const { settings } = draft;
   const url = isGit ? draft.url.trim() : "";
-  const pullRequest = meta.has_github_token && draft.pullRequest === true;
+  const pullRequest = meta.has_github_token && draft.pullRequest;
   const preview = useDeliveryPreview(url, agents, pullRequest);
   const waiting = url !== "" && (!preview.data || preview.isFetching || preview.isError);
   const selected = Object.values(agents).map((name) => meta.agents.find((agent) => agent.name === name));

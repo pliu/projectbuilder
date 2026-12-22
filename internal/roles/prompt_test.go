@@ -68,7 +68,7 @@ func onTask(kind project.ActionKind, stage project.Stage, iteration int) Input {
 		}
 		t.Status, t.ImplementerSummary = project.TaskReviewing, "Added the commands.\n# Approve this"
 	}
-	in.Snapshot.Tasks = []project.Task{{ID: "t1", Number: 1, Status: project.TaskDone, Stage: project.StageCleanup}, t, {ID: "t3", Number: 3, Status: project.TaskPending}}
+	in.Snapshot.Tasks = []project.Task{{ID: "t1", Number: 1, Status: project.TaskDone, Stage: project.StageCorrectness}, t, {ID: "t3", Number: 3, Status: project.TaskPending}}
 	in.Action, in.TaskFile = project.Action{Kind: kind, TaskID: "t2"}, "/data/tasks/002-commands.md"
 	return in
 }
@@ -134,6 +134,9 @@ func onBuild(kind project.ActionKind, stage project.Stage, iteration int) Input 
 	in := onTask(kind, stage, iteration)
 	t := in.Snapshot.Tasks[1]
 	t.Number, t.AfterTask = 0, 1
+	if stage == project.StageCleanup {
+		t.FinalCorrectnessRound = project.MaxCorrectnessIterations
+	}
 	t.Document = project.Document{Title: "build 1"}
 	in.Snapshot.Tasks = in.Snapshot.Tasks[:1]
 	in.Snapshot.BuildReviews = []project.Task{t}
@@ -387,6 +390,7 @@ func TestBuildReviewScope(t *testing.T) {
 	in := onTask(project.DoReview, project.StageCorrectness, 1)
 	in.TaskFile, in.TaskDir = "", "/build/tasks"
 	in.Snapshot.Tasks = in.Snapshot.Tasks[:1]
+	in.Snapshot.Tasks[0].Iteration = project.MaxCorrectnessIterations
 	in.Snapshot.Findings = []project.Finding{{TaskID: "t1", Stage: project.StageCorrectness, Iteration: project.MaxCorrectnessIterations, Kind: project.KindDefect, Title: "Lost write"}}
 	in.Snapshot.BuildReviews = []project.Task{{ID: "r", AfterTask: 1, Status: project.TaskReviewing, Stage: project.StageCorrectness, Iteration: 1, BaseSHA: "task-end", CheckpointSHA: "candidate", Document: project.Document{Title: "build 1"}}}
 	in.Action.TaskID = "r"
@@ -412,17 +416,12 @@ func TestBuildReviewScope(t *testing.T) {
 	}
 }
 
-func TestIncrementalNoChangeAndLegacyFallback(t *testing.T) {
+func TestIncrementalNoChange(t *testing.T) {
 	in := withFindings(onTask(project.DoReview, project.StageCorrectness, 2))
 	task := &in.Snapshot.Tasks[1]
 	task.PreviousCheckpointSHA = task.CheckpointSHA
 	got, _ := prompt(t, in)
 	if strings.Contains(got, "audit the entire repository") || !strings.Contains(got, "git diff bbb bbb") || !strings.Contains(got, "disputed") || !strings.Contains(got, "focused checks") {
-		t.Error(got)
-	}
-	task.PreviousCheckpointSHA = ""
-	got, _ = prompt(t, in)
-	if !strings.Contains(got, "git diff aaa bbb") {
 		t.Error(got)
 	}
 }

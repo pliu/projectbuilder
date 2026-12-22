@@ -269,7 +269,6 @@ export interface Iteration {
   iteration: number /* int */;
   implementer: Run | null;
   reviewer: Run | null;
-  second_reviewer: Run | null; // compatibility with older clients
   additional_reviewers: Run[];
   findings: Finding[];
 }

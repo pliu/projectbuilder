@@ -101,26 +101,3 @@ func TestDecisionAfterInterruptedRerunSurvivesRestart(t *testing.T) {
 		}
 	}
 }
-
-func TestLegacyCostBlocks(t *testing.T) {
-	db := open(t, filepath.Join(t.TempDir(), "old.db"))
-	ctx := t.Context()
-	for _, block := range []string{"budget", "unknown_cost"} {
-		p, ev, err := project.New(project.Draft{Details: project.Details{Name: block}, Source: project.SourceNew, Brief: "Test", Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"}}, "owner", time.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
-		p.State = project.StateWaiting
-		p.Improvement = &project.Improvement{Stage: project.ImprovementSelect, BlockedBy: project.ImprovementLimit(block), StopReason: "old cost block", Cycles: []project.Cycle{{Number: 1, Session: "first", Proposals: []project.Proposal{{Title: "Keep this proposal", Status: "open"}}}}}
-		if err := db.CreateProject(ctx, p, ev); err != nil {
-			t.Fatal(err)
-		}
-		s, err := db.Snapshot(ctx, p.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if s.Project.State != project.StateWaiting || s.Project.Improvement.StopReason != "" || !slices.Contains(s.AllowedImprovements(time.Now()), project.SelectProposal) {
-			t.Fatal(s.Project)
-		}
-	}
-}

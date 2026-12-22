@@ -783,7 +783,7 @@ func TestApprovalUsesReviewedBytes(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(b.Workspace.RepoDir(p.Project), p.DocsDir(), doc)); err != nil || string(got) != "edited" {
 		t.Fatalf("published %q, %v", got, err)
 	}
-	b.write(filepath.Join(p.Folder, "design", "approved", doc), "tampered")
+	b.write(filepath.Join(p.Folder, "design", "approved-001", doc), "tampered")
 	if err := b.Workspace.PublishDesign(p.Project, 1, r); !errors.Is(err, project.ErrConflict) {
 		t.Errorf("published modified copy: %v", err)
 	}

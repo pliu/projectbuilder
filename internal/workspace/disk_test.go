@@ -82,7 +82,7 @@ func TestLayout(t *testing.T) {
 		"repo/docs/architecture/todo-app/modules/storage.md": "s",
 		"design/rev-001/overview.md":                         "o",
 		"design/rev-001/modules/storage.md":                  "s",
-		"tasks/001-storage.md":                               "t",
+		"tasks-001/001-storage.md":                           "t",
 		"runs/r1/prompt.md":                                  "the prompt",
 		"runs/r1/log.txt":                                    "",
 		"runs/r1/output/overview.md":                         "o",
@@ -130,8 +130,8 @@ func TestRun(t *testing.T) {
 	if _, err := f.OpenLog(todo, "r2"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing run: %v", err)
 	}
-	f.write(f.dir, map[string]string{"log.txt": "x", "tasks/log.txt": "x", "tasks/prompt.md": "x", "tasks/output/a.md": "x"})
-	for _, id := range []string{"", ".", "..", "../tasks", "r1/../../tasks", "/etc", `a\b`, "a\x00"} {
+	f.write(f.dir, map[string]string{"log.txt": "x", "tasks-001/log.txt": "x", "tasks-001/prompt.md": "x", "tasks-001/output/a.md": "x"})
+	for _, id := range []string{"", ".", "..", "../tasks-001", "r1/../../tasks-001", "/etc", `a\b`, "a\x00"} {
 		_, logErr := f.OpenLog(todo, id)
 		_, promptErr := f.RunDir(todo, id).Prompt()
 		_, newErr := f.NewRun(todo, id, "")
@@ -200,12 +200,12 @@ func TestUnsafeDocuments(t *testing.T) {
 					t.Errorf("import: %v", err)
 				}
 			}
-			f.expect("tasks", map[string]string{"old.md": "old"})
+			f.expect("tasks-001", map[string]string{"old.md": "old"})
 			f.expect("design", map[string]string{"rev-001/old.md": "old"})
 
 			f = setup(t)
-			f.write(f.dir, map[string]string{"tasks/good.md": "good", "design/rev-001/good.md": "good"})
-			_, taskErr := f.ReadTask(todo, 1, prepare(f, filepath.Join(f.dir, "tasks")))
+			f.write(f.dir, map[string]string{"tasks-001/good.md": "good", "design/rev-001/good.md": "good"})
+			_, taskErr := f.ReadTask(todo, 1, prepare(f, filepath.Join(f.dir, "tasks-001")))
 			_, designErr := f.ReadDesign(todo, 1, project.DesignRevision{Number: 1}, prepare(f, filepath.Join(f.dir, "design/rev-001")))
 			for _, err := range []error{taskErr, designErr} {
 				if !errors.Is(err, ErrInvalidFile) {
@@ -228,7 +228,7 @@ func TestImportProblems(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "one.md") || !strings.Contains(err.Error(), "two.txt") {
 		t.Errorf("the error should name every problem: %v", err)
 	}
-	f.expect("tasks", map[string]string{})
+	f.expect("tasks-001", map[string]string{})
 	f.ok(f.ImportTasks(todo, f.run.Files(), 1, []string{"full.md"}))
 	for _, name := range []string{"missing.md", "full.md/x.md"} {
 		if _, err := f.ReadTask(todo, 1, name); !errors.Is(err, fs.ErrNotExist) {
@@ -257,7 +257,7 @@ func TestNamesThatAreOne(t *testing.T) {
 		if !errors.Is(err, ErrInvalidFile) {
 			t.Errorf("%q: %v", files, err)
 		}
-		f.expect("tasks", map[string]string{})
+		f.expect("tasks-001", map[string]string{})
 	}
 }
 
@@ -316,7 +316,7 @@ func TestRunOfAnotherProject(t *testing.T) {
 	if err := f.ImportTasks(todo, run.Files(), 1, []string{"a.md"}); err == nil {
 		t.Error("imported from a run of another project")
 	}
-	f.expect("tasks", map[string]string{})
+	f.expect("tasks-001", map[string]string{})
 }
 
 func TestCleanupFailureAfterImport(t *testing.T) {
@@ -325,8 +325,8 @@ func TestCleanupFailureAfterImport(t *testing.T) {
 	}
 	f := setup(t)
 	f.write(f.run.Output(), map[string]string{"a.md": "new"})
-	f.write(f.dir, map[string]string{"tasks/locked/old.md": "old"})
-	f.ok(os.Chmod(filepath.Join(f.dir, "tasks/locked"), 0o555))
+	f.write(f.dir, map[string]string{"tasks-001/locked/old.md": "old"})
+	f.ok(os.Chmod(filepath.Join(f.dir, "tasks-001/locked"), 0o555))
 	defer func() {
 		locked, _ := filepath.Glob(filepath.Join(f.dir, "staging-*/old/locked"))
 		if len(locked) != 1 {
@@ -341,7 +341,7 @@ func TestCleanupFailureAfterImport(t *testing.T) {
 			t.Errorf("a leftover got in the way: %v", err)
 		}
 	}
-	f.expect("tasks", map[string]string{"a.md": "new"})
+	f.expect("tasks-001", map[string]string{"a.md": "new"})
 }
 
 func TestRepeatedImport(t *testing.T) {
@@ -354,7 +354,7 @@ func TestRepeatedImport(t *testing.T) {
 	f.ok(f.ImportTasks(todo, f.run.Files(), 1, []string{"a.md"}))
 	f.ok(f.ImportDesign(todo, f.run.Files(), 2, []string{"modules/b.md"}))
 	f.expect("design", map[string]string{"rev-001/a.md": "2", "rev-002/modules/b.md": "1"})
-	f.expect("tasks", map[string]string{"a.md": "2"})
+	f.expect("tasks-001", map[string]string{"a.md": "2"})
 }
 
 func revisionWith(number int, files []string) project.DesignRevision {

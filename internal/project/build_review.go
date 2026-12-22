@@ -19,7 +19,7 @@ func (t Task) Label() string {
 }
 
 // ReviewBase selects the range to inspect, independently of the base used
-// to squash fixes. A checkpoint from before the upgrade may lack a predecessor.
+// to squash fixes.
 func (t Task) ReviewBase(p Project) string {
 	if t.IsBuildReview() {
 		return p.DesignCommit
@@ -31,7 +31,7 @@ func (t Task) ReviewBase(p Project) string {
 }
 
 func (t Task) Incremental() bool {
-	return !t.IsBuildReview() && t.Stage == StageCorrectness && t.Iteration > 1 && t.PreviousCheckpointSHA != ""
+	return !t.IsBuildReview() && t.Iteration > 1
 }
 
 func (s Snapshot) ReviewAfter(number int) Task {
@@ -81,11 +81,13 @@ func (s Snapshot) Progress() Progress {
 	return p
 }
 
-func (s Snapshot) reviewedCommit(last Task) string {
-	if r := s.ReviewAfter(last.Number); r.Finished() {
-		return r.CommitSHA
+// FinalReview returns the review covering all tasks of the current build.
+func (s Snapshot) FinalReview() Task {
+	tasks := s.BuildTasks()
+	if len(tasks) == 0 {
+		return Task{}
 	}
-	return last.CommitSHA
+	return s.ReviewAfter(tasks[len(tasks)-1].Number)
 }
 
 func (b *builder) startBuildReview(s Snapshot, last Task) {

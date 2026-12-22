@@ -35,7 +35,6 @@ test.each<[string, Partial<Project>]>([
   ["Implementer is working on task 2, iteration 1 of 3", turn({ kind: "implement", stage: "correctness", iteration: 1 })],
   ["Reviewer is checking task 2, iteration 3 of 3", turn({ kind: "review", stage: "correctness", iteration: 3 })],
   ["Running the full correctness review of build 2, round 3 of 3", turn({ task: 0, build: 2, kind: "review", stage: "correctness", iteration: 3 })],
-  ["Running the full correctness review of build 2, round 4", turn({ task: 0, build: 2, kind: "review", stage: "correctness", iteration: 4 })],
   ["Addressing findings from the full cleanup review of build 2, round 2 of 3", turn({ task: 0, build: 2, kind: "implement", stage: "cleanup", iteration: 2 })],
   ["Running the full cleanup review of build 2, round 1 of 3", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1 })],
   ["Waiting until claude is free: build 2 · cleanup review, round 1", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1, status: "queued" })],
@@ -81,7 +80,7 @@ test("paused and cancelled", () => {
 
 test("waiting for review", async () => {
   const draft = { revision: 2, comments: [{ document: "", body: "Simplify" }] };
-  localStorage.setItem("draft:comments:p1", JSON.stringify(draft));
+  localStorage.setItem("draft:comments:p1:1", JSON.stringify(draft));
   const { actions } = show({
     phase: "approval",
     run_state: "waiting",
@@ -113,28 +112,32 @@ test("failed, without a retry if that isn't allowed", () => {
 const finished = { phase: "completed", run_state: "finished", allowed_actions: [] } satisfies Partial<Project>;
 
 test("completed in a local repo", () => {
-  show({ ...finished, tasks: [task({ status: "done" })] });
+  show({
+    ...finished,
+    tasks: [task({ status: "done_with_issues", open_defects: 1 })],
+    build_reviews: [task({ number: 0, after_task: 1, status: "done" })],
+  });
   expect(title()).toBe("Completed");
   expect(screen.getByText("main")).toBeInTheDocument();
   expect(screen.getByText("/home/me/projectbuilder/projects/todo-app-1/repo")).toBeInTheDocument();
 });
 
 test("completed with a pull request and open issues", async () => {
-  const search = task({
-    number: 2, title: "Search", status: "done_with_issues", open_defects: 2,
+  const review = task({
+    number: 0, after_task: 2, title: "build 1", status: "done_with_issues", open_defects: 2, finished_at: "2026-12-03T11:00:00Z",
     defects: [finding({ title: "Finds nothing", file: "search.go", line: 7 }), finding({ title: "Broke sorting" })],
   });
   const url = "https://github.com/me/todo/pull/1";
   show({
     ...finished,
     delivery: { kind: "pull_request", pr_url: url, pr_title: "", pr_body: "" },
-    tasks: [task({ status: "done" }), search],
+    build_reviews: [task({ number: 0, after_task: 1, status: "done" }), review, task({ build: 2, number: 0, after_task: 3, status: "done" })],
   });
   expect(title()).toBe("Completed with open issues");
   expect(screen.getByRole("link", { name: "Open the pull request" })).toHaveAttribute("href", url);
-  expect(screen.getByText(/Task 2, Search: 2 open defects/)).toBeInTheDocument();
+  expect(screen.getByText(/Build 1: 2 open defects/)).toBeInTheDocument();
   expect(await screen.findByText(/Finds nothing/)).toHaveTextContent("Finds nothing in search.go:7");
-  const issues = within(screen.getByRole("list", { name: "Task 2" })).getAllByRole("listitem");
+  const issues = within(screen.getByRole("list", { name: "Build 1" })).getAllByRole("listitem");
   expect(issues.map((i) => i.textContent)).toEqual(["Finds nothing in search.go:7", "Broke sorting"]);
 });
 
