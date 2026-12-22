@@ -60,7 +60,8 @@ func newProject(p control.Project) Project {
 		Agents: Agents(p.Agents), Phase: p.Phase, RunState: p.State, Error: p.Error,
 		AllowedImprovements: append([]project.ImprovementOperation{}, p.AllowedImprovements...),
 		AllowedActions:      append([]project.ActionName{}, p.AllowedActions...), CurrentRun: maybe(p.CurrentRun, newRun),
-		Rounds: each(p.Rounds, newRound), Revisions: each(p.Revisions, newRevision), Tasks: each(p.Tasks, newTask),
+		CurrentRuns: each(p.CurrentRuns, newRun),
+		Rounds:      each(p.Rounds, newRound), Revisions: each(p.Revisions, newRevision), Tasks: each(p.Tasks, newTask),
 		Usage: newUsage(p.Usage.Total), UsageByRole: map[string]Usage{}, UsageByAgent: map[string]Usage{},
 		Delivery:  Delivery{Kind: p.Delivery, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody},
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, FinishedAt: optional(p.FinishedAt),
@@ -115,7 +116,8 @@ func newIteration(i project.TaskIteration) Iteration {
 	run := func(r project.Run) Run { return newRun(control.Run{Run: r, TaskNumber: i.Task.Number}) }
 	return Iteration{
 		Task: i.Task.Number, TaskTitle: i.Task.Title, Stage: i.Stage, Iteration: i.Iteration,
-		Implementer: maybe(i.Implementer, run), Reviewer: maybe(i.Reviewer, run), Findings: each(i.Findings, newFinding),
+		Implementer: maybe(i.Implementer, run), Reviewer: maybe(i.Reviewer, run),
+		SecondReviewer: maybe(i.SecondReviewer, run), Findings: each(i.Findings, newFinding),
 	}
 }
 

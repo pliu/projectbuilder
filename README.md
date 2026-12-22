@@ -2,7 +2,7 @@
 
 projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents then split the design into tasks and implement each one, with two reviews: one for correctness and one for cleanup.
 
-It works with **Claude Code** and **Codex**, which must be installed and logged in. New projects default to Codex for planning and implementation and Claude Code for review. You can change these choices when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. agy and Grok are planned. See [Adding an agent](#adding-an-agent).
+It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Codex for planning and implementation and Claude Code for review. You can change these choices when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
 
 ## Running it
 
@@ -22,6 +22,8 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
 4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing or cancelling restores the last saved checkpoint and discards unfinished edits from the interrupted turn. Wait for the checkout recovery notice to clear before editing files. If the project stops on a problem, you can retry it with guidance.
 5. After the last task, the reviewer checks the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
+
+**Automatic second reviews.** When available, `agy` joins the primary reviewer in parallel for [complex changes and disputed findings](docs/architecture/01-workflow.md#parallel-correctness-reviews). The primary reviewer can also request a second opinion. This gives agy access to the repository and uses your agy quota, including on existing projects. Both reviewers check the same checkpoint in separate checkouts. The implementer must fix each finding or explain why it disagrees. A finding stays open if either reviewer reports it again. Cleanup and final evaluation each use one reviewer.
 
 The other tabs keep everything that was said and done:
 
@@ -235,6 +237,7 @@ Set these as environment variables:
 | `DEFAULT_REVIEWER` | `claude` | Correctness and cleanup reviewer, critic and evaluator |
 | `CLAUDE_MODEL` | `claude-opus-5-6` | Claude Opus 5.6. Set `opus` to follow Claude Code's Opus alias. |
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
+| `AGY_MODEL` | `gemini-4-neon-xhigh` | Antigravity model ID including effort |
 | `AGENT_TIMEOUT` | `60m` | The limit for one agent turn |
 | `MAX_CONCURRENCY` | `2` | How many turns each agent may run at once |
 | `LIMIT_COOLDOWN` | `1h` | How long to wait after a usage limit that names no time |
@@ -242,7 +245,7 @@ Set these as environment variables:
 | `SIMULATED_DELAY` | `2s` | How long a simulated turn takes |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Allows opting in to real pull requests for simulated work. The form warns when this applies. Use only on a throwaway repo |
 
-ProjectBuilder passes `--model` to both CLIs, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Both CLIs use `high` effort for implementation. Claude also uses `high` for scope review and final evaluation. All other roles use `xhigh`, including the critic, correctness reviewer and cleanup reviewer.
+ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `high` effort for implementation. Claude also uses `high` for scope review and final evaluation. Other Codex and Claude roles use `xhigh`, including the critic, correctness reviewer and cleanup reviewer. For agy, the model ID sets the effort for every role.
 
 ## Where things are
 
@@ -271,7 +274,7 @@ The approved design is also committed to `docs/architecture/<project>/` in the r
 
 ## Security
 
-- **Agents are not isolated.** Claude Code and Codex run without asking for permission and without a sandbox, as you, and can reach whatever you can reach. Don't use them on repos you don't trust.
+- **Agents are not isolated.** Claude Code, Codex and agy run without asking for permission and without a sandbox, as you, and can reach whatever you can reach. Don't use them on repos you don't trust.
 - **There is no login.** The server only listens on your own computer, and refuses changes that come from other websites. Any program on the computer can use it.
 - The GitHub token is never written to disk or given to an agent. Agents run as the same user as the server, though, so this does not stop one that goes looking for it.
 

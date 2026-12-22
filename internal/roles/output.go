@@ -353,8 +353,10 @@ func (o *output) implement(findings []project.Finding) project.Result {
 
 func (o *output) review(t project.Task) project.Result {
 	var r struct {
-		Summary  string
-		Findings *[]struct {
+		Summary               string
+		RecommendSecondReview bool `json:"recommend_second_review"`
+		Confidence            string
+		Findings              *[]struct {
 			Kind        project.FindingKind
 			Title, Body string
 			File        string
@@ -365,6 +367,9 @@ func (o *output) review(t project.Task) project.Result {
 		return nil
 	}
 	out := project.Reviewed{Summary: o.require(r.Summary, `"summary"`)}
+	if t.Stage == project.StageCorrectness {
+		out.SecondOpinion = r.RecommendSecondReview || strings.EqualFold(strings.TrimSpace(r.Confidence), "low")
+	}
 	if r.Findings == nil {
 		o.problem(`"findings" is missing; write an empty list if there is nothing to report`)
 		return nil

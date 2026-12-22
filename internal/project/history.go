@@ -118,8 +118,11 @@ func (r Records) iterations(taskID string) []HistoryEntry {
 		}
 		if run.Kind == RunImplement {
 			it.Implementer = run
-		} else {
+		} else if it.Reviewer == nil {
+			// The primary run is created first and owns the combined summary.
 			it.Reviewer = run
+		} else {
+			it.SecondReviewer = run
 		}
 	}
 	for _, f := range r.Findings {

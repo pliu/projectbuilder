@@ -23,6 +23,7 @@ const iteration = (change: Partial<Iteration> = {}): Iteration => ({
   stage: "correctness",
   iteration: 1,
   implementer: run({ id: "i1", kind: "implement", summary: "Wrote it", cost_usd: 0.5, cost_source: "reported", ...ended }),
+  second_reviewer: null,
   reviewer: run({ id: "r1", kind: "review", summary: "Two problems", agent: "codex", ...ended }),
   findings: [
     finding({ title: "Loses data", body: "On a crash", file: "a.go", line: 12, response_action: "fixed", response_note: "Syncs now" }),
@@ -104,6 +105,17 @@ test("a task shows its document, stages, findings and responses", async () => {
   const last = within(screen.getByRole("heading", { name: "Cleanup" }).parentElement!);
   expect(last.getByText("Repeats itself").parentElement).toHaveTextContent("Cleanup, optionalStill open");
   expect(last.queryByText("Implementer")).not.toBeInTheDocument();
+});
+
+test("a parallel review shows the combined summary once and links to both turns", async () => {
+  const second = run({ id: "r2", agent: "agy", kind: "review", summary: "Extra evidence", ...ended });
+  const details = { ...task(), document: "x", iterations: [iteration({ second_reviewer: second })] };
+  await open("tasks/1", {}, { "GET /projects/p1/tasks/1": () => details });
+  expect(await screen.findByText("Two problems")).toBeInTheDocument();
+  expect(screen.queryByText("Extra evidence")).not.toBeInTheDocument();
+  for (const id of ["r1", "r2"]) {
+    expect(screen.getAllByRole("link", { name: "Turn" }).map(link => link.getAttribute("href"))).toContain(`/projects/p1/turns/${id}`);
+  }
 });
 
 test("a finding can wait for a response", async () => {

@@ -23,12 +23,14 @@ import (
 type action struct {
 	*Engine
 	project.Action
-	log       *slog.Logger
-	snapshot  project.Snapshot
-	rounds    []project.QuestionRound
-	revisions []project.DesignRevision
-	runs      []project.Run
-	run       *project.Run // the agent's turn, once it has been recorded
+	log            *slog.Logger
+	snapshot       project.Snapshot
+	rounds         []project.QuestionRound
+	revisions      []project.DesignRevision
+	runs           []project.Run
+	run            *project.Run // the agent's turn, once it has been recorded
+	secondRun      *project.Run // terminal result of the parallel reviewer
+	secondReviewer string       // set only on the independent reviewer
 }
 
 // perform carries out the action.
@@ -135,6 +137,10 @@ func (a *action) save(ctx context.Context, result project.Result) error {
 		change, err := project.Advance(a.snapshot, a.Action, outcome)
 		if err != nil {
 			return err
+		}
+		if a.secondRun != nil {
+			change.SecondRun = a.secondRun
+			change.Events = append(change.Events, runEvent(*a.secondRun))
 		}
 		err = a.persist(ctx, func() error {
 			return a.Store.Commit(context.WithoutCancel(ctx), a.snapshot.Project.ID, change)

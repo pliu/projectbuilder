@@ -50,7 +50,7 @@ The central idea: **the next action is always computed from stored state.** The 
 |---|---|
 | Stack | Go backend, React + TypeScript UI |
 | Deployment | Local and single-user now, hosted later |
-| Agents | Claude Code, Codex, and an optional simulator for development and testing (`ENABLE_SIMULATED_AGENT=true`). agy and Grok are planned |
+| Agents | Claude Code, Codex, Google Antigravity (`agy`) and an optional simulator for development and testing (`ENABLE_SIMULATED_AGENT=true`) |
 | Agent choice | Per project, separately for planner, implementer and reviewer |
 | Clarifying questions | Structured rounds, as many as the planner needs |
 | Documents | Approved architecture docs are committed to the repo; task docs stay outside it |

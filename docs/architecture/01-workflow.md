@@ -142,6 +142,24 @@ Each task goes through two stages in order. The **correctness** stage makes it w
  any open defects?       the task is done_with_issues; otherwise done
 ```
 
+### Parallel correctness reviews
+
+On the first correctness pass the engine scores added and removed lines in recognized source files since the task began. Each signal counts once. These are heuristics based on paths and code patterns.
+
+| Signal | Points |
+|---|---|
+| Concurrency or asynchronous work | 4 |
+| Persistence or migrations | 4 |
+| Timing, retries or distributed work | 4 |
+| Public API declarations | 2 |
+| No test files changed | 2 |
+| Over 300 changed source lines | 1 |
+| Over 8 changed source files | 1 |
+
+At 4 or more points the engine starts agy alongside the project's reviewer. Any one of the first three signals in production code qualifies, even when the task includes tests. A test-only or documentation-only change scores zero. Later passes start both reviewers when the implementer disputes a finding. If the primary reviewer reports low confidence or requests a second opinion on a solo pass, agy checks the same checkpoint afterward, subject to the improvement limits. Simulated reviewers and agy as the primary reviewer always run alone.
+
+The second reviewer uses a fresh conversation and a disposable checkout. Both runs have separate logs and usage. Their findings form one review iteration. Matching titles at the same file and compatible line numbers are combined, keeping distinct evidence. Either reviewer can keep a defect open. A pause interrupts both runs. If agy is unavailable, fails or hits its quota, the summary records the gap and the primary review stands. A failure to save usage stops the action.
+
 ### Cleanup review
 
 The cleanup reviewer looks for ways to reduce complexity, make modules easier to change independently, remove redundant or stale code and tests, and improve file and directory layout. The review covers the task's changes and the surrounding code needed to assess them. Each finding explains a concrete maintenance cost and proposes a small change that preserves the approved design, documented interfaces and distinct test coverage.

@@ -42,8 +42,9 @@ type (
 	// Reviewed carries every problem that is still open. Ids, the stage and
 	// the iteration are assigned by Advance.
 	Reviewed struct {
-		Summary  string
-		Findings []Finding
+		Summary       string
+		Findings      []Finding
+		SecondOpinion bool
 	}
 	TaskFinalized struct{ Commit string }
 	// Delivered describes the pull request, if there is one. In a dry run only

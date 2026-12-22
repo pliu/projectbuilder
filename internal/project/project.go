@@ -403,6 +403,7 @@ type Change struct {
 	Tasks       []Task
 	Findings    []Finding
 	Run         *Run // the finished turn
+	SecondRun   *Run // independent correctness review, committed with its findings
 	Events      []Event
 }
 

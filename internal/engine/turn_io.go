@@ -21,6 +21,9 @@ func (a *action) checkoutTurn(ctx context.Context, dir string) error {
 		docs = p.DocsDir()
 	}
 	sha := savedCommit(a.snapshot)
+	if a.secondReviewer != "" {
+		sha = a.task().CheckpointSHA
+	}
 	if a.Kind == project.InspectProduct || a.Kind == project.RankProposals {
 		sha = p.Improvement.Current().Base
 		docs = p.DocsDir()
@@ -39,6 +42,15 @@ func (a *action) promptInput(run project.Run) roles.Input {
 		in.TaskFile = workspace.TaskFile(a.Workspace, p, a.snapshot.TaskBuild(t.Number), t.Path)
 	}
 	in.Rounds, in.Revisions, in.Runs = a.rounds, a.revisions, a.runs
+	if run.Kind == project.RunReview && run.Stage == project.StageCorrectness {
+		// A retry should only describe this reviewer's previous attempts.
+		in.Runs = nil
+		for _, prior := range a.runs {
+			if prior.Agent == run.Agent && prior.TaskID == run.TaskID && prior.Kind == run.Kind {
+				in.Runs = append(in.Runs, prior)
+			}
+		}
+	}
 	return in
 }
 
@@ -46,7 +58,7 @@ func (a *action) promptInput(run project.Run) roles.Input {
 func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, error) {
 	var conversation project.Conversation
 	var err error
-	if !a.run.Independent() {
+	if !a.independent() {
 		conversation, err = a.Store.Conversation(ctx, a.run.Conversation())
 	}
 	if err != nil && !errors.Is(err, store.ErrNotFound) {

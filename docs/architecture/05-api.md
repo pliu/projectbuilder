@@ -180,6 +180,7 @@ An excerpt; `web/src/api/types.ts` has every field:
   "tasks_finished": 1,
   "has_issues": false,
   "current_run": { "id": "...", "kind": "review", "agent": "simulated", "status": "running", "task": 2, "stage": "correctness", "iteration": 1, "not_before": null },
+  "current_runs": [{ "id": "...", "kind": "review", "agent": "simulated", "status": "running", "task": 2, "stage": "correctness", "iteration": 1, "not_before": null }],
   "rounds": [],
   "revisions": [{ "number": 1, "decision": "approved", "...": "..." }],
   "tasks": [{ "build": 1, "defects": [], "number": 1, "title": "Storage module", "status": "done", "stage": "cleanup", "iteration": 1, "open_defects": 0, "open_cleanups": 0, "usage": { "...": "same shape as below" } }, { "number": 2, "...": "..." }],
@@ -189,6 +190,8 @@ An excerpt; `web/src/api/types.ts` has every field:
   "delivery": { "kind": "dry_run", "pr_url": "", "pr_title": "", "pr_body": "" }
 }
 ```
+
+`current_runs` lists all queued and running turns in creation order. `current_run` is the first or null. For parallel correctness reviews, the iteration’s `reviewer` holds the combined summary and `second_reviewer` links to the other successful turn.
 
 `usage` totals every turn, including failed and interrupted ones. `unknown_duration` and `unknown_cost` count the turns missing from each sum, `simulated` is true if any cost is simulated, and `estimated` if any is calculated from tokens. The project list includes the same totals. Each run has its own `started_at`, `finished_at`, `duration_ms`, `model`, token counts, `cost_usd` and `cost_source`.
 

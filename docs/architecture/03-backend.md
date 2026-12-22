@@ -250,7 +250,7 @@ The registry identifies test agents by their optional `TestOnly` method. Creatio
 | `DATA_DIR` | `~/projectbuilder` | Database and project folders |
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones, required for pull request delivery |
 | `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `codex`, `codex`, `claude` | Preselected in the form |
-| `CLAUDE_MODEL`, `CODEX_MODEL` | `claude-opus-5-6`, `gpt-6.3-astra` | Model for each CLI |
+| `CLAUDE_MODEL`, `CODEX_MODEL`, `AGY_MODEL` | `claude-opus-5-6`, `gpt-6.3-astra`, `gemini-4-neon-xhigh` | Model for each CLI |
 | `AGENT_TIMEOUT` | `60m` | Limit for one turn |
 | `MAX_CONCURRENCY` | `2` | Simultaneous turns per agent |
 | `LIMIT_COOLDOWN` | `1h` | Hold time when a usage limit gives no reset time |
@@ -269,7 +269,7 @@ The limits of five correctness iterations, three cleanup iterations and three at
 | `gitops` | Real git against temporary local repos, including planted hooks |
 | `hosting` | A fake GitHub HTTP server |
 | `agent/cli` | Processes left in other groups and sessions, after the end, a cancellation and a killed server |
-| `agent/claude`, `agent/codex` | Fake programs that print what the real ones do |
+| `agent/claude`, `agent/codex`, `agent/agy` | Fake programs that print what the real ones do |
 | `agent/pricing` | Each token type, unknown models, running totals across resumed and failed turns |
 | `engine` | Full projects with the simulated agent, real git and a temporary database |
 | Accounting | Failed, paused, cancelled and discarded turns keep their time and cost, and totals count each turn once |

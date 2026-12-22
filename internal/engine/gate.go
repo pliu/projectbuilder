@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -19,7 +20,8 @@ func newGate(slots int) *gate { return &gate{free: slots, changed: make(chan str
 
 // acquire waits for a slot, which the caller must release. While it waits for a
 // limit, it calls held with the time each time that becomes known or changes,
-// or zero when only capacity is still blocking the turn.
+// or zero when only capacity is still blocking the turn. Optional reviewers
+// pass nil to wait for capacity but give up when quota is exhausted.
 func (g *gate) acquire(ctx context.Context, reported time.Time, held func(until time.Time)) error {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -37,12 +39,15 @@ func (g *gate) acquire(ctx context.Context, reported time.Time, held func(until 
 
 		var reset <-chan time.Time
 		if wait > 0 {
+			if held == nil {
+				return errors.New("agent quota exhausted while queued")
+			}
 			// Timers stand still while the computer sleeps, so look again often.
 			reset = time.After(min(wait, 30*time.Second))
 		} else {
 			until = time.Time{}
 		}
-		if !until.Equal(reported) {
+		if held != nil && !until.Equal(reported) {
 			held(until)
 			reported = until
 		}

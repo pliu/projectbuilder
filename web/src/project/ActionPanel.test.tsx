@@ -43,6 +43,15 @@ test.each<[string, Partial<Project>]>([
   expect(title()).toBe(text);
 });
 
+test("parallel reviewers each have a live log", () => {
+  const primary = run({ kind: "review", agent: "claude", task: 2, id: "first" });
+  const second = run({ ...primary, agent: "agy", id: "second", status: "queued" });
+  show({ current_run: primary, current_runs: [primary, second] });
+  expect(title()).toBe("Parallel correctness review of task 2");
+  expect(screen.getByRole("link", { name: "claude log" })).toHaveAttribute("href", "/projects/p1/turns/first");
+  expect(screen.getByRole("link", { name: "agy log" })).toHaveAttribute("href", "/projects/p1/turns/second");
+});
+
 test("counts the time of a running turn", () => {
   vi.useFakeTimers({ now: new Date("2026-12-03T10:03:12Z") });
   show({ current_run: run() });

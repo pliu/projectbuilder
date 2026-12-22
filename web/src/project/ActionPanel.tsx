@@ -54,6 +54,17 @@ export function ActionPanel({ project: p, actions }: Props) {
       );
     case "active": {
       const run = p.current_run;
+      if (p.current_runs.length > 1) return (
+        <Panel title={`Parallel correctness review of task ${run?.task}`}>
+          {p.current_runs.map(r => (
+            <p key={r.id}>
+              <strong>{r.agent}</strong> · {isHeld(r) ? "Waiting until " + formatTime(r.not_before)
+                : r.status === "running" && r.started_at ? <Elapsed since={r.started_at} /> : "Queued"}
+              {" · "}<Link to={turnsPath(p.id, r.id)}>{r.agent} log</Link>
+            </p>
+          ))}
+        </Panel>
+      );
       return (
         <Panel title={activity(p)}>
           {isHeld(run) && <p>Work continues at {formatTime(run.not_before)}.</p>}

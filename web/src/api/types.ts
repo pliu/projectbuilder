@@ -100,6 +100,7 @@ export interface Project {
   allowed_improvements: ImprovementOperation[];
   allowed_actions: ActionName[];
   current_run: Run | null;
+  current_runs: Run[];
   rounds: Round[];
   revisions: Revision[];
   tasks: Task[];
@@ -254,6 +255,7 @@ export interface Iteration {
   iteration: number /* int */;
   implementer: Run | null;
   reviewer: Run | null;
+  second_reviewer: Run | null;
   findings: Finding[];
 }
 export interface Finding {

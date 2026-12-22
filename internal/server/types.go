@@ -76,6 +76,7 @@ type Project struct {
 	AllowedImprovements []project.ImprovementOperation `json:"allowed_improvements"`
 	AllowedActions      []project.ActionName           `json:"allowed_actions"`
 	CurrentRun          *Run                           `json:"current_run"`
+	CurrentRuns         []Run                          `json:"current_runs"`
 	Rounds              []Round                        `json:"rounds"`
 	Revisions           []Revision                     `json:"revisions"`
 	Tasks               []Task                         `json:"tasks"`
@@ -219,13 +220,14 @@ type TaskDetails struct {
 
 // Iteration is one pass through a review loop, with every finding of its review.
 type Iteration struct {
-	Task        int           `json:"task"`
-	TaskTitle   string        `json:"task_title"`
-	Stage       project.Stage `json:"stage"`
-	Iteration   int           `json:"iteration"`
-	Implementer *Run          `json:"implementer"`
-	Reviewer    *Run          `json:"reviewer"`
-	Findings    []Finding     `json:"findings"`
+	Task           int           `json:"task"`
+	TaskTitle      string        `json:"task_title"`
+	Stage          project.Stage `json:"stage"`
+	Iteration      int           `json:"iteration"`
+	Implementer    *Run          `json:"implementer"`
+	Reviewer       *Run          `json:"reviewer"`
+	SecondReviewer *Run          `json:"second_reviewer"`
+	Findings       []Finding     `json:"findings"`
 }
 
 type Finding struct {

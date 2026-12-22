@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
+	"github.com/pliu/projectbuilder/internal/agent/agy"
 	"github.com/pliu/projectbuilder/internal/agent/claude"
 	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
@@ -48,7 +49,7 @@ func main() {
 }
 
 func newRegistry(cfg config.Config, defaults project.Agents) (*agent.Registry, error) {
-	enabled := []agent.Agent{claude.New(cfg.ClaudeModel), codex.New(cfg.CodexModel)}
+	enabled := []agent.Agent{claude.New(cfg.ClaudeModel), codex.New(cfg.CodexModel), agy.New(cfg.AgyModel)}
 	names := []string{defaults.Planner, defaults.Implementer, defaults.Reviewer}
 	if cfg.EnableSimulatedAgent {
 		enabled = append(enabled, simulated.New(cfg.SimulatedDelay))

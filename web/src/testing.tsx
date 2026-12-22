@@ -232,6 +232,7 @@ const common = () => ({
   run_state: "active" as const,
   error: "",
   current_run: null,
+  current_runs: [],
   usage: usage(),
   created_at: "2026-12-03T10:00:00Z",
   updated_at: "2026-12-03T10:00:00Z",

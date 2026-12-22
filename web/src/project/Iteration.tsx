@@ -40,6 +40,7 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
         <section>
           <h4>Reviewer: {it.findings.length === 0 ? "nothing found" : count(it.findings.length, "finding")}</h4>
           <TurnLink projectId={projectId} run={it.reviewer} />
+          {it.second_reviewer && <div><TurnLink projectId={projectId} run={it.second_reviewer} /></div>}
           <Markdown text={it.reviewer.summary} />
           {it.findings.length > 0 && (
             <ul className="comments">

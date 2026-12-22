@@ -67,9 +67,9 @@ The engine measures time, the same way for every agent. Cost comes from the adap
 | Claude Code | Cost and tokens, as running totals for the conversation | `reported`, as the increase since the last turn |
 | Grok | Cost of the turn | `reported` |
 | Codex | Tokens, as running totals for the conversation | `calculated` from the increase since the last turn |
-| agy | Tokens for the turn, without naming the model | `calculated` for the configured model, or the assumed default |
+| agy | Conversation token totals and the model in the init event | `calculated` from the increase since the last turn |
 
-Claude Code (2.1.334) and Codex (0.173.0) were checked. The other two rows reflect how codey's adapters read them; confirm them against the installed version when building each adapter. Codex does not name its model, so the cost is calculated for `CODEX_MODEL`.
+Claude Code (2.1.334), Codex (0.173.0) and agy (1.6.1) were checked. The Grok row still needs verification. Codex does not name its model, so the cost is calculated for `CODEX_MODEL`.
 
 `agent/pricing` holds list prices per million tokens for each model and is the only place costs are calculated. It starts from codey's tables. Rules:
 
@@ -244,7 +244,7 @@ It is told to run the verification commands, keep `.gitignore` correct, stay wit
 }
 ```
 
-An empty `findings` list approves the task. `file` and `line` are optional.
+An empty `findings` list approves the change for that reviewer. The primary reviewer can return `"confidence": "low"` or `"recommend_second_review": true` to request an independent check. See [parallel correctness reviews](01-workflow.md#parallel-correctness-reviews). `file` and `line` are optional.
 
 It is told to run the verification commands itself and not rely on the implementer's claims, to report only problems that should be fixed, and to judge disputes on their merits.
 
@@ -273,7 +273,7 @@ Each finding explains the maintenance cost and the smallest effective fix. The r
 
 The standalone server registers this agent only when `ENABLE_SIMULATED_AGENT=true`. The development launcher enables it by default, and the browser tests explicitly enable it and select it for all roles. Selecting a disabled agent as a server default produces a configuration error.
 
-The engine checks whether the agent selected for the current turn implements `roles.Prefixer`. The simulator uses that optional method to add a JSON header to its own prompt. Its header describes the build, revision, task, previous attempts, comments and findings. The simulator extracts `[sim:...]` directives from the full brief before shortening it for the header. Claude and Codex receive the ordinary Markdown prompt, even in mixed projects.
+The engine checks whether the agent selected for the current turn implements `roles.Prefixer`. The simulator uses that optional method to add a JSON header to its own prompt. Its header describes the build, revision, task, previous attempts, comments and findings. The simulator extracts `[sim:...]` directives from the full brief before shortening it for the header. Claude, Codex and agy receive the ordinary Markdown prompt, even in mixed projects.
 
 Each turn reports made-up tokens and a cost marked `simulated`, so totals can be tried out without being mistaken for real spending.
 
@@ -319,11 +319,13 @@ The reader drains stdout even after a line exceeds 8 MiB. It discards oversized 
 | Usage limit | An event with the reset time, or the text of the error | Text of the error, with the reset time |
 | Turned off | Background tasks, which would keep it from ending; memory, which a reviewer would share with the implementer; connectors to the user's accounts; tools for scheduling and for other sessions | |
 
-The engine requests `high` effort for implementation, including fixes after either review. Claude also receives `high` for scope review and evaluation of a candidate or finished product. All other turns use `xhigh`. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
+The agy adapter uses `--no-server`, stream JSON for input and output, `--disable-slash-commands` and `--dangerously-skip-permissions`. It resumes by passing the conversation ID to `--conversation`. Its model ID includes effort, defaulting to `gemini-4-neon-xhigh` for all roles.
+
+For Claude Code and Codex the engine requests `high` effort for implementation, including fixes after either review. Claude also receives `high` for scope review and evaluation of a candidate or finished product. All other turns use `xhigh`. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
 
 ## Adding a real agent
 
-Each one is a single `Agent` implementation, registered in `main`. Claude Code and Codex are done. codey has working adapters for agy and Grok to adapt. An adapter must:
+Each one is a single `Agent` implementation, registered in `main`. Claude Code, Codex and agy are registered in the server. An adapter must:
 
 1. Run without prompts for approval, with write access to `WorkDir` and `OutputDir`.
 2. Return a conversation id, choosing it up front if the CLI allows, so that it is known even if the process is killed.

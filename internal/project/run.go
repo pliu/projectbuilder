@@ -242,12 +242,13 @@ type HistoryEntry struct {
 // first cleanup iteration, which starts with a review, and Reviewer is nil
 // until the review is done.
 type TaskIteration struct {
-	Task        Task
-	Stage       Stage
-	Iteration   int
-	Implementer *Run
-	Reviewer    *Run
-	Findings    []Finding
+	Task           Task
+	Stage          Stage
+	Iteration      int
+	Implementer    *Run
+	Reviewer       *Run
+	SecondReviewer *Run
+	Findings       []Finding
 }
 
 func (r Run) Independent() bool {

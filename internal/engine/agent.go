@@ -43,7 +43,7 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	conversation := project.Conversation{
 		ConversationKey: a.run.Conversation(), Agent: a.run.Agent, SessionID: result.SessionID, ResumeState: result.ResumeState,
 	}
-	if a.run.Independent() {
+	if a.independent() {
 		conversation.SessionID = ""
 	}
 	saveCtx := context.WithoutCancel(ctx)

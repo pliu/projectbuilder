@@ -17,7 +17,7 @@ func TestEnabledAgents(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"claude", "codex", simulated.Name} {
+		for _, name := range []string{"agy", "claude", "codex", simulated.Name} {
 			ag, ok := registry.Get(name)
 			if ok != (name != simulated.Name || enabled) {
 				t.Fatalf("enabled=%v, registered %q=%v", enabled, name, ok)

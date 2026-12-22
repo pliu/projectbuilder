@@ -76,6 +76,7 @@ type Project struct {
 	AllowedActions      []project.ActionName
 	AllowedImprovements []project.ImprovementOperation
 	CurrentRun          *Run // queued or running
+	CurrentRuns         []Run
 	Rounds              []project.QuestionRound
 	Revisions           []project.DesignRevision
 	Tasks               []Task
@@ -122,7 +123,11 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	p.Spent, p.Unknown = p.Improvement.Spend(runs)
 	for _, r := range runs {
 		if !r.Ended() {
-			p.CurrentRun = new(newRun(r, snapshot.Tasks))
+			run := newRun(r, snapshot.Tasks)
+			p.CurrentRuns = append(p.CurrentRuns, run)
+			if p.CurrentRun == nil {
+				p.CurrentRun = &run
+			}
 		}
 	}
 	p.Usage = project.NewUsageReport(runs)

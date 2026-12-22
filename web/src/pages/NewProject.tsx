@@ -203,6 +203,9 @@ function Form({ meta }: { meta: Meta }) {
               </Field>
             ))}
           </div>
+          {agents.reviewer !== "agy" && meta.agents.some((a) => a.name === agents.reviewer && !a.test_only) && (
+            <p className="quiet">When available, agy automatically joins correctness reviews for complex changes, disputes and second opinions. It can read the repository and use your agy quota.</p>
+          )}
         </fieldset>
 
         <Field label="Notes (optional)" hint="For you. Agents don't see them.">

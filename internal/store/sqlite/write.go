@@ -84,8 +84,11 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 		if err := saveFindings(ctx, q, id, c.Findings); err != nil {
 			return fmt.Errorf("save findings: %w", err)
 		}
-		if c.Run != nil {
-			if err := updateRun(ctx, q, *c.Run); err != nil {
+		for _, run := range []*project.Run{c.Run, c.SecondRun} {
+			if run == nil {
+				continue
+			}
+			if err := updateRun(ctx, q, *run); err != nil {
 				return fmt.Errorf("save run: %w", err)
 			}
 		}
