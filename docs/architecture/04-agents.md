@@ -320,6 +320,8 @@ The reader drains stdout even after a line exceeds 8 MiB. It discards oversized 
 
 The agy adapter uses `--no-server`, stream JSON for input and output, `--disable-slash-commands` and `--dangerously-skip-permissions`. It resumes by passing the conversation ID to `--conversation`. Its model ID includes effort, defaulting to `gemini-4-neon-xhigh` for all roles.
 
+For quota errors, agy can report a countdown such as `Resets in 57m20s.` or an RFC 3339 timestamp. The adapter checks both the result error and standard error. The engine waits until the reset and retries the affected turn without counting a failed attempt. If no reset time is available, it uses `LIMIT_COOLDOWN`.
+
 For Claude Code and Codex the engine requests `high` effort for task implementation and task fixes. Codex consolidates the three build reports and addresses the findings at `xhigh` in a separate implementer conversation. Claude also receives `high` for scope review and evaluation of a candidate or finished product. All other turns use `xhigh`. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
 
 ## Adding a real agent

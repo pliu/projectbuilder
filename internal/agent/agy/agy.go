@@ -82,9 +82,19 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	if t.SessionID != "" && strings.Contains(detail, fmt.Sprintf("conversation %q not found", t.SessionID)) {
 		return r, missing
 	}
-	if quota.MatchString(detail) {
-		reset, _ := time.Parse(time.RFC3339, timestamp.FindString(detail))
-		return r, &agent.LimitError{Agent: Name, RetryAt: reset, Detail: cli.Shorten(detail, 500)}
+	// The structured result can be less specific than the CLI's stderr.
+	var limit *agent.LimitError
+	for _, problem := range []string{s.result.Error, stderr} {
+		if !quota.MatchString(problem) {
+			continue
+		}
+		limit = &agent.LimitError{Agent: Name, RetryAt: resetTime(problem, time.Now()), Detail: cli.Shorten(problem, 500)}
+		if !limit.RetryAt.IsZero() {
+			break
+		}
+	}
+	if limit != nil {
+		return r, limit
 	}
 	if err == nil {
 		err = errors.New("no successful result")
@@ -92,8 +102,21 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	return r, fmt.Errorf("%s: %w: %s", Name, err, cli.Shorten(cmp.Or(detail, s.result.Response), 2000))
 }
 
-var quota = regexp.MustCompile(`(?i)resource_exhausted|quota (?:has been )?(?:exhausted|exceeded|limit)|(?:usage|rate) limit|exhausted your (?:model )?quota|reached (?:your |the )?(?:model )?quota`)
+var quota = regexp.MustCompile(`(?i)resource_exhausted|quota (?:has been )?(?:exhausted|exceeded|limit|reached)|(?:usage|rate) limit|exhausted your (?:model )?quota|reached (?:your |the )?(?:model )?quota`)
 var timestamp = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)`)
+var countdown = regexp.MustCompile(`(?i)\bresets in\s+((?:\d+(?:\.\d+)?[hms])+)\b`)
+
+// Agy reports either a countdown such as "Resets in 1h6m22s." or an
+// absolute reset time. A zero time lets the engine use its default cooldown.
+func resetTime(detail string, now time.Time) time.Time {
+	if match := countdown.FindStringSubmatch(detail); match != nil {
+		if wait, err := time.ParseDuration(strings.ToLower(match[1])); err == nil && wait > 0 {
+			return now.Add(wait)
+		}
+	}
+	reset, _ := time.Parse(time.RFC3339, timestamp.FindString(detail))
+	return reset
+}
 
 type result struct {
 	ID                      string `json:"conversation_id"`

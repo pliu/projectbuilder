@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/cli/clitest"
@@ -75,6 +76,41 @@ exit 1`)
 	limit, ok := errors.AsType[*agent.LimitError](err)
 	if !ok || limit.RetryAt.Hour() != 3 || r.SessionID != "fresh" || r.CostUSD != nil || r.Usage.InputTokens != 3 || strings.Contains(f.Args("2"), "--conversation") || !strings.Contains(f.Args("2"), "--model custom") {
 		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestIndividualQuotaReached(t *testing.T) {
+	for name, tc := range map[string]struct {
+		script string
+		wait   time.Duration
+	}{
+		"result": {`echo '{"event":"result","result":{"status":"ERROR","error":"Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 57m20s."}}'
+echo 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","error_code":429,"retryable":true}' >&2
+exit 3`, 57*time.Minute + 20*time.Second},
+		"stderr": {`echo '{"event":"result","result":{"status":"ERROR","error":"RESOURCE_EXHAUSTED"}}'
+echo 'error: Individual quota reached. Resets in 1h6m22s.' >&2
+exit 3`, time.Hour + 6*time.Minute + 22*time.Second},
+		"unknown reset": {`echo 'Individual quota reached. Resets in an hour.' >&2
+exit 3`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clitest.New(t, Name, tc.script)
+			in, _ := clitest.Turn(t)
+			before := time.Now()
+			_, err := New("").Run(t.Context(), in)
+			after := time.Now()
+			limit, ok := errors.AsType[*agent.LimitError](err)
+			if !ok || limit.Agent != Name {
+				t.Fatalf("expected agy quota hold, got %v", err)
+			}
+			if tc.wait == 0 {
+				if !limit.RetryAt.IsZero() {
+					t.Errorf("expected default cooldown, got %v", limit.RetryAt)
+				}
+			} else if limit.RetryAt.Before(before.Add(tc.wait)) || limit.RetryAt.After(after.Add(tc.wait)) {
+				t.Errorf("expected a wait of %s, got %v", tc.wait, limit.RetryAt)
+			}
+		})
 	}
 }
 
