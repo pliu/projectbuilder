@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ApiError } from "../../api/client";
 import { ErrorNotice } from "../../components/Notice";
 import type { ProjectActions } from "../../api/queries";
-import type { ImprovementOperation, Project } from "../../api/types";
+import type { Cycle, ImprovementOperation, Project } from "../../api/types";
 import { Comparison, ProposalSelection, type Send } from "./ImprovementDecision";
 import { ConfirmButton } from "../../components/Confirm";
 import { ImprovementFields, initialSettings, maxSessionMinutes, settingsErrors, settingsFrom, units } from "./ImprovementFields";
@@ -24,6 +24,7 @@ export function Improvements({ project: p, actions }: Props) {
   if (can("start")) return (
     <section className="panel improvement">
       {i && <p><strong>{i.stop_reason}</strong> · {p.accepted ? "Accepted build " + p.accepted : "Imported baseline"} · ${p.spent.toFixed(2)}{p.unknown && " + unknown costs"}</p>}
+      {cycle && <Backlog cycle={cycle} />}
       {i && can("publish") && (
         <>
           <p>Accepted builds {i.unpublished.join(", ")} are local. Continuing manually includes these changes in the next delivery.</p>
@@ -32,7 +33,7 @@ export function Improvements({ project: p, actions }: Props) {
           </button>
         </>
       )}
-      {open ? <Start actions={actions} send={send} cancel={() => setOpen(false)} /> :
+      {open ? <Start previous={cycle} actions={actions} send={send} cancel={() => setOpen(false)} /> :
         <button className="button" onClick={() => setOpen(true)}>Improve this project</button>}
     </section>
   );
@@ -47,6 +48,8 @@ export function Improvements({ project: p, actions }: Props) {
       <p>{cycle.settings.mission}</p>
       {cycle.selected && !can("reject") && <p><strong>{cycle.proposals.find(v => v.id === cycle.selected)?.title}</strong></p>}
       <p className="quiet">Baseline <code>{cycle.base.slice(0, 10)}</code> · {i.deadline ? "Until " + formatTime(i.deadline) : "No time limit"}</p>
+      {cycle.backlog_age > 0 && <p className="quiet">Using the backlog ranked {cycle.backlog_age} {cycle.backlog_age === 1 ? "cycle" : "cycles"} ago.</p>}
+      {i.stage !== "select" && <Backlog cycle={cycle} />}
       {i.next_mission && <p>Next mission · {i.next_mission}</p>}
       {i.stop_after && <p>Stopping after this cycle</p>}
       {i.stage === "promote" && can("discard") && (
@@ -114,8 +117,30 @@ function ExtendDeadline({ deadline, remaining, send }: { deadline: string; remai
   );
 }
 
-function Start({ actions, send, cancel }: { actions: ProjectActions; send: Send; cancel: () => void }) {
-  const [draft, setDraft] = useState(initialSettings);
+function Backlog({ cycle }: { cycle: Cycle }) {
+  const remaining = cycle.proposals?.filter(v => v.status === "open" || v.status === "deferred");
+  if (!remaining?.length) return null;
+  return (
+    <details>
+      <summary>Improvement backlog · {remaining.length} remaining</summary>
+      <ol>
+        {remaining.map(v => (
+          <li key={v.id}>
+            <strong>{v.title}</strong>{v.priority && " · " + v.priority + " priority"}{v.status === "deferred" && " · deferred"}
+            <p>{v.benefit}</p>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function Start({ previous, actions, send, cancel }: { previous?: Cycle; actions: ProjectActions; send: Send; cancel: () => void }) {
+  const [draft, setDraft] = useState(() => {
+    if (!previous) return initialSettings;
+    const { mission, scope, strategy } = previous.settings;
+    return { ...initialSettings, mission, scope, strategy };
+  });
   const invalid = settingsErrors(draft);
   const errors = actions.error instanceof ApiError ? actions.error.fields : {};
   return (
@@ -125,7 +150,7 @@ function Start({ actions, send, cancel }: { actions: ProjectActions; send: Send;
       send("start", { settings: settingsFrom(draft) });
     }}>
       <h2>Improve this project</h2>
-      <p>Start with an assessment. Each cycle tests one change in a separate checkout. Accepted changes stay local.</p>
+      <p>Each cycle tests one change in a separate checkout. ProjectBuilder reuses matching backlog items for up to five cycles. Changing the mission, scope or strategy starts a new assessment.</p>
       <fieldset className="form" disabled={actions.pending}>
         {errors.improvement && <ErrorNotice>{errors.improvement}</ErrorNotice>}
         <ImprovementFields draft={draft} onChange={setDraft} errors={{ ...errors, ...invalid }} />

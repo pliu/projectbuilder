@@ -89,6 +89,8 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 
 ### improvement_history
 
+The current backlog lives in `projects.improvement` as the latest cycle's ordered `proposals`. A proposal keeps its ID while carried over. The cycle's `backlog_age` counts cycles since ranking and defaults to zero for older data. Starting the next cycle archives the prior snapshot and writes the new one atomically.
+
 Each row holds an earlier cycle in full, including its comparison. The project ID and ordinal identify the row. Separate build and decision columns let the project list find the accepted build without reading past logs and diffs.
 
 ### question_rounds and questions

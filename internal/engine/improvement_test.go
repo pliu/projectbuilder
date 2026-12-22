@@ -227,7 +227,7 @@ func TestImproveImportedRepository(t *testing.T) {
 	b := newBench(t)
 	origin, d := remote(t)
 	d.GitHub = true
-	d.Improvement = &project.ImprovementSettings{Mission: "Improve usability", Scope: "Input only", Strategy: "polish", MaxCycles: 2, Minutes: 0, Check: "git rev-parse HEAD"}
+	d.Improvement = &project.ImprovementSettings{Mission: "Improve usability [sim:backlog]", Scope: "Input only", Strategy: "polish", MaxCycles: 2, Minutes: 0, Check: "git rev-parse HEAD"}
 	b.start()
 	id := b.createFrom(d, "")
 	s := b.expect(id, project.PhaseCompleted, project.StateWaiting)
@@ -251,6 +251,14 @@ func TestImproveImportedRepository(t *testing.T) {
 	second := b.improve(id, "reject")
 	if second.Accepted().EndSHA != base || second.Project.Improvement.Current().Base != base || b.git(id, "rev-parse", "HEAD") != base {
 		t.Fatal("rejected code became baseline")
+	}
+	b.stopAndRestart()
+	cached := b.snapshot(id).Project.Improvement.Current()
+	if cached.BacklogAge != 1 || len(cached.Proposals) != 1 || cached.Proposals[0].ID != first.Project.Improvement.Current().Proposals[1].ID || cached.Proposals[0].Priority != "medium" {
+		t.Fatalf("lost ranked backlog after restart: %+v", cached)
+	}
+	for _, kind := range []project.RunKind{project.RunInspect, project.RunRank} {
+		b.equal(string(kind), b.statuses(id, kind), []project.RunStatus{project.RunSucceeded})
 	}
 	next := b.improve(id, "select")
 	if next.Project.BaseSHA != base || next.BuildNumber() != 2 || next.Project.CurrentRevision != 2 {

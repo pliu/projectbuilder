@@ -70,12 +70,15 @@ The [owner guide](../../README.md#improve-a-completed-project) covers strategies
 
 | Stage | What happens | Next step |
 |---|---|---|
-| Inspect and rank | The reviewer inspects the baseline and the planner ranks proposals | End if none qualify. Otherwise the owner chooses, or delegation picks the first proposal |
+| Start cycle | Reuse the remaining ranking when eligible | Choose directly from the backlog or inspect and rank |
+| Inspect and rank | The reviewer inspects the baseline and the planner ranks up to five proposals | End if none qualify. Otherwise the owner chooses, or delegation picks the first eligible proposal |
 | Prepare | Run the owner's check in a fresh clone and create `candidate/` from the baseline | Turn the proposal into a brief |
 | Build | Reuse planning, design approval, breakdown, implementation and task reviews | The full build reviews lead to measurement. Ordinary builds get a final product review before delivery |
 | Measure and evaluate | Compare the candidate with the baseline, excluding the design directory | Review evidence, rerun checks, reject or accept. A failed check, empty diff or unresolved defect blocks acceptance |
-| Promote | Fast-forward the clean accepted checkout in `repo/` to the candidate commit | Reassess from the new baseline or finish |
+| Promote | Fast-forward the clean accepted checkout in `repo/` to the candidate commit | Start another cycle from the new baseline or finish |
 | Publish | An explicit request delivers outstanding accepted changes to GitHub or previews the PR | A later manual delivery also includes pending changes |
+
+[Backlog selection](../../internal/project/backlog.go) uses the same transition for a new session and a new cycle. After acceptance or rejection, carry open and deferred proposals forward in rank order if the mission, strategy, scope and resulting baseline match. A ranking lasts five cycles including the first. Only open high- or medium-priority items qualify for reuse and delegation. Legacy rankings without labels remain eligible. A fresh ranking replaces the queue. The critic and ranker receive the latest status for each of up to 20 recent proposal IDs. The planner verifies older evidence against the checkout. Comparison data and verification checks stay with their original cycle.
 
 The engine checks limits before another turn or verification command and again after ranking and evaluation. An expired deadline ends ranking without consuming an idea. At evaluation, a limit prevents another turn while preserving a completed decision. A failed check during a rerun still blocks acceptance if the evaluator cannot run.
 

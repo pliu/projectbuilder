@@ -368,6 +368,7 @@ export interface ImprovementSettings {
   check: string;
 }
 export interface Proposal {
+  priority: string;
   id: string;
   title: string;
   evidence: string;
@@ -384,6 +385,7 @@ export interface Measurement {
   screenshot: string;
 }
 export interface Cycle {
+  backlog_age: number /* int */;
   session: string;
   number: number /* int */;
   settings: ImprovementSettings;

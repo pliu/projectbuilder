@@ -139,6 +139,8 @@ Read `allowed_improvements` from the project response. Send one of those operati
 }
 ```
 
+The latest cycle's `proposals` are in rank order. Open and deferred entries form the remaining backlog. Each `priority` is `high`, `medium` or `low`, or empty for older rankings. A nonzero `backlog_age` means the cycle reused a ranking from that many cycles ago. Its original critique and rationale are available in the earlier cycle. IDs stay stable across reused rankings, and the project version still guards every decision.
+
 The `select`, `defer` and `dismiss` operations take a `proposal` ID from the current cycle. Use `text` for an edited brief, a decision reason or a new mission with `steer`. The [workflow](01-workflow.md#improvement-sessions) describes when the other controls apply.
 
 Both entry points accept `minutes` from 1 to 43,200. Zero or an omitted value means no time limit and the response has `deadline: null`. The cycle limit (1–100) and per-turn timeout still apply.

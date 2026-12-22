@@ -35,9 +35,10 @@ export function ImprovementHistory({ project: p }: { project: Project }) {
         <p className="quiet">{c.settings.scope} · {c.settings.strategy} · {c.settings.automatic ? "Delegated" : "Assisted"}</p>
         <p>Baseline <code>{c.base.slice(0, 10)}</code>{c.candidate && <> · Candidate <code>{c.candidate.slice(0, 10)}</code></>}</p>
         {c.settings.check && <pre>{c.settings.check}</pre>}
-        <p className="text">{c.critique}</p>
-        <p>{c.ranking}</p>
-        {c.proposals?.map(v => <p key={v.id}>{v.title} · {v.status}</p>)}
+        {c.backlog_age > 0 && <p>Reused the backlog ranked {c.backlog_age} {c.backlog_age === 1 ? "cycle" : "cycles"} ago.</p>}
+        {c.critique && <p className="text">{c.critique}</p>}
+        {c.ranking && <p>{c.ranking}</p>}
+        {c.proposals?.map(v => <p key={v.id}>{v.title}{v.priority && " · " + v.priority + " priority"} · {v.status}</p>)}
         <Evidence id={p.id} cycle={c} />
       </details>
     ))}

@@ -197,7 +197,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		b.event(EventRepoReady, "Repository ready")
 		if i := p.Improvement; i != nil && i.Stage == ImprovementSetup {
 			p.Phase = PhaseCompleted
-			p.startImprovement(i.Current().Settings, r.BaseSHA, b.now)
+			b.startImprovement(i.Current().Settings, r.BaseSHA)
 			b.event(EventImprovement, "Assessing the imported repository at %s", r.BaseSHA)
 		}
 	case QuestionsAsked:

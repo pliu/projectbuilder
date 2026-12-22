@@ -337,6 +337,7 @@ type ImprovementSettings struct {
 }
 
 type Proposal struct {
+	Priority string   `json:"priority"`
 	ID       string   `json:"id"`
 	Title    string   `json:"title"`
 	Evidence string   `json:"evidence"`
@@ -355,6 +356,7 @@ type Measurement struct {
 }
 
 type Cycle struct {
+	BacklogAge int                   `json:"backlog_age"`
 	Session    string                `json:"session"`
 	Number     int                   `json:"number"`
 	Settings   ImprovementSettings   `json:"settings"`

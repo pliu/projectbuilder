@@ -22,11 +22,11 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	accepted := s.Accepted()
 	d.Imported = accepted.Number == 0
 	var history []project.Proposal
-	for _, old := range slices.Backward(i.Cycles[:len(i.Cycles)-1]) {
-		history = append(history, old.Proposals...)
-		if len(history) >= 20 {
-			break
-		}
+	if d.Kind == project.RunInspect || d.Kind == project.RunRank {
+		history = recentBacklog(i.Cycles[:len(i.Cycles)-1])
+	} else if selected := c.SelectedProposal(); selected != nil {
+		// Unrelated ideas don't belong in delegated approval or evaluation.
+		c.Proposals = []project.Proposal{*selected}
 	}
 	var defects []project.Finding
 	build := accepted.Number
@@ -52,6 +52,26 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	}
 	d.Improvement = string(data)
 	return nil
+}
+
+// Each cycle records its own copy of the choices. Present only the most
+// recent disposition of each proposal to the next critic and ranker.
+func recentBacklog(cycles []project.Cycle) []project.Proposal {
+	var history []project.Proposal
+	seen := make(map[string]bool)
+	for _, c := range slices.Backward(cycles) {
+		for _, p := range c.Proposals {
+			if p.ID != "" && seen[p.ID] {
+				continue
+			}
+			seen[p.ID] = true
+			history = append(history, p)
+			if len(history) == 20 {
+				return history
+			}
+		}
+	}
+	return history
 }
 
 func (o *output) productReview() project.ProductReview {
@@ -108,6 +128,9 @@ func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.
 			o.problem("supply zero to five proposals")
 		}
 		for _, p := range v.Proposals {
+			if p.Priority != "high" && p.Priority != "medium" && p.Priority != "low" {
+				o.problem("proposal priority must be high, medium or low")
+			}
 			o.require(p.Title, "title")
 			o.require(p.Evidence, "evidence")
 			o.require(p.Benefit, "benefit")

@@ -110,20 +110,34 @@ Enter the extra time, check the new deadline and choose **Apply extension**.
 Time is added to the existing deadline, up to 30 days total. The current turn
 continues and the cycle limit stays in place.
 
-The reviewer inspects the working product. The planner ranks up to five
-proposals with supporting evidence, expected benefit and acceptance criteria.
-The session can finish immediately if nothing looks worth changing.
+The critic inspects the working product, then the planner ranks up to five
+proposals with priorities, evidence, expected benefits and acceptance criteria.
+Open **Improvement backlog** to see the remaining ideas while a build runs.
+ProjectBuilder saves their order and your choices across restarts.
+
+One ranking covers up to five cycles, including the inspection cycle. For
+example, cycles 2–5 can use the ranking from cycle 1. The critic and planner
+refresh it together in cycle 6, or sooner if the mission changes or no open
+high- or medium-priority ideas remain. A refresh starts a new five-cycle window.
+The planner checks each reused idea against the current code before design.
+
+A new session can continue the backlog after an acceptance or rejection if
+the mission, scope, strategy and accepted commit still match. Deferring an
+idea keeps it available for manual selection. Dismissing every idea requests
+a fresh assessment if another cycle is allowed. A fresh assessment with no
+useful ideas ends the session. If only low-priority items remain after that
+assessment, assisted mode offers them and delegated mode stops.
 
 Within a cycle, planning agents share the checks they ran on the baseline,
 including tool versions, failures and workarounds. They reuse results when
 the inputs and environment match and can run focused checks to fill gaps.
-Each new cycle starts fresh. Task reviews, candidate evaluation and your
+Each new cycle starts with fresh checks. Task reviews, candidate evaluation and your
 verification command still run independently.
 
 - **Assisted** is the default. Choose an improvement, edit the brief if
   needed, answer questions and review the design. After implementation,
   compare both versions and accept, reject or rerun the evaluation.
-- **Delegated** uses the highest-ranked proposal, a separate scope review
+- **Delegated** uses the first open high- or medium-priority proposal, a separate scope review
   for design approval and a fresh evaluator after the build reviews. Material
   questions, uncertain scope or inconclusive results still come to you.
   A delegated rerun can automatically accept or reject the candidate.
@@ -215,9 +229,10 @@ Add any of these directives to a test brief to exercise less common paths.
 | `[sim:no-cost]` | Review turns report no cost |
 | `[sim:limit]` | The first review hits a usage limit for 30 seconds |
 
-In an improvement mission, use `[sim:no-op]`, `[sim:reject]`,
+Use `[sim:backlog]` in the mission to try two proposals from one inspection.
+Other improvement directives include `[sim:no-op]`, `[sim:reject]`,
 `[sim:reject-second]`, `[sim:inconclusive]`, `[sim:scope]` or
-`[sim:questions]` to exercise the decision paths. Fully simulated projects
+`[sim:questions]`. Fully simulated projects
 can exercise automatic acceptance without a verification command.
 
 ## Configuration

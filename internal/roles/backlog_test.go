@@ -1,0 +1,59 @@
+package roles
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/pliu/projectbuilder/internal/project"
+)
+
+func TestRankPriorities(t *testing.T) {
+	in := planning()
+	in.Action.Kind = project.RankProposals
+	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementRank, Cycles: []project.Cycle{{Base: "abc"}}}
+	for _, priority := range []string{"high", "medium", "low", "", "urgent"} {
+		raw := fmt.Sprintf(`{"summary":"ranked","proposals":[{"priority":%q,"title":"Less input","evidence":"Extra step","benefit":"Faster","effort":"small","criteria":["One click"]}]}`, priority)
+		r, problems := read(t, in, map[string]string{"result.json": raw})
+		if priority == "" || priority == "urgent" {
+			expect(t, priority, problems, "priority")
+		} else if len(problems) != 0 || r.(project.ImprovementResult).Proposals[0].Priority != priority {
+			t.Fatal(priority, problems)
+		}
+	}
+}
+
+func TestBacklogContext(t *testing.T) {
+	in := planning()
+	p := &in.Snapshot.Project
+	p.BaseSHA = "base"
+	a := project.Proposal{ID: "a", Title: "Previous idea", Status: "open"}
+	b := project.Proposal{ID: "b", Title: "Other idea", Status: "deferred"}
+	acted := a
+	acted.Status = "rejected"
+	i := &project.Improvement{Stage: project.ImprovementInspect, Cycles: []project.Cycle{
+		{Proposals: []project.Proposal{a, b}}, {Proposals: []project.Proposal{acted, b}}, {Base: p.BaseSHA},
+	}}
+	p.Improvement = i
+	for _, kind := range []project.ActionKind{project.InspectProduct, project.RankProposals} {
+		in.Action.Kind = kind
+		text, _ := prompt(t, in)
+		if strings.Count(text, a.Title) != 1 || strings.Count(text, b.Title) != 1 || strings.Contains(text, `"status":"open"`) || !strings.Contains(text, `"status":"rejected"`) {
+			t.Fatal("stale backlog", text)
+		}
+	}
+	i.Stage = project.ImprovementBuild
+	c := i.Current()
+	c.BacklogAge, c.Build, c.Selected, c.Proposals = 1, 1, b.ID, []project.Proposal{a, b}
+	in.Action.Kind = project.RunPlanner
+	if text, _ := prompt(t, in); !strings.Contains(text, "Verify its evidence against the current checkout") {
+		t.Fatal("missing backlog verification")
+	}
+	for _, kind := range []project.ActionKind{project.CheckScope, project.EvaluateCandidate} {
+		in.Action.Kind = kind
+		text, _ := prompt(t, in)
+		if strings.Contains(text, a.Title) || strings.Count(text, b.Title) != 1 {
+			t.Fatalf("unrelated work in %s", kind)
+		}
+	}
+}

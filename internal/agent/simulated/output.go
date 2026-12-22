@@ -270,7 +270,11 @@ func assessment(h Header) written {
 	v := object{"summary": "The simulated workflow can be simplified."}
 	switch h.Kind {
 	case "rank":
-		v["proposals"] = []object{{"title": fmt.Sprintf("Simplify workflow %d", h.Cycle), "evidence": fmt.Sprintf("An extra simulated step is required after task %d.", h.PreviousTasks), "benefit": "Fewer steps", "effort": "small", "criteria": []string{"Remove one step"}}}
+		proposals := []object{{"title": fmt.Sprintf("Simplify workflow %d", h.Cycle), "priority": "high", "evidence": fmt.Sprintf("An extra simulated step is required after task %d.", h.PreviousTasks), "benefit": "Fewer steps", "effort": "small", "criteria": []string{"Remove one step"}}}
+		if directed(h, "backlog") {
+			proposals = append(proposals, object{"title": "Improve keyboard navigation", "priority": "medium", "evidence": "Navigation needs a mouse.", "benefit": "Faster navigation", "effort": "small", "criteria": []string{"Navigate with the keyboard"}})
+		}
+		v["proposals"] = proposals
 		if directed(h, "no-op") {
 			v["proposals"] = []object{}
 			v["summary"] = "No useful change remains."

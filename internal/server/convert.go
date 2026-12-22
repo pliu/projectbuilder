@@ -171,7 +171,7 @@ func newImprovement(i project.Improvement) Improvement {
 		NextMission: i.NextMission, StopReason: i.StopReason, Unpublished: append([]int{}, i.Unpublished...),
 		Cycles: each(i.Cycles, func(c project.Cycle) Cycle {
 			return Cycle{
-				Session: c.Session, Number: c.Number, Settings: ImprovementSettings(c.Settings), Base: c.Base, Build: c.Build,
+				Session: c.Session, Number: c.Number, BacklogAge: c.BacklogAge, Settings: ImprovementSettings(c.Settings), Base: c.Base, Build: c.Build,
 				Candidate: c.Candidate, Critique: c.Critique, Ranking: c.Ranking, Selected: c.Selected, Brief: c.Brief,
 				Before: (*Measurement)(c.Before), After: (*Measurement)(c.After), Diff: c.Diff, Verdict: c.Verdict,
 				Evaluation: c.Evaluation, Evidence: append([]string{}, c.Evidence...), Decision: c.Decision, Reason: c.Reason,

@@ -137,7 +137,7 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 			return Change{}, err
 		}
 		p.clearAttempt()
-		p.startImprovement(r.Settings, s.Accepted().EndSHA, cmd.Now)
+		b.startImprovement(r.Settings, s.Accepted().EndSHA)
 	case PublishImprovements:
 		i.Stage, p.State = ImprovementPublish, StateActive
 	case SelectProposal, DismissProposal, DeferProposal:
@@ -151,7 +151,7 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 		case DismissProposal:
 			v.Status, v.Reason = "dismissed", text
 			if !slices.ContainsFunc(i.Current().Proposals, func(v Proposal) bool { return v.Status != "dismissed" }) {
-				b.finishCycle(CycleNoChange, "All proposals dismissed", true)
+				b.finishCycle(CycleNoChange, "All proposals dismissed", false)
 			}
 		case DeferProposal:
 			v.Status, v.Reason = "deferred", text

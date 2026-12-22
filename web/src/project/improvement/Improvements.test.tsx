@@ -121,3 +121,35 @@ test("the session shows a rejected steering command", async () => {
   fireEvent.click(screen.getByText("Save mission"));
   expect(await screen.findByText("Enter the next mission")).toBeInTheDocument();
 });
+
+test("the backlog shows remaining choices and keeps their original IDs on selection", async () => {
+  const p = active("a", 2);
+  const i = p.improvement!;
+  i.stage = "build";
+  const cycle = i.cycles[0]!;
+  cycle.backlog_age = 1;
+  const idea = { priority: "medium", effort: "small", benefit: "Fewer steps", evidence: "Extra click", criteria: ["Remove a step"], reason: "" };
+  cycle.proposals = [
+    { ...idea, id: "a", title: "Current change", status: "selected" },
+    { ...idea, id: "b", title: "Shortcuts", status: "open" },
+    { ...idea, id: "c", title: "Quick menu", status: "deferred" },
+    { ...idea, id: "d", title: "Already dismissed", status: "dismissed" },
+  ];
+  cycle.selected = "a";
+  const actions = { run: vi.fn().mockResolvedValue(true), pending: false, error: null, dismiss: vi.fn() };
+  const view = render(<Improvements project={p} actions={actions} />);
+  expect(screen.getByText(/backlog ranked 1 cycle ago/)).toBeVisible();
+  fireEvent.click(screen.getByText("Improvement backlog · 2 remaining"));
+  expect(screen.getByText("Shortcuts")).toBeVisible();
+  expect(screen.getByText("Quick menu").parentElement).toHaveTextContent("medium priority · deferred");
+  expect(screen.queryByText(/Already dismissed/)).toBeNull();
+  i.stage = "select";
+  p.run_state = "waiting";
+  p.allowed_improvements = ["select", "defer", "dismiss"];
+  cycle.selected = "";
+  cycle.proposals = cycle.proposals.slice(1);
+  view.rerender(<Improvements project={p} actions={actions} />);
+  expect(screen.getByRole("heading", { name: /Shortcuts · medium priority/ })).toBeVisible();
+  await act(async () => { fireEvent.click(screen.getAllByText("Build this improvement")[0]!); });
+  expect(actions.run).toHaveBeenCalledWith("improve", { version: 41, operation: "select", proposal: "b", text: "Shortcuts\nFewer steps" });
+});

@@ -28,8 +28,8 @@ export function ProposalSelection({ cycle, send }: Props) {
   return (
     <div>
       <h3>Choose an improvement</h3>
-      <p className="text">{cycle.critique}</p>
-      <p>{cycle.ranking}</p>
+      {cycle.critique && <p className="text">{cycle.critique}</p>}
+      {cycle.ranking && <p>{cycle.ranking}</p>}
       {cycle.proposals.map(v => <Choice key={v.id} item={v} send={send} />)}
     </div>
   );
@@ -40,7 +40,7 @@ function Choice({ item: v, send }: { item: Proposal; send: Send }) {
   if (v.status === "dismissed") return <p className="quiet">{v.title} · dismissed</p>;
   return (
     <article>
-      <h3>{v.title} · {v.effort} effort{v.status === "deferred" && " · deferred"}</h3>
+      <h3>{v.title}{v.priority && " · " + v.priority + " priority"} · {v.effort} effort{v.status === "deferred" && " · deferred"}</h3>
       <p>{v.evidence}</p>
       <ul>{v.criteria.map((x, n) => <li key={n}>{x}</li>)}</ul>
       <label>Change brief<textarea rows={3} value={text} onChange={e => setText(e.target.value)} /></label>

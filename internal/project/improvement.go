@@ -107,22 +107,21 @@ func (v ImprovementSettings) validate(errs *InvalidError) {
 	}
 }
 
-func (p *Project) startImprovement(v ImprovementSettings, base string, now time.Time) {
-	p.State = StateActive
+func (b *builder) startImprovement(v ImprovementSettings, base string) {
+	p := &b.Project
 	v.Check = strings.TrimSpace(v.Check)
 	if p.Improvement == nil || p.Improvement.Stage == ImprovementSetup {
 		p.Improvement = &Improvement{}
 	}
 	i := p.Improvement
-	i.Stage = ImprovementInspect
 	i.setLimit(NoLimit)
 	i.StopAfter = false
 	i.NextMission = ""
 	i.Deadline = time.Time{}
 	if v.Minutes > 0 {
-		i.Deadline = now.Add(time.Duration(v.Minutes) * time.Minute)
+		i.Deadline = b.now.Add(time.Duration(v.Minutes) * time.Minute)
 	}
-	i.Cycles = append(i.Cycles, Cycle{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: base, Settings: v})
+	b.startCycle(Cycle{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: base, Settings: v})
 }
 
 func (c *Cycle) proposal(id string) *Proposal {

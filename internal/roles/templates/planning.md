@@ -7,6 +7,10 @@ Do not write any code and do not change the repository, which is your working di
 ## The brief
 
 {{quote .Project.Brief}}
+{{- if and .Baseline .Baseline.BacklogAge}}
+
+This proposal came from an earlier inspection. Verify its evidence against the current checkout before designing a change. If the problem is already solved or the criteria no longer fit, ask the owner before proceeding.
+{{- end}}
 {{if .Existing}}
 ## Existing code
 

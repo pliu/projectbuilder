@@ -49,7 +49,7 @@ test("automatic rejection preserves the last accepted build for continuation", a
   const id = await createApprovedProject(page, app, "Tasks");
   await completed(page);
   await page.getByRole("button", { name: "Improve this project" }).click();
-  await page.getByLabel("Mission", { exact: true }).fill("Simplify [sim:reject-second]");
+  await page.getByLabel("Mission", { exact: true }).fill("Simplify [sim:reject-second] [sim:backlog]");
   await page.getByLabel("Allowed scope").fill("Input");
   await page.getByLabel("Max cycles").fill("2");
   await page.getByLabel("Verification command").fill("git rev-parse HEAD");
@@ -58,6 +58,10 @@ test("automatic rejection preserves the last accepted build for continuation", a
   await expect(page.getByText(/Cycle limit reached/)).toBeVisible({ timeout: 110_000 });
   const p = await app.get<Project>(`/projects/${id}`);
   expect(p.improvement?.cycles.map(c => c.decision)).toEqual(["accepted", "rejected"]);
+  const [firstCycle, secondCycle] = p.improvement!.cycles;
+  expect(secondCycle!.backlog_age).toBe(1);
+  expect(secondCycle!.selected).toBe(firstCycle!.proposals[1]!.id);
+  expect(secondCycle!.proposals[0]!.priority).toBe("medium");
   expect(p.accepted).toBe(2);
   const [initial, accepted] = p.builds;
   expect(p.improvement?.cycles.map(c => c.base)).toEqual([initial!.end_sha, accepted!.end_sha]);

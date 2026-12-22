@@ -60,9 +60,7 @@ func (b *builder) finishCycle(decision CycleDecision, reason string, stop bool) 
 			v.Mission = i.NextMission
 			i.NextMission = ""
 		}
-		i.Cycles = append(i.Cycles, Cycle{Session: c.Session, Number: c.Number + 1, Base: base, Settings: v})
-		p.State = StateActive
-		i.Stage = ImprovementInspect
+		b.startCycle(Cycle{Session: c.Session, Number: c.Number + 1, Base: base, Settings: v})
 		return
 	}
 	i.Stage = ImprovementFinished
@@ -113,11 +111,8 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		} else if r.LimitAfter != NoLimit {
 			i.setLimit(r.LimitAfter)
 			b.finishCycle(CycleNoChange, i.StopReason, true)
-		} else if c.Settings.Automatic {
-			b.selectProposal(&c.Proposals[0], "")
 		} else {
-			i.Stage = ImprovementSelect
-			p.State = StateWaiting
+			b.offerProposals()
 		}
 	case PrepareCandidate:
 		c.Before = r.Measurement
