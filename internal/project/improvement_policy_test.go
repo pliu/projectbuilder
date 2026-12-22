@@ -6,47 +6,13 @@ import (
 	"testing"
 )
 
-func TestImprovementLimits(t *testing.T) {
+func TestSessionCostIncludesInterruptedAndUnpricedTurns(t *testing.T) {
 	i := newSession(t).s.Project.Improvement
-	known := 2.5
-	r := Run{Session: i.Current().Session, StartedAt: t0, Status: RunInterrupted, RunUsage: RunUsage{CostUSD: &known}}
-	if i.Limit(i.Deadline, nil) != DeadlineReached {
-		t.Fatal("deadline ignored")
-	}
-	if i.Limit(t0, []Run{r}) != "" {
-		t.Fatal("stopped too early")
-	}
-	if i.Limit(t0, []Run{r, r}) != SpendingReached {
-		t.Fatal("interrupted turns not accounted for")
-	}
-	r.Status = RunFailed
-	r.CostUSD = nil
-	if i.Limit(t0, []Run{r}) != UnknownCost {
-		t.Fatal("unpriced failure ignored")
-	}
-	r.Status = RunLimited
-	if i.Limit(t0, []Run{r}) != UnknownCost {
-		t.Fatal("missing price treated as free")
-	}
-	r.CostUSD = new(0.0)
-	if i.Limit(t0, []Run{r}) != NoLimit {
-		t.Fatal("explicit zero price treated as unknown")
-	}
-}
-
-func TestBudgetUsesExactCostTotals(t *testing.T) {
-	i := newSession(t).s.Project.Improvement
-	i.Current().Settings.Budget = 1.31
-	var runs []Run
-	for _, cost := range []float64{0.05, 0.05, 0.21, 0.16, 0.48, 0.18, 0.18} {
-		runs = append(runs, Run{Session: i.Current().Session, StartedAt: t0, RunUsage: RunUsage{CostUSD: &cost}})
-	}
-	if i.Limit(t0, runs[:len(runs)-1]) != "" {
-		t.Fatal("stopped below the cap")
-	}
-	if i.Limit(t0, runs) == "" {
-		spent, _ := i.Spend(runs)
-		t.Errorf("another turn allowed at $1.31, reported %.17f", spent)
+	r := Run{Session: i.Current().Session, StartedAt: t0, Status: RunInterrupted, RunUsage: RunUsage{CostUSD: new(0.25)}}
+	failed := r
+	failed.Status, failed.CostUSD = RunFailed, nil
+	if spent, unknown := i.Spend([]Run{r, failed}); spent != 0.25 || !unknown {
+		t.Fatal(spent, unknown)
 	}
 }
 
@@ -75,30 +41,20 @@ func TestQueuedPlannerExpiresWithoutChangingHistory(t *testing.T) {
 
 func TestRankedProposalsAtLimit(t *testing.T) {
 	for _, automatic := range []bool{true, false} {
-		for _, limit := range []ImprovementLimit{SpendingReached, DeadlineReached, UnknownCost} {
-			w := newSession(t)
-			p := &w.s.Project
-			p.Improvement.Current().Settings.Automatic = automatic
-			w.advance(ImprovementResult{Action: InspectProduct})
-			suggestion := Proposal{Title: "Simplify"}
-			w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{suggestion}, LimitAfter: limit})
-			if p.Improvement.Current().Selected != "" || slices.Contains(w.s.AllowedImprovements(w.now), SelectProposal) {
-				t.Fatal("selection at limit", limit)
-			}
-			if limit == UnknownCost {
-				w.must(Improve{Version: p.Version, Operation: RemoveBudget})
-				if automatic {
-					w.expect(PhaseCompleted, StateActive, PrepareCandidate)
-				} else if !slices.Contains(w.s.AllowedImprovements(w.now), SelectProposal) {
-					t.Fatal("lost ranking")
-				}
-			} else {
-				w.expect(PhaseCompleted, StateFinished, Wait)
-				w.must(Improve{Version: p.Version, Operation: StartImprovement, Settings: p.Improvement.Current().Settings})
-				if p.Improvement.repeated(suggestion) {
-					t.Fatal("unattempted work suppressed")
-				}
-			}
+		limit := DeadlineReached
+		w := newSession(t)
+		p := &w.s.Project
+		p.Improvement.Current().Settings.Automatic = automatic
+		w.advance(ImprovementResult{Action: InspectProduct})
+		suggestion := Proposal{Title: "Simplify"}
+		w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{suggestion}, LimitAfter: limit})
+		if p.Improvement.Current().Selected != "" || slices.Contains(w.s.AllowedImprovements(w.now), SelectProposal) {
+			t.Fatal("selection at limit", limit)
+		}
+		w.expect(PhaseCompleted, StateFinished, Wait)
+		w.must(Improve{Version: p.Version, Operation: StartImprovement, Settings: p.Improvement.Current().Settings})
+		if p.Improvement.repeated(suggestion) {
+			t.Fatal("unattempted work suppressed")
 		}
 	}
 }
@@ -177,7 +133,7 @@ func TestRejectionPreservesEvaluationEvidence(t *testing.T) {
 	}
 }
 
-func TestFinalEvaluationStopsAtBudget(t *testing.T) {
+func TestFinalEvaluationStopsAtDeadline(t *testing.T) {
 	w := newSession(t)
 	p := &w.s.Project
 	p.Phase = PhaseImplementation
@@ -185,9 +141,9 @@ func TestFinalEvaluationStopsAtBudget(t *testing.T) {
 	i.Stage = ImprovementEvaluate
 	c := i.Current()
 	c.Build, c.After, c.Diff = 2, &Measurement{}, "code"
-	w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: VerdictPass, LimitAfter: SpendingReached})
+	w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: VerdictPass, LimitAfter: DeadlineReached})
 	if slices.Contains(w.s.AllowedImprovements(w.now), RerunEvaluation) {
-		t.Fatal("allowed paid evaluation at cap")
+		t.Fatal("allowed evaluation after deadline")
 	}
 	w.must(Improve{Version: p.Version, Operation: AcceptImprovement})
 	w.advance(ImprovementResult{Action: PromoteCandidate})
@@ -199,13 +155,11 @@ func TestFinalEvaluationStopsAtBudget(t *testing.T) {
 
 func TestEvaluationLimitsPreserveOwnerDecision(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		limit ImprovementLimit
-		exit  int
+		name string
+		exit int
 	}{
-		{"deadline", DeadlineReached, 0},
-		{"failed rerun at deadline", DeadlineReached, 7},
-		{"unpriced evaluation", UnknownCost, 0},
+		{"deadline", 0},
+		{"failed rerun at deadline", 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newSession(t)
@@ -216,16 +170,11 @@ func TestEvaluationLimitsPreserveOwnerDecision(t *testing.T) {
 			c := i.Current()
 			c.Build, c.Diff, c.After = 2, "change", &Measurement{Log: "original"}
 			result := ImprovementResult{Action: EvaluateCandidate, Verdict: VerdictPass, Summary: "original verdict"}
-			if tc.limit == UnknownCost {
-				result.LimitAfter = UnknownCost
-			}
 			w.advance(result)
-			if tc.limit == DeadlineReached {
-				w.must(Improve{Version: p.Version, Operation: RerunEvaluation})
-				w.advance(ImprovementResult{Action: MeasureCandidate, Measurement: &Measurement{Log: "new", Exit: tc.exit}})
-				w.now = i.Deadline
-				w.advance(ImprovementResult{Action: EvaluateCandidate, Limit: DeadlineReached})
-			}
+			w.must(Improve{Version: p.Version, Operation: RerunEvaluation})
+			w.advance(ImprovementResult{Action: MeasureCandidate, Measurement: &Measurement{Log: "new", Exit: tc.exit}})
+			w.now = i.Deadline
+			w.advance(ImprovementResult{Action: EvaluateCandidate, Limit: DeadlineReached})
 			w.expect(PhaseImplementation, StateWaiting, Wait)
 			c = p.Improvement.Current()
 			if c.After.Log != "original" || c.Rerun != nil || c.Evaluation != "original verdict" {
@@ -237,12 +186,6 @@ func TestEvaluationLimitsPreserveOwnerDecision(t *testing.T) {
 			}
 			if err := w.apply(Improve{Version: p.Version, Operation: RerunEvaluation}); !errors.Is(err, ErrConflict) {
 				t.Fatalf("rerun allowed at limit: %v", err)
-			}
-			if tc.limit == UnknownCost {
-				w.must(Improve{Version: p.Version, Operation: RemoveBudget})
-				if !slices.Contains(w.s.AllowedImprovements(w.now), RerunEvaluation) {
-					t.Fatal("rerun unavailable after lifting cap")
-				}
 			}
 		})
 	}

@@ -203,7 +203,7 @@ func (e *Engine) Interrupt(projectID string)      // stop the current turn
 func (e *Engine) Stop(ctx context.Context) error
 ```
 
-The worker reads the workflow and prompt inputs together through `Store.Work`. It loads the active build's rounds and revisions plus the last of each from the previous build for numbering. It reads the runs for the current action, or the entire session when a spending limit applies. Archived cycles supply decisions, commit IDs and proposals. Full logs and diffs remain available through `Records`.
+The worker reads the workflow and prompt inputs together through `Store.Work`. It loads the active build's rounds and revisions plus the last of each from the previous build for numbering. It reads the runs for the current action. Archived cycles supply decisions, commit IDs and proposals. Full logs and diffs remain available through `Records`.
 
 At most one worker goroutine runs per project. Its loop follows these steps.
 

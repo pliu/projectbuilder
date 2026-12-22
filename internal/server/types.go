@@ -317,14 +317,13 @@ type ErrorDetails struct {
 }
 
 type ImprovementSettings struct {
-	Mission   string  `json:"mission"`
-	Scope     string  `json:"scope"`
-	Strategy  string  `json:"strategy"`
-	Automatic bool    `json:"automatic"`
-	MaxCycles int     `json:"max_cycles"`
-	Minutes   int     `json:"minutes"`
-	Budget    float64 `json:"budget"`
-	Check     string  `json:"check"`
+	Mission   string `json:"mission"`
+	Scope     string `json:"scope"`
+	Strategy  string `json:"strategy"`
+	Automatic bool   `json:"automatic"`
+	MaxCycles int    `json:"max_cycles"`
+	Minutes   int    `json:"minutes"`
+	Check     string `json:"check"`
 }
 
 type Proposal struct {

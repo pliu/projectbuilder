@@ -11,7 +11,7 @@ Every build tracks two independent values.
 |---|---|
 | `active` | The engine has work to do |
 | `waiting` | The owner must answer questions, review a design, choose a proposal or evaluate a result |
-| `paused` | The owner paused work or a budgeted session encountered an unknown cost |
+| `paused` | The owner paused work |
 | `failed` | It stopped on a problem and needs a human to retry or cancel |
 | `finished` | The build has completed or was cancelled |
 
@@ -77,7 +77,7 @@ The [owner guide](../../README.md#improve-a-completed-project) covers strategies
 | Promote | Fast-forward the clean accepted checkout in `repo/` to the candidate commit | Reassess from the new baseline or finish |
 | Publish | An explicit request delivers outstanding accepted changes to GitHub or previews the PR | A later manual delivery also includes pending changes |
 
-The engine checks limits before another turn or verification command and again after ranking and evaluation. An exhausted budget or deadline ends ranking without consuming an idea. An unpriced ranking waits for the owner to lift the cap or discard the attempt. At evaluation, a limit prevents another turn while preserving a completed decision. A failed check during a rerun still blocks acceptance if the evaluator cannot run.
+The engine checks limits before another turn or verification command and again after ranking and evaluation. An expired deadline ends ranking without consuming an idea. At evaluation, a limit prevents another turn while preserving a completed decision. A failed check during a rerun still blocks acceptance if the evaluator cannot run.
 
 ### Where decisions live
 
@@ -85,7 +85,7 @@ The engine checks limits before another turn or verification command and again a
 - `internal/engine` runs the chosen action. `workspace` owns checkout paths, recovery markers and screenshots. `gitops` checks and moves commits. `roles` prepares prompts, parses agent output and formats the pull request.
 - `internal/control` loads the snapshot and commits versioned changes. SQLite writes the current cycle with the project. Earlier cycles move to `improvement_history` in the same transaction. The project list uses build numbers and decisions to skip abandoned attempts without reading archived evidence. Runs carry a session and cycle for cost accounting and a build number for conversation ownership. Steering and stopping after a cycle leave the current turn valid. Pausing or discarding invalidates it.
 
-Retry prompts select attempts by build for manual work and by session and cycle for improvements. The scope reviewer and candidate evaluator receive only the current build’s answers. A late planner result still records its usage. SQLite only saves its conversation if that build is still current. Within one build, retries continue the same conversation. Usage and the spending cap are rounded to billionths of a dollar before summing and comparing.
+Retry prompts select attempts by build for manual work and by session and cycle for improvements. The scope reviewer and candidate evaluator receive only the current build’s answers. A late planner result still records its usage. SQLite only saves its conversation if that build is still current. Within one build, retries continue the same conversation. Session cost tracking includes failed and interrupted turns. Unknown prices are reported separately.
 
 ## Planning
 

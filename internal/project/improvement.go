@@ -105,9 +105,6 @@ func (v ImprovementSettings) validate(errs *InvalidError) {
 	if v.Minutes < 0 || v.Minutes > MaxImprovementMinutes {
 		errs.add("improvement.minutes", "Choose 1–43200 minutes or 0 for no time limit")
 	}
-	if v.Budget < 0 {
-		errs.add("improvement.budget", "Enter a nonnegative budget")
-	}
 }
 
 func (p *Project) startImprovement(v ImprovementSettings, base string, now time.Time) {
@@ -168,18 +165,12 @@ type ImprovementLimit string
 const (
 	NoLimit         ImprovementLimit = ""
 	DeadlineReached ImprovementLimit = "deadline"
-	SpendingReached ImprovementLimit = "budget"
-	UnknownCost     ImprovementLimit = "unknown_cost"
 )
 
 func (limit ImprovementLimit) Message() string {
 	switch limit {
 	case DeadlineReached:
 		return "Deadline reached"
-	case SpendingReached:
-		return "Spending threshold reached"
-	case UnknownCost:
-		return "Unknown turn cost"
 	}
 	return ""
 }
@@ -188,8 +179,7 @@ func (i *Improvement) setLimit(limit ImprovementLimit) {
 	i.BlockedBy, i.StopReason = limit, limit.Message()
 }
 
-// Sum prices in billionths of a dollar to keep sub-cent usage while
-// comparing caps exactly. Saturate instead of overflowing on large inputs.
+// Sum session prices in billionths of a dollar to keep sub-cent usage. Saturate instead of overflowing on large inputs.
 func nanos(usd float64) int64 {
 	if usd >= float64(math.MaxInt64)/1e9 {
 		return math.MaxInt64
@@ -224,18 +214,9 @@ func (i *Improvement) Expired(now time.Time) bool {
 	return !i.Deadline.IsZero() && !now.Before(i.Deadline)
 }
 
-func (i *Improvement) Limit(now time.Time, runs []Run) ImprovementLimit {
+func (i *Improvement) Limit(now time.Time) ImprovementLimit {
 	if i.Expired(now) {
 		return DeadlineReached
-	}
-	if cap := i.Current().Settings.Budget; cap > 0 {
-		spent, unknown := i.spendNanos(runs)
-		if spent >= nanos(cap) {
-			return SpendingReached
-		}
-		if unknown {
-			return UnknownCost
-		}
 	}
 	return ""
 }

@@ -206,13 +206,15 @@ function useChange<T>(id: string, kind: "act" | "edit", send: (change: T) => Pro
   };
 }
 
+export type ImproveFields = Partial<Omit<Improve, "version" | "operation">>;
+
 type ActionBodies = {
   answers: AnswersRequest;
   approve: ApproveRequest;
   cancel: CancelRequest;
   continue: ContinueRequest;
   feedback: FeedbackRequest;
-  improve: Pick<Improve, "version" | "operation"> & Partial<Pick<Improve, "settings" | "proposal" | "text">>;
+  improve: Pick<Improve, "version" | "operation"> & ImproveFields;
   pause: undefined;
   product_review: ProductReviewRequest;
   resume: undefined;

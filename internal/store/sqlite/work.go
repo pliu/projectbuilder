@@ -16,18 +16,14 @@ func (s *Store) Work(ctx context.Context, id string) (project.Records, error) {
 		snapshot := r.Snapshot()
 		a := project.Next(snapshot)
 		i := r.Project.Improvement
-		budget := i.Live() && i.Current().Settings.Budget > 0
-		if !a.IsTurn() && !(budget && a.ChecksLimits()) {
+		if !a.IsTurn() {
 			return nil
 		}
 		var err error
 		const query = "SELECT " + allRunColumns + " FROM runs WHERE project_id=? AND "
-		if t, ok := snapshot.CurrentTask(); !budget && ok && t.IsBuildReview() && a.Kind == project.DoImplement {
+		if t, ok := snapshot.CurrentTask(); ok && t.IsBuildReview() && a.Kind == project.DoImplement {
 			// The implementer needs all reviewer summaries from the previous round.
 			r.Runs, err = list(ctx, q, scanRun, query+"task_id=? AND stage=? AND (kind='implement' OR (kind='review' AND iteration=? AND status='succeeded')) ORDER BY seq", id, t.ID, t.Stage, t.Iteration-1)
-		} else if budget {
-			// Spend includes failed and interrupted runs across all cycles of this session.
-			r.Runs, err = list(ctx, q, scanRun, query+"session=? ORDER BY seq", id, i.Current().Session)
 		} else if i.Live() {
 			c := i.Current()
 			r.Runs, err = list(ctx, q, scanRun, query+"session=? AND cycle=? AND kind=? AND task_id IS ? ORDER BY seq", id, c.Session, c.Number, a.RunKind(), optional(a.TaskID))

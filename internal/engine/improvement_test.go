@@ -149,32 +149,18 @@ func TestAssessmentStopsBeforeBuilding(t *testing.T) {
 	b := newBench(t)
 	id, baseline := b.build(scratch, "Todo")
 	settings := project.ImprovementSettings{Scope: "Input", Strategy: "balanced", MaxCycles: 2, Minutes: 30}
-	start := func(mission string, budget float64) project.Snapshot {
+	start := func(mission string) project.Snapshot {
 		t.Helper()
-		settings.Mission, settings.Budget = mission, budget
+		settings.Mission = mission
 		b.command(id, project.Improve{Operation: project.StartImprovement, Version: b.snapshot(id).Project.Version, Settings: settings})
 		return b.settle(id)
 	}
-	for _, tc := range []struct {
-		mission string
-		budget  float64
-		reason  string
-	}{
-		{"Inspect [sim:no-op]", 0, "No useful change remains."},
-		{"Simplify", 0.01, "Spending threshold reached"}, // after inspection
-		{"Simplify", 0.10, "Spending threshold reached"}, // after ranking
-	} {
-		s := start(tc.mission, tc.budget)
-		i := s.Project.Improvement
-		if s.Project.State != project.StateFinished || i.StopReason != tc.reason || i.Current().Selected != "" ||
-			s.BuildNumber() != 1 || b.git(id, "rev-parse", "HEAD") != baseline.Build().EndSHA {
-			t.Fatalf("unexpected stop at $%.2f: %+v", tc.budget, i)
-		}
-		if tc.budget == 0.10 && (i.BlockedBy != project.SpendingReached || len(i.Current().Proposals) == 0) {
-			t.Fatal("lost ranking at the spending cap")
-		}
+	s := start("Inspect [sim:no-op]")
+	i := s.Project.Improvement
+	if s.Project.State != project.StateFinished || i.StopReason != "No useful change remains." || i.Current().Selected != "" || s.BuildNumber() != 1 || b.git(id, "rev-parse", "HEAD") != baseline.Build().EndSHA {
+		t.Fatalf("unexpected stop: %+v", i)
 	}
-	if !slices.Contains(start("Simplify", 10).AllowedImprovements(time.Now()), project.SelectProposal) {
+	if !slices.Contains(start("Simplify").AllowedImprovements(time.Now()), project.SelectProposal) {
 		t.Fatal("unattempted proposal suppressed in a new session")
 	}
 }

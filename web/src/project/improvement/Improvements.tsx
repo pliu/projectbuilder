@@ -42,7 +42,7 @@ export function Improvements({ project: p, actions }: Props) {
       <div className="page-head">
         <h2>Improvement cycle {cycle.number} of {cycle.settings.max_cycles}</h2>
         <span className="quiet">{cycle.settings.strategy} · {cycle.settings.automatic ? "Delegated" : "Assisted"}</span>
-        <span>${p.spent.toFixed(2)}{cycle.settings.budget > 0 && " of $" + cycle.settings.budget}{p.unknown && " + unknown costs"}</span>
+        <span>${p.spent.toFixed(2)}{p.unknown && " + unknown costs"}</span>
       </div>
       <p>{cycle.settings.mission}</p>
       {cycle.selected && !can("reject") && <p><strong>{cycle.proposals.find(v => v.id === cycle.selected)?.title}</strong></p>}
@@ -57,14 +57,9 @@ export function Improvements({ project: p, actions }: Props) {
         {can("extend") && i.deadline && (
           <ExtendDeadline key={i.deadline} deadline={i.deadline} remaining={maxSessionMinutes - cycle.settings.minutes} send={send} />
         )}
-        {i.stage === "select" && p.run_state === "waiting" && !can("select") && !can("remove_budget") && <p>The deadline has passed. Discard this cycle to start a new assessment.</p>}
+        {i.stage === "select" && p.run_state === "waiting" && !can("select") && <p>The deadline has passed. Discard this cycle to start a new assessment.</p>}
         {can("select") && <ProposalSelection cycle={cycle} send={send} />}
         {can("reject") && <Comparison project={p} cycle={cycle} send={send} />}
-        {can("remove_budget") && (
-          <p>A turn has no price. {p.run_state === "paused" ? "After removing the limit, choose Resume to continue." :
-            i.stage === "select" && cycle.settings.automatic ? "Removing the limit starts the top proposal." :
-            "Remove the limit to allow more turns."} <button className="link" onClick={() => send("remove_budget")}>Remove dollar limit</button></p>
-        )}
         {can("steer") && (
           <details>
             <summary>Steer the next cycle</summary>

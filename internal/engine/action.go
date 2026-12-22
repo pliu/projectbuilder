@@ -50,7 +50,7 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	}
 	var err error
 	if i := a.snapshot.Project.Improvement; i.Live() && a.ChecksLimits() {
-		if reason := i.Limit(time.Now(), a.runs); reason != "" {
+		if reason := i.Limit(time.Now()); reason != "" {
 			return project.ImprovementResult{Action: a.Kind, Limit: reason}
 		}
 	}
@@ -128,10 +128,10 @@ func (a *action) save(ctx context.Context, result project.Result) error {
 	outcome := project.Outcome{Now: time.Now(), Run: a.run, Result: result}
 	for {
 		// An extension can move the deadline while a ranking or evaluation
-		// is running. Check both time and spend against the snapshot we save.
+		// is running. Check the deadline against the snapshot we save.
 		if r, ok := result.(project.ImprovementResult); ok && r.Limit == project.NoLimit && (a.Kind == project.EvaluateCandidate || a.Kind == project.RankProposals) {
 			r.Review = a.reviewContext()
-			r.LimitAfter = a.snapshot.Project.Improvement.Limit(outcome.Now, append(a.runs, *a.run))
+			r.LimitAfter = a.snapshot.Project.Improvement.Limit(outcome.Now)
 			outcome.Result = r
 		}
 		change, err := project.Advance(a.snapshot, a.Action, outcome)

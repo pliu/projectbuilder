@@ -58,11 +58,6 @@ func (b *builder) stopAtLimit(reason ImprovementLimit) {
 		b.event(EventImprovement, "Kept the previous evaluation. %s", i.StopReason)
 		return
 	}
-	if reason == UnknownCost {
-		p.State = StatePaused
-		b.event(EventImprovement, "Paused because turn cost is unknown")
-		return
-	}
 	b.finishCycle(CycleDiscarded, i.StopReason, true)
 }
 

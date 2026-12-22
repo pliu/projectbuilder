@@ -106,6 +106,14 @@ func scanProject(r scanner) (p project.Project, err error) {
 		&p.DesignCommit, &p.Delivery, &p.PRURL, &p.PRTitle, &p.PRBody, &p.Version, &p.CreatedBy, timeInto{&p.CreatedAt}, timeInto{&p.UpdatedAt}, timeInto{&p.FinishedAt}, &improvement, &review)
 	if err == nil && improvement != "null" {
 		err = json.Unmarshal([]byte(improvement), &p.Improvement)
+		// Older sessions could block on cost. Preserve paused and waiting
+		// states for the owner, but allow their next action without a cap.
+		if i := p.Improvement; err == nil && i != nil && (i.BlockedBy == "budget" || i.BlockedBy == "unknown_cost") {
+			i.BlockedBy = project.NoLimit
+			if i.Live() {
+				i.StopReason = ""
+			}
+		}
 	}
 	if err == nil && review != "null" {
 		err = json.Unmarshal([]byte(review), &p.ProductReview)

@@ -139,7 +139,7 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error) {
 			return Change{}, err
 		}
 		b.Project.Attempt, b.Project.Error = 0, ""
-		if a.IsTurn() {
+		if limit, ok := o.Result.(ImprovementResult); a.IsTurn() && (!ok || limit.Limit == NoLimit) {
 			// Guidance is meant for an agent, so other steps don't use it up.
 			b.Project.Guidance = ""
 		}

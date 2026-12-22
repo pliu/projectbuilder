@@ -14,7 +14,7 @@ func newSession(t *testing.T) *world {
 	w.s.Project.CurrentRevision = 1
 	w.s.Tasks = []Task{{Number: 1, Status: TaskDone, CommitSHA: "good"}}
 	w.must(Improve{Version: w.s.Project.Version, Operation: "start", Settings: ImprovementSettings{
-		Mission: "Simplify entry", Scope: "Entry form only", Strategy: "simplify", MaxCycles: 3, Minutes: 90, Budget: 5,
+		Mission: "Simplify entry", Scope: "Entry form only", Strategy: "simplify", MaxCycles: 3, Minutes: 90,
 	}})
 	return w
 }
@@ -56,7 +56,7 @@ func TestExtendDeadline(t *testing.T) {
 	if !p.OnlySteeredSince(before) || !i.StopAfter || i.Current().Settings.Minutes != 1530 || before.Improvement.Current().Settings.Minutes != 90 {
 		t.Fatal("extension invalidated work, lost the stop request or changed the original snapshot")
 	}
-	if !i.Deadline.Equal(deadline.Add(24*time.Hour)) || i.Limit(deadline, nil) != NoLimit {
+	if !i.Deadline.Equal(deadline.Add(24*time.Hour)) || i.Limit(deadline) != NoLimit {
 		t.Fatal("extension must add time to the existing deadline")
 	}
 	if err := w.apply(extend); !errors.Is(err, ErrConflict) {
@@ -185,19 +185,14 @@ func TestImprovementWithoutDeadline(t *testing.T) {
 	w.must(Improve{Version: p.Version, Operation: StartImprovement, Settings: settings})
 	w.now = w.now.AddDate(1, 0, 0)
 	i := p.Improvement
-	if !i.Deadline.IsZero() || i.Limit(w.now, nil) != NoLimit {
+	if !i.Deadline.IsZero() || i.Limit(w.now) != NoLimit {
 		t.Fatal("new session inherited the previous deadline")
 	}
 	if slices.Contains(w.s.AllowedImprovements(w.now), ExtendDeadline) {
 		t.Fatal("cannot extend an unlimited session")
 	}
-	r := Run{Session: i.Current().Session, StartedAt: w.now, RunUsage: RunUsage{CostUSD: &settings.Budget}}
-	if i.Limit(w.now, []Run{r}) != SpendingReached {
-		t.Fatal("no deadline bypassed the spending limit")
-	}
 	w.advance(ImprovementResult{Action: InspectProduct})
-	w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{{Title: "A"}}, LimitAfter: UnknownCost})
-	w.must(Improve{Version: p.Version, Operation: RemoveBudget})
+	w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{{Title: "A"}}})
 	w.must(Improve{Version: p.Version, Operation: StopAfterCycle})
 	w.must(Improve{Version: p.Version, Operation: SelectProposal, Proposal: p.Improvement.Current().Proposals[0].ID})
 	w.expect(PhaseCompleted, StateActive, PrepareCandidate)

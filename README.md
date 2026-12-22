@@ -97,18 +97,18 @@ Choose **Improve this project** on a completed project. Describe a mission and
 the changes you allow. For example, use “Reduce the steps to enter a task on
 a phone” and “Change the task form and its tests. Preserve validation and
 storage.” Choose Balanced, Polish, Expand, Harden, Optimize or Simplify and
-set the cycle limit and optional time and dollar limits. Choose **Assess project**.
+set the cycle limit and optional time limit. Choose **Assess project**.
 
 New sessions default to **24 hours** and **one cycle**. Choose minutes, hours
 or days for a deadline up to 30 days away. To keep working without a deadline,
 select **No time limit** and increase **Max cycles** (up to 100). The session
-still respects the cycle cap, budget and review requirements. Each agent turn
+still respects the cycle cap and review requirements. Each agent turn
 has its own 60-minute timeout, configurable with `AGENT_TIMEOUT`.
 
 Before a timed session expires, open **Extend deadline** on the project page.
 Enter the extra time, check the new deadline and choose **Apply extension**.
 Time is added to the existing deadline, up to 30 days total. The current turn
-continues and the cycle and spending limits stay in place.
+continues and the cycle limit stays in place.
 
 The reviewer inspects the working product. The planner ranks up to five
 proposals with supporting evidence, expected benefit and acceptance criteria.
@@ -175,15 +175,10 @@ accepted commit.
 Both controls appear only when another cycle is possible. **Discard and stop**
 keeps prior accepted work. Two consecutive rejections end the session.
 Limits are checked before starting more turns. A turn in progress can
-exceed the deadline or spending threshold. If ranking reaches either limit,
+exceed the deadline. If ranking reaches the deadline,
 the session ends before selection. Unbuilt proposals can return later.
 
-With a dollar limit, a missing price blocks new turns. If ranking has
-finished, **Remove dollar limit** unlocks the proposals. In delegated mode
-this starts the top proposal. If evaluation has finished, you can decide
-on its result with the limit in place. Remove the limit to allow a rerun.
-If the session is paused, remove the limit and choose **Resume**.
-You can also discard the attempt.
+Session costs are tracked for information. Unknown prices are shown separately.
 
 When time runs out, you can still decide on an evaluated candidate. You
 cannot start a new selection or rerun after the deadline. If the deadline

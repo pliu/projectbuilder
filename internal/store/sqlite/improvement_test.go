@@ -65,7 +65,7 @@ func TestDecisionAfterInterruptedRerunSurvivesRestart(t *testing.T) {
 		p.Improvement = &project.Improvement{
 			Stage: project.ImprovementEvaluate, Deadline: now.Add(time.Hour),
 			Cycles: []project.Cycle{{
-				Session: "session", Number: 1, Build: 1, Settings: project.ImprovementSettings{Budget: 1},
+				Session: "session", Number: 1, Build: 1,
 				Verdict: project.VerdictPass, After: &project.Measurement{Log: "previous"},
 				Rerun: &project.Measurement{Exit: exit},
 			}},
@@ -77,7 +77,7 @@ func TestDecisionAfterInterruptedRerunSurvivesRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result := project.ImprovementResult{Action: project.EvaluateCandidate, Limit: project.UnknownCost}
+		result := project.ImprovementResult{Action: project.EvaluateCandidate, Limit: project.DeadlineReached}
 		change, err := project.Advance(r.Snapshot(), project.Action{Kind: result.Action}, project.Outcome{Now: now, Result: result})
 		if err != nil {
 			t.Fatal(err)
@@ -95,9 +95,32 @@ func TestDecisionAfterInterruptedRerunSurvivesRestart(t *testing.T) {
 		c := s.Project.Improvement.Current()
 		ops := s.AllowedImprovements(now)
 		if c.Rerun != nil || c.After == nil || c.After.Log != "previous" ||
-			!slices.Contains(ops, project.RemoveBudget) || !slices.Contains(ops, project.RejectImprovement) ||
+			!slices.Contains(ops, project.RejectImprovement) ||
 			slices.Contains(ops, project.RerunEvaluation) || slices.Contains(ops, project.AcceptImprovement) != (exit == 0) {
 			t.Errorf("exit %d: restored comparison %+v, operations %v", exit, c, ops)
+		}
+	}
+}
+
+func TestLegacyCostBlocks(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "old.db"))
+	ctx := t.Context()
+	for _, block := range []string{"budget", "unknown_cost"} {
+		p, ev, err := project.New(project.Draft{Details: project.Details{Name: block}, Source: project.SourceNew, Brief: "Test", Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"}}, "owner", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.State = project.StateWaiting
+		p.Improvement = &project.Improvement{Stage: project.ImprovementSelect, BlockedBy: project.ImprovementLimit(block), StopReason: "old cost block", Cycles: []project.Cycle{{Number: 1, Session: "first", Proposals: []project.Proposal{{Title: "Keep this proposal", Status: "open"}}}}}
+		if err := db.CreateProject(ctx, p, ev); err != nil {
+			t.Fatal(err)
+		}
+		s, err := db.Snapshot(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Project.State != project.StateWaiting || s.Project.Improvement.StopReason != "" || !slices.Contains(s.AllowedImprovements(time.Now()), project.SelectProposal) {
+			t.Fatal(s.Project)
 		}
 	}
 }

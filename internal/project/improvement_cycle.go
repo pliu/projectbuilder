@@ -110,9 +110,6 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		}
 		if len(c.Proposals) == 0 {
 			b.finishCycle(CycleNoChange, r.Summary, true)
-		} else if r.LimitAfter == UnknownCost {
-			i.setLimit(UnknownCost)
-			i.Stage, p.State = ImprovementSelect, StateWaiting
 		} else if r.LimitAfter != NoLimit {
 			i.setLimit(r.LimitAfter)
 			b.finishCycle(CycleNoChange, i.StopReason, true)

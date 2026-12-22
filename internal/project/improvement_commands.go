@@ -25,7 +25,6 @@ const (
 	StopAfterCycle      ImprovementOperation = "stop"
 	SteerNextCycle      ImprovementOperation = "steer"
 	ExtendDeadline      ImprovementOperation = "extend"
-	RemoveBudget        ImprovementOperation = "remove_budget"
 	DiscardImprovement  ImprovementOperation = "discard"
 )
 
@@ -75,9 +74,6 @@ func (s Snapshot) AllowedImprovements(now time.Time) []ImprovementOperation {
 	canStart := !i.Expired(now) && i.BlockedBy == NoLimit
 	if c := i.Current(); canStart && !i.StopAfter && c.Number < c.Settings.MaxCycles {
 		ops = append(ops, StopAfterCycle, SteerNextCycle)
-	}
-	if (p.State == StatePaused || p.State == StateWaiting) && i.BlockedBy == UnknownCost && !i.Expired(now) {
-		ops = append(ops, RemoveBudget)
 	}
 	if p.State == StateWaiting {
 		switch i.Stage {
@@ -176,12 +172,6 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 		i.Current().Settings.Minutes += r.Minutes
 		b.event(EventImprovement, "Extended deadline by %d minutes to %s", r.Minutes, i.Deadline.Format(time.RFC3339))
 		return b.Change, nil
-	case RemoveBudget:
-		i.Current().Settings.Budget = 0
-		i.setLimit(NoLimit)
-		if i.Stage == ImprovementSelect && i.Current().Settings.Automatic {
-			b.selectProposal(&i.Current().Proposals[0], "")
-		}
 	case SteerNextCycle:
 		if text == "" {
 			return Change{}, invalidImprovement("Enter the next mission")

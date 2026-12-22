@@ -24,19 +24,6 @@ test("completed projects show field and combined improvement validation errors",
   expect(screen.getByText(/Use at most 16000 bytes/)).toBeInTheDocument();
 });
 
-test("an invalid budget cannot silently start an unlimited session", async () => {
-  const server = await openAssessment();
-  fireEvent.change(screen.getByLabelText("Mission"), { target: { value: "Faster search" } });
-  fireEvent.change(screen.getByLabelText("Allowed scope"), { target: { value: "Search" } });
-  const budget = screen.getByLabelText("Budget in USD");
-  fireEvent.change(budget, { target: { value: "1e999" } });
-  fireEvent.click(screen.getByText("Assess project"));
-  expect(screen.getByText(/nonnegative dollar amount/)).toBeInTheDocument();
-  expect(server.sent()).toEqual([]);
-  fireEvent.change(budget, { target: { value: "0.10" } });
-  expect(screen.queryByText(/nonnegative dollar amount/)).toBeNull();
-});
-
 function active(session = "a", number = 1, version = 41) {
   return project({
     version, allowed_improvements: ["discard", "steer"], run_state: "active",
