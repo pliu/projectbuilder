@@ -43,7 +43,6 @@ func TestTurnEffort(t *testing.T) {
 		codex  string
 	}{
 		{project.RunInspect, "", "xhigh", "xhigh"},
-		{project.RunRank, "", "xhigh", "xhigh"},
 		{project.RunPlan, "", "xhigh", "xhigh"},
 		{project.RunScope, "", "high", "xhigh"},
 		{project.RunBreakdown, "", "xhigh", "xhigh"},

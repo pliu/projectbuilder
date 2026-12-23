@@ -10,7 +10,6 @@ const (
 	ImprovementSync     ImprovementStage = "sync"
 	ImprovementSetup    ImprovementStage = "setup"
 	ImprovementInspect  ImprovementStage = "inspect"
-	ImprovementRank     ImprovementStage = "rank"
 	ImprovementSelect   ImprovementStage = "select"
 	ImprovementPrepare  ImprovementStage = "prepare"
 	ImprovementBuild    ImprovementStage = "build"
@@ -81,6 +80,7 @@ type Improve struct {
 type Proposal struct {
 	Dependencies []string `json:"dependencies"`
 	Priority     string   `json:"priority"`
+	Rationale    string   `json:"rationale"`
 	ID           string   `json:"id"`
 	Title        string   `json:"title"`
 	Evidence     string   `json:"evidence"`
@@ -123,7 +123,7 @@ type Batch struct {
 	Build     int                 `json:"build"`
 	Candidate string              `json:"candidate"`
 	Critique  string              `json:"critique"`
-	Ranking   string              `json:"ranking"`
+	Ranking   string              `json:"ranking,omitempty"` // Saved summaries from the former two-turn assessment.
 	Proposals []Proposal          `json:"proposals"`
 
 	Brief      string       `json:"brief"`

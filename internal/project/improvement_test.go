@@ -93,7 +93,6 @@ func TestImportNeedsGitAndOneMode(t *testing.T) {
 func TestImprovementNoOp(t *testing.T) {
 	w := newSession(t)
 	w.advance(ImprovementResult{Action: InspectProduct, Summary: "No issue"})
-	w.advance(ImprovementResult{Action: RankProposals, Summary: "No opportunities"})
 	w.expect(PhaseCompleted, StateFinished, Wait)
 	if w.s.BuildNumber() != 1 || w.s.Accepted().EndSHA != "good" {
 		t.Fatal("unexpected no-op state")
@@ -104,11 +103,13 @@ func TestBaselineChecksFollowOneBatch(t *testing.T) {
 	w := newSession(t)
 	failed := BaselineCheck{Command: "lint", Toolchain: "Go 1.26", Status: "fail", Detail: "incompatible linter"}
 	pinned := BaselineCheck{Command: "lint", Toolchain: "Go 1.23.8", Status: "pass", Detail: "clean"}
-	w.advance(ImprovementResult{Action: InspectProduct, Checks: []BaselineCheck{failed, pinned}})
+	w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "Simplify"}}, Checks: []BaselineCheck{failed, pinned}})
 	first := w.s.Project.Improvement.Current()
 	updated := failed
 	updated.Detail = "version mismatch confirmed"
-	w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{{Title: "Simplify"}}, Checks: []BaselineCheck{updated}})
+	w.must(Improve{Operation: SelectBatch, Version: w.s.Project.Version, Items: []Selection{{Proposal: first.Proposals[0].ID}}})
+	w.advance(ImprovementResult{Action: PrepareCandidate, Measurement: &Measurement{}})
+	w.advance(DesignWritten{Dependencies: [][]int{{}}, Documents: []Document{{Path: "overview.md"}}, Checks: []BaselineCheck{updated}})
 	i := w.s.Project.Improvement
 	if !slices.Equal(first.Checks, []BaselineCheck{failed, pinned}) || !slices.Equal(i.Current().Checks, []BaselineCheck{pinned, updated}) {
 		t.Fatal("previous snapshot changed or the toolchains were merged")

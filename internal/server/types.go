@@ -336,6 +336,7 @@ type ImprovementSettings struct {
 type Proposal struct {
 	Dependencies []string `json:"dependencies"`
 	Priority     string   `json:"priority"`
+	Rationale    string   `json:"rationale"`
 	ID           string   `json:"id"`
 	Title        string   `json:"title"`
 	Evidence     string   `json:"evidence"`

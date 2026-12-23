@@ -64,7 +64,6 @@ const (
 type Role string
 
 const (
-	RoleManager         Role = "manager"
 	RoleCritic          Role = "critic"
 	RoleEvaluator       Role = "evaluator"
 	RolePlanner         Role = "planner"
@@ -81,7 +80,7 @@ type Agents struct {
 // For returns the agent that plays a role.
 func (a Agents) For(r Role) string {
 	switch r {
-	case RolePlanner, RoleManager:
+	case RolePlanner:
 		return a.Planner
 	case RoleImplementer:
 		return a.Implementer

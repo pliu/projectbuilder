@@ -85,9 +85,6 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		}
 	case InspectProduct:
 		c.Critique = r.Summary
-		i.Stage = ImprovementRank
-	case RankProposals:
-		c.Ranking = r.Summary
 		for n, v := range r.Proposals {
 			v.Status = i.proposalStatus(v)
 			if v.Status == "" {

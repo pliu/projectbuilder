@@ -146,7 +146,7 @@ One row per agent attempt.
 | Column | Notes |
 |---|---|
 | `id`, `project_id`, `task_id`, `stage`, `iteration` | The last three are empty for planner runs |
-| `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `rank`, `scope` or `evaluate` |
+| `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `scope` or `evaluate`. Older histories may also contain `rank`. |
 | `build`, `session`, `batch` | Owner of the run. Assessment runs before selection have build number zero |
 | `agent` | Name of the agent used |
 | `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |

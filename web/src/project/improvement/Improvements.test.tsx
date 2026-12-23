@@ -29,7 +29,7 @@ function selection() {
     version: 41, allowed_improvements: ["select", "discard"], run_state: "waiting",
     improvement: { stage: "select", batches: [{
       session: "s", number: 1, items: [], base: "abc", settings: { delegated: true },
-      proposals: ["One","Two"].map(id => ({id, title: id, status: "open", criteria: [], dependencies: []})),
+      proposals: ["One","Two"].map(id => ({id, title: id, status: "open", rationale: "Reason for " + id, criteria: [], dependencies: []})),
     }] } as unknown as Project["improvement"],
   });
 }
@@ -39,6 +39,8 @@ test("selection submits the edited briefs in owner order and resets for another 
   const p = selection();
   const view = render(<Improvements project={p} actions={actions} />);
   expect(screen.getByText("Start batch")).toBeDisabled();
+  expect(screen.getByText(/Reason for One/)).toBeVisible();
+  expect(screen.getByText(/Reason for Two/)).toBeVisible();
   fireEvent.click(screen.getByLabelText("One"));
   fireEvent.click(screen.getByLabelText("Two"));
   fireEvent.change(screen.getByLabelText("Brief for Two"), {target:{value:"Changed"}});

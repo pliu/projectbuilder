@@ -22,7 +22,7 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	accepted := s.Accepted()
 	d.Imported = accepted.Number == 0
 	var history []project.Proposal
-	if d.Kind == project.RunInspect || d.Kind == project.RunRank {
+	if d.Kind == project.RunInspect {
 		history = recentBacklog(i.Batches[:len(i.Batches)-1])
 	} else {
 		c.Proposals = nil
@@ -62,7 +62,7 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 }
 
 // Each batch records its own copy of the choices. Present only the most
-// recent disposition of each proposal to the next critic and ranker.
+// recent disposition of each proposal to the next critic.
 func recentBacklog(batches []project.Batch) []project.Proposal {
 	var history []project.Proposal
 	for _, c := range slices.Backward(batches) {
@@ -121,14 +121,14 @@ func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.
 		return r
 	}
 	r.Summary = o.require(v.Summary, "summary")
-	if kind == project.InspectProduct || kind == project.RankProposals || kind == project.CheckScope {
+	if kind == project.InspectProduct || kind == project.CheckScope {
 		r.Checks = baselineChecks(v.Checks)
 	}
 	if len(v.Summary) > 16000 {
 		o.problem("summary exceeds 16000 bytes")
 	}
 	switch kind {
-	case project.RankProposals:
+	case project.InspectProduct:
 		if v.Proposals == nil || len(v.Proposals) > maxProposals {
 			o.problem("supply zero to %d proposals", maxProposals)
 		}
@@ -137,6 +137,7 @@ func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.
 				o.problem("proposal priority must be high, medium or low")
 			}
 			o.require(p.Title, "title")
+			o.require(p.Rationale, "rationale")
 			o.require(p.Evidence, "evidence")
 			o.require(p.Benefit, "benefit")
 			o.require(p.Effort, "effort")

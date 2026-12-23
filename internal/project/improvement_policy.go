@@ -25,8 +25,6 @@ func (i *Improvement) nextAction() ActionKind {
 		return SyncBranch
 	case ImprovementInspect:
 		return InspectProduct
-	case ImprovementRank:
-		return RankProposals
 	case ImprovementPrepare:
 		return PrepareCandidate
 	case ImprovementScope:

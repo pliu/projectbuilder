@@ -33,6 +33,25 @@ func (b *bench) improve(id string, op project.ImprovementOperation) project.Snap
 	return result
 }
 
+// Each assessment, including reassessment after a decision, has one turn
+// before the owner selects work and a build number is assigned.
+func (b *bench) checkInspections(id string, count int) {
+	b.Helper()
+	var batches []int
+	for _, r := range b.runs(id) {
+		if r.Batch == 0 || r.Build != 0 {
+			continue
+		}
+		if r.Kind != project.RunInspect || r.Status != project.RunSucceeded || r.Batch != len(batches)+1 {
+			b.Fatalf("unexpected assessment turn: %+v", r)
+		}
+		batches = append(batches, r.Batch)
+	}
+	if len(batches) != count {
+		b.Fatalf("expected %d inspections, got batches %v", count, batches)
+	}
+}
+
 func TestAssistedImprovement(t *testing.T) {
 	b := newBench(t)
 	id, s := b.build(scratch, "Todo")
@@ -46,6 +65,7 @@ func TestAssistedImprovement(t *testing.T) {
 	if accepted.Project.Improvement.Stage != "select" || runGit(t, dir, "rev-parse", "HEAD") == s.Build().EndSHA {
 		t.Fatal("expected promotion then reassessment")
 	}
+	b.checkInspections(id, 2)
 	if accepted.Accepted().Number != 2 || b.git(id, "rev-parse", "HEAD") != accepted.Build().EndSHA {
 		t.Fatal("promotion failed")
 	}
@@ -129,7 +149,7 @@ func TestBaselineChecksAcrossPlanningTurns(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
 	d.Improvement = &project.ImprovementSettings{Mission: "Simplify", Scope: "Input", Delegated: true, Check: "git rev-parse HEAD"}
-	stages := []string{"inspect", "rank", "plan", "scope", "breakdown"}
+	stages := []string{"inspect", "plan", "scope", "breakdown"}
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		result, err := run(ctx, turn)
 		if n := slices.Index(stages, h.Kind); err != nil || n < 0 || n == len(stages)-1 {
@@ -156,7 +176,7 @@ func TestBaselineChecksAcrossPlanningTurns(t *testing.T) {
 	id := b.createFrom(d, "")
 	b.expect(id, project.PhaseCompleted, project.StateWaiting)
 	s := b.improve(id, "select")
-	if len(s.Project.Improvement.Current().Checks) != 4 {
+	if len(s.Project.Improvement.Current().Checks) != len(stages)-1 {
 		t.Fatal("missing baseline checks")
 	}
 	var seen []string
@@ -169,7 +189,7 @@ func TestBaselineChecksAcrossPlanningTurns(t *testing.T) {
 		if n >= 0 {
 			seen = append(seen, string(run.Kind))
 		}
-		for j, stage := range stages[:4] {
+		for j, stage := range stages[:len(stages)-1] {
 			want := 0
 			if j < n {
 				want = 1
@@ -198,8 +218,11 @@ func TestImproveImportedRepository(t *testing.T) {
 	if !s.Project.ImportOnly() || s.Accepted().EndSHA != base || s.Accepted().Number != 0 || s.Project.Improvement.Stage != "select" || len(s.Tasks) != 0 || s.Revision != nil {
 		t.Fatalf("not an imported baseline: %+v", s)
 	}
-	if runs := b.runs(id); len(runs) != 2 || runs[0].Kind != project.RunInspect || runs[1].Kind != project.RunRank {
+	if runs := b.runs(id); len(runs) != 1 || runs[0].Kind != project.RunInspect {
 		t.Fatal("unexpected assessment", runs)
+	}
+	if proposals := s.Project.Improvement.Current().Proposals; len(proposals) != 2 || proposals[0].Priority != "high" || proposals[1].Priority != "medium" || proposals[0].Rationale == "" || proposals[1].Rationale == "" {
+		t.Fatal("missing ranked proposals or reasons", proposals)
 	}
 	b.stopAndRestart()
 	design := b.improve(id, "select")
@@ -216,9 +239,7 @@ func TestImproveImportedRepository(t *testing.T) {
 		t.Fatal("rejected code became baseline")
 	}
 	b.stopAndRestart()
-	for _, kind := range []project.RunKind{project.RunInspect, project.RunRank} {
-		b.equal(string(kind), b.statuses(id, kind), []project.RunStatus{project.RunSucceeded, project.RunSucceeded})
-	}
+	b.checkInspections(id, 2)
 	next := b.improve(id, "select")
 	if next.Project.BaseSHA != base || next.BuildNumber() != 2 || next.Project.CurrentRevision != 2 {
 		t.Fatal("second attempt lost numbering or baseline")
@@ -226,6 +247,7 @@ func TestImproveImportedRepository(t *testing.T) {
 
 	b.expect(id, project.PhaseImplementation, project.StateWaiting)
 	accepted := b.improve(id, "accept")
+	b.checkInspections(id, 3)
 	if accepted.Accepted().Number != 2 || len(b.hosting.open) != 0 || branches(t, origin) != "trunk Add a file" {
 		t.Fatal("unexpected delivery")
 	}

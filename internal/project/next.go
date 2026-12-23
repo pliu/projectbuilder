@@ -10,7 +10,6 @@ const (
 	RollbackItem      ActionKind = "rollback_item"
 	SyncBranch        ActionKind = "sync_branch"
 	InspectProduct    ActionKind = "inspect_product"
-	RankProposals     ActionKind = "rank_proposals"
 	PrepareCandidate  ActionKind = "prepare_candidate"
 	CheckScope        ActionKind = "check_scope"
 	MeasureCandidate  ActionKind = "measure_candidate"
@@ -89,8 +88,6 @@ func (a Action) RunKind() RunKind {
 	switch a.Kind {
 	case InspectProduct:
 		return RunInspect
-	case RankProposals:
-		return RunRank
 	case CheckScope:
 		return RunScope
 	case CheckItem, EvaluateItem, ReviewFeedback, EvaluateCandidate, EvaluateProduct:

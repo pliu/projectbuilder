@@ -96,7 +96,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	}
 	d.Imported = p.Source == project.SourceGit && acceptedPrevious.Number == 0
 	if p.Source == project.SourceGit && p.DesignCommit != "" && in.Snapshot.Revision != nil &&
-		in.Action.Kind != project.InspectProduct && in.Action.Kind != project.RankProposals {
+		in.Action.Kind != project.InspectProduct {
 		d.ApprovedDocs = in.Snapshot.Revision.Documents
 	}
 	d.Baseline = p.PlanningBaseline(in.Action.Kind)
@@ -112,7 +112,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		d.ownerAnswers(in)
 		d.repairs(in.Snapshot)
 		d.OpenDefects = in.Snapshot.BuildDefects()
-	case project.CheckItem, project.EvaluateItem, project.ReviewFeedback, project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
+	case project.CheckItem, project.EvaluateItem, project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
 		if in.Action.Kind == project.CheckItem || in.Action.Kind == project.EvaluateItem || in.Action.Kind == project.ReviewFeedback {
 			name = string(in.Action.Kind)
 			d.ownerAnswers(in)

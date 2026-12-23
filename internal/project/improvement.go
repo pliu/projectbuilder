@@ -44,8 +44,8 @@ func (p Project) PlanningBaseline(kind ActionKind) *Batch {
 		return nil
 	}
 	switch kind {
-	case InspectProduct, RankProposals:
-		// These checkouts come directly from c.Base, even after a rejected build.
+	case InspectProduct:
+		// This checkout comes directly from c.Base, even after a rejected build.
 		return c
 	case RunPlanner, CheckScope, DoBreakdown:
 		if p.Candidate() && p.DesignBase() == c.Base {

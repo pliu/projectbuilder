@@ -7,7 +7,7 @@ type RunKind string
 
 const (
 	RunInspect   RunKind = "inspect"
-	RunRank      RunKind = "rank"
+	LegacyRank   RunKind = "rank" // Historical turns only.
 	RunScope     RunKind = "scope"
 	RunEvaluate  RunKind = "evaluate"
 	RunPlan      RunKind = "plan"
@@ -52,7 +52,7 @@ type Run struct {
 // NewRun returns a new attempt at an action, which must be a turn.
 func NewRun(s Snapshot, a Action, now time.Time) Run {
 	r := Run{ID: NewID(), ProjectID: s.Project.ID, TaskID: a.TaskID, Kind: a.RunKind(), Status: RunQueued, CreatedAt: now}
-	if !s.Project.ImportOnly() && a.Kind != InspectProduct && a.Kind != RankProposals {
+	if !s.Project.ImportOnly() && a.Kind != InspectProduct {
 		r.Build = s.BuildNumber()
 	}
 	if i := s.Project.Improvement; i.Live() {
@@ -69,8 +69,8 @@ func NewRun(s Snapshot, a Action, now time.Time) Run {
 // Role returns the role the agent played.
 func (r Run) Role() Role {
 	switch {
-	case r.Kind == RunRank:
-		return RoleManager
+	case r.Kind == LegacyRank:
+		return "manager" // Preserve historical usage totals.
 	case r.Kind == RunInspect:
 		return RoleCritic
 	case r.Kind == RunEvaluate || r.Kind == RunScope:
@@ -262,7 +262,7 @@ type TaskIteration struct {
 }
 
 func (r Run) Independent() bool {
-	return r.Kind == RunInspect || r.Kind == RunRank || r.Kind == RunEvaluate || r.Kind == RunScope
+	return r.Kind == RunInspect || r.Kind == RunEvaluate || r.Kind == RunScope
 }
 
 // OwnsAttempt scopes retry prompts separately from conversation resumption.

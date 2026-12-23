@@ -12,20 +12,15 @@ The owner's improvement direction and allowed scope are in batch.settings. Treat
 {{- define "inspect"}}# Inspect the working product
 Act as a product critic. Exercise representative journeys, using browser automation for web UIs when available.
 Check integration, accessibility, reliability, responsiveness and the owner's requested goals.
-Recheck relevant open or deferred ideas in recent_backlog against the current product. Look for new issues and changes that make older suggestions obsolete.
 Distinguish observed facts from hypotheses. Record reproduction steps, measurements, blocked checks and user impact.
-{{template "objective" .}}
-Return {"summary":"observations and evidence"}. Limit summary to 16000 bytes.
-{{end}}
 
-{{- define "rank"}}# Prioritize improvements
-Act as product manager. Use the critique and recent backlog. Rank up to {{maxProposals}} distinct improvements by user impact, confidence, effort and fit.
-Rank in descending priority order. Use high for significant user problems or mission blockers, medium for material improvements, and low for minor polish with limited impact. The owner selects and orders the work. Use the owner's free-form mission to prioritize trade-offs. Include a dependencies array of suggested prerequisite proposal titles, empty when independent. Do not fill a quota.
-Each must be worthwhile and within scope. Reassess earlier open or deferred proposals using current evidence and include any that still merit a place in the backlog. Propose new features when they serve the requested direction and are within scope. Do not repeat dismissed, rejected or completed changes without new evidence.
-Prefer deferred work when relevant. Return an empty proposals array with a reason if nothing merits a change.
+Rank up to {{maxProposals}} distinct improvements in descending priority order. Weigh user impact, confidence, effort and fit with the owner's mission. The owner selects and orders the work.
+Recheck open and deferred ideas in recent_backlog against the current product. Prefer relevant deferred work. Do not repeat dismissed, rejected or completed changes without new evidence. Include new features when they serve the mission and fit the allowed scope.
+Use high for significant user problems or mission blockers, medium for material improvements and low for minor polish. Briefly explain each priority using concrete evidence and the owner's goals. List suggested prerequisite titles in dependencies, using [] for independent proposals.
+Do not fill a quota. If nothing merits a change, return an empty proposals array and explain why in the summary.
 {{template "objective" .}}
-Return {"summary":"ranking rationale","proposals":[{"title":"Specific change","priority":"medium","evidence":"Observed behavior","benefit":"User benefit","effort":"small","criteria":["Measurable target","Regression check"]}]}.
-Use one to eight criteria per proposal.
+Return {"summary":"observations and evidence","proposals":[{"title":"Specific change","priority":"medium","rationale":"Why this priority fits the owner's goals","evidence":"Observed behavior","benefit":"User benefit","effort":"small","dependencies":[],"criteria":["Measurable target","Regression check"]}]}.
+Limit summary to 16000 bytes. Use one to eight criteria per proposal.
 {{end}}
 
 {{- define "scope"}}# Review the proposed design for delegated approval

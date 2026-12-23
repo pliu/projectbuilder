@@ -105,7 +105,7 @@ Prompts are Go templates embedded in the binary, one per turn kind. They follow 
 
 ### Baseline checks during improvement planning
 
-Inspection, ranking, design (including questions) and delegated scope review
+Inspection, design (including questions) and delegated scope review
 can add a top-level `checks` array to `result.json`. Each entry describes a
 command the agent ran in its disposable checkout.
 
@@ -123,12 +123,21 @@ ProjectBuilder stores up to 12 recent checks on the current batch. A new
 report for the same command and toolchain replaces the old one. Omitted
 checks leave existing observations intact.
 
-Ranking, design, scope review and task breakdown receive quoted observations
+Design, scope review and task breakdown receive quoted observations
 for the batch's product commit. Breakdown also sees the approved design
 commit. Agents compare inputs and environment before reusing evidence and
 can investigate gaps with focused checks. A new batch starts empty even if
 the commit is unchanged. These reports never determine approval or acceptance.
 Owner verification, task review and candidate evaluation remain independent.
+
+### Improvement assessment
+
+The critic inspects the accepted checkout and returns a single result with a
+`summary` and a `proposals` array in descending priority order. Each proposal
+includes a title, priority, rationale for that priority, evidence, benefit,
+effort, suggested dependencies and one to eight criteria. An empty array
+ends the assessment. Otherwise the owner selects and orders the work before
+planning starts in either review mode.
 
 ### Batch results
 

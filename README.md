@@ -103,7 +103,7 @@ Choose **Improve this project**. Describe your priorities in **Improvement direc
 | Assisted | Answer questions and approve one integrated design | Passing work is accepted locally, including partial successes |
 | Delegated | AI records routine assumptions and asks about consequential decisions. An independent reviewer checks the design | Review the whole batch and decide whether to accept it |
 
-Choose **Assess project**. A critic inspects the accepted checkout and the planner ranks up to ten proposals. Select the ones you want, move them into order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
+Choose **Assess project**. In one turn, the critic inspects the accepted checkout, ranks up to ten proposals and explains each priority. In both modes, you select the proposals you want, put them in order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
 
 **Start batch** locks the selection and order. Planning checks suggested dependencies and raises conflicts with you. Implementation checks the current product before each improvement. Already satisfied work is skipped. Material conflicts are flagged. Failed improvements roll back to their own checkpoints. Dependent work is blocked and independent work continues.
 
@@ -192,9 +192,9 @@ Set these as environment variables:
 | `PORT` | `8090` | Where the server listens, always on `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | The database and the project folders |
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones. Required to push and open pull requests. A fine-grained token needs write access to contents and pull requests |
-| `DEFAULT_PLANNER` | `codex` | Planner and manager (ranks improvement proposals) |
+| `DEFAULT_PLANNER` | `codex` | Planner for design and task breakdown |
 | `DEFAULT_IMPLEMENTER` | `codex` | Implementer |
-| `DEFAULT_REVIEWER` | `claude` | Critic, scope reviewer and final evaluator |
+| `DEFAULT_REVIEWER` | `claude` | Critic (inspects and ranks proposals), scope reviewer and final evaluator |
 | `CLAUDE_MODEL` | `claude-opus-5-6` | Claude Opus 5.6. Set `opus` to follow Claude Code's Opus alias. |
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
 | `AGY_MODEL` | `gemini-4-neon-xhigh` | Antigravity model ID including effort |

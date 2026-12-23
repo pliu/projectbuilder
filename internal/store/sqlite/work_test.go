@@ -23,7 +23,7 @@ func historyFixture(t testing.TB, n int) (*Store, string, string) {
 		t.Fatal(err)
 	}
 	p.Phase = project.PhaseCompleted
-	p.Improvement = &project.Improvement{Stage: project.ImprovementRank}
+	p.Improvement = &project.Improvement{Stage: project.ImprovementInspect}
 	for j := 1; j <= n; j++ {
 		p.Improvement.Batches = append(p.Improvement.Batches, project.Batch{
 			Number: j, Build: j, Decision: project.BatchAccepted, Base: "base", Candidate: "head",
@@ -36,6 +36,20 @@ func historyFixture(t testing.TB, n int) (*Store, string, string) {
 		t.Fatal(err)
 	}
 	return db, p.ID, path
+}
+
+func TestPendingLegacyRankingResumesWithInspection(t *testing.T) {
+	db, id, _ := historyFixture(t, 0)
+	if _, err := db.db.ExecContext(t.Context(), `UPDATE projects SET improvement=json_set(improvement, '$.stage', 'rank') WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	s, err := db.Snapshot(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.Next(s).Kind != project.InspectProduct || s.Project.Improvement.Current().Session != "new" {
+		t.Fatalf("lost pending assessment: %+v", s.Project.Improvement)
+	}
 }
 
 func TestWorkerCommitsPreserveArchivedEvidence(t *testing.T) {

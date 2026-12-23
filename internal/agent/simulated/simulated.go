@@ -118,7 +118,6 @@ var turns = map[string]struct {
 	usage usage
 }{
 	"inspect":   {assessment, usage{cost: 0.05}},
-	"rank":      {assessment, usage{cost: 0.05}},
 	"scope":     {assessment, usage{cost: 0.05}},
 	"evaluate":  {assessment, usage{agent.Usage{InputTokens: 10000, OutputTokens: 1000}, 0.05}},
 	"plan":      {plan, usage{agent.Usage{InputTokens: 12000, CachedInputTokens: 30000, CacheWriteTokens: 8000, OutputTokens: 4000}, 0.21}},

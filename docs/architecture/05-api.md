@@ -138,7 +138,7 @@ Read `allowed_improvements` from the project response. Send one of those operati
 
 The free-form direction goes in `mission`. Omit `scope` or leave it blank for project-wide changes needed to meet that direction. The optional `check` runs against the original and integrated versions.
 
-Read `improvement.batches` in chronological order. The current assessment contains up to ten ranked proposals. Send `defer` or `dismiss` with a `proposal` ID. For `select`, the order of the items is the execution order. An empty text uses the suggested brief.
+Read `improvement.batches` in chronological order. The current assessment contains up to ten ranked proposals. Each new proposal includes a `rationale` explaining its `priority`. Send `defer` or `dismiss` with a `proposal` ID. For `select`, the order of the items is the execution order. An empty text uses the suggested brief.
 
 ```json
 {

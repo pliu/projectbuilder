@@ -11,8 +11,7 @@ func TestFixedBatchSelection(t *testing.T) {
 		w := newSession(t)
 		w.s.Project.Improvement.Current().Settings.Delegated = delegated
 		w.s.Project.Improvement.Current().Settings.Scope = ""
-		w.advance(ImprovementResult{Action: InspectProduct})
-		w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{{Title: "First", Priority: "low"}, {Title: "Second"}}})
+		w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "First", Priority: "low"}, {Title: "Second"}}})
 		w.expect(PhaseCompleted, StateWaiting, Wait)
 		choices := w.s.Project.Improvement.Current().Proposals
 		one, two := Selection{Proposal: choices[0].ID}, Selection{Proposal: choices[1].ID, Text: "custom"}
@@ -41,15 +40,14 @@ func TestFixedBatchSelection(t *testing.T) {
 	}
 }
 
-func TestFreshRankingRespectsEarlierDecisions(t *testing.T) {
+func TestReassessmentRespectsEarlierDecisions(t *testing.T) {
 	w := newSession(t)
 	i := w.s.Project.Improvement
 	i.Batches = append([]Batch{{Proposals: []Proposal{
 		{ID: "old", Title: "Save", Status: "deferred"},
 		{Title: "Load", Status: "dismissed"},
 	}}}, i.Batches...)
-	w.advance(ImprovementResult{Action: InspectProduct})
-	w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{
+	w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{
 		{Title: "save "}, {Title: "Save"}, {Title: "Load"}, {Title: "Load", Evidence: "New finding"},
 	}})
 	got := w.s.Project.Improvement.Current().Proposals
@@ -84,8 +82,7 @@ func TestAssistedAndDelegatedAcceptance(t *testing.T) {
 
 func TestDependentItemsBlockedAfterRollback(t *testing.T) {
 	w := newSession(t)
-	w.advance(ImprovementResult{Action: InspectProduct})
-	w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{{Title: "A"}, {Title: "B"}, {Title: "C"}, {Title: "D"}}})
+	w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "A"}, {Title: "B"}, {Title: "C"}, {Title: "D"}}})
 	var choices []Selection
 	for _, v := range w.s.Project.Improvement.Current().Proposals {
 		choices = append(choices, Selection{Proposal: v.ID})

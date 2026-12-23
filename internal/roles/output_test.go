@@ -61,9 +61,9 @@ func TestOptionalBaselineChecks(t *testing.T) {
 	in.Action.Kind = project.InspectProduct
 	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{{Base: "abc"}}}
 	for _, raw := range []string{
-		`{"summary":"legacy"}`,
-		`{"summary":"partial","checks":[{},{"command":"test","toolchain":"v1","status":"maybe","detail":"ok"}]}`,
-		`{"summary":"verbose","checks":[{"command":"test","toolchain":"v1","status":"pass","detail":"` + strings.Repeat("x", 601) + `"}]}`,
+		`{"proposals":[],"summary":"legacy"}`,
+		`{"proposals":[],"summary":"partial","checks":[{},{"command":"test","toolchain":"v1","status":"maybe","detail":"ok"}]}`,
+		`{"proposals":[],"summary":"verbose","checks":[{"command":"test","toolchain":"v1","status":"pass","detail":"` + strings.Repeat("x", 601) + `"}]}`,
 	} {
 		r, problems := read(t, in, map[string]string{"result.json": raw})
 		if len(problems) != 0 || len(r.(project.ImprovementResult).Checks) != 0 {
@@ -71,7 +71,7 @@ func TestOptionalBaselineChecks(t *testing.T) {
 		}
 	}
 	check := `{"command":" test ","toolchain":"v1","status":"blocked","detail":"missing dependency"}`
-	raw := `{"summary":"ok","checks":[` + strings.Repeat(check+",", project.MaxBaselineChecks) + check + `]}`
+	raw := `{"proposals":[],"summary":"ok","checks":[` + strings.Repeat(check+",", project.MaxBaselineChecks) + check + `]}`
 	r, problems := read(t, in, map[string]string{"result.json": raw})
 	if len(problems) != 0 {
 		t.Fatal(problems)

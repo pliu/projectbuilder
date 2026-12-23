@@ -110,7 +110,6 @@ func TestUsageReport(t *testing.T) {
 func TestAgentsFor(t *testing.T) {
 	a := Agents{"p", "i", "r"}
 	for role, want := range map[Role]string{
-		RoleManager:         "p",
 		RolePlanner:         "p",
 		RoleImplementer:     "i",
 		RoleReviewer:        "r",
