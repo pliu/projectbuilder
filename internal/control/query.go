@@ -7,7 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"slices"
-	"time"
+
 	"unicode/utf8"
 
 	"github.com/pliu/projectbuilder/internal/agent"
@@ -105,7 +105,7 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	snapshot := records.Snapshot()
 	p := Project{Reviews: routing.Resolve(s.Agents, snapshot.Project.Agents),
 		Project: snapshot.Project, Builds: snapshot.PreviousBuilds, Folder: s.Workspace.ProjectDir(snapshot.Project),
-		AllowedActions: project.AllowedActions(snapshot), AllowedImprovements: snapshot.AllowedImprovements(time.Now()),
+		AllowedActions: project.AllowedActions(snapshot), AllowedImprovements: snapshot.AllowedImprovements(),
 	}
 	if !p.ImportOnly() {
 		p.Builds = append(p.Builds, snapshot.Build())
@@ -147,7 +147,7 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 		r.Hashes = make([]string, len(r.Documents))
 		for i, doc := range r.Documents {
 			// A missing document must not hide the project or prevent feedback.
-			if b, readErr := s.Workspace.ReadDesign(p.Project, snapshot.RevisionBuild(r.Number), *r, doc.Path); readErr == nil {
+			if b, readErr := s.Workspace.ReadDesign(p.Project, *r, doc.Path); readErr == nil {
 				r.Hashes[i] = workspace.DocumentHash(doc.Path, b)
 			}
 		}
@@ -217,7 +217,7 @@ func (s *Service) Design(ctx context.Context, id string, revision int, path stri
 	if i < 0 || !slices.ContainsFunc(revisions[i].Documents, func(d project.Document) bool { return d.Path == path }) {
 		return Document{}, fmt.Errorf("document %q of revision %d: %w", path, revision, ErrNotFound)
 	}
-	b, err := s.Workspace.ReadDesign(snapshot.Project, snapshot.RevisionBuild(revision), revisions[i], path)
+	b, err := s.Workspace.ReadDesign(snapshot.Project, revisions[i], path)
 	if err != nil {
 		return Document{}, missing(err)
 	}

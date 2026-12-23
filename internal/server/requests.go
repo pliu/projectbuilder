@@ -64,8 +64,13 @@ type RetryRequest struct {
 	Guidance string `json:"guidance,omitempty"`
 }
 
+type Selection struct {
+	Proposal string `json:"proposal"`
+	Text     string `json:"text"`
+}
 type Improve struct {
-	Minutes   int                          `json:"minutes,omitempty"`
+	Items []Selection `json:"items,omitempty"`
+
 	Version   int                          `json:"version"`
 	Operation project.ImprovementOperation `json:"operation"`
 	Settings  ImprovementSettings          `json:"settings"`

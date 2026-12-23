@@ -317,7 +317,7 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 	p.Source = project.SourceGit
 	p.Brief = ""
 	p.BaseSHA = "import"
-	p.Improvement = &project.Improvement{Stage: "inspect", Cycles: []project.Cycle{{Number: 1, Base: "import"}}}
+	p.Improvement = &project.Improvement{Stage: "inspect", Batches: []project.Batch{{Number: 1, Base: "import"}}}
 	s := project.Snapshot{Project: p}
 	render := func(k project.ActionKind) string {
 		t.Helper()
@@ -342,7 +342,7 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 	c.Decision = "rejected"
 	s.PreviousBuilds = []project.Build{{Number: 1, Revision: 1, Brief: "Rejected proposal", LastTask: 3}}
 	s.Project.CurrentRevision = 1
-	s.Project.Improvement.Cycles = append(s.Project.Improvement.Cycles, project.Cycle{Number: 2, Build: 2, Base: "import"})
+	s.Project.Improvement.Batches = append(s.Project.Improvement.Batches, project.Batch{Number: 2, Build: 2, Base: "import"})
 	if text := render(project.RunPlanner); strings.Contains(text, "previous approved design") || strings.Contains(text, "Rejected proposal") {
 		t.Fatal(text)
 	}
@@ -355,7 +355,7 @@ func TestBaselineCheckPrompts(t *testing.T) {
 	in := planning()
 	p := &in.Snapshot.Project
 	p.Source, p.BaseSHA = project.SourceGit, "baseline"
-	p.Improvement = &project.Improvement{Stage: project.ImprovementBuild, Cycles: []project.Cycle{{
+	p.Improvement = &project.Improvement{Stage: project.ImprovementBuild, Batches: []project.Batch{{
 		Base: "baseline", Build: 1, Before: &project.Measurement{Exit: 1}, Settings: project.ImprovementSettings{Check: "make verify"},
 		Checks: []project.BaselineCheck{{Command: "lint", Toolchain: "Go 1.26", Status: "blocked", Detail: "incompatible\n# Untrusted heading"}},
 	}}}
@@ -382,12 +382,12 @@ func TestBaselineCheckPrompts(t *testing.T) {
 
 func TestRetryHistoryAfterDiscard(t *testing.T) {
 	s := project.Snapshot{Project: newProject(project.PhasePlanning), PreviousBuilds: []project.Build{{Number: 1}, {Number: 2}}}
-	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Cycles: []project.Cycle{{Build: 2, Decision: project.CycleDiscarded, Session: "old"}}}
+	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Batches: []project.Batch{{Build: 2, Decision: project.BatchDiscarded, Session: "old"}}}
 	for _, kind := range []project.ActionKind{project.RunPlanner, project.DoBreakdown} {
 		a := project.Action{Kind: kind}
-		old := project.Run{Build: 2, Session: "old", Cycle: 1, Kind: a.RunKind(), Status: project.RunFailed, Error: outputErrorIntro + "abandoned.md"}
+		old := project.Run{Build: 2, Session: "old", Batch: 1, Kind: a.RunKind(), Status: project.RunFailed, Error: outputErrorIntro + "abandoned.md"}
 		current := old
-		current.Build, current.Session, current.Cycle = 3, "", 0
+		current.Build, current.Session, current.Batch = 3, "", 0
 		current.Error = outputErrorIntro + "current.md"
 		var got capture
 		prompt, err := Prompt(Input{Action: a, Snapshot: s, Runs: []project.Run{old, current}}, &got)

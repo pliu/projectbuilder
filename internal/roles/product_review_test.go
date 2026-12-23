@@ -68,11 +68,11 @@ func TestProductRepairPrompts(t *testing.T) {
 func TestCandidateCombinesProductAndBaselineReview(t *testing.T) {
 	in := Input{Action: project.Action{Kind: project.EvaluateCandidate}}
 	in.Snapshot.Project.Improvement = &project.Improvement{
-		Stage:  project.ImprovementEvaluate,
-		Cycles: []project.Cycle{{Base: "baseline-commit", Verdict: project.VerdictPass, Evaluation: "previous verdict"}},
+		Stage:   project.ImprovementEvaluate,
+		Batches: []project.Batch{{Base: "baseline-commit", Verdict: project.VerdictPass, Evaluation: "previous verdict"}},
 	}
 	prompt, err := Prompt(in, nil)
-	if err != nil || !strings.Contains(prompt, "end to end") || !strings.Contains(prompt, "baseline-commit") || !strings.Contains(prompt, "observation for each criterion") || strings.Contains(prompt, "previous verdict") {
+	if err != nil || !strings.Contains(prompt, "end to end") || !strings.Contains(prompt, "baseline-commit") || !strings.Contains(prompt, "observation per selected item") || strings.Contains(prompt, "previous verdict") {
 		t.Fatalf("expected an independent comparison and whole-product review: %v", err)
 	}
 }
@@ -82,7 +82,7 @@ func TestReviewersReceiveOnlyCurrentAnswers(t *testing.T) {
 		in := Input{Action: project.Action{Kind: kind}, Rounds: []project.QuestionRound{{Number: 1, Questions: []project.Question{{Answer: "obsolete"}}}, {Number: 2, Questions: []project.Question{{Text: "Format", Answer: "CSV only"}}}}}
 		in.Snapshot.PreviousBuilds = []project.Build{{Number: 1, LastRound: 1}}
 		if kind != project.EvaluateProduct {
-			in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Cycles: []project.Cycle{{Build: 2, Session: "active"}}}
+			in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Batches: []project.Batch{{Build: 2, Session: "active"}}}
 			if kind == project.CheckScope {
 				in.Snapshot.Project.Improvement.Stage = project.ImprovementScope
 			}
@@ -149,6 +149,6 @@ func TestRepairReviewContext(t *testing.T) {
 		t.Fatal("superseded defects count after a clean review")
 	}
 	in.Action.Kind = project.EvaluateCandidate
-	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Cycles: []project.Cycle{{Build: 2}}}
+	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Batches: []project.Batch{{Build: 2}}}
 	check(nil, "previous build defect", "new repair defect")
 }

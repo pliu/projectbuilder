@@ -146,17 +146,17 @@ func TestPullRequestForLaterBuild(t *testing.T) {
 
 func TestPullRequestWithLocalImprovements(t *testing.T) {
 	s := finished()
-	s.Project.Improvement = &project.Improvement{Stage: "publish", Unpublished: []int{2}, Cycles: []project.Cycle{
-		{Build: 1, Decision: "accepted", Candidate: "already-published", Selected: "a", Proposals: []project.Proposal{{ID: "a", Title: "Old change"}}},
-		{Build: 2, Decision: "accepted", Candidate: "local", Selected: "b", Proposals: []project.Proposal{{ID: "b", Title: "New change"}}},
-		{Build: 3, Decision: "rejected", Candidate: "rejected", Selected: "c", Proposals: []project.Proposal{{ID: "c", Title: "Bad change"}}},
+	s.Project.Improvement = &project.Improvement{Stage: "publish", Unpublished: []int{2}, Batches: []project.Batch{
+		{Build: 1, Decision: "accepted", Candidate: "already-published", Items: []project.BatchItem{{Proposal: "a", Status: "passed"}}, Proposals: []project.Proposal{{ID: "a", Title: "Old change"}}},
+		{Build: 2, Decision: "accepted", Candidate: "local", Items: []project.BatchItem{{Proposal: "b", Status: "passed"}}, Proposals: []project.Proposal{{ID: "b", Title: "New change"}}},
+		{Build: 3, Decision: "rejected", Candidate: "rejected", Items: []project.BatchItem{{Proposal: "c", Status: "passed"}}, Proposals: []project.Proposal{{ID: "c", Title: "Bad change"}}},
 	}}
 	accepted := "## Accepted improvements\n\n- Build 2 · New change (local)\n\n"
 	if pr := DescribePullRequest(s); pr.HasDefects || pr.Body != accepted {
 		t.Fatalf("explicit publish included unrelated work: %+v", pr)
 	}
 	s.Project.Improvement.Stage = "finished"
-	if pr := DescribePullRequest(s); !pr.HasDefects || !strings.HasPrefix(pr.Body, accepted+"> A CLI") || !strings.Contains(pr.Body, "Loses data") {
+	if pr := DescribePullRequest(s); !pr.HasDefects || !strings.HasPrefix(pr.Body, "> A CLI") || !strings.Contains(pr.Body, "Loses data") {
 		t.Fatalf("manual delivery lost task details: %+v", pr)
 	}
 }

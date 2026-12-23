@@ -36,7 +36,7 @@ An optional improvement session tracks its own stage. During assessment the buil
 | `planning` | The planner asks questions or writes the design | A valid design revision exists |
 | `approval` | The owner or delegated reviewer checks the design | Approved, or feedback returns it to `planning` |
 | `breakdown` | Commit the approved design, then the planner writes the task documents | Valid task documents exist |
-| `implementation` | Implement and review each task, then evaluate the whole product | The review allows delivery or the improvement cycle takes over |
+| `implementation` | Implement and review each task, then evaluate the whole product | The review allows delivery or the improvement batch takes over |
 | `delivery` | Push and open a pull request, if applicable | The outcome is recorded |
 | `completed` | The result is available | A new brief starts another build |
 | `cancelled` | Work has stopped | Terminal |
@@ -63,32 +63,24 @@ The planner begins a new conversation with the new brief, the last accepted brie
 
 ## Improvement sessions
 
-The [owner guide](../../README.md#improve-a-completed-project) covers strategies, limits and verification. Two entry points share the same cycle.
+The [owner guide](../../README.md#improve-a-completed-project) describes selection, review modes and verification. An import starts at the configured branch tip. Follow-up assessments use the accepted commit. An assessment alone creates no build.
 
-- A completed project begins at `Snapshot.Accepted()`. Rejected and discarded attempts keep their build numbers but never supply the next baseline.
-- A Git import with a mission runs normal repository setup first. Its checked-out commit is the baseline until the first acceptance. An assessment alone creates no build, tasks or design. Selecting the first proposal starts Build 1.
+| Stage | Transition |
+|---|---|
+| Inspect and rank | Critic and planner inspect the baseline. Empty results finish. Otherwise both modes wait for selection. |
+| Select | Validate an ordered list of one to ten distinct open or deferred proposal IDs. Freeze briefs and criteria. |
+| Prepare | Measure the baseline and clone it into one candidate. Start one build. |
+| Plan | Produce one integrated design. Dependencies refer to earlier items. The owner approves in assisted mode. Delegated scope review escalates ambiguity. |
+| Break down | Save the design commit and partition task documents into one contiguous group per improvement. |
+| Check item | Check applicability at the latest checkpoint. Skip satisfied or stale items. Block work missing prerequisites. |
+| Implement and evaluate | Run task correctness reviews and a focused evaluator. After bounded repairs, restore the pre-item checkpoint on failure. Record rolled-back tasks in history. |
+| Integrate | After the last item run full correctness and cleanup reviews, then measure and evaluate the product. If nothing passed, retain the original baseline. |
+| Repair | Recheck the integrated result after each of up to three automatic repairs. Owner feedback can trigger another design revision or a targeted task. |
+| Decide | Assisted passes promote automatically. Delegated results, inconclusive evidence and exhausted repairs await an owner decision. Required check failures, empty diffs and unresolved defects veto promotion. |
+| Promote | Fast-forward the clean accepted branch. Reassess after acceptance, rejection or a batch with no successful changes. Always wait for selection. |
+| Publish or sync | Explicit commands publish pending accepted builds or merge upstream into the accepted branch. Sync records its target before promotion for restart recovery. |
 
-| Stage | What happens | Next step |
-|---|---|---|
-| Start cycle | Reuse the remaining ranking when eligible | Choose directly from the backlog or inspect and rank |
-| Inspect and rank | The reviewer inspects the baseline and the planner ranks up to ten proposals | End if none qualify. Otherwise the owner chooses, or delegation picks the first eligible proposal |
-| Prepare | Run the owner's check in a fresh clone and create `candidate/` from the baseline | Turn the proposal into a brief |
-| Build | Reuse planning, design approval, breakdown, implementation and task reviews | The full build reviews lead to measurement. Ordinary builds get a final product review before delivery |
-| Measure and evaluate | Compare the candidate with the baseline, excluding the design directory | Review evidence, rerun checks, reject or accept. A failed check, empty diff or unresolved defect blocks acceptance |
-| Promote | Fast-forward the clean accepted checkout in `repo/` to the candidate commit | Start another cycle from the new baseline or finish |
-| Publish | An explicit request delivers outstanding accepted changes to GitHub or previews the PR | A later manual delivery also includes pending changes |
-
-[Backlog selection](../../internal/project/backlog.go) uses the same transition for a new session and a new cycle. After acceptance or rejection, carry open and deferred proposals forward in rank order if the mission, strategy, scope and resulting baseline match. A ranking lasts five cycles including the first. Only open high- or medium-priority items qualify for reuse and delegation. A fresh ranking replaces the queue. The critic and ranker receive the latest status for each of up to 20 recent proposal IDs. The planner verifies older evidence against the checkout. Comparison data and verification checks stay with their original cycle.
-
-The engine checks limits before another turn or verification command and again after ranking and evaluation. An expired deadline ends ranking without consuming an idea. At evaluation, a limit prevents another turn while preserving a completed decision. A failed check during a rerun still blocks acceptance if the evaluator cannot run.
-
-### Where decisions live
-
-- `internal/project` owns the rules. [Improvement policy](../../internal/project/improvement_policy.go) determines reviewer authority, verification vetoes and what happens at a limit. `AllowedImprovements` lists the operations that `Apply` accepts for the current version. `Next` chooses one engine action and `Advance` records its outcome. A cycle stores the evidence and decision. A build stores the work and its history boundaries.
-- `internal/engine` runs the chosen action. `workspace` owns checkout paths, recovery markers and screenshots. `gitops` checks and moves commits. `roles` prepares prompts, parses agent output and formats the pull request.
-- `internal/control` loads the snapshot and commits versioned changes. SQLite writes the current cycle with the project. Earlier cycles move to `improvement_history` in the same transaction. The project list uses build numbers and decisions to skip abandoned attempts without reading archived evidence. Runs carry a session and cycle for cost accounting and a build number for conversation ownership. Steering and stopping after a cycle leave the current turn valid. Pausing or discarding invalidates it.
-
-Retry prompts select attempts by build for manual work and by session and cycle for improvements. The scope reviewer and candidate evaluator receive only the current build’s answers. A late planner result still records its usage. SQLite only saves its conversation if that build is still current. Within one build, retries continue the same conversation. Session cost tracking includes failed and interrupted turns. Unknown prices are reported separately.
+[Selection](../../internal/project/backlog.go), [item transitions](../../internal/project/batch_items.go) and [acceptance policy](../../internal/project/improvement_policy.go) live in the domain model. The engine runs one persisted action at a time. SQLite archives the earlier batch in the same transaction that starts the next assessment. Retry prompts use build numbers for manual work and session and batch numbers for improvements.
 
 ## Planning
 
@@ -129,7 +121,7 @@ The loop ends when clean or after three reviews, including the first. Between re
 
 ### Full build reviews
 
-Finalizing the last task starts a separate repository-wide review in the same transaction. On every correctness and cleanup round, each reviewer inventories tracked files and inspects every area, including unchanged modules unrelated to the current build. The reviewer reports pre-existing problems as well as regressions and summarizes coverage, verification and any gaps. Correctness checks cover user journeys, cross-module behavior, failure paths, existing contracts and the requirements in the brief, owner answers and approved design. After a repair, it reassesses open defects from the latest full review and subsequent tasks. Reviewers, the build implementer and the final evaluator receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final evaluation. The diff from the design commit to the current checkpoint helps reviewers identify regressions. An empty diff still requires a full audit.
+A standard build starts repository-wide review when its final task finishes. A batch starts that review after all item decisions. On every correctness and cleanup round, each reviewer inventories tracked files and inspects every area, including unchanged modules unrelated to the current build. The reviewer reports pre-existing problems as well as regressions and summarizes coverage, verification and any gaps. Correctness checks cover user journeys, cross-module behavior, failure paths, existing contracts and the requirements in the brief, owner answers and approved design. After a repair, it reassesses open defects from the latest full review and subsequent tasks. Reviewers, the build implementer and the final evaluator receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final evaluation. The diff from the design commit to the current checkpoint helps reviewers identify regressions. An empty diff still requires a full audit.
 
 1. Run up to three rounds of full correctness review followed by implementation.
 2. Run up to three rounds of full architecture and cleanup review followed by implementation.

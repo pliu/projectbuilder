@@ -42,7 +42,7 @@ func (d Disk) ReadScreenshot(p project.Project, name string) ([]byte, error) {
 	if p.Improvement == nil || name == "" {
 		return nil, fs.ErrNotExist
 	}
-	for _, c := range p.Improvement.Cycles {
+	for _, c := range p.Improvement.Batches {
 		if (c.Before != nil && c.Before.Screenshot == name) || (c.After != nil && c.After.Screenshot == name) {
 			root, err := safefile.OpenDir(d.ProjectDir(p))
 			if err != nil {

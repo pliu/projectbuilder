@@ -1,31 +1,16 @@
 package project
 
-import (
-	"fmt"
-	"strings"
-)
-
-func (b *builder) selectProposal(v *Proposal, edit string) {
-	i := b.Project.Improvement
-	c := i.Current()
-	v.Status = "selected"
-	c.Selected = v.ID
-	if edit == "" {
-		edit = v.Title + "\n" + v.Benefit
-	}
-	c.Brief = fmt.Sprintf("%s\nMission: %s\nAllowed scope: %s\nEvidence: %s\nRequired outcomes:\n- %s\nPreserve all unrelated behavior.", edit, c.Settings.Mission, c.Settings.Scope, v.Evidence, strings.Join(v.Criteria, "\n- "))
-	i.Stage = ImprovementPrepare
-	b.Project.State = StateActive
-}
-
-func (b *builder) finishCycle(decision CycleDecision, reason string, stop bool) {
+func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) {
 	p := &b.Project
 	i := p.Improvement
 	c := i.Current()
 	c.Decision, c.Reason = decision, reason
-	c.Rerun = nil
-	if selected := c.SelectedProposal(); selected != nil {
-		selected.Status, selected.Reason = string(decision), reason
+
+	for j := range c.Proposals {
+		v := &c.Proposals[j]
+		if v.Status == "selected" || v.Status == "passed" {
+			v.Status, v.Reason = string(decision), reason
+		}
 	}
 	p.clearAttempt()
 	if c.Build != 0 || p.FinishedAt.IsZero() {
@@ -34,41 +19,24 @@ func (b *builder) finishCycle(decision CycleDecision, reason string, stop bool) 
 		p.State = StateFinished
 	}
 	base := c.Base
-	if decision == CycleAccepted {
+	if decision == BatchAccepted {
 		base = c.Candidate
 		if p.Delivery == DeliveryPullRequest || p.Delivery == DeliveryDryRun {
 			i.Unpublished = append(i.Unpublished, c.Build)
 		}
 	}
-	b.event(EventImprovement, "Cycle %d %s. %s", c.Number, decision, reason)
-	switch {
-	case stop:
-		i.StopReason = reason
-	case i.BlockedBy != NoLimit:
-		// The final turn reached a limit. Preserve it through promotion.
-	case i.StopAfter:
-		i.StopReason = "Stopped after this cycle"
-	case c.Number >= c.Settings.MaxCycles:
-		i.StopReason = "Cycle limit reached"
-	case i.Expired(b.now):
-		i.setLimit(DeadlineReached)
-	case decision == CycleRejected && c.Number > 1 && i.Cycles[len(i.Cycles)-2].Decision == CycleRejected:
-		i.StopReason = "Two consecutive rejections"
-	default:
-		v := c.Settings
-		if i.NextMission != "" {
-			v.Mission = i.NextMission
-			i.NextMission = ""
-		}
-		b.startCycle(Cycle{Session: c.Session, Number: c.Number + 1, Base: base, Settings: v})
+	b.event(EventImprovement, "Batch %d %s. %s", c.Number, decision, reason)
+	if !stop {
+		b.startBatch(Batch{Session: c.Session, Number: c.Number + 1, Base: base, Settings: c.Settings})
 		return
 	}
+	i.StopReason = reason
 	i.Stage = ImprovementFinished
 }
 
 type ImprovementResult struct {
-	Limit            ImprovementLimit
-	LimitAfter       ImprovementLimit
+	Disposition      string
+	Verify           string
 	Review           ReviewContext
 	Action           ActionKind
 	Summary          string
@@ -84,35 +52,55 @@ type ImprovementResult struct {
 func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 	p := &b.Project
 	i := p.Improvement
-	c := i.Current()
-	if r.Limit != NoLimit {
-		b.stopAtLimit(r.Limit)
+	if r.Action == SyncBranch {
+		if i.SyncTarget == "" {
+			i.SyncTarget = r.Candidate
+			b.event(EventImprovement, "Prepared upstream sync at %s", r.Candidate)
+		} else {
+			i.SyncedBuild, i.SyncedSHA = s.Accepted().Number, i.SyncTarget
+			i.SyncTarget, i.Stage, p.State = "", ImprovementFinished, StateFinished
+			b.event(EventImprovement, "Synced accepted branch at %s", i.SyncedSHA)
+		}
 		return nil
 	}
+	c := i.Current()
 	p.recordChecks(r.Action, r.Checks)
-	b.event(EventImprovement, "Cycle %d · %s", c.Number, r.Summary)
+	b.event(EventImprovement, "Batch %d · %s", c.Number, r.Summary)
 	switch r.Action {
+	case CheckItem:
+		b.checkItem(s, r)
+	case EvaluateItem:
+		b.evaluateItem(s, r)
+	case RollbackItem:
+		b.rolledBack(s)
+	case ReviewFeedback:
+		feedback := c.Feedback[len(c.Feedback)-1]
+		p.Brief += "\nOwner revision request (supersedes conflicting original criteria):\n" + feedback
+		if r.Disposition == "replan" {
+			c.RevisionBase = c.Candidate
+			p.DesignCommit = ""
+			p.Phase, i.Stage = PhasePlanning, ImprovementBuild
+		} else {
+			b.repairBatch(s, "Apply owner feedback", feedback)
+		}
 	case InspectProduct:
 		c.Critique = r.Summary
 		i.Stage = ImprovementRank
 	case RankProposals:
 		c.Ranking = r.Summary
 		for n, v := range r.Proposals {
-			if i.repeated(v) {
+			v.Status = i.proposalStatus(v)
+			if v.Status == "" {
 				continue
 			}
 			v.ID = derivedID(c.Session, "proposal", c.Number, n)
-			v.Status = "open"
 			v.Reason = ""
 			c.Proposals = append(c.Proposals, v)
 		}
 		if len(c.Proposals) == 0 {
-			b.finishCycle(CycleNoChange, r.Summary, true)
-		} else if r.LimitAfter != NoLimit {
-			i.setLimit(r.LimitAfter)
-			b.finishCycle(CycleNoChange, i.StopReason, true)
+			b.finishBatch(BatchNoChange, r.Summary, true)
 		} else {
-			b.offerProposals()
+			i.Stage, p.State = ImprovementSelect, StateWaiting
 		}
 	case PrepareCandidate:
 		c.Before = r.Measurement
@@ -132,16 +120,12 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		}
 		b.event(EventApproved, "Delegated approval of revision %d", p.CurrentRevision)
 	case MeasureCandidate:
-		if c.Verdict != "" {
-			c.Rerun = r.Measurement
-		} else {
-			c.After, c.Candidate, c.Diff = r.Measurement, r.Candidate, r.Diff
-		}
+		c.After, c.Candidate, c.Diff = r.Measurement, r.Candidate, r.Diff
 		i.Stage = ImprovementEvaluate
 	case EvaluateCandidate:
 		b.evaluateCandidate(s, r)
 	case PromoteCandidate:
-		b.finishCycle(CycleAccepted, c.Reason, false)
+		b.finishBatch(BatchAccepted, c.Reason, false)
 	case PublishAccepted:
 		if err := p.recordDelivery(r.Published); err != nil {
 			return err
@@ -151,8 +135,11 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 			b.Publication = &target
 			p.PRURL, p.PRTitle, p.PRBody = "", "", ""
 		}
-		i.Stage = ImprovementFinished
-		p.State = StateFinished
+		if c.Decision == "" && c.Build == 0 {
+			i.Stage, p.State = ImprovementSelect, StateWaiting
+		} else {
+			i.Stage, p.State = ImprovementFinished, StateFinished
+		}
 	}
 	return nil
 }

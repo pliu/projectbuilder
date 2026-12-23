@@ -1,4 +1,5 @@
-import type { Cycle, Measurement, Project } from "../../api/types";
+import type { ReactNode } from "react";
+import type { Batch, Measurement, Project } from "../../api/types";
 
 function Check({ id, title, check }: { id: string; title: string; check: Measurement }) {
   return <div>
@@ -8,38 +9,49 @@ function Check({ id, title, check }: { id: string; title: string; check: Measure
   </div>;
 }
 
-export function Evidence({ id, cycle: c }: { id: string; cycle: Cycle }) {
-  const choice = c.proposals?.find(v => v.id === c.selected);
+export function Evidence({ id, batch: b, feedback }: { id: string; batch: Batch; feedback?: (id: string, title: string) => ReactNode }) {
   return <>
-    {choice && <p><strong>{choice.title}</strong> {c.verdict && "· " + c.verdict}</p>}
-    {c.evaluation && <p>{c.evaluation}</p>}
-    {c.reason && c.reason !== c.evaluation && <p>{c.reason}</p>}
-    {choice?.criteria.map((x, n) => <p key={n}><strong>{x}</strong> {c.evidence?.[n]}</p>)}
-    <div className="agents">
-      {c.before && <Check id={id} title="Before" check={c.before} />}
-      {c.after && <Check id={id} title="After" check={c.after} />}
-    </div>
-    {c.diff && <details><summary>Product diff · {c.candidate.slice(0, 10)}</summary><pre>{c.diff}</pre></details>}
+    {b.verdict && <strong>Integrated evaluation · {b.verdict}</strong>}
+    {b.evaluation && <p className="text">{b.evaluation}</p>}
+    {b.reason && b.reason !== b.evaluation && <p>{b.reason}</p>}
+    {b.verify && <><h3>How to verify</h3><p className="text">{b.verify}</p></>}
+    {b.items.map((item, n) => {
+      const v = b.proposals.find(p => p.id === item.proposal)!;
+      return <div className="proposal" key={item.proposal}>
+        <strong>{n+1}. {v.title} · {item.status.replaceAll("_"," ")}</strong>
+        {!!item.requires.length && <p>Requires items {item.requires.join(", ")}</p>}
+        {b.evidence[n] && <p>{b.evidence[n]}</p>}
+        {!b.evidence[n] && item.summary && <p>{item.summary}</p>}
+        <details><summary>Brief, criteria and initial review</summary>
+          <p className="text">{item.brief}</p>
+          {b.evidence[n] && item.summary && <p>{item.summary}</p>}
+          {v.criteria.map((criterion,k) => <p key={k}><strong>{criterion}</strong> {item.evidence[k]}</p>)}
+        </details>
+        {feedback?.(v.id, v.title)}
+      </div>;
+    })}
+    {b.feedback.map((note,n) => <p key={n} className="text">Revision {n+1} · {note}</p>)}
+    {b.settings.check && <div className="agents">
+      {b.before && <Check id={id} title="Before" check={b.before} />}
+      {b.after && <Check id={id} title="After" check={b.after} />}
+    </div>}
+    {b.diff && <details><summary>Product diff · {b.candidate.slice(0,10)}</summary><pre>{b.diff}</pre></details>}
   </>;
 }
 
 export function ImprovementHistory({ project: p }: { project: Project }) {
-  const cycles = p.improvement?.cycles;
-  if (!cycles?.length || p.improvement?.stage === "setup") return null;
+  const batches = p.improvement?.batches.filter(b => b.decision);
+  if (!batches?.length) return null;
   return <section className="improvement">
     <h2>Improvement history</h2>
-    {cycles.slice().reverse().map(c => (
-      <details key={c.session + c.number}>
-        <summary>Cycle {c.number}{c.build ? " · Build " + c.build : ""} · {c.decision || "in progress"}</summary>
-        <p>{c.settings.mission}</p>
-        <p className="quiet">{c.settings.scope} · {c.settings.strategy} · {c.settings.automatic ? "Delegated" : "Assisted"}</p>
-        <p>Baseline <code>{c.base.slice(0, 10)}</code>{c.candidate && <> · Candidate <code>{c.candidate.slice(0, 10)}</code></>}</p>
-        {c.settings.check && <pre>{c.settings.check}</pre>}
-        {c.backlog_age > 0 && <p>Reused the backlog ranked {c.backlog_age} {c.backlog_age === 1 ? "cycle" : "cycles"} ago.</p>}
-        {c.critique && <p className="text">{c.critique}</p>}
-        {c.ranking && <p>{c.ranking}</p>}
-        {c.proposals?.map(v => <p key={v.id}>{v.title} · {v.priority} priority · {v.status}</p>)}
-        <Evidence id={p.id} cycle={c} />
+    {batches.reverse().map(b => (
+      <details key={b.session + b.number}>
+        <summary>Batch {b.number}{b.build ? " · Build " + b.build : ""} · {b.decision.replaceAll("_"," ")}</summary>
+        <p>{b.settings.mission}</p>
+        <p className="quiet">{b.settings.scope || "Project-wide"} · {b.settings.delegated ? "Delegated" : "Assisted"}</p>
+        <p>Baseline <code>{b.base.slice(0,10)}</code>{b.candidate && <> · Candidate <code>{b.candidate.slice(0,10)}</code></>}</p>
+        <Evidence id={p.id} batch={b} />
+        {b.proposals.filter(v => !b.items.some(it => it.proposal === v.id)).map(v => <p key={v.id}>{v.title} · {v.status}</p>)}
       </details>
     ))}
   </section>;

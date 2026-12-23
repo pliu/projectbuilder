@@ -59,7 +59,7 @@ func expect(t *testing.T, name string, problems []string, want ...string) {
 func TestOptionalBaselineChecks(t *testing.T) {
 	in := planning()
 	in.Action.Kind = project.InspectProduct
-	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Cycles: []project.Cycle{{Base: "abc"}}}
+	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{{Base: "abc"}}}
 	for _, raw := range []string{
 		`{"summary":"legacy"}`,
 		`{"summary":"partial","checks":[{},{"command":"test","toolchain":"v1","status":"maybe","detail":"ok"}]}`,
@@ -251,7 +251,7 @@ func TestImplement(t *testing.T) {
 		"first": {first, `{"kind":"done","summary":" S ","responses":[]}`, project.Implemented{Summary: "S"}, nil},
 		"later": {later, `{"kind":"done","summary":"S","responses":[{"finding_id":"f1","action":"fixed"},{"finding_id":"f2","action":"disputed","note":"n"}]}`,
 			project.Implemented{Summary: "S", Responses: []project.Response{{ID: "f1", Action: project.ResponseFixed}, {ID: "f2", Action: project.ResponseDisputed, Note: "n"}}}, nil},
-		"blocked":         {later, `{"kind":"blocked","reason":"No API."}`, project.Failed{Kind: project.FailureFatal, Message: "The implementer is blocked: No API."}, nil},
+		"blocked":         {later, `{"kind":"blocked","reason":"No API."}`, project.Failed{Blocked: true, Kind: project.FailureFatal, Message: "The implementer is blocked: No API."}, nil},
 		"no reason":       {first, `{"kind":"blocked"}`, nil, []string{`"reason"`}},
 		"no summary":      {first, `{"kind":"done"}`, nil, []string{`"summary"`}},
 		"no kind":         {first, `{"summary":"S"}`, nil, []string{`"kind" must be "done" or "blocked"`}},

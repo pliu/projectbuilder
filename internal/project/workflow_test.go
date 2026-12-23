@@ -46,6 +46,9 @@ func (w *world) commit(c Change) {
 		w.t.Fatal("change without an event")
 	}
 	w.s.Project = c.Project
+	if b := c.Archive; b != nil {
+		w.s.PreviousBuilds = append(w.s.PreviousBuilds, *b)
+	}
 	if b := c.Publication; b != nil {
 		w.s.PreviousBuilds[b.Number-1] = *b
 	}
@@ -136,7 +139,7 @@ func (w *world) startFirstTask(n int) {
 	for i := range n {
 		docs = append(docs, Document{fmt.Sprintf("%03d.md", i+1), fmt.Sprintf("Task %d", i+1)})
 	}
-	w.advance(TasksWritten{docs})
+	w.advance(TasksWritten{Tasks: docs})
 	w.advance(TaskStarted{"s"})
 }
 
@@ -208,7 +211,7 @@ func TestWholeProject(t *testing.T) {
 	w.expect(PhaseBreakdown, StateActive, PublishDesign)
 	w.advance(DesignPublished{"d2"})
 	w.expect(PhaseBreakdown, StateActive, DoBreakdown)
-	w.advance(TasksWritten{[]Document{{"001.md", "One"}, {"002.md", "Two"}}})
+	w.advance(TasksWritten{Tasks: []Document{{"001.md", "One"}, {"002.md", "Two"}}})
 
 	for n := 1; n <= 2; n++ {
 		w.expect(PhaseImplementation, StateActive, StartTask)
@@ -622,7 +625,7 @@ func TestTransitionsAreRepeatable(t *testing.T) {
 	advance(DesignWritten{Responses: []Response{{ID: cs[0].ID}, {ID: cs[1].ID}}})
 	w.must(Approve{Revision: 2})
 	advance(DesignPublished{"d"})
-	advance(TasksWritten{make([]Document, 2)})
+	advance(TasksWritten{Tasks: make([]Document, 2)})
 	advance(TaskStarted{"s"})
 	w.implement()
 	advance(Reviewed{Findings: []Finding{defect, defect}})

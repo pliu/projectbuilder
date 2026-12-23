@@ -57,7 +57,7 @@ Initial builds and **Continue building** each include a final turn by the config
 
 **Request fixes** adds one task within the approved design. You can supply guidance. The repair gets the usual task correctness checks, followed by fresh build correctness and cleanup reviews and another product evaluation. **Rerun product review** rechecks the same saved commit without changing the code. A failure cannot trigger an unlimited repair loop.
 
-The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. Each candidate gets one combined evaluation unless you request a rerun.
+The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. Each improvement gets a focused evaluation. A separate evaluation tests the integrated batch after full reviews.
 
 ## Improve an existing repository
 
@@ -65,15 +65,12 @@ In **New project**, choose **Existing git repo**. Enter the address and an
 optional base branch, then choose how to begin.
 
 - **Build from a brief** is the default. Describe the change you already have in mind.
-- **Improve existing project** starts with a mission and allowed scope. Leave
-  delegation off to choose which proposal to build and review the design
-  and result yourself. The [same limits and checks](#improve-a-completed-project)
-  apply as for a completed project.
+- **Improve existing project** starts with a direction and optional scope. You select and order the work in both [review modes](#improve-a-completed-project).
 
 ProjectBuilder clones the selected branch and uses its current commit as
 the baseline. Agents inspect the code, conventions, documentation and tests
 before proposing work. No prior ProjectBuilder design is needed. The first
-selected proposal starts Build 1 and creates the first design for review.
+selected batch starts Build 1 and creates the first design for review.
 
 If `docs/architecture/<project>/` already exists, the planner reads it
 alongside the code and proposes updates in the same folder. Review each
@@ -84,7 +81,7 @@ stay in place across builds.
 If the assessment finds no work, you can run another assessment or choose
 **Continue building** to supply a first brief. If you reject the first
 candidate, the next attempt still starts from the imported commit.
-Accepted changes stay local until publication or a later manual delivery.
+Accepted batches stay local until explicit publication.
 The original local folder stays untouched.
 
 ## Continue building
@@ -95,68 +92,28 @@ Each build starts at the latest accepted commit on the same branch. The project 
 
 **Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files and a separate commit if build review fixes change files. Questions, revisions and tasks keep their numbers across builds.
 
-With pull requests enabled, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
+If you have unpublished improvements, the manual build stays local with them until explicit publication. Otherwise, with pull requests enabled, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
 
 ## Improve a completed project
 
-Choose **Improve this project** on a completed project. Describe a mission and
-the changes you allow. For example, use “Reduce the steps to enter a task on
-a phone” and “Change the task form and its tests. Preserve validation and
-storage.” Choose Balanced, Polish, Expand, Harden, Optimize or Simplify and
-set the cycle limit and optional time limit. Choose **Assess project**.
+Choose **Improve this project**. Describe your priorities in **Improvement direction**. For example, “Reduce the steps to add a task on mobile while preserving keyboard navigation.” Leave **Allowed scope** blank to allow changes anywhere in the project needed for those improvements. To narrow the work, enter restrictions such as “Only change the form and its tests. Preserve storage and validation.” Agents and reviewers use these instructions. They do not restrict filesystem access.
 
-New sessions default to **24 hours** and **one cycle**. Choose minutes, hours
-or days for a deadline up to 30 days away. To keep working without a deadline,
-select **No time limit** and increase **Max cycles** (up to 100). The session
-still respects the cycle cap and review requirements. Each agent turn
-has its own 60-minute timeout, configurable with `AGENT_TIMEOUT`.
+| Mode | Planning and design | Acceptance |
+|---|---|---|
+| Assisted | Answer questions and approve one integrated design | Passing work is accepted locally, including partial successes |
+| Delegated | AI records routine assumptions and asks about consequential decisions. An independent reviewer checks the design | Review the whole batch and decide whether to accept it |
 
-Before a timed session expires, open **Extend deadline** on the project page.
-Enter the extra time, check the new deadline and choose **Apply extension**.
-Time is added to the existing deadline, up to 30 days total. The current turn
-continues and the cycle limit stays in place.
+Choose **Assess project**. A critic inspects the accepted checkout and the planner ranks up to ten proposals. Select the ones you want, move them into order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
 
-The critic inspects the working product, then the planner ranks up to ten
-proposals with priorities, evidence, expected benefits and acceptance criteria.
-Open **Improvement backlog** to see the remaining ideas while a build runs.
-ProjectBuilder saves their order and your choices across restarts.
+**Start batch** locks the selection and order. Planning checks suggested dependencies and raises conflicts with you. Implementation checks the current product before each improvement. Already satisfied work is skipped. Material conflicts are flagged. Failed improvements roll back to their own checkpoints. Dependent work is blocked and independent work continues.
 
-One ranking covers up to five cycles, including the inspection cycle. For
-example, cycles 2–5 can use the ranking from cycle 1. The critic and planner
-refresh it together in cycle 6, or sooner if the mission changes or no open
-high- or medium-priority ideas remain. A refresh starts a new five-cycle window.
-The planner checks each reused idea against the current code before design.
+Each task gets correctness reviews. Each improvement gets focused verification against its criteria. Full correctness and cleanup reviews run on the integrated product, followed by an independent comparison with the accepted version. A failed evaluation can trigger up to three integrated repairs, each followed by fresh reviews. A failed required check, empty product diff or unresolved defect blocks acceptance. An inconclusive integrated evaluation requires your judgment.
 
-A new session can continue the backlog after an acceptance or rejection if
-the mission, scope, strategy and accepted commit still match. Deferring an
-idea keeps it available for manual selection. Dismissing every idea requests
-a fresh assessment if another cycle is allowed. A fresh assessment with no
-useful ideas ends the session. If only low-priority items remain after that
-assessment, assisted mode offers them and delegated mode stops.
+When a decision is needed, **Review batch** shows the summary, verification steps, evidence and diff. Leave feedback beside any item and choose **Request changes** to adjust or remove it. Material changes reopen design review. Minor changes go directly to a repair task. **Accept batch** applies the whole result locally. **Reject batch** retains the prior version. **Rerun evaluation** checks the same candidate again.
 
-Within a cycle, planning agents share the checks they ran on the baseline,
-including tool versions, failures and workarounds. They reuse results when
-the inputs and environment match and can run focused checks to fill gaps.
-Each new cycle starts with fresh checks. Task reviews, candidate evaluation and your
-verification command still run independently.
+After a batch, ProjectBuilder reassesses the accepted version and waits for your next selection. **End assessment** returns to the completed project. You can pause, resume or discard a running batch. There is no session deadline. Individual agent turns still use `AGENT_TIMEOUT`.
 
-- **Assisted** is the default. Choose an improvement, edit the brief if
-  needed, answer questions and review the design. After implementation,
-  compare both versions and accept, reject or rerun the evaluation.
-- **Delegated** uses the first open high- or medium-priority proposal, a separate scope review
-  for design approval and a fresh evaluator after the build reviews. Material
-  questions, uncertain scope or inconclusive results still come to you.
-  A delegated rerun can automatically accept or reject the candidate.
-  For real projects, automatic acceptance needs a verification command.
-  A failed check, empty product diff or unresolved candidate defect blocks
-  acceptance even if the evaluator recommends it.
-
-Each proposal has one to eight criteria. A fresh evaluator checks the code
-and diff against the baseline and reports an observation for each criterion.
-The scope reviewer and the evaluator both receive your answers for this build.
-The evaluator considers both check results and looks for regressions and changes outside
-the allowed scope. The verdict is **pass**, **fail** or **inconclusive**.
-Missing or subjective evidence calls for a human decision.
+### Optional verification
 
 A passing command alone does not establish improvement. For example, if
 the goal is to reduce task entry from six steps to four, have the command
@@ -178,7 +135,7 @@ Commands and logs can appear in agent prompts, so keep credentials out of
 them. Use only trusted projects and commands. Agents and checks run with
 your account's permissions, even in a disposable checkout.
 
-Each cycle works in `candidate/`, which is replaced for the next attempt.
+Each batch works in `candidate/`, which is replaced for the next attempt.
 Your accepted version stays in `repo/`. Promotion checks the branch and
 working tree before a fast-forward. If promotion fails while the branch
 still points at the baseline, **Discard and stop** leaves local edits in
@@ -190,25 +147,11 @@ Rejected work stays in the history with its comparison and never
 becomes the next baseline. A later manual build also starts from the last
 accepted commit.
 
-**Steer the next cycle** changes the mission for the next assessment.
-**Stop after cycle** drops any queued mission and lets the current decision finish.
-Both controls appear only when another cycle is possible. **Discard and stop**
-keeps prior accepted work. Two consecutive rejections end the session.
-Limits are checked before starting more turns. A turn in progress can
-exceed the deadline. If ranking reaches the deadline,
-the session ends before selection. Unbuilt proposals can return later.
+### Git and publication
 
-Session costs are tracked for information. Unknown prices are shown separately.
+**Sync with upstream** is available for completed Git projects. It merges the configured base branch in a disposable checkout. A conflict leaves the accepted branch unchanged. ProjectBuilder never syncs automatically.
 
-When time runs out, you can still decide on an evaluated candidate. You
-cannot start a new selection or rerun after the deadline. If the deadline
-interrupts a rerun, the previous comparison stays visible. A failed required
-check on the rerun still blocks acceptance.
-
-With pull requests enabled, accepted changes stay local until **Publish accepted
-changes** or delivery of a later manual build. Dry runs only preview the
-pull request. The Overview shows cycle history, and Turns includes the
-assessments, scope checks and evaluations. See the [workflow](docs/architecture/01-workflow.md#improvement-sessions) for how these stages fit together.
+For GitHub projects with pull requests enabled, **Publish accepted changes** pushes the long-lived work branch and opens or updates its pull request. You can accumulate multiple batches locally. Dry runs only preview the pull request. See the [workflow](docs/architecture/01-workflow.md#improvement-sessions) for implementation details.
 
 ## Trying the less common paths
 
@@ -238,8 +181,7 @@ Add any of these directives to a test brief to exercise less common paths.
 Use `[sim:backlog]` in the mission to try two proposals from one inspection.
 Other improvement directives include `[sim:no-op]`, `[sim:reject]`,
 `[sim:reject-second]`, `[sim:inconclusive]`, `[sim:scope]` or
-`[sim:questions]`. Fully simulated projects
-can exercise automatic acceptance without a verification command.
+`[sim:questions]`. Assisted acceptance also works without a verification command.
 
 ## Configuration
 
@@ -267,7 +209,7 @@ ProjectBuilder passes `--model` to each CLI, overriding their local model defaul
 
 ## Where things are
 
-Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a version 10 database there and reopens it on later runs. It refuses other schema versions.
+Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a version 11 database there and reopens it on later runs. It refuses other schema versions.
 
 ```
 ~/projectbuilder/
@@ -277,14 +219,14 @@ Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a 
     planner/               disposable checkout for planning, checks and evaluation
     candidate/             temporary improvement build
     design/rev-001/        each revision of the design
-    design/approved-001/   files frozen for build 1
-    design/approved-002/   files frozen for build 2
+    design/approved-001/   files frozen for revision 1
+    design/approved-002/   files frozen for revision 2
     tasks-001/             tasks for build 1
     tasks-002/             tasks for build 2
     runs/<turn>/           the prompt, log and output of each agent turn
 ```
 
-Local edits to a draft are allowed. Approval checks the documents against the version shown for review. Once approved, the saved copy is used even if you edit the draft later. Projects approved before this feature still use their original revision files.
+Local edits to a draft are allowed. Approval checks the documents against the version shown for review. Once approved, the saved copy is used even if you edit the draft later.
 
 The approved design is also committed to `docs/architecture/<project>/` in the repo. To make a backup, stop the server and copy the whole folder.
 

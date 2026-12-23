@@ -95,13 +95,16 @@ func (s Snapshot) CheckoutGuard(r Request) *CheckoutGuard {
 		return &CheckoutGuard{Commit: s.Accepted().EndSHA}
 	case Approve:
 		if s.BuildNumber() > 1 || p.Improvement != nil {
-			return &CheckoutGuard{Commit: p.BaseSHA}
+			return &CheckoutGuard{Commit: p.DesignBase()}
 		}
 	case DecideProductReview:
 		if cmd.Decision == RequestProductFix && p.ProductReview != nil {
 			return &CheckoutGuard{Commit: p.ProductReview.Commit}
 		}
 	case Improve:
+		if cmd.Operation == DiscardImprovement && p.Improvement.Live() && p.Improvement.Stage == ImprovementSync && p.Improvement.SyncTarget != "" {
+			return &CheckoutGuard{Commit: s.Accepted().EndSHA, BranchOnly: true}
+		}
 		if cmd.Operation == DiscardImprovement && p.Improvement.Live() && p.Improvement.Stage == ImprovementPromote {
 			return &CheckoutGuard{Commit: p.Improvement.Current().Base, BranchOnly: true}
 		}

@@ -7,10 +7,11 @@ Do not write any code and do not change the repository, which is your working di
 ## The brief
 
 {{quote .Project.Brief}}
-{{- if and .Baseline .Baseline.BacklogAge}}
-
-This proposal came from an earlier inspection. Verify its evidence against the current checkout before designing a change. If the problem is already solved or the criteria no longer fit, ask the owner before proceeding.
-{{- end}}
+{{- if .Project.Candidate}}
+Design one integrated batch. Check the evidence and proposed dependencies against the current source. Plan only missing behavior. Preserve the selected order. Ask the owner about genuine conflicts, missing prerequisites or required changes to the order, with concrete options. Do not silently add scope.
+{{if .Project.Improvement.Current.Settings.Delegated}}Decide routine implementation details and minor ambiguities. Document assumptions in the design. Ask only about consequential product or UX choices, breaking changes, privacy, permissions, destructive migrations, external costs or scope changes.{{else}}Ask the owner any material planning questions before design.{{end}}
+{{if .Project.Improvement.Current.RevisionBase}}Revise the design against the current integrated candidate and owner feedback. Supersede conflicting criteria.{{else}}For a design result add a top-level "dependencies" array with one array per selected item, in order. List only required earlier item numbers (one-based). Example for three items where item two needs one: [[],[1],[]].{{end}}
+{{end}}
 {{if .Existing}}
 ## Existing code
 
@@ -155,6 +156,7 @@ Use only ASCII characters in file names. Every document needs these sections as 
 {{template "result" .}}
 
 Write the task documents to the folder, then this, with the tasks in the order they are to be done:
+{{- if .Project.Candidate}}Group tasks contiguously by improvement in the exact selected order. Keep each improvement independently reversible. Include at least one task per item. For an apparently satisfied item describe how to verify it. Include a top-level "counts" array with one positive task count per item, summing to the number of documents. For example [2,1] assigns three tasks to two items.{{end}}
 
 ```json
 {

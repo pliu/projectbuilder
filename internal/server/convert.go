@@ -131,7 +131,7 @@ func newFinding(f project.Finding) Finding {
 }
 
 func newRun(r control.Run) Run {
-	out := Run{Build: r.Build, Cycle: r.Cycle, Session: r.Session,
+	out := Run{Build: r.Build, Batch: r.Batch, Session: r.Session,
 		ID: r.ID, Kind: r.Kind, Agent: r.Agent, Status: r.Status, Task: r.TaskNumber, Stage: r.Stage, Iteration: r.Iteration,
 		NotBefore: optional(r.NotBefore), Summary: r.Summary, Error: r.Error,
 		CreatedAt: r.CreatedAt, StartedAt: optional(r.StartedAt), FinishedAt: optional(r.FinishedAt),
@@ -158,19 +158,21 @@ func newEvent(e project.Event) Event {
 	return Event{ID: e.ID, Type: e.Type, Message: e.Message, Actor: e.Actor, CreatedAt: e.CreatedAt, Task: e.Task}
 }
 
-// Keep internal work in progress (such as a staged rerun) out of the
-// comparison until there is a verdict for it.
 func newImprovement(i project.Improvement) Improvement {
 	return Improvement{
-		BlockedBy: i.BlockedBy, Adjustments: i.Adjustments, Stage: i.Stage, Deadline: optional(i.Deadline), StopAfter: i.StopAfter,
-		NextMission: i.NextMission, StopReason: i.StopReason, Unpublished: append([]int{}, i.Unpublished...),
-		Cycles: each(i.Cycles, func(c project.Cycle) Cycle {
-			return Cycle{
-				Session: c.Session, Number: c.Number, BacklogAge: c.BacklogAge, Settings: ImprovementSettings(c.Settings), Base: c.Base, Build: c.Build,
-				Candidate: c.Candidate, Critique: c.Critique, Ranking: c.Ranking, Selected: c.Selected, Brief: c.Brief,
+		Stage: i.Stage, StopReason: i.StopReason, Unpublished: append([]int{}, i.Unpublished...),
+		Batches: each(i.Batches, func(c project.Batch) Batch {
+			return Batch{
+				Session: c.Session, Number: c.Number, Settings: ImprovementSettings(c.Settings), Base: c.Base, Build: c.Build,
+				Candidate: c.Candidate, Critique: c.Critique, Ranking: c.Ranking, Brief: c.Brief,
 				Before: (*Measurement)(c.Before), After: (*Measurement)(c.After), Diff: c.Diff, Verdict: c.Verdict,
 				Evaluation: c.Evaluation, Evidence: append([]string{}, c.Evidence...), Decision: c.Decision, Reason: c.Reason,
+				Index: c.Index, Repairs: c.Repairs, Verify: c.Verify, Feedback: append([]string{}, c.Feedback...),
+				Items: each(c.Items, func(it project.BatchItem) BatchItem {
+					return BatchItem{Proposal: it.Proposal, Brief: it.Brief, Requires: append([]int{}, it.Requires...), Status: it.Status, Checkpoint: it.Checkpoint, Commit: it.Commit, Summary: it.Summary, Evidence: append([]string{}, it.Evidence...), FirstTask: it.FirstTask, LastTask: it.LastTask, Repairs: it.Repairs}
+				}),
 				Proposals: each(c.Proposals, func(v project.Proposal) Proposal {
+					v.Dependencies = append([]string{}, v.Dependencies...)
 					v.Criteria = append([]string{}, v.Criteria...)
 					return Proposal(v)
 				}),

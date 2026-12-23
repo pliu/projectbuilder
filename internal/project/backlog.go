@@ -1,79 +1,68 @@
 package project
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
-// The inspection cycle counts as the first use of the ranking.
-const rankingLifetime = 5
-
-// The current cycle owns a snapshot of the remaining ranked proposals.
-// Carry only unconsumed choices. Measurements, checks and agent conclusions
-// describe a particular checkout and stay in the cycle that produced them.
-func (b *builder) startCycle(next Cycle) {
-	p := &b.Project
-	i := p.Improvement
-	p.State, i.Stage = StateActive, ImprovementInspect
-	if len(i.Cycles) > 0 {
-		previous := i.Current()
-		if previous.canReuseRanking(next) {
-			next.BacklogAge = previous.BacklogAge + 1
-			for _, v := range previous.Proposals {
-				if v.Status == "open" || v.Status == "deferred" {
-					next.Proposals = append(next.Proposals, v)
-				}
-			}
-		}
-	}
-	i.Cycles = append(i.Cycles, next)
-	if next.BacklogAge > 0 {
-		b.event(EventImprovement, "Cycle %d · Reusing the ranked backlog", next.Number)
-		b.offerProposals()
-	}
+func (b *builder) startBatch(next Batch) {
+	i := b.Project.Improvement
+	i.Batches = append(i.Batches, next)
+	i.Stage, b.Project.State = ImprovementInspect, StateActive
 }
 
-func (c *Cycle) canReuseRanking(next Cycle) bool {
-	if c.BacklogAge+1 >= rankingLifetime || strings.TrimSpace(c.Settings.Mission) != strings.TrimSpace(next.Settings.Mission) ||
-		c.Settings.Scope != next.Settings.Scope || c.Settings.Strategy != next.Settings.Strategy {
-		return false
+// Owner order is authoritative. A new ranking never authorizes work.
+func (b *builder) selectBatch(choices []Selection) error {
+	i := b.Project.Improvement
+	c := i.Current()
+	if len(choices) == 0 || len(choices) > 10 {
+		return invalidImprovement("Select one to ten proposals")
 	}
-	// A new session can continue the same line of work, but a manual build
-	// or an abandoned assessment requires a new inspection.
-	switch c.Decision {
-	case CycleAccepted:
-		if c.Candidate != next.Base {
-			return false
+	var brief strings.Builder
+	fmt.Fprintf(&brief, "Mission: %s\nAllowed scope: %s\nPreserve unrelated behavior. Implement these improvements in order.\n", c.Settings.Mission, c.Settings.AllowedScope())
+	for n, choice := range choices {
+		v := c.proposal(choice.Proposal)
+		if v == nil || (v.Status != "open" && v.Status != "deferred") {
+			return errImprovementConflict
 		}
-	case CycleRejected:
-		if c.Base != next.Base {
-			return false
+		text := strings.TrimSpace(choice.Text)
+		if text == "" {
+			text = v.Title + "\n" + v.Benefit
 		}
-	default:
-		return false
+		if len(text) > 16000 {
+			return invalidImprovement("Use at most 16000 bytes per brief")
+		}
+		v.Status = "selected"
+		c.Items = append(c.Items, BatchItem{Proposal: v.ID, Brief: text, Status: "queued"})
+		fmt.Fprintf(&brief, "\nItem %d. %s\nEvidence: %s\nSuggested prerequisites: %s\nRequired outcomes:\n- %s\n", n+1, text, v.Evidence, strings.Join(v.Dependencies, ", "), strings.Join(v.Criteria, "\n- "))
 	}
-	return c.nextProposal() != nil
-}
-
-func (c *Cycle) nextProposal() *Proposal {
-	for n := range c.Proposals {
-		v := &c.Proposals[n]
-		if v.Status == "open" && (v.Priority == "high" || v.Priority == "medium") {
-			return v
-		}
-	}
+	c.Brief = brief.String()
+	i.Stage, b.Project.State = ImprovementPrepare, StateActive
 	return nil
 }
 
-func (b *builder) offerProposals() {
-	i := b.Project.Improvement
-	c := i.Current()
-	if !c.Settings.Automatic {
-		i.Stage, b.Project.State = ImprovementSelect, StateWaiting
-		return
+func (c *Batch) Item() *BatchItem {
+	if c.Index >= len(c.Items) {
+		return nil
 	}
-	if v := c.nextProposal(); v != nil {
-		b.selectProposal(v, "")
-		return
+	return &c.Items[c.Index]
+}
+
+func (c *Batch) ItemProposal(item BatchItem) *Proposal { return c.proposal(item.Proposal) }
+
+// A dependency must be another, earlier item in this frozen selection.
+func (c *Batch) ValidateDependencies(graph [][]int) error {
+	if len(graph) != len(c.Items) {
+		return fmt.Errorf("supply dependencies for all %d items", len(c.Items))
 	}
-	// A fresh ranking with only minor suggestions must not cause an
-	// immediate inspection loop or start low-priority work automatically.
-	b.finishCycle(CycleNoChange, "Only low-priority improvements remain", true)
+	for n, row := range graph {
+		seen := map[int]bool{}
+		for _, dep := range row {
+			if dep < 1 || dep > n || seen[dep] {
+				return fmt.Errorf("item %d needs distinct earlier prerequisites, ask the owner about conflicts", n+1)
+			}
+			seen[dep] = true
+		}
+	}
+	return nil
 }

@@ -132,7 +132,7 @@ func newDesign(h Header) design {
 func document(file, title string) object { return object{"file": file, "title": title} }
 
 func plan(h Header) written {
-	if h.Cycle > 0 && !directed(h, "questions") {
+	if h.Batch > 0 && !directed(h, "questions") {
 		h.Round = 2
 	}
 	if h.Revision == h.PreviousRevision && h.Round == 0 {
@@ -167,7 +167,7 @@ func plan(h Header) written {
 		output[doc.file] = render(path.Base(doc.file), d)
 	}
 	return written{message: "Wrote the design", output: output, result: object{
-		"kind": "design", "summary": summary, "documents": documents, "responses": responses,
+		"kind": "design", "dependencies": make([][]int, h.Items), "summary": summary, "documents": documents, "responses": responses,
 	}}
 }
 
@@ -182,13 +182,18 @@ func breakdown(h Header) written {
 	}
 	w := written{message: "Split the design into tasks", output: map[string]string{}}
 	tasks := []object{}
-	for i, title := range taskTitles {
+	counts := make([]int, h.Items)
+	for i := range max(len(taskTitles), h.Items) {
+		title := taskTitles[i%len(taskTitles)]
+		if h.Items > 0 {
+			counts[min(i, h.Items-1)]++
+		}
 		n := h.PreviousTasks + i + 1
 		file := fmt.Sprintf("%03d-%s.md", n, strings.ReplaceAll(strings.ToLower(title), " ", "-"))
 		tasks = append(tasks, document(file, title))
 		w.output[file] = render("task.md", map[string]any{"Number": n, "Title": title, "Project": h.Project, "File": placeholder(n)})
 	}
-	w.result = object{"tasks": tasks}
+	w.result = object{"tasks": tasks, "counts": counts}
 	return w
 }
 
@@ -271,7 +276,7 @@ func assessment(h Header) written {
 	v := object{"summary": "The simulated workflow can be simplified."}
 	switch h.Kind {
 	case "rank":
-		proposals := []object{{"title": fmt.Sprintf("Simplify workflow %d", h.Cycle), "priority": "high", "evidence": fmt.Sprintf("An extra simulated step is required after task %d.", h.PreviousTasks), "benefit": "Fewer steps", "effort": "small", "criteria": []string{"Remove one step"}}}
+		proposals := []object{{"title": fmt.Sprintf("Simplify workflow %d", h.Batch), "priority": "high", "evidence": fmt.Sprintf("An extra simulated step is required after task %d.", h.PreviousTasks), "benefit": "Fewer steps", "effort": "small", "criteria": []string{"Remove one step"}}}
 		if directed(h, "backlog") {
 			proposals = append(proposals, object{"title": "Improve keyboard navigation", "priority": "medium", "evidence": "Navigation needs a mouse.", "benefit": "Faster navigation", "effort": "small", "criteria": []string{"Navigate with the keyboard"}})
 		}
@@ -308,11 +313,20 @@ func assessment(h Header) written {
 			v["summary"] = "Review the proposed scope."
 		}
 		if h.Kind == "evaluate" {
-			if directed(h, "reject") || (directed(h, "reject-second") && h.Cycle == 2) {
+			switch project.ImprovementStage(h.BatchStage) {
+			case project.ImprovementCheck:
+				v["disposition"] = "ready"
+			case project.ImprovementFeedback:
+				v["disposition"] = "revise"
+			case project.ImprovementEvaluate:
+				v["verify"] = "Open the simulated task files and check the requested behavior."
+			}
+
+			if directed(h, "reject") || (directed(h, "reject-second") && h.Batch == 2) {
 				v["verdict"] = "fail"
 				v["summary"] = "The simulated journey regressed."
 			}
-			if directed(h, "inconclusive") {
+			if project.ImprovementStage(h.BatchStage) == project.ImprovementEvaluate && directed(h, "inconclusive") {
 				v["verdict"] = "inconclusive"
 				v["summary"] = "The result needs owner review."
 			}

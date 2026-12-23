@@ -179,7 +179,7 @@ func (e *Engine) Interrupt(projectID string)      // stop the current turn
 func (e *Engine) Stop(ctx context.Context) error
 ```
 
-The worker reads the workflow and prompt inputs together through `Store.Work`. It loads the active build's rounds and revisions plus the last of each from the previous build for numbering. It reads the runs for the current action. Archived cycles supply decisions, commit IDs and proposals. Full logs and diffs remain available through `Records`.
+The worker reads the workflow and prompt inputs together through `Store.Work`. It loads the active build's rounds and revisions plus the last of each from the previous build for numbering. It reads the runs for the current action. Archived batches supply decisions, commit IDs and proposals. Full logs and diffs remain available through `Records`.
 
 At most one worker goroutine runs per project. Its loop follows these steps.
 
@@ -191,7 +191,7 @@ loop:
   if Wait: finish a reset that is still due, then exit the worker
   result = perform(action)
   commit the result, or record the failure
-  if ErrStale: retry after steering alone, otherwise discard the result
+  if ErrStale: discard the result
 ```
 
 For an agent turn, `perform` does the following:

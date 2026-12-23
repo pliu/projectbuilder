@@ -57,3 +57,34 @@ func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string
 	}
 	return CheckContinuation(ctx, dir, branch, sha, docs)
 }
+
+// PrepareSync merges the configured upstream in a disposable clone. The
+// accepted tree is untouched on conflicts. Persist the resulting SHA before
+// Promote so recovery can distinguish a completed sync from a moved branch.
+func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBranch, base, docs string) (string, error) {
+	if err := CheckContinuation(ctx, accepted, branch, base, docs); err != nil {
+		return "", err
+	}
+	if err := src.validate(); err != nil {
+		return "", err
+	}
+	if err := Candidate(ctx, accepted, dir, branch, base); err != nil {
+		return "", err
+	}
+	r := repo{dir: dir}
+	if _, err := src.run(ctx, r.command(), func(url string) []string {
+		return []string{"fetch", "--no-tags", "--no-recurse-submodules", "--", url, "refs/heads/" + baseBranch}
+	}); err != nil {
+		return "", err
+	}
+	ident, err := identity(ctx)
+	if err != nil {
+		return "", err
+	}
+	cmd := r.command()
+	cmd.env = ident
+	if _, err := cmd.run(ctx, "merge", "--no-edit", "--no-gpg-sign", "--no-overwrite-ignore", "FETCH_HEAD"); err != nil {
+		return "", fmt.Errorf("upstream merge failed in the disposable checkout, accepted branch unchanged: %w", err)
+	}
+	return r.resolve(ctx, "HEAD")
+}

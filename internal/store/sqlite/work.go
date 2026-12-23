@@ -26,7 +26,7 @@ func (s *Store) Work(ctx context.Context, id string) (project.Records, error) {
 			r.Runs, err = list(ctx, q, scanRun, query+"task_id=? AND stage=? AND (kind='implement' OR (kind='review' AND iteration=? AND status='succeeded')) ORDER BY seq", id, t.ID, t.Stage, t.Iteration)
 		} else if i.Live() {
 			c := i.Current()
-			r.Runs, err = list(ctx, q, scanRun, query+"session=? AND cycle=? AND kind=? AND task_id IS ? ORDER BY seq", id, c.Session, c.Number, a.RunKind(), optional(a.TaskID))
+			r.Runs, err = list(ctx, q, scanRun, query+"session=? AND batch=? AND kind=? AND task_id IS ? ORDER BY seq", id, c.Session, c.Number, a.RunKind(), optional(a.TaskID))
 		} else {
 			build := snapshot.BuildNumber()
 			r.Runs, err = list(ctx, q, scanRun, query+"session='' AND build=? AND kind=? AND task_id IS ? ORDER BY seq", id, build, a.RunKind(), optional(a.TaskID))

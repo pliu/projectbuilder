@@ -1,10 +1,13 @@
 package project
 
-import "time"
-
 type ImprovementStage string
 
 const (
+	ImprovementCheck    ImprovementStage = "check_item"
+	ImprovementFocus    ImprovementStage = "evaluate_item"
+	ImprovementRollback ImprovementStage = "rollback"
+	ImprovementFeedback ImprovementStage = "feedback"
+	ImprovementSync     ImprovementStage = "sync"
 	ImprovementSetup    ImprovementStage = "setup"
 	ImprovementInspect  ImprovementStage = "inspect"
 	ImprovementRank     ImprovementStage = "rank"
@@ -20,14 +23,14 @@ const (
 	ImprovementFinished ImprovementStage = "finished"
 )
 
-type CycleDecision string
+type BatchDecision string
 
 const (
-	CycleUndecided CycleDecision = ""
-	CycleAccepted  CycleDecision = "accepted"
-	CycleRejected  CycleDecision = "rejected"
-	CycleDiscarded CycleDecision = "discarded"
-	CycleNoChange  CycleDecision = "no_change"
+	BatchUndecided BatchDecision = ""
+	BatchAccepted  BatchDecision = "accepted"
+	BatchRejected  BatchDecision = "rejected"
+	BatchDiscarded BatchDecision = "discarded"
+	BatchNoChange  BatchDecision = "no_change"
 )
 
 type Verdict string
@@ -42,15 +45,32 @@ const (
 type ImprovementSettings struct {
 	Mission   string `json:"mission"`
 	Scope     string `json:"scope"`
-	Strategy  string `json:"strategy"`
-	Automatic bool   `json:"automatic"`
-	MaxCycles int    `json:"max_cycles"`
-	Minutes   int    `json:"minutes"` // zero means no session deadline
+	Delegated bool   `json:"delegated"`
 	Check     string `json:"check"`
 }
 
+type Selection struct {
+	Proposal string `json:"proposal"`
+	Text     string `json:"text"`
+}
+
+type BatchItem struct {
+	Proposal   string     `json:"proposal"`
+	Brief      string     `json:"brief"`
+	Requires   []int      `json:"requires"`
+	Status     string     `json:"status"`
+	Checkpoint string     `json:"checkpoint"`
+	Commit     string     `json:"commit"`
+	Summary    string     `json:"summary"`
+	Evidence   []string   `json:"evidence"`
+	FirstTask  int        `json:"first_task"`
+	LastTask   int        `json:"last_task"`
+	Repairs    int        `json:"repairs"`
+	Documents  []Document `json:"documents,omitempty"`
+}
+
 type Improve struct {
-	Minutes   int                  `json:"minutes,omitempty"`
+	Items     []Selection          `json:"items,omitempty"`
 	Version   int                  `json:"version"`
 	Operation ImprovementOperation `json:"operation"`
 	Settings  ImprovementSettings  `json:"settings"`
@@ -59,15 +79,16 @@ type Improve struct {
 }
 
 type Proposal struct {
-	Priority string   `json:"priority"`
-	ID       string   `json:"id"`
-	Title    string   `json:"title"`
-	Evidence string   `json:"evidence"`
-	Benefit  string   `json:"benefit"`
-	Effort   string   `json:"effort"`
-	Criteria []string `json:"criteria"`
-	Status   string   `json:"status"`
-	Reason   string   `json:"reason"`
+	Dependencies []string `json:"dependencies"`
+	Priority     string   `json:"priority"`
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	Evidence     string   `json:"evidence"`
+	Benefit      string   `json:"benefit"`
+	Effort       string   `json:"effort"`
+	Criteria     []string `json:"criteria"`
+	Status       string   `json:"status"`
+	Reason       string   `json:"reason"`
 }
 
 type Measurement struct {
@@ -77,7 +98,7 @@ type Measurement struct {
 	Screenshot   string `json:"screenshot"`
 }
 
-// BaselineCheck is an agent's observation about Cycle.Base. Only planning
+// BaselineCheck is an agent's observation about Batch.Base. Only planning
 // roles use these reports. Acceptance always uses fresh measurements.
 type BaselineCheck struct {
 	Command   string `json:"command"`
@@ -86,39 +107,45 @@ type BaselineCheck struct {
 	Detail    string `json:"detail"`
 }
 
-type Cycle struct {
-	BacklogAge int                 `json:"backlog_age"`
-	Session    string              `json:"session"`
-	Number     int                 `json:"number"`
-	Settings   ImprovementSettings `json:"settings"`
-	Base       string              `json:"base"`
-	Checks     []BaselineCheck     `json:"checks,omitempty"`
-	Build      int                 `json:"build"`
-	Candidate  string              `json:"candidate"`
-	Critique   string              `json:"critique"`
-	Ranking    string              `json:"ranking"`
-	Proposals  []Proposal          `json:"proposals"`
-	Selected   string              `json:"selected"`
-	Brief      string              `json:"brief"`
-	Before     *Measurement        `json:"before"`
-	After      *Measurement        `json:"after"`
-	Diff       string              `json:"diff"`
-	Verdict    Verdict             `json:"verdict"`
-	Evaluation string              `json:"evaluation"`
-	Rerun      *Measurement        `json:"rerun,omitempty"`
-	Evidence   []string            `json:"evidence"`
-	Decision   CycleDecision       `json:"decision"`
-	Reason     string              `json:"reason"`
+type Batch struct {
+	Items        []BatchItem `json:"items"`
+	Index        int         `json:"index"`
+	Repairs      int         `json:"repairs"`
+	Feedback     []string    `json:"feedback"`
+	RevisionBase string      `json:"revision_base,omitempty"`
+	Verify       string      `json:"verify"`
+
+	Session   string              `json:"session"`
+	Number    int                 `json:"number"`
+	Settings  ImprovementSettings `json:"settings"`
+	Base      string              `json:"base"`
+	Checks    []BaselineCheck     `json:"checks,omitempty"`
+	Build     int                 `json:"build"`
+	Candidate string              `json:"candidate"`
+	Critique  string              `json:"critique"`
+	Ranking   string              `json:"ranking"`
+	Proposals []Proposal          `json:"proposals"`
+
+	Brief      string       `json:"brief"`
+	Before     *Measurement `json:"before"`
+	After      *Measurement `json:"after"`
+	Diff       string       `json:"diff"`
+	Verdict    Verdict      `json:"verdict"`
+	Evaluation string       `json:"evaluation"`
+
+	Evidence []string      `json:"evidence"`
+	Decision BatchDecision `json:"decision"`
+	Reason   string        `json:"reason"`
 }
 
 type Improvement struct {
-	BlockedBy   ImprovementLimit `json:"blocked_by,omitempty"`
-	Adjustments int              `json:"adjustments"`
-	Stage       ImprovementStage `json:"stage"`
-	Cycles      []Cycle          `json:"cycles"`
-	Deadline    time.Time        `json:"deadline"`
-	StopAfter   bool             `json:"stop_after"`
-	NextMission string           `json:"next_mission"`
-	StopReason  string           `json:"stop_reason"`
-	Unpublished []int            `json:"unpublished"`
+	SyncTarget  string `json:"sync_target,omitempty"`
+	SyncedBuild int    `json:"synced_build,omitempty"`
+	SyncedSHA   string `json:"synced_sha,omitempty"`
+
+	Stage   ImprovementStage `json:"stage"`
+	Batches []Batch          `json:"batches"`
+
+	StopReason  string `json:"stop_reason"`
+	Unpublished []int  `json:"unpublished"`
 }

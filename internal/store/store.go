@@ -59,7 +59,7 @@ type Store interface {
 	// Snapshot returns a consistent view of a project, with all its findings.
 	Snapshot(ctx context.Context, id string) (project.Snapshot, error)
 	// Work reads one engine step, including its retry history.
-	// Archived cycles omit bulky evidence. Use Records for display.
+	// Archived batches omit bulky evidence. Use Records for display.
 	Work(ctx context.Context, id string) (project.Records, error)
 	// Records reads the workflow, documents' metadata and all runs in one
 	// transaction. Only History needs events.

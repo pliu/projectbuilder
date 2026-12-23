@@ -4,6 +4,11 @@ package project
 type ActionKind string
 
 const (
+	CheckItem         ActionKind = "check_item"
+	EvaluateItem      ActionKind = "evaluate_item"
+	ReviewFeedback    ActionKind = "review_feedback"
+	RollbackItem      ActionKind = "rollback_item"
+	SyncBranch        ActionKind = "sync_branch"
 	InspectProduct    ActionKind = "inspect_product"
 	RankProposals     ActionKind = "rank_proposals"
 	PrepareCandidate  ActionKind = "prepare_candidate"
@@ -73,11 +78,6 @@ var taskActions = map[TaskStatus]ActionKind{
 	TaskFinalizing:   FinalizeTask,
 }
 
-// ChecksLimits includes the owner command on both sides of a comparison.
-func (a Action) ChecksLimits() bool {
-	return a.IsTurn() || a.Kind == PrepareCandidate || a.Kind == MeasureCandidate
-}
-
 // IsTurn reports whether the action is carried out by an agent.
 func (a Action) IsTurn() bool {
 	return a.RunKind() != ""
@@ -93,7 +93,7 @@ func (a Action) RunKind() RunKind {
 		return RunRank
 	case CheckScope:
 		return RunScope
-	case EvaluateCandidate, EvaluateProduct:
+	case CheckItem, EvaluateItem, ReviewFeedback, EvaluateCandidate, EvaluateProduct:
 		return RunEvaluate
 	case RunPlanner:
 		return RunPlan

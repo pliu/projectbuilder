@@ -1,10 +1,10 @@
 import type { Project, Run } from "./api/types";
 import { isHeld, reviewIteration } from "./status";
 
-/** A cycle can start before it has a build. Manual builds have no cycle. */
+/** A batch can start before it has a build. Manual builds have no batch. */
 export function turnContext(run: Run): string {
   const parts = [];
-  if (run.cycle > 0) parts.push(`Cycle ${run.cycle}`);
+  if (run.batch > 0) parts.push(`Batch ${run.batch}`);
   if (run.build > 0) parts.push(`Build ${run.build}`);
   if (run.task > 0) parts.push(`Task ${run.task}`);
   return parts.join(" · ");
@@ -70,6 +70,11 @@ export function activity(project: Project): string {
   }
   if (run) return running(run);
   switch (project.improvement?.stage) {
+    case "check_item": return "Checking the next improvement";
+    case "evaluate_item": return "Testing the current improvement";
+    case "rollback": return "Restoring the previous checkpoint";
+    case "sync": return "Syncing with upstream";
+    case "feedback": return "Reviewing your feedback";
     case "prepare": return "Checking the baseline";
     case "measure": return "Checking the candidate";
     case "promote": return "Applying the accepted change";

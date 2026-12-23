@@ -24,7 +24,7 @@ async function importProject(page: Page, app: App, mission: string) {
   await page.getByLabel("Address").fill(repo);
   await page.getByLabel("Base branch (optional)").fill("release");
   await page.getByLabel("Improve existing project").check();
-  await page.getByLabel("Mission", {exact: true}).fill(mission);
+  await page.getByLabel("Improvement direction", {exact: true}).fill(mission);
   await page.getByLabel("Allowed scope").fill("Input only");
   await page.getByRole("button", {name: "Create project"}).click();
   await expect(page.getByRole("heading", {level: 1, name: "Imported"})).toBeVisible();
@@ -34,25 +34,17 @@ async function importProject(page: Page, app: App, mission: string) {
 
 test("assesses an imported branch before creating the first design", async ({ page, app }) => {
   const {repo, base, refs, get} = await importProject(page, app, "Simplify input");
-  await expect(page.getByRole("heading", {name: "Choose an improvement"})).toBeVisible();
-  await expect(page.getByRole("button", { name: "Stop after cycle" })).toHaveCount(0);
+  await expect(page.getByRole("heading", {name: "Choose improvements"})).toBeVisible();
+
   const start = await get();
   expect(start.builds).toEqual([]);
   expect(start.revisions).toEqual([]);
-  expect(start.improvement?.cycles[0]?.base).toBe(base);
-  await page.getByText("Extend deadline", {exact: true}).click();
-  await expect(page.getByLabel("Extra time", {exact: true})).toHaveValue("24");
-  await expect(page.getByText(/New deadline ·/)).toBeVisible();
-  await page.getByRole("button", {name: "Apply extension"}).click();
-  await expect(page.getByText(/New deadline ·/)).toBeHidden();
-  const extended = await get();
-  expect(Date.parse(extended.improvement!.deadline!) - Date.parse(start.improvement!.deadline!)).toBe(86_400_000);
-  await page.getByRole("button", {name:"Build this improvement"}).click();
+  expect(start.improvement?.batches[0]?.base).toBe(base);
+  await page.getByRole("checkbox",{name:"Simplify workflow 1"}).check();
+  await page.getByRole("button",{name:"Start batch"}).click();
   await expect(page.getByRole("heading", {name:"Review revision 1"})).toBeVisible();
   await page.getByRole("button", {name:"Approve"}).click();
-  await expect(page.getByRole("button", {name:"Accept improvement"})).toBeVisible({timeout:60000});
-  expect(app.git(join(start.folder, "repo"), "rev-parse", "HEAD")).toBe(base);
-  await page.getByRole("button", {name:"Accept improvement"}).click();
+  await page.getByRole("button",{name:"End assessment"}).click({timeout:60000});
   await completed(page);
   const done = await get();
   expect(done.accepted).toBe(1);

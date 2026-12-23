@@ -51,14 +51,14 @@ CREATE TABLE previous_builds (
     PRIMARY KEY (project_id, number)
 );
 
--- Only the last cycle can change. Keep older evidence out of the project
+-- Only the last batch can change. Keep older evidence out of the project
 -- row and index abandoned attempts for progress summaries.
 CREATE TABLE improvement_history (
     project_id TEXT NOT NULL REFERENCES projects(id),
     ordinal INTEGER NOT NULL,
     build INTEGER NOT NULL,
     decision TEXT NOT NULL,
-    cycle TEXT NOT NULL,
+    batch TEXT NOT NULL,
     PRIMARY KEY(project_id, ordinal)
 );
 CREATE INDEX improvement_builds ON improvement_history(project_id, ordinal, build, decision);
@@ -129,7 +129,7 @@ CREATE TABLE tasks (
     number              INTEGER NOT NULL,
     title               TEXT NOT NULL,
     path                TEXT NOT NULL,
-    status              TEXT NOT NULL CHECK (status IN ('pending', 'implementing', 'reviewing', 'finalizing', 'done', 'done_with_issues')),
+    status              TEXT NOT NULL CHECK (status IN ('rolled_back', 'pending', 'implementing', 'reviewing', 'finalizing', 'done', 'done_with_issues')),
     stage               TEXT NOT NULL CHECK (stage IN ('correctness', 'cleanup')),
     iteration           INTEGER NOT NULL,
     base_sha            TEXT NOT NULL,
@@ -187,7 +187,7 @@ CREATE TABLE runs (
     cost_usd            REAL,
     cost_source         TEXT NOT NULL DEFAULT 'unknown' CHECK (cost_source IN ('reported', 'calculated', 'simulated', 'unknown')),
     session             TEXT NOT NULL,
-    cycle               INTEGER NOT NULL,
+    batch               INTEGER NOT NULL,
     build               INTEGER NOT NULL,
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
 );

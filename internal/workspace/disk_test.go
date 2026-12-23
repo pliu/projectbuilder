@@ -76,7 +76,7 @@ func TestLayout(t *testing.T) {
 	f.ok(os.Mkdir(f.RepoDir(todo), 0o755))
 	f.ok(f.ImportDesign(todo, f.run.Files(), 1, []string{"overview.md", "modules/storage.md"}))
 	f.ok(f.ImportTasks(todo, f.run.Files(), 1, []string{"001-storage.md"}))
-	f.ok(f.PublishDesign(todo, 1, revisionWith(1, []string{"overview.md", "modules/storage.md"})))
+	f.ok(f.PublishDesign(todo, revisionWith(1, []string{"overview.md", "modules/storage.md"})))
 	f.expect("", map[string]string{
 		"repo/docs/architecture/todo-app/overview.md":        "o",
 		"repo/docs/architecture/todo-app/modules/storage.md": "s",
@@ -94,7 +94,7 @@ func TestLayout(t *testing.T) {
 	if len(entries) != 4 {
 		t.Errorf("unexpected entries in the project folder: %v", entries)
 	}
-	if b, err := f.ReadDesign(todo, 1, project.DesignRevision{Number: 1}, "modules/storage.md"); err != nil || string(b) != "s" {
+	if b, err := f.ReadDesign(todo, project.DesignRevision{Number: 1}, "modules/storage.md"); err != nil || string(b) != "s" {
 		t.Errorf("got %q, %v", b, err)
 	}
 	if b, err := f.ReadTask(todo, 1, "001-storage.md"); err != nil || string(b) != "t" {
@@ -206,7 +206,7 @@ func TestUnsafeDocuments(t *testing.T) {
 			f = setup(t)
 			f.write(f.dir, map[string]string{"tasks-001/good.md": "good", "design/rev-001/good.md": "good"})
 			_, taskErr := f.ReadTask(todo, 1, prepare(f, filepath.Join(f.dir, "tasks-001")))
-			_, designErr := f.ReadDesign(todo, 1, project.DesignRevision{Number: 1}, prepare(f, filepath.Join(f.dir, "design/rev-001")))
+			_, designErr := f.ReadDesign(todo, project.DesignRevision{Number: 1}, prepare(f, filepath.Join(f.dir, "design/rev-001")))
 			for _, err := range []error{taskErr, designErr} {
 				if !errors.Is(err, ErrInvalidFile) {
 					t.Errorf("read: %v", err)
@@ -235,7 +235,7 @@ func TestImportProblems(t *testing.T) {
 			t.Errorf("read %s: %v", name, err)
 		}
 	}
-	if _, err := f.ReadDesign(todo, 1, project.DesignRevision{Number: 9}, "a.md"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := f.ReadDesign(todo, project.DesignRevision{Number: 9}, "a.md"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("read from a missing revision: %v", err)
 	}
 }
@@ -379,11 +379,11 @@ func TestPublish(t *testing.T) {
 		1: {"docs/architecture/todo-app/overview.md": "1", "docs/architecture/todo-app/modules/b.md": "1"},
 		2: {"docs/architecture/todo-app/c.md": "2"},
 	} {
-		f.ok(f.PublishDesign(todo, 1, revisionWith(revision, files[revision])))
+		f.ok(f.PublishDesign(todo, revisionWith(revision, files[revision])))
 		maps.Copy(design, own)
 		f.expect("repo", design)
 	}
-	if err := f.PublishDesign(todo, 1, revisionWith(3, files[1])); !errors.Is(err, fs.ErrNotExist) {
+	if err := f.PublishDesign(todo, revisionWith(3, files[1])); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing revision: %v", err)
 	}
 }
@@ -402,7 +402,7 @@ func TestPublishThroughLinks(t *testing.T) {
 			at := filepath.Join(f.RepoDir(todo), link)
 			f.ok(os.MkdirAll(filepath.Dir(at), 0o755))
 			f.ok(os.Symlink(target, at))
-			if err := f.PublishDesign(todo, 1, revisionWith(1, []string{"overview.md"})); err == nil || !strings.Contains(err.Error(), link) {
+			if err := f.PublishDesign(todo, revisionWith(1, []string{"overview.md"})); err == nil || !strings.Contains(err.Error(), link) {
 				t.Errorf("%s: %v", link, err)
 			}
 			entries, err := os.ReadDir(target)
@@ -454,10 +454,10 @@ func TestApprovedDesignRequiresFrozenEvidence(t *testing.T) {
 	f.ok(f.ImportDesign(todo, f.run.Files(), 1, []string{"overview.md"}))
 	r := revisionWith(1, []string{"overview.md"})
 	r.Decision = project.DecisionApproved
-	if _, err := f.ReadDesign(todo, 1, r, "overview.md"); err == nil {
+	if _, err := f.ReadDesign(todo, r, "overview.md"); err == nil {
 		t.Fatal("read an editable draft as the approved design")
 	}
-	if err := f.PublishDesign(todo, 1, r); !errors.Is(err, ErrFrozen) {
+	if err := f.PublishDesign(todo, r); !errors.Is(err, ErrFrozen) {
 		t.Fatalf("published without approval hashes: %v", err)
 	}
 }

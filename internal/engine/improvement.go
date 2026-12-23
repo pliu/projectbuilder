@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
@@ -23,9 +22,9 @@ func (a *action) reviewContext() project.ReviewContext {
 func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	rev := *a.snapshot.Revision
-	build := a.snapshot.BuildNumber()
+
 	for _, d := range rev.Documents {
-		data, err := a.Workspace.ReadDesign(p, build, rev, d.Path)
+		data, err := a.Workspace.ReadDesign(p, rev, d.Path)
 		if err != nil {
 			return nil, err
 		}
@@ -36,12 +35,12 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	if !ok || err != nil || checked.Verdict != project.VerdictPass || !a.reviewContext().MayApprove() {
 		return result, err
 	}
-	if err := a.requireClean(ctx, p.BaseSHA); err != nil {
+	if err := a.requireClean(ctx, p.DesignBase()); err != nil {
 		return nil, err
 	}
 	checked.Review = a.reviewContext()
 	checked.Hashes = rev.Hashes
-	return checked, a.Workspace.SaveApproval(p, build, rev)
+	return checked, a.Workspace.SaveApproval(p, rev)
 }
 
 // prepareCandidate leaves the accepted checkout in place. Once the project
@@ -54,9 +53,6 @@ func (a *action) prepareCandidate(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	m, err := a.measure(ctx, c.Base)
-	if errors.Is(err, errCheckExpired) {
-		return project.ImprovementResult{Action: project.PrepareCandidate, Limit: project.DeadlineReached}, nil
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -85,9 +81,6 @@ func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
 	}
 	r.Diff = markdown.Shorten(diff, 24000)
 	r.Measurement, err = a.measure(ctx, r.Candidate)
-	if errors.Is(err, errCheckExpired) {
-		return project.ImprovementResult{Action: project.MeasureCandidate, Limit: project.DeadlineReached}, nil
-	}
 	if err != nil {
 		return nil, err
 	}

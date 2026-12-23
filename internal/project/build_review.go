@@ -64,7 +64,9 @@ func (s Snapshot) OpenDefects(t Task) []Finding {
 func (s Snapshot) BuildDefects() []Finding {
 	var defects []Finding
 	for _, t := range s.ReviewedWork(s.BuildTasks()) {
-		defects = append(defects, s.OpenDefects(t)...)
+		if t.Status != TaskRolledBack {
+			defects = append(defects, s.OpenDefects(t)...)
+		}
 	}
 	return defects
 }
@@ -109,7 +111,9 @@ func (s Snapshot) SavedCommit() string {
 		if !t.Finished() {
 			return cmp.Or(t.CheckpointSHA, sha)
 		}
-		sha = t.CommitSHA
+		if t.Status != TaskRolledBack {
+			sha = t.CommitSHA
+		}
 		if r := s.ReviewAfter(t.Number); r.IsBuildReview() {
 			sha = cmp.Or(r.CommitSHA, r.CheckpointSHA)
 		}

@@ -171,7 +171,7 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		// The lock covers the frozen copy and the decision. A crash before
 		// commit leaves a copy that the next approval can safely replace.
 		if _, approving := r.(project.Approve); approving {
-			if err := s.Workspace.SaveApproval(snapshot.Project, snapshot.BuildNumber(), change.Revisions[0]); err != nil {
+			if err := s.Workspace.SaveApproval(snapshot.Project, change.Revisions[0]); err != nil {
 				return err
 			}
 		}
@@ -182,8 +182,7 @@ func (s *Service) command(ctx context.Context, id string, r project.Request) err
 		if err != nil {
 			return err
 		}
-		adjustment, _ := r.(project.Improve)
-		if snapshot.Project.State == project.StateActive && !adjustment.Adjustment() {
+		if snapshot.Project.State == project.StateActive {
 			s.Interrupt(id) // it was working
 		}
 		s.Wake(id)

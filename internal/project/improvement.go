@@ -4,20 +4,21 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 )
 
 func (i *Improvement) Live() bool {
 	return i != nil && i.Stage != ImprovementFinished && i.Stage != ImprovementSetup
 }
-func (i *Improvement) Current() *Cycle { return &i.Cycles[len(i.Cycles)-1] }
+func (i *Improvement) Current() *Batch { return &i.Batches[len(i.Batches)-1] }
 func (i *Improvement) clone() *Improvement {
 	if i == nil {
 		return nil
 	}
 	v := *i
-	v.Cycles = slices.Clone(i.Cycles)
-	if len(i.Cycles) > 0 {
+	v.Batches = slices.Clone(i.Batches)
+	if len(i.Batches) > 0 {
+		v.Current().Items = slices.Clone(i.Current().Items)
+		v.Current().Feedback = slices.Clone(i.Current().Feedback)
 		v.Current().Proposals = slices.Clone(i.Current().Proposals)
 	}
 	v.Unpublished = slices.Clone(i.Unpublished)
@@ -29,13 +30,13 @@ func (i *Improvement) Publishing() bool { return i != nil && i.Stage == Improvem
 // Candidate reports whether the active build owns a separate checkout.
 func (p Project) Candidate() bool {
 	i := p.Improvement
-	return i.Live() && !i.Publishing() && i.Current().Build != 0 && i.Current().Decision == ""
+	return i.Live() && i.Stage != ImprovementSync && !i.Publishing() && i.Current().Build != 0 && i.Current().Decision == ""
 }
 
-// PlanningBaseline returns the product revision shared by this cycle's
+// PlanningBaseline returns the product revision shared by this batch's
 // planning turns. Breakdown also sees the newly committed design documents.
-func (p Project) PlanningBaseline(kind ActionKind) *Cycle {
-	if !p.Improvement.Live() {
+func (p Project) PlanningBaseline(kind ActionKind) *Batch {
+	if !p.Improvement.Live() || p.Improvement.Stage == ImprovementSync {
 		return nil
 	}
 	c := p.Improvement.Current()
@@ -47,7 +48,7 @@ func (p Project) PlanningBaseline(kind ActionKind) *Cycle {
 		// These checkouts come directly from c.Base, even after a rejected build.
 		return c
 	case RunPlanner, CheckScope, DoBreakdown:
-		if p.Candidate() && p.BaseSHA == c.Base {
+		if p.Candidate() && p.DesignBase() == c.Base {
 			return c
 		}
 	}
@@ -73,58 +74,33 @@ func (p Project) recordChecks(kind ActionKind, checks []BaselineCheck) {
 	c.Checks = merged[max(0, len(merged)-MaxBaselineChecks):]
 }
 
-// PendingPublication returns accepted cycles in build order.
-func (i *Improvement) PendingPublication() []Cycle {
-	if i == nil || len(i.Unpublished) == 0 {
-		return nil
+func (v ImprovementSettings) AllowedScope() string {
+	if strings.TrimSpace(v.Scope) == "" {
+		return "Any part of the project needed for the selected improvements."
 	}
-	var pending []Cycle
-	for _, c := range i.Cycles {
-		if c.Decision != CycleAccepted {
-			continue
-		}
-		if _, ok := slices.BinarySearch(i.Unpublished, c.Build); ok {
-			pending = append(pending, c)
-		}
-	}
-	return pending
+	return v.Scope
 }
 
 func (v ImprovementSettings) validate(errs *InvalidError) {
 	errs.require("improvement.mission", v.Mission)
-	errs.require("improvement.scope", v.Scope)
+
 	if len(v.Mission)+len(v.Scope)+len(v.Check) > 16000 {
 		errs.add("improvement", "Use at most 16000 bytes for the mission, scope and check together")
-	}
-	if !slices.Contains([]string{"balanced", "polish", "expand", "harden", "optimize", "simplify"}, v.Strategy) {
-		errs.add("improvement.strategy", "Choose a strategy")
-	}
-	if v.MaxCycles < 1 || v.MaxCycles > 100 {
-		errs.add("improvement.max_cycles", "Choose 1–100 cycles")
-	}
-	if v.Minutes < 0 || v.Minutes > MaxImprovementMinutes {
-		errs.add("improvement.minutes", "Choose 1–43200 minutes or 0 for no time limit")
 	}
 }
 
 func (b *builder) startImprovement(v ImprovementSettings, base string) {
 	p := &b.Project
-	v.Check = strings.TrimSpace(v.Check)
+	v.Mission, v.Scope, v.Check = strings.TrimSpace(v.Mission), strings.TrimSpace(v.Scope), strings.TrimSpace(v.Check)
 	if p.Improvement == nil || p.Improvement.Stage == ImprovementSetup {
 		p.Improvement = &Improvement{}
 	}
 	i := p.Improvement
-	i.setLimit(NoLimit)
-	i.StopAfter = false
-	i.NextMission = ""
-	i.Deadline = time.Time{}
-	if v.Minutes > 0 {
-		i.Deadline = b.now.Add(time.Duration(v.Minutes) * time.Minute)
-	}
-	b.startCycle(Cycle{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: base, Settings: v})
+	i.StopReason = ""
+	b.startBatch(Batch{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: base, Settings: v})
 }
 
-func (c *Cycle) proposal(id string) *Proposal {
+func (c *Batch) proposal(id string) *Proposal {
 	for n := range c.Proposals {
 		if c.Proposals[n].ID == id {
 			return &c.Proposals[n]
@@ -133,49 +109,39 @@ func (c *Cycle) proposal(id string) *Proposal {
 	return nil
 }
 
-// SelectedProposal returns the proposal being built, if one has been selected.
-func (c *Cycle) SelectedProposal() *Proposal {
-	if c.Selected == "" {
-		return nil
+func (p Project) DesignBase() string {
+	if p.Candidate() && p.Improvement.Current().RevisionBase != "" {
+		return p.Improvement.Current().RevisionBase
 	}
-	return c.proposal(c.Selected)
+	return p.BaseSHA
 }
 
-func (i *Improvement) repeated(v Proposal) bool {
-	title := strings.TrimSpace(v.Title)
-	for n, c := range i.Cycles {
+// Rankings assign fresh IDs. New evidence can justify revisiting the same title.
+func (v Proposal) SameSuggestion(other Proposal) bool {
+	return strings.TrimSpace(v.Evidence) == strings.TrimSpace(other.Evidence) &&
+		strings.EqualFold(strings.TrimSpace(v.Title), strings.TrimSpace(other.Title))
+}
+
+func (i *Improvement) proposalStatus(v Proposal) string {
+	for n, c := range slices.Backward(i.Batches) {
 		for _, old := range c.Proposals {
-			// Deferred and unchosen suggestions may return in a later cycle.
-			if old.Status == "deferred" || (old.Status == "discarded" && c.Build == 0) || (old.Status == "open" && n < len(i.Cycles)-1) {
+			if !v.SameSuggestion(old) {
 				continue
 			}
-			if old.Evidence == v.Evidence && strings.EqualFold(strings.TrimSpace(old.Title), title) {
-				return true
+			if n == len(i.Batches)-1 {
+				return ""
+			}
+			switch old.Status {
+			case "dismissed", "rejected", "accepted":
+				return ""
+			case "deferred":
+				return "deferred"
+			default:
+				return "open"
 			}
 		}
 	}
-	return false
-}
-
-// ImprovementLimit identifies why the next turn cannot start.
-// StopReason holds the owner-facing explanation, including free-form summaries.
-type ImprovementLimit string
-
-const (
-	NoLimit         ImprovementLimit = ""
-	DeadlineReached ImprovementLimit = "deadline"
-)
-
-func (limit ImprovementLimit) Message() string {
-	switch limit {
-	case DeadlineReached:
-		return "Deadline reached"
-	}
-	return ""
-}
-
-func (i *Improvement) setLimit(limit ImprovementLimit) {
-	i.BlockedBy, i.StopReason = limit, limit.Message()
+	return "open"
 }
 
 // Sum session prices in billionths of a dollar to keep sub-cent usage. Saturate instead of overflowing on large inputs.
@@ -193,7 +159,7 @@ func (i *Improvement) Spend(runs []Run) (spent float64, unknown bool) {
 }
 
 func (i *Improvement) spendNanos(runs []Run) (total int64, unknown bool) {
-	if i == nil || len(i.Cycles) == 0 {
+	if i == nil || len(i.Batches) == 0 {
 		return
 	}
 	for _, r := range runs {
@@ -207,15 +173,4 @@ func (i *Improvement) spendNanos(runs []Run) (total int64, unknown bool) {
 		}
 	}
 	return total, unknown
-}
-
-func (i *Improvement) Expired(now time.Time) bool {
-	return !i.Deadline.IsZero() && !now.Before(i.Deadline)
-}
-
-func (i *Improvement) Limit(now time.Time) ImprovementLimit {
-	if i.Expired(now) {
-		return DeadlineReached
-	}
-	return ""
 }

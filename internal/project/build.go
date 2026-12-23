@@ -98,15 +98,6 @@ func (s Snapshot) TaskBuild(number int) int {
 	return s.BuildNumber()
 }
 
-func (s Snapshot) RevisionBuild(number int) int {
-	for _, b := range s.PreviousBuilds {
-		if number <= b.Revision {
-			return b.Number
-		}
-	}
-	return s.BuildNumber()
-}
-
 // Accepted skips all abandoned attempts, including those stopped before breakdown.
 func (s Snapshot) Accepted() Build {
 	return s.acceptedFrom(s.Build())
@@ -118,13 +109,17 @@ func (s Snapshot) AcceptedPrevious() Build {
 
 func (s Snapshot) acceptedFrom(b Build) Build {
 	if i := s.Project.Improvement; i != nil {
-		for _, c := range slices.Backward(i.Cycles) {
-			if c.Build == b.Number && c.Decision != CycleAccepted && b.Number > 0 {
+		for _, c := range slices.Backward(i.Batches) {
+			if c.Build == b.Number && c.Decision != BatchAccepted && b.Number > 0 {
 				if b.Number == 1 {
-					return Build{EndSHA: c.Base}
+					b = Build{EndSHA: c.Base}
+					break
 				}
 				b = s.PreviousBuilds[b.Number-2]
 			}
+		}
+		if i.SyncedSHA != "" && i.SyncedBuild == b.Number {
+			b.EndSHA = i.SyncedSHA
 		}
 	}
 	return b

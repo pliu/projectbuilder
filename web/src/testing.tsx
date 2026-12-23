@@ -143,7 +143,7 @@ export const usage = (change: Partial<Usage> = {}): Usage => ({
 export const noUsage = usage({ turns: 0, duration_ms: 0, cost_usd: 0 });
 
 export const run = (change: Partial<Run> = {}): Run => ({
-  session: "", cycle: 0, build: 1,
+  session: "", batch: 0, build: 1,
   id: "run",
   kind: "plan",
   agent: "claude",

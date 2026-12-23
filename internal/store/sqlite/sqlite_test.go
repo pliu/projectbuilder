@@ -53,7 +53,7 @@ func TestReopen(t *testing.T) {
 	if got, err := s.Snapshot(t.Context(), p.ID); err != nil || got.Project != p {
 		t.Errorf("after reopening: %+v, %v", got.Project, err)
 	}
-	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "user_version": "10"} {
+	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "user_version": "11"} {
 		var got string
 		if err := s.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
 			t.Errorf("%s = %q, %v; want %q", pragma, got, err, want)

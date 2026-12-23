@@ -25,13 +25,13 @@ func historyFixture(t testing.TB, n int) (*Store, string, string) {
 	p.Phase = project.PhaseCompleted
 	p.Improvement = &project.Improvement{Stage: project.ImprovementRank}
 	for j := 1; j <= n; j++ {
-		p.Improvement.Cycles = append(p.Improvement.Cycles, project.Cycle{
-			Number: j, Build: j, Decision: project.CycleAccepted, Base: "base", Candidate: "head",
-			Selected: "selected", Proposals: []project.Proposal{{ID: "selected", Title: "Keep this"}},
+		p.Improvement.Batches = append(p.Improvement.Batches, project.Batch{
+			Number: j, Build: j, Decision: project.BatchAccepted, Base: "base", Candidate: "head",
+			Items: []project.BatchItem{{Proposal: "selected", Status: "passed"}}, Proposals: []project.Proposal{{ID: "selected", Title: "Keep this"}},
 			Diff: strings.Repeat("a", 24000), After: &project.Measurement{Log: strings.Repeat("b", 8192)},
 		})
 	}
-	p.Improvement.Cycles = append(p.Improvement.Cycles, project.Cycle{Session: "new", Number: 1})
+	p.Improvement.Batches = append(p.Improvement.Batches, project.Batch{Session: "new", Number: 1})
 	if err := db.CreateProject(t.Context(), p, ev); err != nil {
 		t.Fatal(err)
 	}
@@ -46,9 +46,9 @@ func TestWorkerCommitsPreserveArchivedEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := r.Project
-		c := p.Improvement.Cycles[0]
-		proposal := c.SelectedProposal()
-		if c.Build != 1 || c.Base != "base" || c.Candidate != "head" || c.Decision != project.CycleAccepted ||
+		c := p.Improvement.Batches[0]
+		proposal := c.ItemProposal(c.Items[0])
+		if c.Build != 1 || c.Base != "base" || c.Candidate != "head" || c.Decision != project.BatchAccepted ||
 			proposal == nil || proposal.Title != "Keep this" || c.Diff != "" || c.After != nil {
 			t.Fatalf("worker history: %+v", c)
 		}
@@ -65,13 +65,13 @@ func TestWorkerCommitsPreserveArchivedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cycles := r.Project.Improvement.Cycles
-	if len(cycles) != 101 || cycles[99].Number != 100 || len(cycles[0].Diff) != 24000 || cycles[99].After == nil || len(cycles[99].After.Log) != 8192 || cycles[100].Session != "new" {
+	batches := r.Project.Improvement.Batches
+	if len(batches) != 101 || batches[99].Number != 100 || len(batches[0].Diff) != 24000 || batches[99].After == nil || len(batches[99].After.Log) != 8192 || batches[100].Session != "new" {
 		t.Fatal("lost or reordered history")
 	}
 }
 
-func BenchmarkCycleHistory(b *testing.B) {
+func BenchmarkBatchHistory(b *testing.B) {
 	for _, n := range []int{1, 10, 100} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			db, id, _ := historyFixture(b, n)

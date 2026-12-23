@@ -115,7 +115,7 @@ For a Git project, replace `brief` with `improvement` to assess the selected bra
 
 ## Product review
 
-Read `builds[].product_review` for the reviewed commit, verdict, summary and evidence. The field is null when no report is available. An evaluation turn with an empty session is a standard product review. Improvement evaluations have their own session and cycle.
+Read `builds[].product_review` for the reviewed commit, verdict, summary and evidence. The field is null when no report is available. An evaluation turn with an empty session is a standard product review. Improvement evaluations have their own session and batch.
 
 When `allowed_actions` includes `product_review`, send the current project `version` and one `decision` to `POST /api/projects/{id}/product_review`. Use `fix` to add a repair task, `rerun` to evaluate the same commit again, or `deliver` to approve an inconclusive result. The first two can include `guidance` of up to 16000 bytes. A stale version, a request to deliver a failed result or a changed checkout before repair returns HTTP 409.
 
@@ -130,26 +130,28 @@ Read `allowed_improvements` from the project response. Send one of those operati
   "settings": {
     "mission": "Reduce the steps to enter a task",
     "scope": "Task form and validation tests",
-    "strategy": "simplify",
-    "max_cycles": 2,
-    "minutes": 1440,
-    "automatic": false,
+    "delegated": false,
     "check": "npm ci && npm test"
   }
 }
 ```
 
-The latest cycle's `proposals` are in rank order. Open and deferred entries form the remaining backlog. Each `priority` is `high`, `medium` or `low`. A nonzero `backlog_age` means the cycle reused a ranking from that many cycles ago. Its original critique and rationale are available in the earlier cycle. IDs stay stable across reused rankings, and the project version still guards every decision.
+The free-form direction goes in `mission`. Omit `scope` or leave it blank for project-wide changes needed to meet that direction. The optional `check` runs against the original and integrated versions.
 
-The `select`, `defer` and `dismiss` operations take a `proposal` ID from the current cycle. Use `text` for an edited brief, a decision reason or a new mission with `steer`. The [workflow](01-workflow.md#improvement-sessions) describes when the other controls apply.
+Read `improvement.batches` in chronological order. The current assessment contains up to ten ranked proposals. Send `defer` or `dismiss` with a `proposal` ID. For `select`, the order of the items is the execution order. An empty text uses the suggested brief.
 
-Both entry points accept `minutes` from 1 to 43,200. Zero or an omitted value means no time limit and the response has `deadline: null`. The cycle limit (1–100) and per-turn timeout still apply.
+```json
+{
+  "version": 16,
+  "operation": "select",
+  "items": [
+    {"proposal": "id-b", "text": "Preserve keyboard shortcuts"},
+    {"proposal": "id-a", "text": ""}
+  ]
+}
+```
 
-When `allowed_improvements` includes `extend`, send `{"version": 12, "operation": "extend", "minutes": 1440}` to the improvement endpoint using the current project version. The positive whole minutes are added to the existing deadline and the current cycle's session duration, up to 43,200 minutes total. The current turn continues. A stale version or an expired deadline returns 409.
-
-For timed sessions, the UI refreshes the project at the deadline even when the server sends no event. A discard confirmation expires on any version change. The next mission draft survives refreshes within one session and cycle.
-
-The server checks the deadline again when it receives a selection or rerun. A late request returns 409 and leaves the current comparison available. The session's `blocked_by` value is empty or `deadline`. Use `stop_reason` for display. A cycle's `evaluation` records the evaluator's explanation and `reason` records the effective outcome or owner decision.
+Once locked, the batch accepts no selection edits. Use `changes` with item IDs and nonempty feedback in the same format, or `text` for overall feedback. `accept`, `reject` and `rerun` apply to the integrated batch. `discard` ends the session. Use `publish` to deliver pending builds and `sync` on a completed Git project to merge the source branch locally. Server-provided available operations govern every decision.
 
 ## Continuing a project
 

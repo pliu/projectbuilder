@@ -73,12 +73,7 @@ export const useProject = (id: string) =>
     refetchInterval: ({ state }) => {
       const project = state.data;
       if (project?.recovery_pending) return 1000;
-      const session = project?.improvement;
-      if (!session?.deadline || session.stage === "finished" || session.stage === "setup") return false;
-      // An idle decision screen gets no event when its available actions expire.
-      // Sessions can outlast the browser's maximum timer delay.
-      const remaining = Date.parse(session.deadline) - Date.now();
-      return remaining > 0 ? Math.min(remaining + 50, 2_147_000_000) : false;
+      return false;
     },
   });
 

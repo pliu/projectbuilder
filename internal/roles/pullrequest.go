@@ -23,34 +23,49 @@ type PullRequest struct {
 // DescribePullRequest writes the pull request for a finished project.
 func DescribePullRequest(s project.Snapshot) PullRequest {
 	pr := PullRequest{Title: markdown.Shorten(markdown.OneLine(s.Project.Name), maxTitle)}
-	accepted := acceptedChanges(s.Project.Improvement.PendingPublication())
+
 	if s.Project.Improvement.Publishing() {
 		// The latest attempt may have been rejected. Publish only the
 		// accepted changes, without that attempt's design, tasks or defects.
-		pr.Body = markdown.Shorten(accepted, maxBody)
+		pr.Body = markdown.Shorten(acceptedChanges(s), maxBody)
 		return pr
 	}
 	// Every task and defect should be listed, so a body that is too long gets
 	// less text for each, and finally only their titles.
 	limit := 4000
 	pr.Body, pr.HasDefects = pullRequestBody(s, limit)
-	for len([]rune(accepted+pr.Body)) > maxBody && limit > 20 {
+	for len([]rune(pr.Body)) > maxBody && limit > 20 {
 		limit /= 2
 		pr.Body, _ = pullRequestBody(s, limit)
 	}
-	pr.Body = markdown.Shorten(accepted+pr.Body, maxBody)
+	pr.Body = markdown.Shorten(pr.Body, maxBody)
 	return pr
 }
 
-func acceptedChanges(cycles []project.Cycle) string {
-	if len(cycles) == 0 {
-		return ""
-	}
+func acceptedChanges(s project.Snapshot) string {
+	i := s.Project.Improvement
 	var out strings.Builder
 	out.WriteString("## Accepted improvements\n\n")
-	for _, c := range cycles {
-		if v := c.SelectedProposal(); v != nil {
-			fmt.Fprintf(&out, "- Build %d · %s (%s)\n", c.Build, markdown.Escape(markdown.OneLine(v.Title)), c.Candidate)
+	batches := make(map[int]project.Batch)
+	for _, c := range i.Batches {
+		if c.Decision == project.BatchAccepted {
+			batches[c.Build] = c
+		}
+	}
+	for _, number := range i.Unpublished {
+		if c, ok := batches[number]; ok {
+			for _, item := range c.Items {
+				if v := c.ItemProposal(item); v != nil && item.Status == "passed" {
+					fmt.Fprintf(&out, "- Build %d · %s (%s)\n", number, markdown.Escape(markdown.OneLine(v.Title)), c.Candidate)
+				}
+			}
+		} else {
+			// A manual continuation based on pending improvements was also held locally.
+			build := s.Build()
+			if number < build.Number {
+				build = s.PreviousBuilds[number-1]
+			}
+			fmt.Fprintf(&out, "- Build %d · %s (%s)\n", number, markdown.Escape(markdown.Shorten(markdown.OneLine(build.Brief), 200)), build.EndSHA)
 		}
 	}
 	out.WriteString("\n")

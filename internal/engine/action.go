@@ -16,7 +16,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
@@ -49,12 +48,25 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		}
 	}
 	var err error
-	if i := a.snapshot.Project.Improvement; i.Live() && a.ChecksLimits() {
-		if reason := i.Limit(time.Now()); reason != "" {
-			return project.ImprovementResult{Action: a.Kind, Limit: reason}
-		}
-	}
 	switch a.Kind {
+	case project.SyncBranch:
+		p := a.snapshot.Project
+		base := a.snapshot.Accepted().EndSHA
+		dir := a.Workspace.CandidateDir(p)
+		target := p.Improvement.SyncTarget
+		if target == "" {
+			target, err = gitops.PrepareSync(ctx, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.repo(), dir, p.WorkBranch, p.BaseBranch, base, p.DocsDir())
+			if err == nil {
+				err = roomForDesign(dir, p.DocsDir())
+			}
+		} else {
+			err = gitops.Promote(context.WithoutCancel(ctx), a.repo(), dir, p.WorkBranch, base, target, p.DocsDir())
+		}
+		result = project.ImprovementResult{Action: a.Kind, Candidate: target}
+	case project.RollbackItem:
+		p := a.snapshot.Project
+		err = a.reset(ctx, p, p.Improvement.Current().Item().Checkpoint)
+		result = project.ImprovementResult{Action: a.Kind, Summary: "Restored the pre-improvement checkpoint"}
 	case project.PrepareCandidate:
 		result, err = a.prepareCandidate(ctx)
 	case project.CheckScope:
@@ -71,7 +83,7 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.prepareRepo(ctx)
 	case project.PublishDesign:
 		result, err = a.publishDesign(ctx)
-	case project.RunPlanner, project.DoBreakdown, project.InspectProduct, project.RankProposals, project.EvaluateCandidate:
+	case project.CheckItem, project.EvaluateItem, project.ReviewFeedback, project.RunPlanner, project.DoBreakdown, project.InspectProduct, project.RankProposals, project.EvaluateCandidate:
 		result, err = a.turn(ctx)
 	case project.StartTask:
 		result, err = a.startTask(ctx)
@@ -126,43 +138,26 @@ func failureKind(err error) project.FailureKind {
 // write but does not start one.
 func (a *action) save(ctx context.Context, result project.Result) error {
 	outcome := project.Outcome{Now: time.Now(), Run: a.run, Result: result}
-	for {
-		// An extension can move the deadline while a ranking or evaluation
-		// is running. Check the deadline against the snapshot we save.
-		if r, ok := result.(project.ImprovementResult); ok && r.Limit == project.NoLimit && (a.Kind == project.EvaluateCandidate || a.Kind == project.RankProposals) {
-			r.Review = a.reviewContext()
-			r.LimitAfter = a.snapshot.Project.Improvement.Limit(outcome.Now)
-			outcome.Result = r
-		}
-		change, err := project.Advance(a.snapshot, a.Action, outcome)
-		if err != nil {
-			return err
-		}
-		err = a.persist(ctx, func() error {
-			return a.Store.Commit(context.WithoutCancel(ctx), a.snapshot.Project.ID, change)
-		})
-		if errors.Is(err, store.ErrStale) && a.snapshot.Project.Improvement.Live() {
-			fresh, e := a.Store.Snapshot(ctx, a.snapshot.Project.ID)
-			if e == nil && fresh.Project.OnlySteeredSince(a.snapshot.Project) {
-				// A queued turn that hit the old deadline never ran. Let the
-				// worker retry it with the new deadline.
-				if r, ok := result.(project.ImprovementResult); ok && r.Limit == project.DeadlineReached && !fresh.Project.Improvement.Expired(outcome.Now) {
-					return err
-				}
-				a.snapshot = fresh
-				continue
-			}
-		}
-		if err == nil {
-			switch result.(type) {
-			case project.DesignPublished, project.Implemented, project.TaskFinalized:
-				if clearErr := a.Workspace.ClearReset(a.snapshot.Project); clearErr != nil {
-					a.log.Error("cannot clear reset marker", "error", clearErr)
-				}
-			}
-		}
+	if r, ok := result.(project.ImprovementResult); ok {
+		r.Review = a.reviewContext()
+		outcome.Result = r
+	}
+	change, err := project.Advance(a.snapshot, a.Action, outcome)
+	if err != nil {
 		return err
 	}
+	err = a.persist(ctx, func() error {
+		return a.Store.Commit(context.WithoutCancel(ctx), a.snapshot.Project.ID, change)
+	})
+	if err == nil {
+		switch result.(type) {
+		case project.DesignPublished, project.Implemented, project.TaskFinalized:
+			if clearErr := a.Workspace.ClearReset(a.snapshot.Project); clearErr != nil {
+				a.log.Error("cannot clear reset marker", "error", clearErr)
+			}
+		}
+	}
+	return err
 }
 
 func (a *action) prepareRepo(ctx context.Context) (project.Result, error) {
@@ -235,16 +230,16 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	if err := a.finishReset(ctx, p); err != nil {
 		return nil, err
 	}
-	if err := a.requireClean(ctx, p.BaseSHA); err != nil {
+	if err := a.requireClean(ctx, p.DesignBase()); err != nil {
 		return nil, err
 	}
 	// This also keeps git from converting the design.
-	if err := a.reset(ctx, p, p.BaseSHA); err != nil {
+	if err := a.reset(ctx, p, p.DesignBase()); err != nil {
 		return nil, err
 	}
 	var done project.DesignPublished
-	err := a.whole(ctx, p, p.BaseSHA, func(ctx context.Context, dir string) (err error) {
-		if err := a.Workspace.PublishDesign(p, a.snapshot.BuildNumber(), *a.snapshot.Revision); err != nil {
+	err := a.whole(ctx, p, p.DesignBase(), func(ctx context.Context, dir string) (err error) {
+		if err := a.Workspace.PublishDesign(p, *a.snapshot.Revision); err != nil {
 			return fmt.Errorf("the approved design can't be used: %w", err)
 		}
 		files := paths(a.snapshot.Revision.Documents)

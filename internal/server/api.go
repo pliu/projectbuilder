@@ -61,7 +61,7 @@ func (a *api) routes(mux *http.ServeMux) {
 		return a.Control.DecideProductReview(ctx, id, project.DecideProductReview(b))
 	}))
 	handle("POST /api/projects/{id}/improve", action(a, func(ctx context.Context, id string, b Improve) error {
-		return a.Control.Improve(ctx, id, project.Improve{Version: b.Version, Operation: b.Operation, Settings: project.ImprovementSettings(b.Settings), Proposal: b.Proposal, Text: b.Text, Minutes: b.Minutes})
+		return a.Control.Improve(ctx, id, project.Improve{Version: b.Version, Operation: b.Operation, Settings: project.ImprovementSettings(b.Settings), Proposal: b.Proposal, Text: b.Text, Items: each(b.Items, func(v Selection) project.Selection { return project.Selection(v) })})
 	}))
 	handle("GET /api/projects/{id}/screenshots/{name}", func(w http.ResponseWriter, r *http.Request) error {
 		data, err := a.Control.Screenshot(r.Context(), r.PathValue("id"), r.PathValue("name"))

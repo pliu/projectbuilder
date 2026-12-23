@@ -62,22 +62,22 @@ func loadProgress(ctx context.Context, q querier, index map[string]*project.Summ
 	// Only build ownership is needed here, never the archived diffs and logs.
 	type attempt struct {
 		id    string
-		cycle project.Cycle
+		batch project.Batch
 	}
 	attempts, err := list(ctx, q, func(r scanner) (v attempt, err error) {
-		err = r.Scan(&v.id, &v.cycle.Build, &v.cycle.Decision)
+		err = r.Scan(&v.id, &v.batch.Build, &v.batch.Decision)
 		return v, err
 	}, "SELECT project_id, build, decision FROM improvement_history WHERE build>0 AND decision!='accepted' ORDER BY project_id,ordinal")
 	if err != nil {
 		return err
 	}
-	abandoned := map[string][]project.Cycle{}
+	abandoned := map[string][]project.Batch{}
 	for _, v := range attempts {
-		abandoned[v.id] = append(abandoned[v.id], v.cycle)
+		abandoned[v.id] = append(abandoned[v.id], v.batch)
 	}
-	for id, cycles := range abandoned {
+	for id, batches := range abandoned {
 		i := *snapshots[id].Project.Improvement
-		i.Cycles = append(cycles, i.Cycles...)
+		i.Batches = append(batches, i.Batches...)
 		snapshots[id].Project.Improvement = &i
 	}
 	tasks, err := list(ctx, q, scanTaskSummary, `SELECT id, project_id, number, status FROM tasks ORDER BY project_id, number`)

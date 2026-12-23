@@ -2,7 +2,7 @@
 
 Status: **approved 2026-12-03**
 
-ProjectBuilder coordinates coding agents to build from a brief or improve an existing project. By default the owner answers planning questions and approves designs. [Improvement sessions](01-workflow.md#improvement-sessions) also let the owner choose a proposal and review the result, or delegate those decisions.
+ProjectBuilder coordinates coding agents to build from a brief or improve an existing project. By default the owner answers planning questions and approves designs. [Improvement sessions](01-workflow.md#improvement-sessions) always let the owner select and order a batch. Assisted mode requires design approval. Delegated mode requires final batch acceptance.
 
 ## Documents
 
@@ -100,7 +100,7 @@ Two deliberate differences:
 ## Known limits
 
 - **Agents are not sandboxed.** Real agents run unattended as your OS user, with the permission checks and sandboxes of their CLIs turned off. Removing the token from their environment prevents casual use of it, but does not stop a determined or hijacked agent from reading your files or calling this server. Container isolation should come before hosting, and is worth considering before running agents on repos you don't trust.
-- **The design stays fixed within a build after approval.** If implementation shows the design is wrong, the agent reports that it is blocked. You can retry with guidance, or cancel and start again.
+- **Each approved design revision is fixed.** Substantial owner feedback at batch acceptance reopens planning and requires approval of a new revision.
 - **No Git LFS support.** Repos that keep files in Git LFS are not tested and may not work.
 - **Submodules are not fully guarded.** Git settings that an agent plants in a submodule inside the working copy are not removed, and can run a program when the server commits. It does not get the GitHub token. Without a sandbox, an agent can run such a program itself, so this matters only once agents are isolated.
 - **Some leftover processes can survive a turn.** The server starts from processes that show the turn's marker in their environment and from process groups it has seen during the turn, and follows children and groups from there. It looks every two seconds, so a program that none of these links leads to by then escapes. Programs started with a clean environment don't show the marker, and on macOS neither do system programs such as `sleep`. After the server was killed, the groups it had seen are unknown. See [04-agents.md](04-agents.md#running-a-cli).

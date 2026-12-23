@@ -243,24 +243,24 @@ const rows = (table: HTMLElement) =>
     .slice(1)
     .map((r) => [...r.children].map((c) => c.textContent));
 
-test("turns show cycle, build and task in order whenever assigned", async () => {
+test("turns show batch, build and task in order whenever assigned", async () => {
   await open("turns", {}, {
     "GET /projects/p1/runs": () => [
-      run({ id: "inspect", kind: "inspect", cycle: 1, build: 0 }),
-      run({ id: "rank", kind: "rank", cycle: 1, build: 0 }),
-      run({ id: "plan", kind: "plan", cycle: 1, build: 1 }),
-      run({ id: "task", kind: "implement", cycle: 1, build: 1, task: 2, stage: "correctness", iteration: 1 }),
-      run({ id: "later", kind: "plan", cycle: 1, build: 4 }),
-      run({ id: "manual", kind: "plan", cycle: 0, build: 1 }),
+      run({ id: "inspect", kind: "inspect", batch: 1, build: 0 }),
+      run({ id: "rank", kind: "rank", batch: 1, build: 0 }),
+      run({ id: "plan", kind: "plan", batch: 1, build: 1 }),
+      run({ id: "task", kind: "implement", batch: 1, build: 1, task: 2, stage: "correctness", iteration: 1 }),
+      run({ id: "later", kind: "plan", batch: 1, build: 4 }),
+      run({ id: "manual", kind: "plan", batch: 0, build: 1 }),
     ],
   });
-  await screen.findByRole("link", { name: "Cycle 1 · Inspecting the product" });
+  await screen.findByRole("link", { name: "Batch 1 · Inspecting the product" });
   expect(rows(screen.getByRole("table", { name: "Agent turns" })).map(([title]) => title)).toEqual([
-    "Cycle 1 · Inspecting the product",
-    "Cycle 1 · Ranking improvement proposals",
-    "Cycle 1 · Build 1 · Planning",
-    "Cycle 1 · Build 1 · Task 2 · Implementation, iteration 1",
-    "Cycle 1 · Build 4 · Planning",
+    "Batch 1 · Inspecting the product",
+    "Batch 1 · Ranking improvement proposals",
+    "Batch 1 · Build 1 · Planning",
+    "Batch 1 · Build 1 · Task 2 · Implementation, iteration 1",
+    "Batch 1 · Build 4 · Planning",
     "Build 1 · Planning",
   ]);
 });
@@ -291,15 +291,15 @@ test("filters combine and clear without changing the project usage", async () =>
 });
 
 test("build turns match each response to the parallel review in the same round", async () => {
-  const round = { task: 0, build: 3, cycle: 3, iteration: 1, stage: "correctness" } as const;
+  const round = { task: 0, build: 3, batch: 3, iteration: 1, stage: "correctness" } as const;
   await open("turns", {}, {
     "GET /projects/p1/runs": () => [
       run({ ...round, id: "fix", kind: "implement", agent: "codex" }),
       run({ ...round, id: "review", kind: "review" }),
     ],
   });
-  await screen.findByRole("link", { name: "Cycle 3 · Build 3 · Response to correctness review, round 1" });
-  expect(screen.getByRole("link", { name: "Cycle 3 · Build 3 · Correctness review, round 1" })).toBeInTheDocument();
+  await screen.findByRole("link", { name: "Batch 3 · Build 3 · Response to correctness review, round 1" });
+  expect(screen.getByRole("link", { name: "Batch 3 · Build 3 · Correctness review, round 1" })).toBeInTheDocument();
 });
 
 test("the last build round can still receive a response after review", async () => {

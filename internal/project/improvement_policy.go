@@ -1,7 +1,5 @@
 package project
 
-import "fmt"
-
 // ReviewContext describes which roles use test agents. Only a fully
 // simulated build can be approved by a simulated reviewer.
 type ReviewContext struct {
@@ -13,12 +11,18 @@ func (r ReviewContext) MayApprove() bool {
 	return !r.SimulatedReviewer || r.SimulatedAuthors
 }
 
-func (r ReviewContext) canPromote(v ImprovementSettings) bool {
-	return r.MayApprove() && (r.SimulatedReviewer || v.Check != "")
-}
-
 func (i *Improvement) nextAction() ActionKind {
 	switch i.Stage {
+	case ImprovementCheck:
+		return CheckItem
+	case ImprovementFocus:
+		return EvaluateItem
+	case ImprovementRollback:
+		return RollbackItem
+	case ImprovementFeedback:
+		return ReviewFeedback
+	case ImprovementSync:
+		return SyncBranch
 	case ImprovementInspect:
 		return InspectProduct
 	case ImprovementRank:
@@ -40,35 +44,11 @@ func (i *Improvement) nextAction() ActionKind {
 	}
 }
 
-func (b *builder) stopAtLimit(reason ImprovementLimit) {
-	p := &b.Project
-	i := p.Improvement
-	c := i.Current()
-
-	i.setLimit(reason)
-	if c.Verdict != "" && (i.Stage == ImprovementMeasure || i.Stage == ImprovementEvaluate) {
-		// Keep the last complete comparison. A known failing check on
-		// the new attempt must still veto acceptance.
-		if c.Rerun != nil && c.Rerun.Exit != 0 {
-			c.Verdict = VerdictFail
-			c.Reason = fmt.Sprintf("Required check failed on rerun (exit %d). The previous comparison is shown below.", c.Rerun.Exit)
-		}
-		c.Rerun = nil
-		i.Stage, p.State = ImprovementDecision, StateWaiting
-		b.event(EventImprovement, "Kept the previous evaluation. %s", i.StopReason)
-		return
-	}
-	b.finishCycle(CycleDiscarded, i.StopReason, true)
-}
-
 func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 	p := &b.Project
 	i := p.Improvement
 	c := i.Current()
-	if c.Rerun != nil {
-		c.After, c.Rerun = c.Rerun, nil
-	}
-	i.setLimit(r.LimitAfter)
+	c.Verify = r.Verify
 	c.Evaluation = r.Summary
 	c.Verdict = r.Verdict
 	c.Evidence = r.Evidence
@@ -87,10 +67,11 @@ func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 			c.Reason = "Unresolved defects"
 		}
 	}
-	if c.Settings.Automatic && c.Verdict == VerdictPass && r.Review.canPromote(c.Settings) {
+	if !c.Settings.Delegated && c.Verdict == VerdictPass && r.Review.MayApprove() {
 		i.Stage = ImprovementPromote
-	} else if c.Settings.Automatic && c.Verdict == VerdictFail {
-		b.finishCycle(CycleRejected, c.Reason, false)
+	} else if c.Verdict == VerdictFail && c.Repairs < MaxRepairRounds && c.Diff != "" {
+		c.Repairs++
+		b.repairBatch(s, "Repair integrated batch", c.Reason+"\n"+c.Evaluation+"\n"+c.After.Log)
 	} else {
 		i.Stage = ImprovementDecision
 		p.State = StateWaiting

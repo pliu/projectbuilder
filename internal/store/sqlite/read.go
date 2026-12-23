@@ -15,7 +15,7 @@ func workflow(ctx context.Context, q querier, id string, r *project.Records, wor
 	if r.Project, err = getProject(ctx, q, id); err != nil {
 		return err
 	}
-	if err = loadCycles(ctx, q, r.Project, worker); err != nil {
+	if err = loadBatches(ctx, q, r.Project, worker); err != nil {
 		return err
 	}
 	if r.PreviousBuilds, err = list(ctx, q, scanBuild, "SELECT "+buildColumns+" FROM previous_builds WHERE project_id=? ORDER BY number", id); err != nil {

@@ -153,7 +153,10 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	ctx := t.Context()
 	fixture := full("p")
 	fixture.ProductReview = &project.ProductReview{Commit: "abc", Verdict: project.VerdictPass, Summary: "Tested", Evidence: []string{"Saved item"}}
-	fixture.Improvement = &project.Improvement{BlockedBy: project.DeadlineReached, Adjustments: 1, Stage: "finished", Cycles: []project.Cycle{}, Deadline: at(2), StopAfter: true, NextMission: "test", StopReason: "done", Unpublished: []int{1}}
+	fixture.Improvement = &project.Improvement{
+		Stage: project.ImprovementFinished, Batches: []project.Batch{}, StopReason: "done", Unpublished: []int{1},
+		SyncTarget: "target", SyncedBuild: 1, SyncedSHA: "synced",
+	}
 	p := create(t, s, fixture)
 	complete(t, p)
 	equal(t, "project", get[project.Snapshot](t)(s.Snapshot(ctx, "p")), project.Snapshot{Project: p})
@@ -195,7 +198,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	equal(t, "rounds", get[project.Records](t)(s.Records(ctx, "p")).Rounds, []project.QuestionRound{round})
 	equal(t, "revisions", get[[]project.DesignRevision](t)(s.Revisions(ctx, "p")), []project.DesignRevision{revision})
 
-	r := project.Run{Session: "session", Cycle: 2, Build: 1,
+	r := project.Run{Session: "session", Batch: 2, Build: 1,
 		ID: "run", ProjectID: "p", TaskID: "t1", Stage: project.StageCleanup, Iteration: 2, Kind: project.RunReview, Agent: "a",
 		Status: project.RunSucceeded, NotBefore: at(1), Summary: "s", Error: "e", CreatedAt: at(1), StartedAt: at(2), FinishedAt: at(3),
 		RunUsage: project.RunUsage{
@@ -694,7 +697,7 @@ func testListBuildProgress(t *testing.T, s store.Store) {
 		c.Tasks[i].Status = project.TaskDoneWithIssues
 	}
 	// The first build's full review cleared its issues. Two rejected builds
-	// follow it, including one whose cycle has moved into archived history.
+	// follow it, including one whose batch has moved into archived history.
 	review := fullTask("review", p.ID, 0)
 	review.AfterTask, review.Status = 1, project.TaskDone
 	c.BuildReview = &review
@@ -703,9 +706,9 @@ func testListBuildProgress(t *testing.T, s store.Store) {
 	c = change(c.Project)
 	c.Archive = &project.Build{Number: 2, LastTask: 2, Revision: 2, FinishedAt: at(3)}
 	c.Project.Phase, c.Project.State = project.PhaseCompleted, project.StateFinished
-	c.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Cycles: []project.Cycle{
-		{Number: 1, Build: 2, Decision: project.CycleRejected},
-		{Number: 2, Build: 3, Decision: project.CycleRejected},
+	c.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Batches: []project.Batch{
+		{Number: 1, Build: 2, Decision: project.BatchRejected},
+		{Number: 2, Build: 3, Decision: project.BatchRejected},
 	}}
 	ok(t, s.Commit(ctx, p.ID, c))
 	details := get[project.Snapshot](t)(s.Snapshot(ctx, p.ID))

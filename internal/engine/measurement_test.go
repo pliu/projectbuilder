@@ -20,7 +20,7 @@ import (
 func measurementFixture(t *testing.T, b *bench) (*action, string) {
 	t.Helper()
 	p := project.Project{DirName: "sample", Slug: "sample", Improvement: &project.Improvement{
-		Stage: project.ImprovementPrepare, Cycles: []project.Cycle{{Number: 1}},
+		Stage: project.ImprovementPrepare, Batches: []project.Batch{{Number: 1}},
 	}}
 	if err := b.workspace.Create(p); err != nil {
 		t.Fatal(err)
@@ -93,26 +93,5 @@ func TestCheckStopsBackgroundHelper(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Error("background helper survived command completion")
-	}
-}
-
-func TestDeadlineBeforeCheckLaunch(t *testing.T) {
-	a, sha := measurementFixture(t, newBench(t))
-	i := a.snapshot.Project.Improvement
-	marker := filepath.Join(t.TempDir(), "started")
-	i.Current().Settings.Check = fmt.Sprintf("touch %q", marker)
-	i.Deadline = time.Now().Add(-time.Second)
-	if _, err := a.measure(t.Context(), sha); !errors.Is(err, errCheckExpired) {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("expired command ran", err)
-	}
-	i.Deadline = time.Now().Add(time.Hour)
-	if _, err := a.measure(t.Context(), sha); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatal(err)
 	}
 }

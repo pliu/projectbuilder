@@ -23,7 +23,7 @@ export function Overview({ project: p }: { project: Project }) {
     <div className="overview">
       <section>
         <h2>{briefHeading(p)}</h2>
-        <p className="text">{p.brief || p.improvement?.cycles.at(-1)?.settings.mission}</p>
+        <p className="text">{p.brief || p.improvement?.batches.at(-1)?.settings.mission}</p>
         {latest?.end_sha && <CommitRange build={latest} />}
         {latest?.product_review && !p.allowed_actions.includes("product_review") && (
           <ReviewReport review={latest.product_review} />
@@ -38,7 +38,7 @@ export function Overview({ project: p }: { project: Project }) {
             return (
               <details className="previous-build" key={build.number}>
                 <summary>
-                  Build {build.number} · {formatTime(build.finished_at!)} {p.improvement?.cycles.find(c => c.build === build.number)?.decision}
+                  Build {build.number} · {formatTime(build.finished_at!)} {p.improvement?.batches.find(c => c.build === build.number)?.decision}
                 </summary>
                 <p className="text">{build.brief}</p>
                 {build.end_sha && <CommitRange build={build} />}

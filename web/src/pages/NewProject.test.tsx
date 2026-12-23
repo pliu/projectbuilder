@@ -1,7 +1,8 @@
+import { initialSettings } from "../project/improvement/ImprovementFields";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { Failure, fakeServer, later, meta, project, renderApp } from "../testing";
-import { initialSettings } from "../project/improvement/ImprovementFields";
+
 import type { CreateProjectRequest } from "../api/types";
 
 const type = (label: string | RegExp, value: string) =>
@@ -256,21 +257,20 @@ test("imports for assessment without sending the hidden brief", async () => {
   type("Address", "/tmp/existing");
   fireEvent.click(screen.getByLabelText("Improve existing project"));
   expect(screen.queryByLabelText("What should be built?")).toBeNull();
-  type("Mission", "Faster search");
-  type("Allowed scope", "Search");
-  type("Max cycles", "2");
-  fireEvent.click(screen.getByLabelText(/Delegate proposal/));
+  type("Improvement direction", "Faster search");
+  type("Allowed scope (optional)", "Search");
+  type("Review mode", "delegated");
   fireEvent.click(screen.getByLabelText("Scratch"));
   expect(screen.getByLabelText("What should be built?")).toHaveValue("Preserve this draft");
   fireEvent.click(screen.getByLabelText("Existing git repo"));
-  expect(screen.getByLabelText("Mission")).toHaveValue("Faster search");
+  expect(screen.getByLabelText("Improvement direction")).toHaveValue("Faster search");
   await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
   submit();
   await waitFor(() => expect(sent()).toHaveLength(1));
   expect(sent()[0]).not.toHaveProperty("brief");
   expect(sent()[0]).toMatchObject({
     source: {kind: "git", url: "/tmp/existing"},
-    improvement: {mission: "Faster search", scope: "Search", strategy: "balanced", automatic: true, max_cycles: 2, minutes: 1440},
+    improvement: {mission: "Faster search", scope: "Search", delegated: true},
   });
 });
 
@@ -281,33 +281,4 @@ test("warns about missing build reviewers before work starts", async () => {
   expect(screen.getByText(/Required review agents unavailable/)).toHaveTextContent("codex, agy");
   type("Reviewer", "simulated");
   expect(screen.queryByText(/Required review agents unavailable/)).toBeNull();
-});
-
-test("invalid limits cannot start an imported assessment", async () => {
-  const { sent } = await open();
-  fireEvent.click(screen.getByLabelText("Existing git repo"));
-  type("Address", "/tmp/existing");
-  fireEvent.click(screen.getByLabelText("Improve existing project"));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
-  type("Max cycles", "1.5");
-  type("Hours", "2.5");
-  submit();
-  expect(sent()).toEqual([]);
-  expect(screen.getByText(/whole number of cycles/)).toBeInTheDocument();
-  expect(screen.getByText(/whole number of hours/)).toBeInTheDocument();
-});
-
-test("a saved draft keeps its minutes until the owner changes units", async () => {
-  localStorage.setItem("draft:create-project", JSON.stringify({
-    name: "Saved", brief: "", notes: "", kind: "git", url: "/tmp/existing", branch: "", agents: {}, improve: true, pullRequest: false,
-    settings: { ...initialSettings, mission: "Simplify", scope: "UI", max_cycles: "2", unit: "minutes", duration: "180" },
-  }));
-  const { sent } = await open();
-  expect(screen.getByLabelText("Minutes")).toHaveValue(180);
-  type("Time limit", "days");
-  expect(screen.getByText(/whole number of days from 1 to 30/)).toBeInTheDocument();
-  type("Days", "3");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
-  submit();
-  await waitFor(() => expect(sent()).toMatchObject([{ improvement: { minutes: 4320 } }]));
 });

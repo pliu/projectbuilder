@@ -16,19 +16,21 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	// The planning template quotes these separately. Keep them out of the
 	// candidate evaluator's input, including on a rerun.
 	c.Checks = nil
+	c.Settings.Scope = c.Settings.AllowedScope()
 	// Keep reruns independent of the previous evaluator's conclusion.
-	c.Verdict, c.Evidence, c.Reason, c.Evaluation = "", nil, "", ""
-	if c.Rerun != nil {
-		c.After, c.Rerun = c.Rerun, nil
-	}
+	c.Verdict, c.Evidence, c.Reason, c.Evaluation, c.Verify = "", nil, "", "", ""
 	accepted := s.Accepted()
 	d.Imported = accepted.Number == 0
 	var history []project.Proposal
 	if d.Kind == project.RunInspect || d.Kind == project.RunRank {
-		history = recentBacklog(i.Cycles[:len(i.Cycles)-1])
-	} else if selected := c.SelectedProposal(); selected != nil {
-		// Unrelated ideas don't belong in delegated approval or evaluation.
-		c.Proposals = []project.Proposal{*selected}
+		history = recentBacklog(i.Batches[:len(i.Batches)-1])
+	} else {
+		c.Proposals = nil
+		c.Items = slices.Clone(c.Items)
+		for n, it := range c.Items {
+			c.Items[n].Documents = nil
+			c.Proposals = append(c.Proposals, *i.Current().ItemProposal(it))
+		}
 	}
 	var defects []project.Finding
 	build := accepted.Number
@@ -42,13 +44,16 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 		}
 	}
 	for _, t := range s.ReviewedWork(tasks) {
+		if t.Status == project.TaskRolledBack {
+			continue
+		}
 		if d.Kind == project.RunEvaluate {
 			defects = append(defects, s.OpenDefects(t)...)
 		} else {
 			defects = append(defects, s.OpenFindings(t)...)
 		}
 	}
-	data, err := json.Marshal(map[string]any{"cycle": c, "recent_backlog": history, "open_findings": defects, "accepted_brief": accepted.Brief})
+	data, err := json.Marshal(map[string]any{"batch": c, "recent_backlog": history, "open_findings": defects, "accepted_brief": accepted.Brief})
 	if err != nil {
 		return err
 	}
@@ -56,17 +61,15 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	return nil
 }
 
-// Each cycle records its own copy of the choices. Present only the most
+// Each batch records its own copy of the choices. Present only the most
 // recent disposition of each proposal to the next critic and ranker.
-func recentBacklog(cycles []project.Cycle) []project.Proposal {
+func recentBacklog(batches []project.Batch) []project.Proposal {
 	var history []project.Proposal
-	seen := make(map[string]bool)
-	for _, c := range slices.Backward(cycles) {
+	for _, c := range slices.Backward(batches) {
 		for _, p := range c.Proposals {
-			if p.ID != "" && seen[p.ID] {
+			if slices.ContainsFunc(history, p.SameSuggestion) {
 				continue
 			}
-			seen[p.ID] = true
 			history = append(history, p)
 			if len(history) == 20 {
 				return history
@@ -106,12 +109,12 @@ func (o *output) verdict(value string) project.Verdict {
 	return v
 }
 
-func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.ImprovementResult {
+func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.ImprovementResult {
 	var v struct {
-		Summary, Verdict string
-		Checks           []project.BaselineCheck
-		Proposals        []project.Proposal
-		Evidence         []string
+		Summary, Verdict, Disposition, Verify string
+		Checks                                []project.BaselineCheck
+		Proposals                             []project.Proposal
+		Evidence                              []string
 	}
 	r := project.ImprovementResult{Action: kind}
 	if !o.load(&v) {
@@ -145,11 +148,28 @@ func (o *output) improvement(kind project.ActionKind, c *project.Cycle) project.
 			}
 		}
 		r.Proposals = v.Proposals
-	case project.CheckScope, project.EvaluateCandidate:
+	case project.CheckItem:
+		if !slices.Contains([]string{"ready", "satisfied", "stale"}, v.Disposition) {
+			o.problem("use ready, satisfied or stale")
+		}
+		r.Disposition = v.Disposition
+	case project.ReviewFeedback:
+		if v.Disposition != "revise" && v.Disposition != "replan" {
+			o.problem("use revise or replan")
+		}
+		r.Disposition = v.Disposition
+	case project.CheckScope, project.EvaluateCandidate, project.EvaluateItem:
 		r.Verdict = o.verdict(v.Verdict)
-		if kind == project.EvaluateCandidate {
-			if p := c.SelectedProposal(); p == nil || len(v.Evidence) != len(p.Criteria) {
-				o.problem("give one observation per criterion")
+		if kind != project.CheckScope {
+			if kind == project.EvaluateItem {
+				if item := c.Item(); item == nil || len(v.Evidence) != len(c.ItemProposal(*item).Criteria) {
+					o.problem("give one observation per criterion")
+				}
+			} else {
+				r.Verify = o.require(v.Verify, "verify")
+				if len(v.Evidence) != len(c.Items) {
+					o.problem("give one observation per batch item in order")
+				}
 			}
 			for _, x := range v.Evidence {
 				o.require(x, "evidence")

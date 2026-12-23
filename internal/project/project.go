@@ -216,6 +216,7 @@ type Response struct {
 type TaskStatus string
 
 const (
+	TaskRolledBack     TaskStatus = "rolled_back"
 	TaskPending        TaskStatus = "pending"
 	TaskImplementing   TaskStatus = "implementing"
 	TaskReviewing      TaskStatus = "reviewing"
@@ -262,7 +263,7 @@ type Task struct {
 
 // Finished reports whether no work is left on the task.
 func (t Task) Finished() bool {
-	return t.Status == TaskDone || t.Status == TaskDoneWithIssues
+	return t.Status == TaskRolledBack || t.Status == TaskDone || t.Status == TaskDoneWithIssues
 }
 
 // FindingKind says how much a finding matters.

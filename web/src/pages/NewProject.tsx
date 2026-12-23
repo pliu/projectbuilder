@@ -2,11 +2,11 @@ import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { useNavigate } from "react-router";
 import { ApiError } from "../api/client";
 import { useCreateProject, useDeliveryPreview, useMeta } from "../api/queries";
-import type { Agents, Meta, SourceKind } from "../api/types";
+import type { Agents, ImprovementSettings, Meta, SourceKind } from "../api/types";
 import { Field } from "../components/Field";
 import { ErrorNotice, Loading } from "../components/Notice";
 import { useDraft } from "../draft";
-import { ImprovementFields, initialSettings, settingsErrors, settingsFrom, type SettingsDraft } from "../project/improvement/ImprovementFields";
+import { ImprovementFields, initialSettings, settingsFrom } from "../project/improvement/ImprovementFields";
 import { outcome } from "../outcome";
 
 const roles: { role: keyof Agents; label: string }[] = [
@@ -17,7 +17,7 @@ const roles: { role: keyof Agents; label: string }[] = [
 
 interface Draft {
   improve: boolean;
-  settings: SettingsDraft;
+  settings: ImprovementSettings;
   name: string;
   brief: string;
   notes: string;
@@ -74,7 +74,7 @@ function Form({ meta }: { meta: Meta }) {
   const fields = Object.fromEntries(marked.filter(([name]) =>
     (isGit || !name.startsWith("source.")) && (improving ? name !== "brief" : !name.startsWith("improvement")),
   ));
-  const invalid = improving ? settingsErrors(settings) : {};
+
   const problem =
     marked.length === 0
       ? error?.message
@@ -90,7 +90,7 @@ function Form({ meta }: { meta: Meta }) {
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (waiting || missing || Object.keys(invalid).length > 0) return;
+    if (waiting || missing) return;
     create({
       ...(url && preview.data && { expected_delivery: preview.data.kind, pull_request: pullRequest }),
       name: draft.name,
@@ -162,9 +162,9 @@ function Form({ meta }: { meta: Meta }) {
         )}
         {improving ? (
           <>
-            <p className="quiet">Inspect the selected branch and suggest improvements. You choose what to build unless you delegate approval.</p>
+            <p className="quiet">Inspect the selected branch and suggest improvements. You select and order the improvements in either review mode.</p>
             {fields["improvement"] && <ErrorNotice>{fields["improvement"]}</ErrorNotice>}
-            <ImprovementFields draft={settings} onChange={settings => set({ settings })} errors={{ ...fields, ...invalid }} />
+            <ImprovementFields draft={settings} onChange={settings => set({ settings })} errors={fields} />
           </>
         ) : (
           <Field

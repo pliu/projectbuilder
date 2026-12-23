@@ -119,16 +119,20 @@ command the agent ran in its disposable checkout.
 ```
 
 Use `pass`, `fail` or `blocked` and keep each entry within 600 bytes.
-ProjectBuilder stores up to 12 recent checks on the current cycle. A new
+ProjectBuilder stores up to 12 recent checks on the current batch. A new
 report for the same command and toolchain replaces the old one. Omitted
 checks leave existing observations intact.
 
 Ranking, design, scope review and task breakdown receive quoted observations
-for the cycle's product commit. Breakdown also sees the approved design
+for the batch's product commit. Breakdown also sees the approved design
 commit. Agents compare inputs and environment before reusing evidence and
-can investigate gaps with focused checks. A new cycle starts empty even if
+can investigate gaps with focused checks. A new batch starts empty even if
 the commit is unchanged. These reports never determine approval or acceptance.
 Owner verification, task review and candidate evaluation remain independent.
+
+### Batch results
+
+A batch design includes `dependencies`, one list of earlier one-based item numbers per selected improvement. Breakdown returns `counts`, a positive task count per improvement in order. The initial item check returns `ready`, `satisfied` or `stale`. Focused evaluation reports evidence per criterion. Integrated evaluation reports evidence per selected item and a `verify` guide for the owner. Feedback classification chooses `revise` for targeted edits or `replan` to reopen design review.
 
 ### Planner: plan
 

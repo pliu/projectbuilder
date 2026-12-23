@@ -33,7 +33,7 @@ func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project
 		if err != nil {
 			return fmt.Errorf("insert project: %w", err)
 		}
-		if err := archiveCycles(ctx, q, p); err != nil {
+		if err := archiveBatches(ctx, q, p); err != nil {
 			return err
 		}
 		return insertEvent(ctx, q, p.ID, ev)
@@ -48,7 +48,7 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 		if err := updateProject(ctx, q, id, c); err != nil {
 			return err
 		}
-		if err := archiveCycles(ctx, q, c.Project); err != nil {
+		if err := archiveBatches(ctx, q, c.Project); err != nil {
 			return err
 		}
 		if b := c.Publication; b != nil {

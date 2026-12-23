@@ -30,8 +30,8 @@ Documents are files because agents read them directly and you may want to open o
           overview.md
           modules/storage.md
         rev-002/
-        approved-001/                   approved files for build 1
-        approved-002/                   approved files for build 2
+        approved-001/                   approved files for revision 1
+        approved-002/                   approved files for revision 2
       tasks-001/                        tasks for build 1
         001-storage.md
         002-http-api.md
@@ -85,13 +85,13 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `state_version` | Increases with every workflow change; see below |
 | `created_by`, `created_at`, `updated_at`, `finished_at` | |
 | `product_review` | Latest standard build verdict, commit and evidence, or JSON `null` |
-| `improvement` | Session state and latest cycle, or JSON `null` |
+| `improvement` | Session state and latest batch, or JSON `null` |
 
 ### improvement_history
 
-The current backlog lives in `projects.improvement` as the latest cycle's ordered `proposals`. A proposal keeps its ID while carried over. The cycle's `backlog_age` counts cycles since ranking, starting at zero. Starting the next cycle archives the prior snapshot and writes the new one atomically.
+The latest batch keeps ranked `proposals`, ordered `items`, a zero-based execution index and the approved dependency graph. Each item carries task boundaries, a rollback checkpoint, outcome and evidence. Before implementation its pending documents stay in the batch. Archiving and starting a fresh assessment are atomic.
 
-Each row holds an earlier cycle in full, including its comparison. The project ID and ordinal identify the row. Separate build and decision columns let the project list find the accepted build without reading past logs and diffs.
+Each row holds an earlier batch in full, including its comparison. The project ID and ordinal identify the row. Separate build and decision columns let the project list find the accepted build without reading past logs and diffs.
 
 ### question_rounds and questions
 
@@ -122,7 +122,7 @@ The table stores numbered tasks and build reviews. A build review uses the negat
 |---|---|
 | `id`, `project_id`, `number`, `title`, `path` | `number` sets the order |
 | `repair_brief` | Inline instructions for a repair task, which has an empty path |
-| `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done` or `done_with_issues` |
+| `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done`, `rolled_back` or `done_with_issues` |
 | `stage` | `correctness` for numbered tasks. Build reviews progress from `correctness` to `cleanup` |
 | `iteration` | 0 before the task starts, then 1 to 3 within each stage |
 | `final_correctness_round` | Last correctness round when a build review enters cleanup. Zero for numbered tasks and builds still in correctness review |
@@ -147,7 +147,7 @@ One row per agent attempt.
 |---|---|
 | `id`, `project_id`, `task_id`, `stage`, `iteration` | The last three are empty for planner runs |
 | `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `rank`, `scope` or `evaluate` |
-| `build`, `session`, `cycle` | Owner of the run. Assessment runs before selection have build number zero |
+| `build`, `session`, `batch` | Owner of the run. Assessment runs before selection have build number zero |
 | `agent` | Name of the agent used |
 | `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |
 | `not_before` | When the agent can work again, if the run is waiting for a usage limit or met one. Cleared when a waiting run starts; otherwise kept, so that the hold survives a restart |
@@ -199,4 +199,4 @@ A crash before step 3 leaves the old state, and repeating the action overwrites 
 
 ## Database initialization
 
-The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with schema version 10 and refuses all other existing schemas. SQLite uses WAL mode and enforces foreign keys.
+The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with schema version 11 and refuses all other existing schemas. SQLite uses WAL mode and enforces foreign keys.

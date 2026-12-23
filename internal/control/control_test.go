@@ -777,14 +777,14 @@ func TestApprovalUsesReviewedBytes(t *testing.T) {
 	if got, err := b.Design(t.Context(), id, 1, doc); err != nil || string(got.Text) != "edited" {
 		t.Fatalf("reader got %q, %v", got, err)
 	}
-	if err := b.Workspace.PublishDesign(p.Project, 1, r); err != nil {
+	if err := b.Workspace.PublishDesign(p.Project, r); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(filepath.Join(b.Workspace.RepoDir(p.Project), p.DocsDir(), doc)); err != nil || string(got) != "edited" {
 		t.Fatalf("published %q, %v", got, err)
 	}
 	b.write(filepath.Join(p.Folder, "design", "approved-001", doc), "tampered")
-	if err := b.Workspace.PublishDesign(p.Project, 1, r); !errors.Is(err, project.ErrConflict) {
+	if err := b.Workspace.PublishDesign(p.Project, r); !errors.Is(err, project.ErrConflict) {
 		t.Errorf("published modified copy: %v", err)
 	}
 }

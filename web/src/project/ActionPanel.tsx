@@ -195,7 +195,9 @@ function ContinueBuild({ project: p, actions }: Props) {
           hint={
             <>
               The same agents will plan changes on <code>{p.source.work_branch}</code>. You’ll review the design before implementation.
-              {p.delivery.kind === "pull_request" && " Delivery will push to this branch and update its open pull request or open a new one."}
+              {p.delivery.kind === "pull_request" && (p.improvement?.unpublished.length
+                ? " This build will stay local until you publish the pending changes."
+                : " Delivery will push to this branch and update its open pull request or open a new one.")}
               {p.delivery.kind === "dry_run" && " This is still a dry run. Nothing will be pushed."}
             </>
           }

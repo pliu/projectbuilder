@@ -92,9 +92,21 @@ func TestDeliveryGuidanceEndsWithDelivery(t *testing.T) {
 	if w.s.Project.Guidance != "" {
 		t.Fatal("delivery retained retry guidance")
 	}
-	w.must(Improve{Version: w.s.Project.Version, Operation: StartImprovement, Settings: ImprovementSettings{Mission: "Navigation", Scope: "Menu", Strategy: "polish", MaxCycles: 1, Minutes: 90}})
+	w.must(Improve{Version: w.s.Project.Version, Operation: StartImprovement, Settings: ImprovementSettings{Mission: "Navigation", Scope: "Menu"}})
 	w.expect(PhaseCompleted, StateActive, InspectProduct)
 	if w.s.Project.Guidance != "" {
 		t.Errorf("new critic received stale guidance %q", w.s.Project.Guidance)
+	}
+}
+
+func TestContinuationDoesNotImplicitlyPublishLocalBatches(t *testing.T) {
+	w := productReady(t)
+	w.s.Project.Improvement = &Improvement{Stage: ImprovementFinished, Unpublished: []int{1}, Batches: []Batch{{Build: 1, Decision: BatchAccepted}}}
+	w.s.PreviousBuilds = []Build{{Number: 1}}
+	w.s.Project.Delivery = DeliveryPullRequest
+	w.advance(ProductReview{Verdict: VerdictPass, Summary: "OK", Evidence: []string{"Verified"}})
+	w.expect(PhaseCompleted, StateFinished, Wait)
+	if !slices.Equal(w.s.Project.Improvement.Unpublished, []int{1, 2}) || !slices.Contains(w.s.AllowedImprovements(), PublishImprovements) {
+		t.Fatal("manual build did not preserve publication choice")
 	}
 }

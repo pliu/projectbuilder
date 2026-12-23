@@ -68,6 +68,7 @@ export function taskStatus(t: Task): string {
       return `Finishing: ${where}`;
     case "done":
       return `Done: ${where}${t.open_cleanups > 0 ? `, ${count(t.open_cleanups, "optional suggestion")} open` : ""}`;
+    case "rolled_back": return "Rolled back";
     case "done_with_issues":
       return `Done with ${count(t.open_defects, "open defect")}: ${where}`;
   }

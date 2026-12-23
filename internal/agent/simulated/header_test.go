@@ -72,14 +72,14 @@ func TestHeaderIncludesOnlyFindingsForImplementation(t *testing.T) {
 }
 
 func TestEvaluationHeaderPreservesAllCriteria(t *testing.T) {
-	c := project.Cycle{Selected: "p", Proposals: []project.Proposal{{ID: "p", Criteria: []string{"Save once", "Preserve validation"}}}}
-	s := project.Snapshot{Project: project.Project{Improvement: &project.Improvement{Stage: "evaluate", Cycles: []project.Cycle{c}}}}
+	c := project.Batch{Items: []project.BatchItem{{Proposal: "p", Status: "passed"}}, Proposals: []project.Proposal{{ID: "p", Criteria: []string{"Save once", "Preserve validation"}}}}
+	s := project.Snapshot{Project: project.Project{Improvement: &project.Improvement{Stage: project.ImprovementFocus, Batches: []project.Batch{c}}}}
 	header, err := ParseHeader(New(0).PromptPrefix(roles.Context{Kind: project.RunEvaluate, Project: s.Project}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	output := assessment(header)
-	_, err = roles.ReadOutput(project.Action{Kind: project.EvaluateCandidate}, s, func(string) ([]byte, error) { return json.Marshal(output.result) })
+	_, err = roles.ReadOutput(project.Action{Kind: project.EvaluateItem}, s, func(string) ([]byte, error) { return json.Marshal(output.result) })
 	if err != nil {
 		t.Error(err)
 	}

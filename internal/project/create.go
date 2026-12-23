@@ -83,10 +83,8 @@ func New(d Draft, actor string, now time.Time) (Project, Event, error) {
 		p.RepoURL, p.BaseBranch = strings.TrimSpace(d.RepoURL), d.BaseBranch
 		p.WorkBranch = BranchFolder + "/" + p.DirName
 		if d.Improvement != nil {
-			// Persist the requested mode before cloning. The session clock starts
-			// only after the exact source commit is known.
 			p.Brief = ""
-			p.Improvement = &Improvement{Stage: ImprovementSetup, Cycles: []Cycle{{Settings: *d.Improvement}}}
+			p.Improvement = &Improvement{Stage: ImprovementSetup, Batches: []Batch{{Settings: *d.Improvement}}}
 		}
 	}
 	return p, Event{ProjectID: id, Type: EventCreated, Message: "Project created", Actor: actor, CreatedAt: now}, nil

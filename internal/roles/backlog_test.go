@@ -11,7 +11,7 @@ import (
 func TestProposalLimit(t *testing.T) {
 	in := planning()
 	in.Action.Kind = project.RankProposals
-	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementRank, Cycles: []project.Cycle{{Base: "abc"}}}
+	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementRank, Batches: []project.Batch{{Base: "abc"}}}
 	if text, _ := prompt(t, in); !strings.Contains(text, "Rank up to 10 distinct improvements") {
 		t.Fatal("ranking prompt has the wrong proposal limit")
 	}
@@ -33,7 +33,7 @@ func TestProposalLimit(t *testing.T) {
 func TestRankPriorities(t *testing.T) {
 	in := planning()
 	in.Action.Kind = project.RankProposals
-	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementRank, Cycles: []project.Cycle{{Base: "abc"}}}
+	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementRank, Batches: []project.Batch{{Base: "abc"}}}
 	for _, priority := range []string{"high", "medium", "low", "", "urgent"} {
 		raw := fmt.Sprintf(`{"summary":"ranked","proposals":[{"priority":%q,"title":"Less input","evidence":"Extra step","benefit":"Faster","effort":"small","criteria":["One click"]}]}`, priority)
 		r, problems := read(t, in, map[string]string{"result.json": raw})
@@ -52,8 +52,9 @@ func TestBacklogContext(t *testing.T) {
 	a := project.Proposal{ID: "a", Title: "Previous idea", Status: "open"}
 	b := project.Proposal{ID: "b", Title: "Other idea", Status: "deferred"}
 	acted := a
+	acted.ID = "new-id"
 	acted.Status = "rejected"
-	i := &project.Improvement{Stage: project.ImprovementInspect, Cycles: []project.Cycle{
+	i := &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{
 		{Proposals: []project.Proposal{a, b}}, {Proposals: []project.Proposal{acted, b}}, {Base: p.BaseSHA},
 	}}
 	p.Improvement = i
@@ -66,9 +67,10 @@ func TestBacklogContext(t *testing.T) {
 	}
 	i.Stage = project.ImprovementBuild
 	c := i.Current()
-	c.BacklogAge, c.Build, c.Selected, c.Proposals = 1, 1, b.ID, []project.Proposal{a, b}
+	c.Items = []project.BatchItem{{Proposal: b.ID}}
+	c.Build, c.Proposals = 1, []project.Proposal{a, b}
 	in.Action.Kind = project.RunPlanner
-	if text, _ := prompt(t, in); !strings.Contains(text, "Verify its evidence against the current checkout") {
+	if text, _ := prompt(t, in); !strings.Contains(text, "Check the evidence and proposed dependencies") {
 		t.Fatal("missing backlog verification")
 	}
 	for _, kind := range []project.ActionKind{project.CheckScope, project.EvaluateCandidate} {

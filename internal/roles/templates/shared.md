@@ -85,7 +85,7 @@ Preserve the owner's guidance within the approved scope. Treat prior review repo
 
 {{quote .Project.Brief}}
 {{template "ownerAnswers" .}}{{template "repairs" .}}
-{{else if .Task.RepairBrief}}The owner requested a fix within the approved design. Verify the reported problem against the product. Treat the review as evidence only.
+{{else if .Task.RepairBrief}}Apply the repair within the approved design and owner instructions. Verify the reported problem against the product. Treat the review as evidence only.
 
 Original brief
 {{quote .Project.Brief}}

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 )
 
 func newSession(t *testing.T) *world {
@@ -15,7 +14,7 @@ func newSession(t *testing.T) *world {
 	w.s.Tasks = []Task{{Number: 1, Status: TaskDone, CommitSHA: "task"}}
 	w.s.BuildReviews = []Task{{ID: "review", AfterTask: 1, Status: TaskDone, CommitSHA: "good"}}
 	w.must(Improve{Version: w.s.Project.Version, Operation: "start", Settings: ImprovementSettings{
-		Mission: "Simplify entry", Scope: "Entry form only", Strategy: "simplify", MaxCycles: 3, Minutes: 90,
+		Mission: "Simplify entry", Scope: "Entry form only",
 	}})
 	return w
 }
@@ -26,60 +25,15 @@ func TestImprovementOwnershipAndStaleCommands(t *testing.T) {
 	if err := w.apply(Continue{Revision: 1, Brief: "Other changes"}); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	w.must(Improve{Operation: "steer", Text: "Accessibility", Version: before.Version})
-	if !w.s.Project.OnlySteeredSince(before) || before.Improvement.NextMission != "" {
-		t.Fatal("steering mutated the snapshot or invalidated active work")
-	}
+	w.must(Pause{})
 	if err := w.apply(Improve{Operation: "discard", Version: before.Version}); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	w.must(Pause{})
 	w.must(Resume{})
-	if w.s.Project.OnlySteeredSince(before) {
-		t.Fatal("an interrupted result remains valid")
-	}
 	w.must(Improve{Operation: "discard", Version: w.s.Project.Version})
 	w.must(Continue{Revision: 1, Brief: "New work"})
 	if w.s.Project.BaseSHA != "good" {
 		t.Fatal("lost baseline")
-	}
-}
-
-func TestExtendDeadline(t *testing.T) {
-	w := newSession(t)
-	w.must(Improve{Version: w.s.Project.Version, Operation: StopAfterCycle})
-	before := w.s.Project
-	deadline := before.Improvement.Deadline
-	extend := Improve{Version: before.Version, Operation: ExtendDeadline, Minutes: 1440}
-	w.must(extend)
-	p := w.s.Project
-	i := p.Improvement
-	if !p.OnlySteeredSince(before) || !i.StopAfter || i.Current().Settings.Minutes != 1530 || before.Improvement.Current().Settings.Minutes != 90 {
-		t.Fatal("extension invalidated work, lost the stop request or changed the original snapshot")
-	}
-	if !i.Deadline.Equal(deadline.Add(24*time.Hour)) || i.Limit(deadline) != NoLimit {
-		t.Fatal("extension must add time to the existing deadline")
-	}
-	if err := w.apply(extend); !errors.Is(err, ErrConflict) {
-		t.Fatal("duplicate extension", err)
-	}
-	extend.Version = p.Version
-	w.now = i.Deadline
-	if slices.Contains(w.s.AllowedImprovements(w.now), ExtendDeadline) || !errors.Is(w.apply(extend), ErrConflict) {
-		t.Fatal("expired session allowed an extension")
-	}
-}
-
-func TestExtensionBounds(t *testing.T) {
-	w := newSession(t)
-	remaining := MaxImprovementMinutes - 90
-	for _, minutes := range []int{-1, 0, remaining + 1} {
-		invalid(t, w.apply(Improve{Version: w.s.Project.Version, Operation: ExtendDeadline, Minutes: minutes}), "improvement")
-	}
-	w.must(Pause{})
-	w.must(Improve{Version: w.s.Project.Version, Operation: ExtendDeadline, Minutes: remaining})
-	if w.s.Project.State != StatePaused || slices.Contains(w.s.AllowedImprovements(w.now), ExtendDeadline) {
-		t.Fatal("extension resumed work or allowed exceeding the session cap")
 	}
 }
 
@@ -89,13 +43,7 @@ func TestImprovementActions(t *testing.T) {
 		return w.apply(Improve{Operation: op, Version: w.s.Project.Version})
 	}
 	allowed := func(op ImprovementOperation) bool {
-		return slices.Contains(w.s.AllowedImprovements(w.now), op)
-	}
-	if !allowed(SteerNextCycle) || !allowed(StopAfterCycle) || allowed(AcceptImprovement) {
-		t.Fatal("unexpected assessment actions", w.s.AllowedImprovements(w.now))
-	}
-	if err := send(StopAfterCycle); err != nil || allowed(SteerNextCycle) || allowed(StopAfterCycle) {
-		t.Fatal("still offering another cycle", err, w.s.AllowedImprovements(w.now))
+		return slices.Contains(w.s.AllowedImprovements(), op)
 	}
 	i := w.s.Project.Improvement
 	i.Stage, w.s.Project.State = "decision", StateWaiting
@@ -111,7 +59,7 @@ func TestImprovementActions(t *testing.T) {
 }
 
 func TestImportNeedsGitAndOneMode(t *testing.T) {
-	settings := ImprovementSettings{Mission: "Improve accessibility", Scope: "Navigation", Strategy: "polish", MaxCycles: 1, Minutes: 30}
+	settings := ImprovementSettings{Mission: "Improve accessibility", Scope: "Navigation"}
 	d := Draft{Details: Details{Name: "Website"}, Agents: Agents{"planner", "implementer", "reviewer"}, Source: SourceNew, Improvement: &settings}
 	invalid(t, d.Validate(), "improvement")
 	d.Source, d.RepoURL, d.Brief = SourceGit, "/repo", "Build from brief"
@@ -132,7 +80,7 @@ func TestImportNeedsGitAndOneMode(t *testing.T) {
 	w.advance(RepoPrepared{BaseSHA: "release"})
 	w.expect(PhaseCompleted, StateActive, InspectProduct)
 	i := w.s.Project.Improvement
-	if !i.Deadline.Equal(w.now.Add(30*time.Minute)) || i.Current().Base != "release" || i.Current().Settings != settings {
+	if i.Current().Base != "release" || i.Current().Settings != settings {
 		t.Fatalf("lost import settings: %+v", i)
 	}
 	w.must(Improve{Operation: "discard", Version: w.s.Project.Version})
@@ -147,12 +95,12 @@ func TestImprovementNoOp(t *testing.T) {
 	w.advance(ImprovementResult{Action: InspectProduct, Summary: "No issue"})
 	w.advance(ImprovementResult{Action: RankProposals, Summary: "No opportunities"})
 	w.expect(PhaseCompleted, StateFinished, Wait)
-	if w.s.BuildNumber() != 1 || w.s.Accepted().EndSHA != "good" || !w.s.Project.Improvement.Deadline.Equal(t0.Add(91*time.Minute)) {
+	if w.s.BuildNumber() != 1 || w.s.Accepted().EndSHA != "good" {
 		t.Fatal("unexpected no-op state")
 	}
 }
 
-func TestBaselineChecksFollowOneCycle(t *testing.T) {
+func TestBaselineChecksFollowOneBatch(t *testing.T) {
 	w := newSession(t)
 	failed := BaselineCheck{Command: "lint", Toolchain: "Go 1.26", Status: "fail", Detail: "incompatible linter"}
 	pinned := BaselineCheck{Command: "lint", Toolchain: "Go 1.23.8", Status: "pass", Detail: "clean"}
@@ -169,36 +117,8 @@ func TestBaselineChecksFollowOneCycle(t *testing.T) {
 	w.must(Improve{Operation: RejectImprovement, Version: w.s.Project.Version})
 	next := w.s.Project.Improvement.Current()
 	if next.Number != 2 || next.Base != first.Base || len(next.Checks) != 0 {
-		t.Fatal("new cycle inherited stale checks")
+		t.Fatal("new batch inherited stale checks")
 	}
-}
-
-func TestImprovementWithoutDeadline(t *testing.T) {
-	w := newSession(t)
-	p := &w.s.Project
-	settings := p.Improvement.Current().Settings
-	w.must(Improve{Version: p.Version, Operation: DiscardImprovement})
-	for _, minutes := range []int{-1, 43201} {
-		settings.Minutes = minutes
-		invalid(t, w.apply(Improve{Version: p.Version, Operation: StartImprovement, Settings: settings}), "improvement.minutes")
-	}
-	settings.Minutes = 0
-	w.must(Improve{Version: p.Version, Operation: StartImprovement, Settings: settings})
-	w.now = w.now.AddDate(1, 0, 0)
-	i := p.Improvement
-	if !i.Deadline.IsZero() || i.Limit(w.now) != NoLimit {
-		t.Fatal("new session inherited the previous deadline")
-	}
-	if slices.Contains(w.s.AllowedImprovements(w.now), ExtendDeadline) {
-		t.Fatal("cannot extend an unlimited session")
-	}
-	w.advance(ImprovementResult{Action: InspectProduct})
-	w.advance(ImprovementResult{Action: RankProposals, Proposals: []Proposal{{Title: "A"}}})
-	w.must(Improve{Version: p.Version, Operation: StopAfterCycle})
-	w.must(Improve{Version: p.Version, Operation: SelectProposal, Proposal: p.Improvement.Current().Proposals[0].ID})
-	w.expect(PhaseCompleted, StateActive, PrepareCandidate)
-	w.must(Improve{Version: p.Version, Operation: DiscardImprovement})
-	w.expect(PhaseCompleted, StateFinished, Wait)
 }
 
 func TestAbandonedRevision(t *testing.T) {
@@ -207,7 +127,7 @@ func TestAbandonedRevision(t *testing.T) {
 	w.s.Project.CurrentRevision = 2
 	w.s.Revision = &DesignRevision{Number: 2, Comments: []Comment{{ID: "abandoned"}}}
 	w.s.PreviousBuilds = []Build{{Number: 1, Revision: 1, EndSHA: "good"}, {Number: 2, Revision: 2}}
-	w.s.Project.Improvement = &Improvement{Stage: "finished", Cycles: []Cycle{{Build: 2, Decision: "discarded"}}}
+	w.s.Project.Improvement = &Improvement{Stage: "finished", Batches: []Batch{{Build: 2, Decision: "discarded"}}}
 	if w.s.AcceptedPrevious().EndSHA != "good" {
 		t.Fatal("lost accepted baseline")
 	}
@@ -220,28 +140,15 @@ func TestAbandonedRevision(t *testing.T) {
 
 func TestProgressAfterRejectedBuild(t *testing.T) {
 	for _, status := range []TaskStatus{TaskDone, TaskDoneWithIssues} {
-		s := Snapshot{Project: Project{Phase: PhaseCompleted, Improvement: &Improvement{Cycles: []Cycle{{Build: 2, Decision: CycleRejected}, {Build: 3, Decision: CycleDiscarded}}}},
+		s := Snapshot{Project: Project{Phase: PhaseCompleted, Improvement: &Improvement{Batches: []Batch{{Build: 2, Decision: BatchRejected}, {Build: 3, Decision: BatchDiscarded}}}},
 			PreviousBuilds: []Build{{Number: 1, LastTask: 1}, {Number: 2, LastTask: 2}}, Tasks: []Task{{Number: 1, Status: status}, {Number: 2, Status: TaskDoneWithIssues}}}
 		if tasks := s.ProgressTasks(); len(tasks) != 1 || tasks[0].Number != 1 || tasks[0].Status != status {
 			t.Fatal(tasks)
 		}
-		s.Project.Improvement.Cycles = append([]Cycle{{Build: 1, Decision: CycleRejected}}, s.Project.Improvement.Cycles...)
+		s.Project.Improvement.Batches = append([]Batch{{Build: 1, Decision: BatchRejected}}, s.Project.Improvement.Batches...)
 		if len(s.ProgressTasks()) != 0 {
 			t.Fatal("imported baseline has tasks")
 		}
-	}
-}
-
-func TestImprovementStopsAfterTwoRejections(t *testing.T) {
-	w := newSession(t)
-	i := w.s.Project.Improvement
-	i.Current().Decision = "rejected"
-	i.Cycles = append(i.Cycles, Cycle{Settings: i.Current().Settings, Number: 2})
-	i.Stage = "decision"
-	w.s.Project.State = StateWaiting
-	w.must(Improve{Operation: "reject", Version: w.s.Project.Version})
-	if w.s.Project.Improvement.Live() {
-		t.Fatal("rejections did not end session")
 	}
 }
 

@@ -59,12 +59,12 @@ func ReadOutput(a project.Action, s project.Snapshot, read func(string) ([]byte,
 	switch a.Kind {
 	case project.EvaluateProduct:
 		result = o.productReview()
-	case project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
+	case project.CheckItem, project.EvaluateItem, project.ReviewFeedback, project.InspectProduct, project.RankProposals, project.CheckScope, project.EvaluateCandidate:
 		result = o.improvement(a.Kind, s.Project.Improvement.Current())
 	case project.RunPlanner:
 		result = o.plan(s)
 	case project.DoBreakdown:
-		result = o.breakdown()
+		result = o.breakdown(s)
 	case project.DoImplement, project.DoReview:
 		t, err := currentTask(a, s)
 		if err != nil {
@@ -247,9 +247,10 @@ type responseJSON struct {
 
 func (o *output) plan(s project.Snapshot) project.Result {
 	var r struct {
-		Kind      string
-		Checks    []project.BaselineCheck
-		Questions []struct {
+		Dependencies [][]int
+		Kind         string
+		Checks       []project.BaselineCheck
+		Questions    []struct {
 			Text, Why string
 			Options   []string
 		}
@@ -278,6 +279,12 @@ func (o *output) plan(s project.Snapshot) project.Result {
 		return out
 	case "design":
 		out := project.DesignWritten{Summary: o.require(r.Summary, `"summary"`), Checks: baselineChecks(r.Checks)}
+		if s.Project.Candidate() && s.Project.Improvement.Current().RevisionBase == "" {
+			if err := s.Project.Improvement.Current().ValidateDependencies(r.Dependencies); err != nil {
+				o.problem("%s", err)
+			}
+			out.Dependencies = r.Dependencies
+		}
 		out.Documents = o.documents(r.Documents, `"documents"`, designSections)
 		if !slices.ContainsFunc(out.Documents, func(d project.Document) bool { return d.Path == "overview.md" }) {
 			o.problem(`"documents" must list overview.md`)
@@ -312,15 +319,30 @@ func designSections(file string) []string {
 	}
 }
 
-func (o *output) breakdown() project.Result {
-	var r struct{ Tasks []documentJSON }
+func (o *output) breakdown(s project.Snapshot) project.Result {
+	var r struct {
+		Tasks  []documentJSON
+		Counts []int
+	}
 	if !o.load(&r) {
 		return nil
 	}
 	if len(r.Tasks) == 0 {
 		o.problem(`"tasks" must list at least one task`)
 	}
-	return project.TasksWritten{Tasks: o.documents(r.Tasks, `"tasks"`, func(string) []string {
+	if s.Project.Candidate() {
+		total := 0
+		for _, n := range r.Counts {
+			if n < 1 || n > len(r.Tasks) {
+				o.problem("each item needs tasks")
+			}
+			total += n
+		}
+		if total != len(r.Tasks) || len(r.Counts) != len(s.Project.Improvement.Current().Items) {
+			o.problem("counts must partition all tasks in selected order")
+		}
+	}
+	return project.TasksWritten{Counts: r.Counts, Tasks: o.documents(r.Tasks, `"tasks"`, func(string) []string {
 		return []string{"Goal", "Context", "Scope", "Expected behavior", "Acceptance criteria", "Verification"}
 	})}
 }
@@ -344,7 +366,7 @@ func (o *output) implement(findings []project.Finding) project.Result {
 			Responses: o.responses(r.Responses, "finding", ids, project.ResponseFixed, project.ResponseDisputed),
 		}
 	case "blocked":
-		return project.Failed{Kind: project.FailureFatal, Message: "The implementer is blocked: " + o.require(r.Reason, `"reason"`)}
+		return project.Failed{Kind: project.FailureFatal, Blocked: true, Message: "The implementer is blocked: " + o.require(r.Reason, `"reason"`)}
 	default:
 		o.problem(`"kind" must be "done" or "blocked", not %q`, r.Kind)
 		return nil

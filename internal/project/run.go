@@ -31,7 +31,7 @@ const (
 type Run struct {
 	Build      int // owning build, zero before selection
 	Session    string
-	Cycle      int
+	Batch      int
 	ID         string
 	ProjectID  string
 	TaskID     string // empty for planner turns, like Stage and Iteration
@@ -57,7 +57,7 @@ func NewRun(s Snapshot, a Action, now time.Time) Run {
 	}
 	if i := s.Project.Improvement; i.Live() {
 		r.Session = i.Current().Session
-		r.Cycle = i.Current().Number
+		r.Batch = i.Current().Number
 	}
 	if t, ok := s.CurrentTask(); ok && t.ID == a.TaskID {
 		r.Stage, r.Iteration = t.Stage, t.Iteration
@@ -269,7 +269,7 @@ func (r Run) Independent() bool {
 func (s Snapshot) OwnsAttempt(r Run) bool {
 	if i := s.Project.Improvement; i.Live() {
 		c := i.Current()
-		return r.Session == c.Session && r.Cycle == c.Number
+		return r.Session == c.Session && r.Batch == c.Number
 	}
 	return r.Session == "" && r.Build == s.BuildNumber()
 }

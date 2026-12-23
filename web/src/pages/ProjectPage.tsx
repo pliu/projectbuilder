@@ -43,8 +43,8 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
   const overview = !!useMatch("/projects/:id");
   const design = !!useMatch("/projects/:id/design");
   const build = p.builds.at(-1);
-  const cycle = p.improvement?.cycles.at(-1);
-  const session = cycle && p.improvement?.stage !== "finished";
+  const batch = p.improvement?.batches.at(-1);
+  const session = batch && p.improvement?.stage !== "finished";
   const choosing = p.allowed_improvements.some(op => op === "select" || op === "reject" || op === "start");
   const improvements = <Improvements project={p} actions={actions} />;
   useDropAnswered(p);
@@ -54,8 +54,8 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
         <div className="project-title">
           <h1>{p.name}</h1>
           <StatusLabel status={status} />
-          {session && <span>Cycle {cycle.number}</span>}
-          {build && (!session || cycle.build === build.number) && <span>Build {build.number}</span>}
+          {session && <span>Batch {batch.number}</span>}
+          {build && (!session || batch.build === build.number) && <span>Build {build.number}</span>}
         </div>
         <UsageTotal usage={p.usage} />
         <Controls project={p} actions={actions} />
@@ -129,8 +129,8 @@ function NextStep({ project: p }: { project: Project }) {
   if (p.run_state === "failed") text = p.allowed_actions.includes("retry") ? "View error and retry" : "View error";
   else if (p.allowed_actions.includes("answers")) text = "Answer the planner’s questions";
   else if (p.allowed_actions.includes("product_review")) text = "Review the finished product";
-  else if (p.allowed_improvements.includes("select")) text = "Choose an improvement";
-  else if (p.allowed_improvements.includes("reject")) text = "Compare the results";
+  else if (p.allowed_improvements.includes("select")) text = "Choose improvements";
+  else if (p.allowed_improvements.includes("reject")) text = "Review batch";
   return <Link to={path}>{text}</Link>;
 }
 

@@ -26,15 +26,19 @@ type (
 		Checks    []BaselineCheck
 	}
 	DesignWritten struct {
-		Checks    []BaselineCheck
-		Summary   string
-		Documents []Document
-		Responses []Response // one for each comment on the previous revision
+		Dependencies [][]int
+		Checks       []BaselineCheck
+		Summary      string
+		Documents    []Document
+		Responses    []Response // one for each comment on the previous revision
 	}
 	DesignPublished struct{ Commit string }
-	TasksWritten    struct{ Tasks []Document }
-	TaskStarted     struct{ BaseSHA string }
-	Implemented     struct {
+	TasksWritten    struct {
+		Tasks  []Document
+		Counts []int
+	}
+	TaskStarted struct{ BaseSHA string }
+	Implemented struct {
 		Summary       string
 		CheckpointSHA string
 		Responses     []Response // one for each finding to address
@@ -50,6 +54,7 @@ type (
 	// the title and body are set.
 	Delivered struct{ PRURL, PRTitle, PRBody string }
 	Failed    struct {
+		Blocked bool
 		Kind    FailureKind
 		Message string
 		RetryAt time.Time // for FailureLimited
@@ -131,6 +136,10 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error) {
 	f, failed := o.Result.(Failed)
 	if failed {
 		b.fail(f)
+		if p := b.Project; p.State == StateFailed && p.Candidate() && p.Improvement.Current().Item() != nil &&
+			(a.Kind == DoImplement || a.Kind == DoReview || a.Kind == EvaluateItem) && (f.Kind == FailureRetryable || f.Blocked) {
+			b.failItem(f.Message)
+		}
 	} else {
 		if origin(o.Result) != a.Kind {
 			return Change{}, fmt.Errorf("%s cannot result in %T", a.Kind, o.Result)
@@ -139,7 +148,7 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error) {
 			return Change{}, err
 		}
 		b.Project.Attempt, b.Project.Error = 0, ""
-		if limit, ok := o.Result.(ImprovementResult); a.IsTurn() && (!ok || limit.Limit == NoLimit) {
+		if a.IsTurn() {
 			// Guidance is meant for an agent, so other steps don't use it up.
 			b.Project.Guidance = ""
 		}
@@ -170,11 +179,6 @@ func (b *builder) fail(f Failed) {
 // Finish records a terminal result, whether the turn ran alone or in parallel.
 func (run *Run) Finish(result Result, now time.Time) {
 	run.FinishedAt = now
-	if r, ok := result.(ImprovementResult); ok && r.Limit != NoLimit && run.StartedAt.IsZero() {
-		run.Status, run.Summary = RunInterrupted, r.Limit.Message()
-		run.NotBefore = time.Time{}
-		return
-	}
 	f, _ := result.(Failed)
 	run.Summary, run.Error = summary(result), f.Message
 	switch f.Kind {
@@ -208,10 +212,18 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		return b.design(s, r)
 	case DesignPublished:
 		p.DesignCommit = r.Commit
+		if p.Candidate() && p.Improvement.Current().RevisionBase != "" {
+			c := p.Improvement.Current()
+			b.repairBatch(s, "Implement revised design", c.Feedback[len(c.Feedback)-1])
+			b.Tasks[0].CheckpointSHA = r.Commit
+		}
 		b.event(EventDesignPublished, "Committed the approved design")
 	case TasksWritten:
 		if len(r.Tasks) == 0 {
 			return errors.New("the breakdown has no tasks")
+		}
+		if p.Candidate() {
+			return b.partition(r)
 		}
 		for i, d := range r.Tasks {
 			number := s.Previous().LastTask + i + 1
@@ -239,7 +251,11 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		} else {
 			b.Tasks = []Task{t}
 			if t.Finished() && t.Number == s.Tasks[len(s.Tasks)-1].Number {
-				b.startBuildReview(s, t)
+				if p.Candidate() && p.Improvement.Current().Item() != nil {
+					p.Improvement.Stage = ImprovementFocus
+				} else {
+					b.startBuildReview(s, t)
+				}
 			}
 		}
 	}
@@ -303,6 +319,15 @@ func (b *builder) ask(s Snapshot, r QuestionsAsked) error {
 
 func (b *builder) design(s Snapshot, r DesignWritten) error {
 	p := &b.Project
+	if p.Candidate() && p.Improvement.Current().RevisionBase == "" {
+		c := p.Improvement.Current()
+		if err := c.ValidateDependencies(r.Dependencies); err != nil {
+			return err
+		}
+		for n := range c.Items {
+			c.Items[n].Requires = r.Dependencies[n]
+		}
+	}
 	p.CurrentRevision++
 	if s.Revision != nil && s.Revision.Number > s.Previous().Revision && len(s.Revision.Comments) > 0 {
 		previous := *s.Revision
@@ -332,7 +357,7 @@ func (b *builder) design(s Snapshot, r DesignWritten) error {
 		CreatedAt: b.now, Decision: DecisionPending,
 	})
 	p.Phase, p.State = PhaseApproval, StateWaiting
-	if p.Candidate() && p.Improvement.Current().Settings.Automatic {
+	if p.Candidate() && p.Improvement.Current().Settings.Delegated {
 		p.Improvement.Stage, p.State = ImprovementScope, StateActive
 	}
 	b.event(EventDesignReady, "Design revision %d is ready for review", p.CurrentRevision)
