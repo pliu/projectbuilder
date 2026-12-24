@@ -139,6 +139,8 @@ func CheckBranch(ctx context.Context, dir, branch, sha string) error
 func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error
 func CommitDesign(ctx context.Context, dir, message string) (string, error)
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
+func RememberIgnored(ctx context.Context, dir string) error      // before a turn
+func CheckIgnored(ctx context.Context, dir string) error         // before its checkpoint
 func Stage(ctx context.Context, dir, path string) error          // checkpoint it even if it is ignored
 func KeepExact(ctx context.Context, dir, path string) error      // no conversion by attributes; repeat after each turn
 func ResetTo(ctx context.Context, dir, sha string) error         // keeps ignored files

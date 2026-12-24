@@ -754,6 +754,42 @@ func TestImplementationSurvivesQuotaRestart(t *testing.T) {
 	b.expectCleanRepo(id)
 }
 
+// The owner may keep local settings in the checkout, which must not be delivered.
+func TestIgnoredFilesAreNotCommitted(t *testing.T) {
+	b := newBench(t)
+	_, d := remote(t)
+	addFile(t, d, ".gitignore", ".env\n")
+	calls := 0
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind == "implement" && h.Task == 1 {
+			calls++
+			if calls == 1 {
+				if err := os.WriteFile(filepath.Join(turn.WorkDir, ".gitignore"), []byte(".env.local\n"), 0o644); err != nil {
+					return nil, err
+				}
+			} else if !strings.Contains(turn.Prompt+turn.FullPrompt, "before your turn: .env") {
+				t.Error("the agent was not told what was wrong")
+			}
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	id := b.createFrom(d, "x")
+	b.untilDesign(id)
+	env := filepath.Join(b.repo(id), ".env")
+	if err := os.WriteFile(env, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.command(id, project.Approve{Revision: 1})
+	b.completed(b.settle(id), done, done, done)
+	if files := b.git(id, "log", "--all", "--name-only", "--format=", "--", ".env"); calls != 2 || files != "" {
+		t.Errorf("after %d turns, committed %q", calls, files)
+	}
+	if got, err := os.ReadFile(env); err != nil || string(got) != "secret" {
+		t.Errorf("the file contains %q: %v", got, err)
+	}
+}
+
 // A pause discards the suspended edits. If a restart then cuts off the next
 // attempt, the one after it must not continue as if they were still there.
 func TestQuotaRetryAfterPauseAndRestart(t *testing.T) {

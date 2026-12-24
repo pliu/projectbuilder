@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/gitops"
+	"github.com/pliu/projectbuilder/internal/markdown"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/roles"
 )
 
 // startTask starts from the last finished task, or the design.
@@ -30,10 +33,18 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 	}
 	p := a.snapshot.Project
 	err = a.whole(ctx, p, t.CheckpointSHA, func(ctx context.Context, dir string) error {
+		err := gitops.CheckIgnored(ctx, dir)
+		if ignored, ok := errors.AsType[*gitops.IgnoredError](err); ok {
+			return &roles.OutputError{Problems: []string{fmt.Sprintf(
+				"your changes to the ignore rules would commit files that were on this computer before your turn: %s. Keep ignoring them, and leave them where they are",
+				markdown.Shorten(strings.Join(ignored.Files, ", "), 500))}}
+		}
+		if err != nil {
+			return err
+		}
 		if err := restoreDesign(ctx, dir, p, p.DesignCommit); err != nil {
 			return err
 		}
-		var err error
 		label := fmt.Sprintf("Task %d", t.Number)
 		if t.IsBuildReview() {
 			label = "Review of " + t.Label()
@@ -60,6 +71,9 @@ func (a *action) review(ctx context.Context) (_ project.Result, err error) {
 func (a *action) prepareRepoTurn(ctx context.Context) error {
 	p, sha := a.snapshot.Project, a.task().CheckpointSHA
 	if err := a.reset(ctx, p, sha); err != nil {
+		return err
+	}
+	if err := gitops.RememberIgnored(ctx, a.repo()); err != nil {
 		return err
 	}
 	return a.Workspace.MarkReset(p, sha)

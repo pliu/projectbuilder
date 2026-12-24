@@ -164,6 +164,67 @@ func Checkpoint(ctx context.Context, dir, message string) (sha string, err error
 	return commitWorkingTree(ctx, dir, message, false)
 }
 
+// ignoredFile lists what was ignored when a turn began, inside .git so that it
+// lasts as long as the checkout does.
+const ignoredFile = "projectbuilder-ignored"
+
+// IgnoredError says that a commit would include files that were ignored before,
+// such as the owner's local settings.
+type IgnoredError struct{ Files []string }
+
+func (e *IgnoredError) Error() string {
+	return "files that were ignored before would be committed: " + strings.Join(e.Files, ", ")
+}
+
+// RememberIgnored notes which files the repo ignores now, for CheckIgnored.
+func RememberIgnored(ctx context.Context, dir string) error {
+	r, err := open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	files, err := r.git(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+	if err != nil {
+		return err
+	}
+	name := filepath.Join(r.dir, ".git", ignoredFile)
+	if err := os.RemoveAll(name); err != nil {
+		return err
+	}
+	return os.WriteFile(name, []byte(files), 0o600)
+}
+
+// CheckIgnored returns an IgnoredError if a checkpoint would include files that
+// were ignored at the time of RememberIgnored.
+func CheckIgnored(ctx context.Context, dir string) error {
+	r, err := open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(r.dir, ".git", ignoredFile))
+	if err != nil {
+		return err
+	}
+	ignored := map[string]bool{}
+	for name := range strings.SplitSeq(string(data), "\x00") {
+		ignored[name] = name != ""
+	}
+	files, err := r.git(ctx, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return err
+	}
+	var found []string
+	for name := range strings.SplitSeq(files, "\x00") {
+		// Git lists an ignored folder instead of what is in it.
+		if ignored[name] || slices.ContainsFunc(parents(name), func(dir string) bool { return ignored[dir+"/"] }) {
+			found = append(found, name)
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	return &IgnoredError{Files: slices.Compact(found)}
+}
+
 // CommitDesign marks a build in the branch history even when a small change
 // needs no edits to the architecture documents.
 func CommitDesign(ctx context.Context, dir, message string) (string, error) {
@@ -313,6 +374,11 @@ func ResetTo(ctx context.Context, dir, sha string) error {
 		return err
 	}
 	return r.unlocking(".", func() error {
+		// A hard reset deletes files that only the index has, even if the commit
+		// ignores them. An agent may have added the owner's.
+		if _, err := r.git(ctx, "reset", "--quiet", "--mixed", sha, "--"); err != nil {
+			return err
+		}
 		if _, err := r.git(ctx, "reset", "--quiet", "--hard", sha, "--"); err != nil {
 			return err
 		}
@@ -566,6 +632,19 @@ func CheckContinuation(ctx context.Context, dir, branch, sha, design string) err
 	kept := []string{"--exclude-per-directory=.gitignore", "--exclude=!.gitignore", "--directory", "--no-empty-directory"}
 	if file := globalIgnoreFile(ctx); file != "" {
 		kept = append(kept, "--exclude-from="+file)
+	}
+	// Git doesn't list what is behind an ignored file or a nested repo.
+	for _, parent := range parents(design) {
+		info, err := os.Lstat(filepath.Join(dir, parent))
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(filepath.Join(dir, parent, ".git")); err == nil || !info.IsDir() {
+			return fmt.Errorf("continuing would remove %q or files in it. Move it elsewhere first", parent)
+		}
 	}
 	for _, args := range [][]string{kept, {"--", design}} {
 		files, err := c.run(ctx, append([]string{"ls-files", "--others", "-z"}, args...)...)

@@ -1177,6 +1177,50 @@ func TestContinuationWithGloballyIgnoredFiles(t *testing.T) {
 	}
 }
 
+// Git doesn't look behind these, but making room for the design would remove them.
+func TestContinuationWithObstructedDesign(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"file":        {"docs": "private"},
+		"nested repo": {"docs/.git/HEAD": "ref: refs/heads/main\n", "docs/design/notes.md": "private"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := clone(t)
+			write(t, r.Dir, map[string]string{".gitignore": "docs\n"})
+			base := checkpoint(t, r)
+			ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"))
+			write(t, r.Dir, files)
+			if err := CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"); err == nil || !strings.Contains(err.Error(), `"docs"`) {
+				t.Errorf("got %v", err)
+			}
+		})
+	}
+}
+
+// An agent can change the ignore rules, but not what else is on the computer.
+func TestIgnoredFilesStayOut(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{".gitignore": ".env*\ncache/\n"})
+	base := checkpoint(t, r)
+	mine := map[string]string{".env": "secret", "cache/sub/data": "x"}
+	write(t, r.Dir, mine)
+	ok(t, RememberIgnored(t.Context(), r.Dir))
+	write(t, r.Dir, map[string]string{".gitignore": ".env*\n!.env.example\ncache/\n", ".env.example": "KEY="})
+	ok(t, CheckIgnored(t.Context(), r.Dir)) // a new file
+
+	write(t, r.Dir, map[string]string{".gitignore": ""})
+	git(t, r.Dir, "add", ".env")
+	err := CheckIgnored(t.Context(), r.Dir)
+	if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(slices.Sorted(slices.Values(e.Files)), []string{".env", "cache/sub/data"}) {
+		t.Fatalf("got %v", err)
+	}
+	ok(t, ResetTo(t.Context(), r.Dir, base))
+	for name, want := range mine {
+		if got, err := os.ReadFile(filepath.Join(r.Dir, name)); err != nil || string(got) != want {
+			t.Errorf("%s contains %q: %v", name, got, err)
+		}
+	}
+}
+
 func TestBuildCommitWithUnchangedDesign(t *testing.T) {
 	r, base := clone(t)
 	sha, err := CommitDesign(t.Context(), r.Dir, "Build 2")
