@@ -109,10 +109,11 @@ func TestFailures(t *testing.T) {
 {"type":"turn.failed","error":{"message":"You've hit your usage limit. Upgrade to Pro or try again at Sep 5th, 2036 2:09 AM."}}
 EOF
 exit 1`, "until 2036-09-05T", "t1", true},
-		"reported":  {started + `echo '{"type":"turn.failed","error":{"message":"The model is not supported."}}'; exit 1`, "exit status 1: The model is not supported.", "t1", false},
-		"no end":    {started, "the turn failed", "t1", false},
-		"crash":     {`echo 'broken config' >&2; exit 2`, "exit status 2: broken config", "", false},
-		"mentioned": {started + `echo '{"type":"item.completed","item":{"type":"agent_message","text":"You hit your usage limit"}}'; exit 1`, "exit status 1", "t1", false},
+		"limit on stderr": {`echo "You've hit your usage limit. Upgrade to Pro or try again at Sep 5th, 2036 2:09 AM." >&2; exit 1`, "until 2036-09-05T", "", true},
+		"reported":        {started + `echo '{"type":"turn.failed","error":{"message":"The model is not supported."}}'; exit 1`, "exit status 1: The model is not supported.", "t1", false},
+		"no end":          {started, "the turn failed", "t1", false},
+		"crash":           {`echo 'broken config' >&2; exit 2`, "exit status 2: broken config", "", false},
+		"mentioned":       {started + `echo '{"type":"item.completed","item":{"type":"agent_message","text":"You hit your usage limit"}}'; exit 1`, "exit status 1", "t1", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			clitest.New(t, Name, c.script)
