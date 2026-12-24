@@ -459,7 +459,7 @@ func TestFollowUpPrompts(t *testing.T) {
 				t.Fatalf("short %d, full %d, fallback %d: %v", len(short), len(full), len(fallback), err)
 			}
 			t.Logf("prompt size: %d -> %d bytes", len(full), len(short))
-			for _, part := range append(tc.want, tc.in.OutputDir, "result.json", "f1", "f2", "Body of f2.") {
+			for _, part := range append(tc.want, tc.in.OutputDir, tc.in.TaskFile, tc.in.TaskDir, "result.json", "f1", "f2", "Body of f2.") {
 				if !strings.Contains(short, part) {
 					t.Errorf("missing %q in %s", part, short)
 				}
@@ -490,5 +490,10 @@ func TestFullInstructionsOnRetryAndStageChange(t *testing.T) {
 	got, fallback, err := Prompts(reset, nil, true)
 	if err != nil || got != "Continue." || !strings.Contains(fallback, "git diff previous bbb") || !strings.Contains(fallback, "partial work") {
 		t.Fatal("suspension must take precedence over an incremental review")
+	}
+	reset.Snapshot.Project.Guidance = "Keep the command names"
+	got, _, err = Prompts(reset, nil, true)
+	if err != nil || !strings.Contains(got, "Keep the command names") || !strings.HasSuffix(got, "\nContinue.") {
+		t.Errorf("a suspended turn did not get the owner's guidance: %q %v", got, err)
 	}
 }

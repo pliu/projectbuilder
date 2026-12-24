@@ -98,9 +98,9 @@ If the check fails, the turn counts as a failed attempt, and the retry prompt li
 
 Prompts are Go templates embedded in the binary, one per turn kind. They follow these rules:
 
-- **Send the changes between rounds.** A returning task reviewer receives the incremental diff command, implementer summary, previous findings and responses. A returning implementer receives the current findings, any build reviewer summaries and the required response format. Both receive the new output path and any candidate boundaries. See the [follow-up templates](../../internal/roles/templates/followup.md).
-- **Use full instructions for a new stage or session.** Full build reviews, ordinary retries, owner guidance and recovery after a checkout reset also use the complete prompt.
-- **Keep a complete fallback.** A suspended turn with its workspace intact receives `Continue.` If the CLI reports a missing conversation, the adapter restores the full instructions before starting a fresh session.
+- **Send the changes between rounds.** A returning task reviewer receives the incremental diff command, implementer summary, previous findings and responses. A returning implementer receives the current findings, any build reviewer summaries and the required response format. Both receive the new output path, any candidate boundaries and the path of the task file or, for build reviews, the task documents folder. Repair tasks have no task file. See the [follow-up templates](../../internal/roles/templates/followup.md).
+- **Use full instructions for a new stage or session.** Full build reviews, ordinary retries, owner guidance outside a suspended turn and recovery after a checkout reset also use the complete prompt.
+- **Keep a complete fallback.** A suspended turn with its workspace intact receives `Continue.`, preceded by any owner guidance. If the CLI reports a missing conversation, the adapter restores the full instructions before starting a fresh session.
 - **Documents are passed by path**, not pasted, except for short items such as findings, comments and answers.
 - **Guidance** from a human retry appears in its own clearly marked section.
 - **Text from outside**, such as the contents of a cloned repo, is described as material to work on and not as instructions.

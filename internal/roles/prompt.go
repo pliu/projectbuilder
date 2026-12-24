@@ -196,7 +196,13 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 		return full, "", nil
 	}
 	if in.Retained {
-		return prefix + "Continue.", full, nil
+		// Guidance can arrive after the suspension, so the session may lack it.
+		b.Reset()
+		b.WriteString(prefix)
+		if err := templates.ExecuteTemplate(&b, "continue", d); err != nil {
+			return "", "", err
+		}
+		return b.String(), full, nil
 	}
 	short := d.followUp()
 	if short == "" {

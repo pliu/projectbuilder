@@ -73,6 +73,7 @@ func (a *action) quotaScope() project.QuotaScope {
 func (a *action) conversation(ctx context.Context, run *project.Run) (project.Conversation, error) {
 	var latest project.Conversation
 	var latestOutput string
+	var newest *project.Run // last to prepare the checkout, even if it never started
 	for _, prior := range slices.Backward(a.runs) {
 		if prior.Agent != run.Agent || prior.ProjectID != run.ProjectID ||
 			prior.Build != run.Build || prior.Session != run.Session || prior.Batch != run.Batch ||
@@ -81,6 +82,9 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 		}
 		if prior.Status != project.RunLimited && prior.Status != project.RunInterrupted {
 			break
+		}
+		if newest == nil {
+			newest = &prior
 		}
 		if prior.StartedAt.IsZero() {
 			continue
@@ -100,7 +104,10 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 			} else if latest.SessionID == c.SessionID && latest.ResumeState != "" {
 				c.ResumeState = latest.ResumeState
 			}
-			run.OutputRunID = prior.OutputRunID
+			// A later attempt with its own output folder has reset the checkout.
+			if newest.OutputRunID == prior.OutputRunID {
+				run.OutputRunID = prior.OutputRunID
+			}
 			return c, nil
 		}
 		if prior.Status == project.RunLimited || !prior.NotBefore.IsZero() {

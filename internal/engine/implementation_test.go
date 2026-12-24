@@ -763,3 +763,75 @@ func TestImplementationSurvivesQuotaRestart(t *testing.T) {
 	}
 	b.expectCleanRepo(id)
 }
+
+// A pause discards the suspended edits. If a restart then cuts off the next
+// attempt, the one after it must not continue as if they were still there.
+func TestQuotaRetryAfterPauseAndRestart(t *testing.T) {
+	for _, started := range []bool{false, true} {
+		t.Run(fmt.Sprintf("started=%v", started), func(t *testing.T) {
+			b := newBench(t)
+			var outputs []string
+			running := make(chan struct{})
+			b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+				if h.Kind != "implement" || h.Task != 1 {
+					return run(ctx, turn)
+				}
+				file := filepath.Join(turn.WorkDir, "draft.txt")
+				outputs = append(outputs, turn.OutputDir)
+				if len(outputs) == 1 {
+					if err := os.WriteFile(file, []byte("unfinished"), 0600); err != nil {
+						return nil, err
+					}
+					return &agent.Result{SessionID: "author"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Hour)}
+				}
+				if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("the pause kept unfinished edits: %v", err)
+				}
+				if turn.SessionID != "author" || slices.Contains(outputs[:len(outputs)-1], turn.OutputDir) ||
+					!strings.Contains(turn.Prompt, "checkout was reset") || !strings.Contains(turn.Prompt, turn.OutputDir) {
+					t.Errorf("call %d was not told about the reset and its new output folder", len(outputs))
+				}
+				if started && len(outputs) == 2 {
+					if err := turn.OnSession(turn.SessionID); err != nil {
+						return nil, err
+					}
+					close(running)
+					<-ctx.Done()
+					return &agent.Result{SessionID: turn.SessionID}, ctx.Err()
+				}
+				return run(ctx, turn)
+			}
+			id := b.approved(scratch, "Discard paused changes")
+			held := func() bool {
+				r := b.lastRun(id)
+				return r.Kind == project.RunImplement && r.Status == project.RunQueued && !r.NotBefore.IsZero()
+			}
+			liftHold := func() {
+				g := b.engine.gates[simulated.Name]
+				g.mu.Lock()
+				defer g.mu.Unlock()
+				g.until = time.Time{}
+				g.notify()
+			}
+			b.eventually("implementation suspended", held)
+			b.command(id, project.Pause{})
+			b.eventually("paused", func() bool { return !b.engine.Busy(id) })
+			b.expectCleanRepo(id)
+			b.command(id, project.Resume{})
+			b.eventually("queued again", held)
+			calls := 2
+			if started {
+				calls = 3
+				liftHold()
+				<-running
+			}
+			b.stopAndRestart()
+			liftHold()
+			b.completed(b.settle(id), done, done, done)
+			if len(outputs) != calls {
+				t.Errorf("got %d calls, want %d", len(outputs), calls)
+			}
+			b.expectCleanRepo(id)
+		})
+	}
+}
