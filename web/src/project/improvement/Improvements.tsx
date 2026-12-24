@@ -36,9 +36,9 @@ export function Improvements({ project: p, actions }: Props) {
       {open && <Start previous={batch} actions={actions} send={send} cancel={() => setOpen(false)} />}
     </section>
   );
+  if (i?.operation) return can("discard") ?
+    <button className="button" onClick={() => send("discard")}>Stop {i.operation}</button> : null;
   if (!i || i.stage === "finished" || i.stage === "setup") return null;
-  if (i.stage === "sync" || i.stage === "publish") return can("discard") ?
-    <button className="button" onClick={() => send("discard")}>Stop {i.stage}</button> : null;
   if (!batch) return null;
   const error = actions.error instanceof ApiError ? actions.error.fields.improvement : undefined;
   const selecting = can("select");

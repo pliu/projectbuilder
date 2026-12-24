@@ -12,7 +12,6 @@ const (
 	MeasureCandidate  ActionKind = "measure_candidate"
 	EvaluateCandidate ActionKind = "evaluate_candidate"
 	PromoteCandidate  ActionKind = "promote_candidate"
-	PublishAccepted   ActionKind = "publish_accepted"
 	Wait              ActionKind = "wait"
 	PrepareRepo       ActionKind = "prepare_repo"
 	RunPlanner        ActionKind = "run_planner"
@@ -38,8 +37,15 @@ func Next(s Snapshot) Action {
 	if p.State != StateActive {
 		return Action{Kind: Wait}
 	}
-	if i := p.Improvement; i.Live() && i.Stage != ImprovementBuild {
-		return Action{Kind: i.nextAction()}
+	if i := p.Improvement; i != nil {
+		switch {
+		case i.Operation == SyncUpstream:
+			return Action{Kind: SyncBranch}
+		case i.Operation == PublishImprovements:
+			return Action{Kind: Deliver}
+		case i.Live() && i.Stage != ImprovementBuild:
+			return Action{Kind: i.nextAction()}
+		}
 	}
 	switch p.Phase {
 	case PhaseSetup:

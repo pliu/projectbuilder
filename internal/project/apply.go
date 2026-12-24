@@ -102,7 +102,7 @@ func (s Snapshot) CheckoutGuard(r Request) *CheckoutGuard {
 			return &CheckoutGuard{Commit: p.ProductReview.Commit}
 		}
 	case Improve:
-		if cmd.Operation == DiscardImprovement && p.Improvement.Live() && p.Improvement.Stage == ImprovementSync && p.Improvement.SyncTarget != "" {
+		if cmd.Operation == DiscardImprovement && p.Improvement != nil && p.Improvement.SyncTarget != "" {
 			return &CheckoutGuard{Commit: s.Accepted().EndSHA, BranchOnly: true}
 		}
 		if cmd.Operation == DiscardImprovement && p.Improvement.Live() && p.Improvement.Stage == ImprovementPromote {

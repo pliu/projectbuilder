@@ -161,11 +161,34 @@ func TestProgressAfterRejectedBuild(t *testing.T) {
 func TestFailedPublicationCanBeAbandonedAndRetried(t *testing.T) {
 	w := newSession(t)
 	i := w.s.Project.Improvement
-	i.Stage, i.Unpublished, w.s.Project.State = "publish", []int{1}, StateFailed
+	i.Stage = ImprovementFinished
+	i.Operation, i.Unpublished, w.s.Project.State = PublishImprovements, []int{1}, StateFailed
 	w.must(Improve{Version: w.s.Project.Version, Operation: DiscardImprovement})
 	w.must(Improve{Version: w.s.Project.Version, Operation: PublishImprovements})
-	w.expect(PhaseCompleted, StateActive, PublishAccepted)
+	w.expect(PhaseCompleted, StateActive, Deliver)
 	if !slices.Equal(w.s.Project.Improvement.Unpublished, []int{1}) {
 		t.Fatal("abandoning publication lost accepted work")
+	}
+}
+
+// Stopping a publication must not close or restart a waiting assessment.
+func TestPublicationReturnsToSelection(t *testing.T) {
+	w := newSession(t)
+	w.s.Project.Improvement.Unpublished = []int{1}
+	w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "Simplify"}}})
+	w.expect(PhaseCompleted, StateWaiting, Wait)
+	w.must(Improve{Version: w.s.Project.Version, Operation: PublishImprovements})
+	w.advance(Failed{Kind: FailureFatal, Message: "bad token"})
+	w.expect(PhaseCompleted, StateFailed, Wait)
+	w.must(Improve{Version: w.s.Project.Version, Operation: DiscardImprovement})
+	w.expect(PhaseCompleted, StateWaiting, Wait)
+	if ops := w.s.AllowedImprovements(); w.s.Project.Error != "" || !slices.Contains(ops, SelectBatch) || slices.Contains(ops, SyncUpstream) {
+		t.Fatalf("lost the selection: %v", ops)
+	}
+	w.must(Improve{Version: w.s.Project.Version, Operation: PublishImprovements})
+	w.advance(Delivered{})
+	w.expect(PhaseCompleted, StateWaiting, Wait)
+	if i := w.s.Project.Improvement; i.Stage != ImprovementSelect || len(i.Unpublished) != 0 {
+		t.Fatalf("after publishing: %+v", i)
 	}
 }

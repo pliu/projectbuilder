@@ -151,7 +151,7 @@ Read `improvement.batches` in chronological order. The current assessment contai
 }
 ```
 
-Once locked, the batch accepts no selection edits. Use `changes` with item IDs and nonempty feedback in the same format, or `text` for overall feedback. `accept`, `reject` and `rerun` apply to the integrated batch. `discard` ends the session. Use `publish` to deliver pending builds and `sync` on a completed Git project to merge the source branch locally. Server-provided available operations govern every decision.
+Once locked, the batch accepts no selection edits. Use `changes` with item IDs and nonempty feedback in the same format, or `text` for overall feedback. `accept`, `reject` and `rerun` apply to the integrated batch. `discard` ends the session. Use `publish` to deliver pending builds and `sync` on a completed Git project to merge the source branch locally. While either runs or has failed, `improvement.operation` names it, and `discard` stops only that operation. Server-provided available operations govern every decision.
 
 ## Continuing a project
 

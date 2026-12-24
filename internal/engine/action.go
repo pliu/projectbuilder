@@ -72,10 +72,6 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.measureCandidate(ctx)
 	case project.PromoteCandidate:
 		result, err = a.promoteCandidate(ctx)
-	case project.PublishAccepted:
-		var delivered project.Delivered
-		delivered, err = a.deliver(ctx)
-		result = project.ImprovementResult{Action: a.Kind, Published: delivered, Summary: "Prepared accepted improvements for delivery"}
 	case project.PrepareRepo:
 		result, err = a.prepareRepo(ctx)
 	case project.PublishDesign:

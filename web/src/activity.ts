@@ -68,13 +68,15 @@ export function activity(project: Project): string {
     return `Waiting until ${run.agent} is free: ${title.toLowerCase()}`;
   }
   if (run) return running(run, stage);
-  switch (stage) {
+  switch (project.improvement?.operation) {
     case "sync": return "Syncing with upstream";
+    case "publish": return "Publishing accepted improvements";
+  }
+  switch (stage) {
     case "feedback": return "Reviewing your feedback";
     case "prepare": return "Checking the baseline";
     case "measure": return "Checking the candidate";
     case "promote": return "Applying the accepted change";
-    case "publish": return "Publishing accepted improvements";
   }
   switch (project.phase) {
     case "setup":

@@ -232,6 +232,16 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		if err := p.recordDelivery(r); err != nil {
 			return err
 		}
+		if p.Improvement.Publishing() {
+			if target := s.Accepted(); target.Number < s.BuildNumber() {
+				target.PRURL, target.PRTitle, target.PRBody = p.PRURL, p.PRTitle, p.PRBody
+				b.Publication = &target
+				p.PRURL, p.PRTitle, p.PRBody = "", "", ""
+			}
+			p.endOperation()
+			b.event(EventImprovement, "Delivered the accepted improvements")
+			break
+		}
 		b.complete(s)
 		b.event(EventCompleted, "%s", completions[p.Delivery])
 	case TaskStarted, Implemented, Reviewed, TaskFinalized:

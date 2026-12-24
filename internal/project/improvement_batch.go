@@ -47,7 +47,6 @@ type ImprovementResult struct {
 	Candidate, Diff  string
 	Verdict          Verdict
 	Evidence, Hashes []string
-	Published        Delivered
 }
 
 func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
@@ -59,7 +58,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 			b.event(EventImprovement, "Prepared upstream sync at %s", r.Candidate)
 		} else {
 			p.AcceptedSHA = i.SyncTarget
-			i.SyncTarget, i.Stage, p.State = "", ImprovementFinished, StateFinished
+			p.endOperation()
 			b.event(EventImprovement, "Synced accepted branch at %s", p.AcceptedSHA)
 		}
 		return nil
@@ -118,20 +117,6 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		b.evaluateCandidate(s, r)
 	case PromoteCandidate:
 		b.finishBatch(BatchAccepted, c.Reason, false)
-	case PublishAccepted:
-		if err := p.recordDelivery(r.Published); err != nil {
-			return err
-		}
-		if target := s.Accepted(); target.Number < s.BuildNumber() {
-			target.PRURL, target.PRTitle, target.PRBody = p.PRURL, p.PRTitle, p.PRBody
-			b.Publication = &target
-			p.PRURL, p.PRTitle, p.PRBody = "", "", ""
-		}
-		if c.Decision == "" && c.Build == 0 {
-			i.Stage, p.State = ImprovementSelect, StateWaiting
-		} else {
-			i.Stage, p.State = ImprovementFinished, StateFinished
-		}
 	}
 	return nil
 }

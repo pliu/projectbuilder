@@ -15,8 +15,6 @@ func (i *Improvement) nextAction() ActionKind {
 	switch i.Stage {
 	case ImprovementFeedback:
 		return ReviewFeedback
-	case ImprovementSync:
-		return SyncBranch
 	case ImprovementInspect:
 		return InspectProduct
 	case ImprovementPrepare:
@@ -29,8 +27,6 @@ func (i *Improvement) nextAction() ActionKind {
 		return EvaluateCandidate
 	case ImprovementPromote:
 		return PromoteCandidate
-	case ImprovementPublish:
-		return PublishAccepted
 	default:
 		return Wait
 	}

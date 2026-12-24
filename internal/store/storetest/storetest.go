@@ -155,7 +155,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	fixture.ProductReview = &project.ProductReview{Commit: "abc", Verdict: project.VerdictPass, Summary: "Tested", Evidence: []string{"Saved item"}}
 	fixture.Improvement = &project.Improvement{
 		Stage: project.ImprovementFinished, Batches: []project.Batch{}, StopReason: "done", Unpublished: []int{1},
-		SyncTarget: "target",
+		Operation: project.SyncUpstream, SyncTarget: "target",
 	}
 	p := create(t, s, fixture)
 	complete(t, p)

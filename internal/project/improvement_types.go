@@ -4,7 +4,6 @@ type ImprovementStage string
 
 const (
 	ImprovementFeedback ImprovementStage = "feedback"
-	ImprovementSync     ImprovementStage = "sync"
 	ImprovementSetup    ImprovementStage = "setup"
 	ImprovementInspect  ImprovementStage = "inspect"
 	ImprovementSelect   ImprovementStage = "select"
@@ -15,7 +14,6 @@ const (
 	ImprovementEvaluate ImprovementStage = "evaluate"
 	ImprovementDecision ImprovementStage = "decision"
 	ImprovementPromote  ImprovementStage = "promote"
-	ImprovementPublish  ImprovementStage = "publish"
 	ImprovementFinished ImprovementStage = "finished"
 )
 
@@ -127,7 +125,9 @@ type Batch struct {
 }
 
 type Improvement struct {
-	SyncTarget string `json:"sync_target,omitempty"`
+	// Operation is a sync or publication in progress. The session keeps its stage.
+	Operation  ImprovementOperation `json:"operation"`
+	SyncTarget string               `json:"sync_target,omitempty"`
 
 	Stage   ImprovementStage `json:"stage"`
 	Batches []Batch          `json:"batches"`

@@ -160,7 +160,7 @@ func newEvent(e project.Event) Event {
 
 func newImprovement(i project.Improvement) Improvement {
 	return Improvement{
-		Stage: i.Stage, StopReason: i.StopReason, Unpublished: append([]int{}, i.Unpublished...),
+		Operation: i.Operation, Stage: i.Stage, StopReason: i.StopReason, Unpublished: append([]int{}, i.Unpublished...),
 		Batches: each(i.Batches, func(c project.Batch) Batch {
 			return Batch{
 				Session: c.Session, Number: c.Number, Settings: ImprovementSettings(c.Settings), Base: c.Base, Build: c.Build,

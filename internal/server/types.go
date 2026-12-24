@@ -388,8 +388,9 @@ type Batch struct {
 }
 
 type Improvement struct {
-	Stage   project.ImprovementStage `json:"stage"`
-	Batches []Batch                  `json:"batches"`
+	Operation project.ImprovementOperation `json:"operation" tstype:"'' | 'sync' | 'publish'"`
+	Stage     project.ImprovementStage     `json:"stage"`
+	Batches   []Batch                      `json:"batches"`
 
 	StopReason  string `json:"stop_reason"`
 	Unpublished []int  `json:"unpublished"`

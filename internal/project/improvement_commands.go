@@ -26,10 +26,13 @@ const (
 
 func allowedDuringImprovement(p Project, a ActionName) bool {
 	i := p.Improvement
+	if i != nil && i.Operation != "" {
+		return a == ActionRetry
+	}
 	if !i.Live() {
 		return true
 	}
-	if i.Stage == ImprovementPromote || i.Stage == ImprovementPublish || i.Stage == ImprovementSync {
+	if i.Stage == ImprovementPromote {
 		return a == ActionRetry
 	}
 	if a == ActionCancel || a == ActionContinue {
@@ -44,6 +47,13 @@ func allowedDuringImprovement(p Project, a ActionName) bool {
 func (s Snapshot) AllowedImprovements() []ImprovementOperation {
 	p := s.Project
 	i := p.Improvement
+	// The controller checks the branch before abandoning a failed sync or promotion.
+	if i != nil && (i.Operation != "" || i.Stage == ImprovementPromote) {
+		if p.State == StateFailed {
+			return []ImprovementOperation{DiscardImprovement}
+		}
+		return nil
+	}
 	if !i.Live() {
 		if p.Phase != PhaseCompleted || p.State != StateFinished || s.Accepted().EndSHA == "" {
 			return nil
@@ -58,14 +68,6 @@ func (s Snapshot) AllowedImprovements() []ImprovementOperation {
 		return ops
 	}
 
-	// The controller checks the branch before abandoning a failed promotion.
-	switch i.Stage {
-	case ImprovementPromote, ImprovementPublish, ImprovementSync:
-		if p.State == StateFailed {
-			return []ImprovementOperation{DiscardImprovement}
-		}
-		return nil
-	}
 	ops := []ImprovementOperation{DiscardImprovement}
 	if p.State == StateWaiting {
 		switch i.Stage {
@@ -83,6 +85,16 @@ func (s Snapshot) AllowedImprovements() []ImprovementOperation {
 		}
 	}
 	return ops
+}
+
+// endOperation returns to the waiting session, if there is one.
+func (p *Project) endOperation() {
+	i := p.Improvement
+	i.Operation, i.SyncTarget, p.State = "", "", StateFinished
+	if i.Live() {
+		p.State = StateWaiting
+	}
+	p.clearAttempt()
 }
 
 func invalidImprovement(msg string) error {
@@ -111,14 +123,12 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 		}
 		p.clearAttempt()
 		b.startImprovement(r.Settings, s.Accepted().EndSHA)
-	case SyncUpstream:
+	case SyncUpstream, PublishImprovements:
 		if i == nil {
-			i = &Improvement{}
+			i = &Improvement{Stage: ImprovementFinished}
 			p.Improvement = i
 		}
-		i.Stage, p.State = ImprovementSync, StateActive
-	case PublishImprovements:
-		i.Stage, p.State = ImprovementPublish, StateActive
+		i.Operation, p.State = r.Operation, StateActive
 	case SelectBatch:
 		if err := b.selectBatch(r.Items); err != nil {
 			return Change{}, err
@@ -148,12 +158,8 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 			return Change{}, err
 		}
 	case DiscardImprovement:
-		if i.Stage == ImprovementSync {
-			i.Stage, p.State, i.SyncTarget = ImprovementFinished, StateFinished, ""
-			p.clearAttempt()
-		} else if i.Stage == ImprovementPublish {
-			i.Stage, p.State = ImprovementFinished, StateFinished
-			p.clearAttempt()
+		if i.Operation != "" {
+			p.endOperation()
 		} else {
 			b.finishBatch(BatchDiscarded, "Stopped by owner", true)
 		}

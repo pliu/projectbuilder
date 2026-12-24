@@ -25,18 +25,18 @@ func (i *Improvement) clone() *Improvement {
 	return &v
 }
 
-func (i *Improvement) Publishing() bool { return i != nil && i.Stage == ImprovementPublish }
+func (i *Improvement) Publishing() bool { return i != nil && i.Operation == PublishImprovements }
 
 // Candidate reports whether the active build owns a separate checkout.
 func (p Project) Candidate() bool {
 	i := p.Improvement
-	return i.Live() && i.Stage != ImprovementSync && !i.Publishing() && i.Current().Build != 0 && i.Current().Decision == ""
+	return i.Live() && i.Current().Build != 0 && i.Current().Decision == ""
 }
 
 // PlanningBaseline returns the product revision shared by this batch's
 // planning turns. Breakdown also sees the newly committed design documents.
 func (p Project) PlanningBaseline(kind ActionKind) *Batch {
-	if !p.Improvement.Live() || p.Improvement.Stage == ImprovementSync {
+	if !p.Improvement.Live() {
 		return nil
 	}
 	c := p.Improvement.Current()
