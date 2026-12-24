@@ -53,7 +53,7 @@ export function Improvements({ project: p, actions }: Props) {
         <span>${p.spent.toFixed(2)} spent{p.unknown && " + unknown costs"}</span>
       </div>
       {selecting && previous?.build && previous.session === batch.session ?
-        <details><summary>Batch {previous.number} · {previous.decision} · {previous.items.filter(it => it.status === "passed").length} of {previous.items.length} passed</summary>
+        <details><summary>Batch {previous.number} · {previous.decision} · {previous.items.filter(it => it.status === "passed" && !it.removed).length} of {previous.items.length} passed</summary>
           <Evidence id={p.id} batch={previous} />
         </details> : null}
       {publish}

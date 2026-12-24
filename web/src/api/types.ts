@@ -375,6 +375,7 @@ export interface BatchItem {
   status: string;
   first_task: number /* int */;
   last_task: number /* int */;
+  removed: boolean;
 }
 export interface Batch {
   items: BatchItem[];

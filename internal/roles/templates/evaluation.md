@@ -59,7 +59,7 @@ Verdict must be pass, fail or inconclusive. Include 1 to 20 observations. Use at
 
 {{- define "evaluate"}}# Evaluate the candidate independently
 {{template "wholeProduct" .}}
-Compare git diff against batch.base. Test the integrated product against the criteria of every item, including those already satisfied without changes. Do not require unselected work. Owner feedback overrides conflicting original criteria. Describe what actually changed, important assumptions, limitations and risks. Give practical, numbered owner verification steps in verify.
+Compare git diff against batch.base. Test the integrated product against the criteria of every item, including those already satisfied without changes. Do not require unselected work. Owner feedback overrides conflicting original criteria. For an item with removed set, check that the product no longer contains it. Describe what actually changed, important assumptions, limitations and risks. Give practical, numbered owner verification steps in verify.
 {{if .Project.Improvement.Current.Settings.Check}}Use both measurements.{{else}}The owner configured no verification command, so both measurements are empty. That is not missing evidence. Rely on the journeys and tests you run yourself.{{end}} Reject regressions and out-of-scope changes. Treat missing, inconsistent or subjective evidence as inconclusive.
 Do not infer success from the implementer or reviewer reports.
 {{template "repairs" .}}{{template "objective" .}}
@@ -70,5 +70,6 @@ Use verdict pass, fail or inconclusive.
 {{- define "review_feedback"}}# Classify owner feedback on the integrated batch
 Read the latest entry in batch.feedback against the current implementation and approved design. Use revise for targeted changes within that design. Use replan for a scope, behavior, dependency or architecture change requiring a revised design, including removing a feature.
 {{template "objective" .}}
-Return {"disposition":"revise","summary":"reason"} with revise or replan.
+Also list in removed the numbers of all items that the owner no longer wants, judging by all entries in batch.feedback. Items are numbered from 1 in the order of batch.items. Use [] if every item stays.
+Return {"disposition":"revise","removed":[],"summary":"reason"} with revise or replan.
 {{end}}

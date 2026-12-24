@@ -106,6 +106,7 @@ func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.
 		Checks                                []project.BaselineCheck
 		Proposals                             []project.Proposal
 		Evidence                              []string
+		Removed                               []int
 	}
 	r := project.ImprovementResult{Action: kind}
 	if !o.load(&v) {
@@ -144,7 +145,12 @@ func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.
 		if v.Disposition != "revise" && v.Disposition != "replan" {
 			o.problem("use revise or replan")
 		}
-		r.Disposition = v.Disposition
+		for _, n := range v.Removed {
+			if n < 1 || n > len(c.Items) {
+				o.problem("removed lists item %d, which does not exist", n)
+			}
+		}
+		r.Disposition, r.Removed = v.Disposition, v.Removed
 	case project.CheckScope, project.EvaluateCandidate:
 		r.Verdict = o.verdict(v.Verdict)
 		if kind != project.CheckScope {

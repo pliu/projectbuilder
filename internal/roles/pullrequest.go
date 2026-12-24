@@ -55,7 +55,7 @@ func acceptedChanges(s project.Snapshot, limit int) (body string, hasDefects boo
 	for _, number := range i.Unpublished {
 		if c, ok := batches[number]; ok {
 			for _, item := range c.Items {
-				if v := c.ItemProposal(item); v != nil && item.Status == "passed" {
+				if v := c.ItemProposal(item); v != nil && item.Status == "passed" && !item.Removed {
 					fmt.Fprintf(&out, "- Build %d · %s (%s)\n", number, markdown.Escape(markdown.OneLine(v.Title)), c.Candidate)
 				}
 			}

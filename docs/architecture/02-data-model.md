@@ -92,7 +92,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 
 ### improvement_history
 
-The latest batch keeps ranked `proposals` and ordered `items`. Each item carries the numbers of its first and last task and its status. Archiving and starting a fresh assessment are atomic.
+The latest batch keeps ranked `proposals` and ordered `items`. Each item carries the numbers of its first and last task, its status and whether feedback has removed it. Archiving and starting a fresh assessment are atomic.
 
 Each row holds an earlier batch in full, including its comparison. The project ID and ordinal identify the row.
 

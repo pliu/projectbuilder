@@ -551,7 +551,7 @@ func TestBatchDesignRevisionPreservesOriginalApproval(t *testing.T) {
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		r, err := run(ctx, turn)
 		if err == nil && h.BatchStage == "feedback" {
-			err = os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(`{"summary":"Requires a revised design","disposition":"replan"}`), 0600)
+			err = os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(`{"summary":"Requires a revised design","disposition":"replan","removed":[1]}`), 0600)
 		}
 		if h.Kind == "plan" && strings.Contains(turn.Prompt, "Change the flow") && (len(turn.ReadDirs) > 0 || strings.Contains(turn.Prompt, "Feedback on the last design")) {
 			t.Errorf("the planner got the draft of the approved design: %v", turn.ReadDirs)
@@ -567,6 +567,9 @@ func TestBatchDesignRevisionPreservesOriginalApproval(t *testing.T) {
 	second := b.expect(id, project.PhaseImplementation, project.StateWaiting)
 	if second.Project.CurrentRevision != 2 || second.Project.Improvement.Stage != project.ImprovementDecision || len(second.BuildReviews) != 2 {
 		t.Fatalf("expected reapproval and fresh review, got %v", second.Project)
+	}
+	if !second.Project.Improvement.Current().Items[0].Removed {
+		t.Error("did not record the removed item")
 	}
 	if _, err := b.workspace.ReadDesign(first.Project, rev, "overview.md"); err != nil {
 		t.Fatal("lost first approval", err)

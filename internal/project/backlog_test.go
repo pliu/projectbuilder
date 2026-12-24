@@ -53,6 +53,27 @@ func TestReassessmentRespectsEarlierDecisions(t *testing.T) {
 	}
 }
 
+func TestFeedbackRemovesItems(t *testing.T) {
+	w := plannedBatch(t, 1, 1, 1, 1)
+	feedback := func(removed ...int) {
+		i := w.s.Project.Improvement
+		i.Current().Feedback, i.Stage = []string{"feedback"}, ImprovementFeedback
+		w.advance(ImprovementResult{Action: ReviewFeedback, Disposition: "revise", Removed: removed})
+	}
+	feedback(1, 2)
+	feedback(1)
+	c := w.s.Project.Improvement.Current()
+	if !c.Items[0].Removed || c.Items[1].Removed {
+		t.Fatal(c.Items)
+	}
+	w.s.Project.Improvement.Stage = ImprovementPromote
+	w.advance(ImprovementResult{Action: PromoteCandidate})
+	done := w.s.Project.Improvement.Batches[0]
+	if a, b := done.ItemProposal(done.Items[0]).Status, done.ItemProposal(done.Items[1]).Status; a != "dismissed" || b != "accepted" {
+		t.Error(a, b)
+	}
+}
+
 func TestAssistedAndDelegatedAcceptance(t *testing.T) {
 	for _, tc := range []struct {
 		delegated bool

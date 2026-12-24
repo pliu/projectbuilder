@@ -18,7 +18,7 @@ export function Evidence({ id, batch: b, feedback }: { id: string; batch: Batch;
     {b.items.map((item, n) => {
       const v = b.proposals.find(p => p.id === item.proposal)!;
       return <div className="proposal" key={item.proposal}>
-        <strong>{n+1}. {v.title} · {item.status.replaceAll("_"," ")}</strong>
+        <strong>{n+1}. {v.title} · {item.removed ? "removed" : item.status.replaceAll("_"," ")}</strong>
         {b.evidence[n] && <p>{b.evidence[n]}</p>}
         <details><summary>Brief and criteria</summary>
           <p className="text">{item.brief}</p>

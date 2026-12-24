@@ -52,6 +52,8 @@ type BatchItem struct {
 	Status    string `json:"status"`
 	FirstTask int    `json:"first_task"`
 	LastTask  int    `json:"last_task"`
+	// Removed is set if the owner asked to drop the item after it was built.
+	Removed bool `json:"removed"`
 }
 
 type Improve struct {

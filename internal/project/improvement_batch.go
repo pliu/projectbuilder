@@ -1,11 +1,19 @@
 package project
 
+import "slices"
+
 func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) {
 	p := &b.Project
 	i := p.Improvement
 	c := i.Current()
 	c.Decision, c.Reason = decision, reason
 
+	for _, it := range c.Items {
+		if it.Removed {
+			v := c.ItemProposal(it)
+			v.Status, v.Reason = "dismissed", "Removed after feedback"
+		}
+	}
 	for j := range c.Proposals {
 		v := &c.Proposals[j]
 		if v.Status == "selected" || v.Status == "passed" {
@@ -37,6 +45,7 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 
 type ImprovementResult struct {
 	Disposition      string
+	Removed          []int // numbers of all items that feedback has removed from the batch
 	Verify           string
 	Review           ReviewContext
 	Action           ActionKind
@@ -69,6 +78,9 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 	switch r.Action {
 	case ReviewFeedback:
 		feedback := c.Feedback[len(c.Feedback)-1]
+		for n := range c.Items {
+			c.Items[n].Removed = slices.Contains(r.Removed, n+1)
+		}
 		p.Brief += "\nOwner revision request (supersedes conflicting original criteria):\n" + feedback
 		if r.Disposition == "replan" {
 			c.RevisionBase = c.Candidate
