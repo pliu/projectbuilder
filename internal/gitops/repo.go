@@ -520,6 +520,23 @@ func CheckBranch(ctx context.Context, dir, branch, sha string) error {
 	return nil
 }
 
+// globalIgnoreFile returns the user's ignore rules for all repos, if there are any.
+func globalIgnoreFile(ctx context.Context) string {
+	// Outside of a repo, this reads only the user's and the system's settings.
+	file, err := (command{}).run(ctx, "config", "--type=path", "--get", "core.excludesFile")
+	if err != nil {
+		config := os.Getenv("XDG_CONFIG_HOME")
+		if config == "" {
+			config = filepath.Join(os.Getenv("HOME"), ".config")
+		}
+		file = filepath.Join(config, "git", "ignore")
+	}
+	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(file) {
+		return ""
+	}
+	return file
+}
+
 // CheckContinuation additionally checks for changes before modifying the checkout.
 func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error {
 	if err := CheckBranch(ctx, dir, branch, sha); err != nil {
@@ -539,15 +556,18 @@ func CheckContinuation(ctx context.Context, dir, branch, sha, design string) err
 	if status != "" {
 		return fmt.Errorf("the project checkout has local changes. Save them elsewhere or stash them, including untracked files, before continuing: %s", status)
 	}
-	// Reset removes local Git configuration and info/exclude. Only count
-	// ignore rules supplied by the checkout itself. The design is replaced
-	// in full, so even files ignored there by the project would be lost.
-	for _, args := range [][]string{
-		// Reset removes untracked ignore files outside ignored folders,
-		// even when a rule hides the ignore file itself.
-		{"--exclude-per-directory=.gitignore", "--exclude=!.gitignore", "--directory", "--no-empty-directory"},
-		{"--", design},
-	} {
+	// Reset removes local Git configuration and info/exclude. Only count the
+	// checkout's own ignore rules and the user's global ones, which reset
+	// follows too. The design is replaced in full, so even ignored files there
+	// would be lost.
+	//
+	// Reset removes untracked ignore files outside ignored folders,
+	// even when a rule hides the ignore file itself.
+	kept := []string{"--exclude-per-directory=.gitignore", "--exclude=!.gitignore", "--directory", "--no-empty-directory"}
+	if file := globalIgnoreFile(ctx); file != "" {
+		kept = append(kept, "--exclude-from="+file)
+	}
+	for _, args := range [][]string{kept, {"--", design}} {
 		files, err := c.run(ctx, append([]string{"ls-files", "--others", "-z"}, args...)...)
 		if err != nil {
 			return err

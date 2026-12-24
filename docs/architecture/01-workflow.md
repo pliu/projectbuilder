@@ -57,7 +57,7 @@ After cloning, `setup` accepts an existing `docs/architecture/<slug>/` directory
 
 ## Continuing a completed build
 
-A new brief goes straight to planning. The project keeps its ID, checkout, work branch, original delivery target and agents. The server checks that the request names the completed revision and that the checkout is clean at its saved final commit. It checks again at approval and immediately before publishing the design. Branch changes, local commits, files hidden only by local exclusions, populated submodules and any local files in the design directory require attention. Ignored dependency folders elsewhere can stay.
+A new brief goes straight to planning. The project keeps its ID, checkout, work branch, original delivery target and agents. The server checks that the request names the completed revision and that the checkout is clean at its saved final commit. It checks again at approval and immediately before publishing the design. Branch changes, local commits, files hidden only by local exclusions, populated submodules and any local files in the design directory require attention. Elsewhere, ignored dependency folders and files ignored by the user's global Git settings can stay.
 
 The planner begins a new conversation with the new brief, the last accepted brief and access to the accepted code and design when available. It writes a full replacement design. Breakdown plans only the requested changes. Question, revision and task numbers keep increasing. The approval creates a commit even when the design text is identical. The first task starts from this design commit. Earlier tasks stay in history and are excluded from the current progress and delivery summary.
 

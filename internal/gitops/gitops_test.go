@@ -1155,6 +1155,28 @@ func TestContinuationKeepsLocalWork(t *testing.T) {
 	}
 }
 
+// Reset follows the user's global ignore rules, so these files can stay too.
+func TestContinuationWithGloballyIgnoredFiles(t *testing.T) {
+	home := t.TempDir()
+	write(t, home, map[string]string{"config": "[core]\n\texcludesFile = " + home + "/ignore\n", "ignore": ".DS_Store\n", "xdg/git/ignore": "*.swp\n", "empty": ""})
+	r, base := clone(t)
+	for config, name := range map[string]string{"config": "sub/.DS_Store", "empty": "a.swp"} {
+		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, config))
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+		write(t, r.Dir, map[string]string{name: "x"})
+		ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"))
+		ok(t, ResetTo(t.Context(), r.Dir, base))
+		if _, err := os.Stat(filepath.Join(r.Dir, name)); err != nil {
+			t.Errorf("reset did not keep it: %v", err)
+		}
+		ok(t, os.Remove(filepath.Join(r.Dir, name)))
+	}
+	write(t, r.Dir, map[string]string{"docs/design/a.swp": "x"})
+	if err := CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"); err == nil {
+		t.Error("would lose a file in the design")
+	}
+}
+
 func TestBuildCommitWithUnchangedDesign(t *testing.T) {
 	r, base := clone(t)
 	sha, err := CommitDesign(t.Context(), r.Dir, "Build 2")
