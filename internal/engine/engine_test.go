@@ -537,6 +537,9 @@ func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
 	b.engine.LimitCooldown = time.Millisecond
 	var pending, work, output string
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind == "scope" {
+			return run(ctx, turn) // always starts over
+		}
 		if pending == "" {
 			pending = project.NewID()
 			work, output = turn.WorkDir, turn.OutputDir
@@ -577,7 +580,7 @@ func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
 	if s.Project.Improvement.Stage != project.ImprovementDecision {
 		t.Fatalf("expected a batch decision, got %s", s.Project.Improvement.Stage)
 	}
-	runs := b.runs(id)
+	runs := slices.DeleteFunc(b.runs(id), func(r project.Run) bool { return r.Kind == project.RunScope })
 	if len(runs) == 0 || len(runs)%2 != 0 {
 		t.Fatalf("unexpected number of attempts: %d", len(runs))
 	}

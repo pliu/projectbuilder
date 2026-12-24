@@ -68,6 +68,9 @@ func (a *action) quotaScope() project.QuotaScope {
 // Walk back through interruptions to find the matching quota response. A
 // completed or failed attempt ends that chain.
 func (a *action) conversation(ctx context.Context, run *project.Run) (project.Conversation, error) {
+	if a.Kind == project.CheckScope {
+		return project.Conversation{}, nil // the draft may have changed since
+	}
 	var latest project.Conversation
 	var latestOutput string
 	var newest *project.Run // last to prepare the checkout, even if it never started

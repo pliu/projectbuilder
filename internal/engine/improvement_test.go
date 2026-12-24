@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
@@ -494,6 +495,37 @@ func TestDelegatedBatchFeedback(t *testing.T) {
 	second := b.expect(id, project.PhaseImplementation, project.StateWaiting)
 	if second.Project.Improvement.Stage != project.ImprovementDecision || len(second.BuildReviews) != 2 || first.Project.Improvement.Current().Candidate == second.Project.Improvement.Current().Candidate {
 		t.Fatal("did not re-evaluate revision")
+	}
+}
+
+// The owner can edit the draft while the reviewer waits for its limit.
+func TestLimitedScopeReviewStartsOver(t *testing.T) {
+	b := newBench(t)
+	_, d := remote(t)
+	d.Improvement = &project.ImprovementSettings{Mission: "Improve input", Delegated: true}
+	var outputs []string
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind != "scope" {
+			return run(ctx, turn)
+		}
+		outputs = append(outputs, turn.OutputDir)
+		if turn.SessionID != "" || strings.HasSuffix(turn.Prompt, "Continue.") {
+			t.Error("continued the review of an earlier draft")
+		}
+		if len(outputs) == 1 {
+			if _, err := run(ctx, turn); err != nil {
+				return nil, err
+			}
+			return &agent.Result{SessionID: "scope"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Millisecond)}
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	id := b.createFrom(d, "")
+	b.expect(id, project.PhaseCompleted, project.StateWaiting)
+	b.improve(id, "select")
+	if len(outputs) != 2 || outputs[0] == outputs[1] {
+		t.Errorf("reviews wrote to %v", outputs)
 	}
 }
 
