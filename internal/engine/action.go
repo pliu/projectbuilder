@@ -80,8 +80,6 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.prepareRepo(ctx)
 	case project.PublishDesign:
 		result, err = a.publishDesign(ctx)
-	case project.ResumeItem:
-		result = project.ImprovementResult{Action: a.Kind, Summary: "Resumed the planned improvement"}
 	case project.ReviewFeedback, project.RunPlanner, project.DoBreakdown, project.InspectProduct, project.EvaluateCandidate:
 		result, err = a.turn(ctx)
 	case project.StartTask:

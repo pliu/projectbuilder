@@ -19,13 +19,6 @@ const (
 	ImprovementFinished ImprovementStage = "finished"
 )
 
-// Older sessions can be saved at these stages. ResumeItem moves them on.
-const (
-	legacyCheckItem    ImprovementStage = "check_item"    // before the item's tasks were created
-	legacyEvaluateItem ImprovementStage = "evaluate_item" // after its last task was saved
-	legacyRollback     ImprovementStage = "rollback"      // before undoing a failed item
-)
-
 type BatchDecision string
 
 const (
@@ -58,16 +51,13 @@ type Selection struct {
 }
 
 type BatchItem struct {
-	Proposal   string     `json:"proposal"`
-	Brief      string     `json:"brief"`
-	Status     string     `json:"status"`
-	Checkpoint string     `json:"checkpoint"`
-	Commit     string     `json:"commit"`
-	Summary    string     `json:"summary"`  // only in older sessions, like Evidence
-	Evidence   []string   `json:"evidence"` // observations for each criterion
-	FirstTask  int        `json:"first_task"`
-	LastTask   int        `json:"last_task"`
-	Documents  []Document `json:"documents,omitempty"`
+	Proposal  string   `json:"proposal"`
+	Brief     string   `json:"brief"`
+	Status    string   `json:"status"`
+	Summary   string   `json:"summary"`  // only in older batches, like Evidence
+	Evidence  []string `json:"evidence"` // observations for each criterion
+	FirstTask int      `json:"first_task"`
+	LastTask  int      `json:"last_task"`
 }
 
 type Improve struct {
@@ -111,7 +101,6 @@ type BaselineCheck struct {
 
 type Batch struct {
 	Items        []BatchItem `json:"items"`
-	Index        int         `json:"index"`
 	Repairs      int         `json:"repairs"`
 	Feedback     []string    `json:"feedback"`
 	RevisionBase string      `json:"revision_base,omitempty"`

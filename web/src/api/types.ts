@@ -2,10 +2,10 @@
 export type FailureKind = "retryable" | "fatal" | "limited";
 export type ActionName = "product_review" | "improve" | "answers" | "approve" | "feedback" | "pause" | "resume" | "retry" | "cancel" | "continue";
 export type ImprovementOperation = "start" | "publish" | "select" | "dismiss" | "defer" | "accept" | "reject" | "rerun" | "changes" | "sync" | "discard";
-export type ImprovementStage = "feedback" | "sync" | "setup" | "inspect" | "select" | "prepare" | "build" | "scope" | "measure" | "evaluate" | "decision" | "promote" | "publish" | "finished" | "check_item" | "evaluate_item" | "rollback";
+export type ImprovementStage = "feedback" | "sync" | "setup" | "inspect" | "select" | "prepare" | "build" | "scope" | "measure" | "evaluate" | "decision" | "promote" | "publish" | "finished";
 export type BatchDecision = "" | "accepted" | "rejected" | "discarded" | "no_change";
 export type Verdict = "" | "pass" | "fail" | "inconclusive";
-export type ActionKind = "resume_item" | "review_feedback" | "sync_branch" | "inspect_product" | "prepare_candidate" | "check_scope" | "measure_candidate" | "evaluate_candidate" | "promote_candidate" | "publish_accepted" | "wait" | "prepare_repo" | "run_planner" | "publish_design" | "run_breakdown" | "start_task" | "run_implementer" | "run_reviewer" | "finalize_task" | "evaluate_product" | "deliver";
+export type ActionKind = "review_feedback" | "sync_branch" | "inspect_product" | "prepare_candidate" | "check_scope" | "measure_candidate" | "evaluate_candidate" | "promote_candidate" | "publish_accepted" | "wait" | "prepare_repo" | "run_planner" | "publish_design" | "run_breakdown" | "start_task" | "run_implementer" | "run_reviewer" | "finalize_task" | "evaluate_product" | "deliver";
 export type ProductDecision = "fix" | "rerun" | "deliver";
 export type Phase = "setup" | "planning" | "approval" | "breakdown" | "implementation" | "delivery" | "completed" | "cancelled";
 export type RunState = "active" | "waiting" | "paused" | "failed" | "finished";
@@ -14,7 +14,7 @@ export type DeliveryKind = "none" | "local_branch" | "dry_run" | "pull_request";
 export type Role = "critic" | "evaluator" | "planner" | "implementer" | "reviewer" | "cleanup_reviewer";
 export type Decision = "pending" | "approved" | "changes_requested";
 export type ResponseAction = "changed" | "not_changed" | "fixed" | "disputed";
-export type TaskStatus = "rolled_back" | "pending" | "implementing" | "reviewing" | "finalizing" | "done" | "done_with_issues";
+export type TaskStatus = "pending" | "implementing" | "reviewing" | "finalizing" | "done" | "done_with_issues";
 export type Stage = "correctness" | "cleanup";
 export type FindingKind = "defect" | "cleanup";
 export type EventType = "product_review" | "improvement" | "created" | "repo_ready" | "questions_asked" | "answered" | "design_ready" | "changes_requested" | "approved" | "design_published" | "tasks_ready" | "task_started" | "task_implemented" | "task_reviewed" | "task_finished" | "delivery_started" | "completed" | "continued" | "paused" | "resumed" | "attempt_failed" | "limited" | "failed" | "retried" | "cancelled" | "run_changed" | "details_changed";
@@ -385,8 +385,6 @@ export interface BatchItem {
   proposal: string;
   brief: string;
   status: string;
-  checkpoint: string;
-  commit: string;
   summary: string;
   evidence: string[];
   first_task: number /* int */;
@@ -394,7 +392,6 @@ export interface BatchItem {
 }
 export interface Batch {
   items: BatchItem[];
-  index: number /* int */;
   repairs: number /* int */;
   feedback: string[];
   verify: string;

@@ -41,11 +41,4 @@ func (b *builder) selectBatch(choices []Selection) error {
 	return nil
 }
 
-func (c *Batch) Item() *BatchItem {
-	if c.Index >= len(c.Items) {
-		return nil
-	}
-	return &c.Items[c.Index]
-}
-
 func (c *Batch) ItemProposal(item BatchItem) *Proposal { return c.proposal(item.Proposal) }

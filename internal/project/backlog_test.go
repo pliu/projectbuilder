@@ -77,7 +77,18 @@ func TestAssistedAndDelegatedAcceptance(t *testing.T) {
 	}
 }
 
-func plannedBatch(t *testing.T) *world {
+func plannedBatch(t *testing.T, counts ...int) *world {
+	w := batchDesign(t)
+	tasks := 0
+	for _, n := range counts {
+		tasks += n
+	}
+	w.advance(TasksWritten{Tasks: make([]Document, tasks), Counts: counts})
+	w.expect(PhaseImplementation, StateActive, StartTask)
+	return w
+}
+
+func batchDesign(t *testing.T) *world {
 	w := newSession(t)
 	w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "A"}, {Title: "B"}, {Title: "C"}, {Title: "D"}}})
 	var choices []Selection
@@ -89,8 +100,6 @@ func plannedBatch(t *testing.T) *world {
 	w.advance(DesignWritten{Documents: []Document{{Path: "overview.md"}}})
 	w.must(Approve{Revision: w.s.Project.CurrentRevision})
 	w.advance(DesignPublished{Commit: "design"})
-	w.advance(TasksWritten{Tasks: make([]Document, 4), Counts: []int{1, 1, 1, 1}})
-	w.expect(PhaseImplementation, StateActive, StartTask)
 	return w
 }
 
@@ -103,7 +112,7 @@ func (w *world) completeBatchTask(commit string) {
 }
 
 func TestBatchWithoutChanges(t *testing.T) {
-	w := plannedBatch(t)
+	w := plannedBatch(t, 1, 1, 1, 1)
 	for range 4 {
 		w.expect(PhaseImplementation, StateActive, StartTask)
 		w.completeBatchTask("design")
@@ -114,81 +123,53 @@ func TestBatchWithoutChanges(t *testing.T) {
 	}
 }
 
-func TestStuckItemWaitsForOwner(t *testing.T) {
-	w := plannedBatch(t)
-	w.completeBatchTask("design")
-	c := w.s.Project.Improvement.Current()
-	if c.Items[0].Status != "satisfied" || c.Index != 1 || c.Item().Checkpoint != "design" {
-		t.Fatal(c.Items)
+func TestBatchItemsFollowTheirTasks(t *testing.T) {
+	w := plannedBatch(t, 1, 2, 1, 1)
+	statuses := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, item := range w.s.Project.Improvement.Current().Items {
+			got = append(got, item.Status)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
 	}
+	// Task 1 belongs to the accepted build.
+	if item := w.s.Project.Improvement.Current().Items[1]; len(w.s.Tasks) != 6 || item.FirstTask != 3 || item.LastTask != 4 {
+		t.Fatal(item, w.s.Tasks)
+	}
+	w.completeBatchTask("design")
+	statuses("satisfied", "queued", "queued", "queued")
+	// An item passes if any of its tasks changed the product.
 	w.completeBatchTask("changed")
+	statuses("satisfied", "building", "queued", "queued")
+	w.completeBatchTask("changed")
+	statuses("satisfied", "passed", "queued", "queued")
+
+	// A stuck item waits for the owner.
 	w.advance(TaskStarted{BaseSHA: "changed"})
 	w.advance(Failed{Kind: FailureFatal, Message: "blocked"})
 	w.expect(PhaseImplementation, StateFailed, Wait)
-	if c = w.s.Project.Improvement.Current(); c.Index != 2 || c.Item().Status != "building" || c.Item().Checkpoint != "changed" {
-		t.Fatal(c.Items)
-	}
+	statuses("satisfied", "passed", "building", "queued")
 	w.must(Retry{Guidance: "Use the existing API"})
 	w.expect(PhaseImplementation, StateActive, DoImplement)
 	w.advance(Implemented{CheckpointSHA: "resolved"})
 	w.advance(Reviewed{})
 	w.advance(TaskFinalized{Commit: "resolved"})
 	w.completeBatchTask("resolved")
+	statuses("satisfied", "passed", "passed", "satisfied")
 	w.expect(PhaseImplementation, StateActive, DoReview)
 	if r := w.s.FinalReview(); r.BaseSHA != "resolved" {
 		t.Fatal(r)
 	}
 }
 
-func TestResumeLegacyItemWithoutAgent(t *testing.T) {
-	w := plannedBatch(t)
-	i := w.s.Project.Improvement
-	i.Stage = "check_item"
-	item := i.Current().Item()
-	*item = BatchItem{Proposal: item.Proposal, Status: "queued", Documents: []Document{w.s.Tasks[1].Document}}
-	w.s.Tasks = w.s.Tasks[:1]
-	if a := Next(w.s); a.Kind != ResumeItem || a.IsTurn() {
-		t.Fatal(a)
-	}
-	w.advance(ImprovementResult{Action: ResumeItem})
-	w.expect(PhaseImplementation, StateActive, StartTask)
-}
-
-func TestResumeLegacyItemEvaluation(t *testing.T) {
-	w := plannedBatch(t)
-	w.completeBatchTask("changed")
-	// Task 1 belongs to the accepted build and task 2 to the first item.
-	// Restore the state saved by a version that evaluated each item.
-	i := w.s.Project.Improvement
-	i.Stage = legacyEvaluateItem
-	c := i.Current()
-	c.Index = 0
-	c.Items[0].Status, c.Items[0].Summary = "building", "failed an earlier evaluation"
-	c.Items[1] = BatchItem{Proposal: c.Items[1].Proposal, Status: "queued", Documents: []Document{w.s.Tasks[2].Document}}
-	w.s.Tasks = w.s.Tasks[:2]
-	if a := Next(w.s); a.Kind != ResumeItem || a.IsTurn() {
-		t.Fatal(a)
-	}
-	w.advance(ImprovementResult{Action: ResumeItem})
-	w.expect(PhaseImplementation, StateActive, StartTask)
-	c = w.s.Project.Improvement.Current()
-	if c.Index != 1 || c.Items[0].Status != "passed" || c.Items[0].Summary != "" || c.Item().Checkpoint != "changed" || len(w.s.Tasks) != 3 {
-		t.Fatal(c.Items, w.s.Tasks)
-	}
-}
-
-func TestResumeLegacyRollback(t *testing.T) {
-	w := plannedBatch(t)
-	w.advance(TaskStarted{BaseSHA: "design"})
-	i := w.s.Project.Improvement
-	i.Stage = legacyRollback
-	i.Current().Item().Status, i.Current().Item().Summary = "rolling_back", "blocked"
-	if a := Next(w.s); a.Kind != ResumeItem || a.IsTurn() {
-		t.Fatal(a)
-	}
-	w.advance(ImprovementResult{Action: ResumeItem})
-	w.expect(PhaseImplementation, StateActive, DoImplement)
-	if item := w.s.Project.Improvement.Current().Item(); item.Status != "building" || item.Summary != "" {
-		t.Fatal(item)
+func TestBatchTaskCounts(t *testing.T) {
+	for _, counts := range [][]int{{1, 1, 1}, {1, 1, 1, 0}, {1, 1, 1, 2}, {4, 0, 0, 0}} {
+		w := batchDesign(t)
+		if _, err := Advance(w.s, Next(w.s), Outcome{Now: t0, Result: TasksWritten{Tasks: make([]Document, 4), Counts: counts}}); err == nil {
+			t.Errorf("accepted counts %v for four items and tasks", counts)
+		}
 	}
 }

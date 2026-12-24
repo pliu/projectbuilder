@@ -355,19 +355,16 @@ type Measurement struct {
 }
 
 type BatchItem struct {
-	Proposal   string   `json:"proposal"`
-	Brief      string   `json:"brief"`
-	Status     string   `json:"status"`
-	Checkpoint string   `json:"checkpoint"`
-	Commit     string   `json:"commit"`
-	Summary    string   `json:"summary"`
-	Evidence   []string `json:"evidence"`
-	FirstTask  int      `json:"first_task"`
-	LastTask   int      `json:"last_task"`
+	Proposal  string   `json:"proposal"`
+	Brief     string   `json:"brief"`
+	Status    string   `json:"status"`
+	Summary   string   `json:"summary"`
+	Evidence  []string `json:"evidence"`
+	FirstTask int      `json:"first_task"`
+	LastTask  int      `json:"last_task"`
 }
 type Batch struct {
 	Items    []BatchItem `json:"items"`
-	Index    int         `json:"index"`
 	Repairs  int         `json:"repairs"`
 	Feedback []string    `json:"feedback"`
 	Verify   string      `json:"verify"`

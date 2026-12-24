@@ -129,7 +129,7 @@ CREATE TABLE tasks (
     number              INTEGER NOT NULL,
     title               TEXT NOT NULL,
     path                TEXT NOT NULL,
-    status              TEXT NOT NULL CHECK (status IN ('rolled_back', 'pending', 'implementing', 'reviewing', 'finalizing', 'done', 'done_with_issues')),
+    status              TEXT NOT NULL CHECK (status IN ('pending', 'implementing', 'reviewing', 'finalizing', 'done', 'done_with_issues')),
     stage               TEXT NOT NULL CHECK (stage IN ('correctness', 'cleanup')),
     iteration           INTEGER NOT NULL,
     base_sha            TEXT NOT NULL,

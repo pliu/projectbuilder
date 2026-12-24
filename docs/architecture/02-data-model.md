@@ -89,7 +89,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 
 ### improvement_history
 
-The latest batch keeps ranked `proposals`, ordered `items` and a zero-based execution index. Each item carries task boundaries, its starting checkpoint and its outcome. Older items may also have a summary and evidence from their own evaluation, or have failed or been blocked. Before implementation its pending documents stay in the batch. Archiving and starting a fresh assessment are atomic.
+The latest batch keeps ranked `proposals` and ordered `items`. Each item carries the numbers of its first and last task and its status. Older items may also have a summary and evidence from their own evaluation. Archiving and starting a fresh assessment are atomic.
 
 Each row holds an earlier batch in full, including its comparison. The project ID and ordinal identify the row. Separate build and decision columns let the project list find the accepted build without reading past logs and diffs.
 
@@ -122,7 +122,7 @@ The table stores numbered tasks and build reviews. A build review uses the negat
 |---|---|
 | `id`, `project_id`, `number`, `title`, `path` | `number` sets the order |
 | `repair_brief` | Inline instructions for a repair task, which has an empty path |
-| `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done`, `done_with_issues`, or `rolled_back` in older batches |
+| `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done` or `done_with_issues` |
 | `stage` | `correctness` for numbered tasks. Build reviews progress from `correctness` to `cleanup` |
 | `iteration` | 0 before the task starts, then 1 to 3 within each stage. A numbered task shows 4 while the implementer responds to its third review |
 | `final_correctness_round` | Last correctness round when a build review enters cleanup. Zero for numbered tasks and builds still in correctness review |
@@ -164,7 +164,7 @@ Costs are fixed when the turn ends, so later price changes don't alter history. 
 
 ### run_sessions
 
-The server adds this table when opening a version 11 database. Each row is keyed by run ID and holds the agent session ID, role, independence flag and usage accounting state. The engine writes the ID as soon as it is available and saves the final values with usage. A quota interruption also records the action, checkout commit, revision and batch item. The engine checks these values and the run’s project, agent, build, batch, task, stage and iteration before resuming. Earlier runs without a saved session remain in history.
+The server adds this table when opening a version 11 database. Each row is keyed by run ID and holds the agent session ID, role, independence flag and usage accounting state. The engine writes the ID as soon as it is available and saves the final values with usage. A quota interruption also records the action, checkout commit and revision. The `item` column is no longer used. The engine checks these values and the run’s project, agent, build, batch, task, stage and iteration before resuming. Earlier runs without a saved session remain in history.
 
 ### conversations
 

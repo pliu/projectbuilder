@@ -437,7 +437,7 @@ func TestBlockedBatchWaitsForOwner(t *testing.T) {
 	design := b.untilDesign(id)
 	b.command(id, project.Approve{Revision: design.Project.CurrentRevision})
 	stuck := b.expect(id, project.PhaseImplementation, project.StateFailed)
-	if c := stuck.Project.Improvement.Current(); c.Index != 0 || !strings.Contains(stuck.Project.Error, "blocked") {
+	if c := stuck.Project.Improvement.Current(); c.Items[0].Status != "building" || c.Items[1].Status != "queued" || len(stuck.Tasks) < 2 || !strings.Contains(stuck.Project.Error, "blocked") {
 		t.Fatalf("stuck batch: %+v", c)
 	}
 	b.stopAndRestart()

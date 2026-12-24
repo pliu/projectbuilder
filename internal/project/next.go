@@ -4,7 +4,6 @@ package project
 type ActionKind string
 
 const (
-	ResumeItem        ActionKind = "resume_item"
 	ReviewFeedback    ActionKind = "review_feedback"
 	SyncBranch        ActionKind = "sync_branch"
 	InspectProduct    ActionKind = "inspect_product"

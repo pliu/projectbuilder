@@ -26,9 +26,7 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 		history = recentBacklog(i.Batches[:len(i.Batches)-1])
 	} else {
 		c.Proposals = nil
-		c.Items = slices.Clone(c.Items)
-		for n, it := range c.Items {
-			c.Items[n].Documents = nil
+		for _, it := range c.Items {
 			c.Proposals = append(c.Proposals, *i.Current().ItemProposal(it))
 		}
 	}

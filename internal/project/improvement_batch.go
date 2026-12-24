@@ -67,8 +67,6 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 	p.recordChecks(r.Action, r.Checks)
 	b.event(EventImprovement, "Batch %d · %s", c.Number, r.Summary)
 	switch r.Action {
-	case ResumeItem:
-		b.resumeItem(s)
 	case ReviewFeedback:
 		feedback := c.Feedback[len(c.Feedback)-1]
 		p.Brief += "\nOwner revision request (supersedes conflicting original criteria):\n" + feedback

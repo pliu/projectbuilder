@@ -156,7 +156,7 @@ Use only ASCII characters in file names. Every document needs these sections as 
 {{template "result" .}}
 
 Write the task documents to the folder, then this, with the tasks in the order they are to be done:
-{{- if .Project.Candidate}}Group tasks contiguously by improvement in the exact selected order. Keep each improvement independently reversible. Include at least one task per item. For an apparently satisfied item describe how to verify it. Include a top-level "counts" array with one positive task count per item, summing to the number of documents. For example [2,1] assigns three tasks to two items.{{end}}
+{{- if .Project.Candidate}}Group tasks contiguously by improvement in the exact selected order. Include at least one task per item. For an apparently satisfied item describe how to verify it. Include a top-level "counts" array with one positive task count per item, summing to the number of documents. For example [2,1] assigns three tasks to two items.{{end}}
 
 ```json
 {

@@ -60,11 +60,7 @@ func (a *action) promptInput(run project.Run) roles.Input {
 
 func (a *action) quotaScope() project.QuotaScope {
 	p := a.snapshot.Project
-	k := project.QuotaScope{Action: a.Kind, Checkpoint: a.turnCommit(), Revision: p.CurrentRevision}
-	if p.Improvement.Live() {
-		k.Item = p.Improvement.Current().Index
-	}
-	return k
+	return project.QuotaScope{Action: a.Kind, Checkpoint: a.turnCommit(), Revision: p.CurrentRevision}
 }
 
 // A quota retry can itself be interrupted, including while still queued.

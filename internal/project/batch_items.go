@@ -1,6 +1,7 @@
 package project
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,94 +9,62 @@ import (
 
 const MaxRepairRounds = 3
 
-// Store the ordered partition in the batch. Materialize numbered tasks only
-// for the current item so repairs can append tasks without renumbering.
-func (b *builder) partition(s Snapshot, r TasksWritten) error {
+// assignTasks records which of the tasks about to be added belong to each item.
+func (b *builder) assignTasks(s Snapshot, r TasksWritten) error {
 	c := b.Project.Improvement.Current()
 	if len(c.Items) != len(r.Counts) {
-		return fmt.Errorf("missing task partition")
+		return errors.New("missing task partition")
 	}
-	docs := r.Tasks
+	last := len(s.Tasks)
 	for n, count := range r.Counts {
-		if count < 1 || count > len(docs) {
+		if count < 1 {
 			return fmt.Errorf("invalid task count for item %d", n+1)
 		}
-		c.Items[n].Documents, docs = docs[:count], docs[count:]
+		c.Items[n].FirstTask, c.Items[n].LastTask = last+1, last+count
+		last += count
 	}
-	if len(docs) > 0 {
-		return fmt.Errorf("unassigned tasks")
+	if last != len(s.Tasks)+len(r.Tasks) {
+		return errors.New("the counts do not match the tasks")
 	}
-	b.Project.Phase = PhaseImplementation
-	b.startItem(s, s.SavedCommit())
-	b.event(EventTasksReady, "Planned %d tasks for %d improvements", len(r.Tasks), len(c.Items))
 	return nil
 }
 
 func (b *builder) appendTask(s Snapshot, doc Document, repair string) int {
-	number := len(s.Tasks) + 1
-	if n := len(b.Tasks); n > 0 {
-		// This change can also finish a task or add several.
-		number = b.Tasks[n-1].Number + 1
-	}
+	number := len(s.Tasks) + len(b.Tasks) + 1
 	p := b.Project
 	b.Tasks = append(b.Tasks, Task{ID: derivedID(p.ID, "task", number), ProjectID: p.ID, Number: number,
 		Document: doc, RepairBrief: repair, Status: TaskPending, Stage: StageCorrectness})
 	return number
 }
 
-func (b *builder) startItem(s Snapshot, checkpoint string) {
-	i := b.Project.Improvement
-	item := i.Current().Item()
-	item.Checkpoint = checkpoint
-	item.Status = "building"
-	item.FirstTask = len(s.Tasks) + 1
-	for _, doc := range item.Documents {
-		item.LastTask = b.appendTask(s, doc, "")
+// trackItem updates the status of the item that a task belongs to. The full
+// build review and the candidate's evaluation check the outcomes of all items.
+func (b *builder) trackItem(s Snapshot, t Task) {
+	c := b.Project.Improvement.Current()
+	n := slices.IndexFunc(c.Items, func(it BatchItem) bool { return it.FirstTask <= t.Number && t.Number <= it.LastTask })
+	if n < 0 {
+		return // a repair of the integrated batch
 	}
-	item.Documents = nil
-	i.Stage = ImprovementBuild
-}
-
-// resumeItem continues a session saved by an older version.
-func (b *builder) resumeItem(s Snapshot) {
-	i := b.Project.Improvement
-	if i.Stage == legacyCheckItem {
-		b.startItem(s, s.SavedCommit())
-	} else if _, unfinished := s.CurrentTask(); unfinished {
-		item := i.Current().Item()
-		item.Status, item.Summary = "building", ""
-		i.Stage = ImprovementBuild
-	} else {
-		b.finishItem(s, s.SavedCommit())
+	item := &c.Items[n]
+	if !t.Finished() {
+		item.Status = "building"
+		return
 	}
-}
-
-// finishItem moves on once the item's last task is saved. The full build review
-// and the candidate's evaluation check the outcomes of all items together.
-func (b *builder) finishItem(s Snapshot, commit string) {
-	i := b.Project.Improvement
-	c := i.Current()
-	item := c.Item()
-	item.Commit, item.Summary, item.Evidence, item.Status = commit, "", nil, "passed"
-	if commit == item.Checkpoint {
+	if t.Number < item.LastTask {
+		return
+	}
+	item.Status = "passed"
+	if t.CommitSHA == s.Tasks[item.FirstTask-1].BaseSHA {
 		item.Status = "satisfied"
 	}
 	c.ItemProposal(*item).Status = item.Status
 	b.task = 0
-	b.event(EventImprovement, "Item %d %s", c.Index+1, item.Status)
-	c.Index++
-	if c.Item() != nil {
-		b.startItem(s, commit)
-		return
-	}
-	if !slices.ContainsFunc(c.Items, func(item BatchItem) bool { return item.Status == "passed" }) {
-		b.finishBatch(BatchNoChange, "No product changes to apply", false)
-		return
-	}
-	i.Stage = ImprovementBuild
-	last := s.Tasks[len(s.Tasks)-1]
-	last.CommitSHA = commit // the snapshot predates it
-	b.startBuildReview(s, last)
+	b.event(EventImprovement, "Item %d %s", n+1, item.Status)
+}
+
+// changed reports whether any item needed changes to the product.
+func (c *Batch) changed() bool {
+	return slices.ContainsFunc(c.Items, func(it BatchItem) bool { return it.Status == "passed" })
 }
 
 func (b *builder) requestFeedback(items []Selection, text string) error {

@@ -222,7 +222,6 @@ type QuotaScope struct {
 	Action     ActionKind
 	Checkpoint string
 	Revision   int
-	Item       int
 }
 
 type Conversation struct {

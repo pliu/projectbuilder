@@ -119,9 +119,7 @@ func (s Snapshot) SavedCommit() string {
 		if !t.Finished() {
 			return cmp.Or(t.CheckpointSHA, sha)
 		}
-		if t.Status != TaskRolledBack {
-			sha = t.CommitSHA
-		}
+		sha = t.CommitSHA
 		if r := s.ReviewAfter(t.Number); r.IsBuildReview() {
 			sha = cmp.Or(r.CommitSHA, r.CheckpointSHA)
 		}

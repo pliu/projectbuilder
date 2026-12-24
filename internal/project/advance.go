@@ -217,13 +217,12 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			return errors.New("the breakdown has no tasks")
 		}
 		if p.Candidate() {
-			return b.partition(s, r)
+			if err := b.assignTasks(s, r); err != nil {
+				return err
+			}
 		}
-		for i, d := range r.Tasks {
-			number := s.Previous().LastTask + i + 1
-			b.Tasks = append(b.Tasks, Task{
-				ID: derivedID(p.ID, "task", number), ProjectID: p.ID, Number: number, Document: d, Status: TaskPending, Stage: StageCorrectness,
-			})
+		for _, d := range r.Tasks {
+			b.appendTask(s, d, "")
 		}
 		p.Phase = PhaseImplementation
 		b.event(EventTasksReady, "Planned %s", count(len(r.Tasks), "task"))
@@ -244,9 +243,12 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			b.BuildReview = &t
 		} else {
 			b.Tasks = []Task{t}
+			if p.Candidate() {
+				b.trackItem(s, t)
+			}
 			if t.Finished() && t.Number == s.Tasks[len(s.Tasks)-1].Number {
-				if p.Candidate() && p.Improvement.Current().Item() != nil {
-					b.finishItem(s, t.CommitSHA)
+				if p.Candidate() && !p.Improvement.Current().changed() {
+					b.finishBatch(BatchNoChange, "No product changes to apply", false)
 				} else {
 					b.startBuildReview(s, t)
 				}
