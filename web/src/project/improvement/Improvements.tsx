@@ -6,19 +6,21 @@ import type { Batch, ImprovementOperation, Project } from "../../api/types";
 import { Comparison, ProposalSelection, type Send } from "./ImprovementDecision";
 import { Evidence } from "./ImprovementHistory";
 import { ConfirmButton } from "../../components/Confirm";
+import { readDraft, useDraft } from "../../draft";
 import { ImprovementFields, initialSettings, settingsFrom } from "./ImprovementFields";
 
 type Props = { project: Project; actions: ProjectActions };
 
 export function Improvements({ project: p, actions }: Props) {
-  const [open, setOpen] = useState(false);
+  const settingsKey = `draft:improve:${p.id}`;
+  const [open, setOpen] = useState(() => readDraft(settingsKey) !== undefined);
   const i = p.improvement;
   const batch = i?.batches.at(-1);
   const can = (operation: ImprovementOperation) => p.allowed_improvements.includes(operation);
-  const send: Send = (operation, fields) => {
-    void actions.run("improve", { operation, version: p.version, ...fields }).then(ok => {
-      if (ok) setOpen(false);
-    });
+  const send: Send = async (operation, fields) => {
+    const ok = await actions.run("improve", { operation, version: p.version, ...fields });
+    if (ok) setOpen(false);
+    return ok;
   };
   const publish = can("publish") && <button className="button" disabled={actions.pending} onClick={() => send("publish")}>
     {p.delivery.kind === "dry_run" ? "Preview accepted changes" : "Publish accepted changes"}
@@ -33,7 +35,7 @@ export function Improvements({ project: p, actions }: Props) {
           confirm="Sync now" refuse="Cancel" onConfirm={() => send("sync")} />}
         {!open && <button className="button" onClick={() => setOpen(true)}>Improve this project</button>}
       </div>
-      {open && <Start previous={batch} actions={actions} send={send} cancel={() => setOpen(false)} />}
+      {open && <Start draftKey={settingsKey} previous={batch} actions={actions} send={send} cancel={() => setOpen(false)} />}
     </section>
   );
   if (i?.operation) return can("discard") ?
@@ -63,7 +65,7 @@ export function Improvements({ project: p, actions }: Props) {
       {i.stage === "promote" && can("discard") && <p>Retry if the branch already moved to the candidate. You can discard while the branch is still at the baseline.</p>}
       <fieldset key={batch.session + "/" + batch.number} disabled={actions.pending} className="form">
         {error && <ErrorNotice>{error}</ErrorNotice>}
-        {selecting && <ProposalSelection batch={batch} send={send} />}
+        {selecting && <ProposalSelection project={p} batch={batch} send={send} />}
         {can("reject") ? <Comparison project={p} batch={batch} send={send} /> :
           !!batch.items.length && <Evidence id={p.id} batch={batch} />}
         {can("discard") && (selecting
@@ -75,11 +77,14 @@ export function Improvements({ project: p, actions }: Props) {
   );
 }
 
-function Start({ previous, actions, send, cancel }: { previous?: Batch; actions: ProjectActions; send: Send; cancel: () => void }) {
-  const [draft, setDraft] = useState(previous?.settings ?? initialSettings);
+function Start({ draftKey, previous, actions, send, cancel }: { draftKey: string; previous?: Batch; actions: ProjectActions; send: Send; cancel: () => void }) {
+  const [draft, setDraft, clear] = useDraft(draftKey, previous?.settings ?? initialSettings);
   const errors = actions.error instanceof ApiError ? actions.error.fields : {};
   return (
-    <form onSubmit={e => { e.preventDefault(); send("start", { settings: settingsFrom(draft) }); }}>
+    <form onSubmit={async e => {
+      e.preventDefault();
+      if (await send("start", { settings: settingsFrom(draft) })) clear();
+    }}>
       <h2>Improve this project</h2>
       <p>Review up to ten suggestions, then select and order the work for one integrated design.</p>
       <fieldset className="form" disabled={actions.pending}>

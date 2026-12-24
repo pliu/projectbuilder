@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { Failure, fakeProject, project, renderApp } from "../../testing";
 import type { Project } from "../../api/types";
@@ -33,6 +33,36 @@ function selection() {
     }] } as unknown as Project["improvement"],
   });
 }
+
+test("a selection and its briefs survive a publication or a reload, and go once sent", async () => {
+  const actions = { pending:false,error:null,dismiss:vi.fn(),run: vi.fn().mockResolvedValue(true) };
+  const p = selection();
+  const view = render(<Improvements project={p} actions={actions} />);
+  fireEvent.click(screen.getByLabelText("Two"));
+  fireEvent.change(screen.getByLabelText("Brief for Two"), { target: { value: "Changed" } });
+  const publishing = { ...p, allowed_improvements: [], improvement: { ...p.improvement!, operation: "publish" as const } };
+  view.rerender(<Improvements project={publishing} actions={actions} />);
+  expect(screen.queryByLabelText("Brief for Two")).toBeNull();
+  view.unmount();
+  const again = render(<Improvements project={p} actions={actions} />);
+  expect(screen.getByLabelText("Brief for Two")).toHaveValue("Changed");
+  await act(async () => fireEvent.click(screen.getByText("Start batch")));
+  expect(actions.run).toHaveBeenCalledWith("improve", { version: 41, operation: "select", items: [{ proposal: "Two", text: "Changed" }] });
+  again.unmount();
+  render(<Improvements project={p} actions={actions} />);
+  expect(screen.queryByLabelText("Brief for Two")).toBeNull();
+});
+
+test("settings for a new session survive a reload", async () => {
+  const first = await openAssessment();
+  fireEvent.change(screen.getByLabelText("Improvement direction"), { target: { value: "Faster search" } });
+  cleanup();
+  renderApp("/projects/p1");
+  expect(await screen.findByLabelText("Improvement direction")).toHaveValue("Faster search");
+  first.after("improve", {});
+  fireEvent.click(screen.getByRole("button", { name: "Assess project" }));
+  await waitFor(() => expect(localStorage).toHaveLength(0));
+});
 
 test("selection submits the edited briefs in owner order and resets for another batch", () => {
   const actions = { pending:false,error:null,dismiss:vi.fn(),run: vi.fn().mockResolvedValue(true) };

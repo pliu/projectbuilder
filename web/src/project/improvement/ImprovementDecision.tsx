@@ -1,15 +1,18 @@
-import { useState } from "react";
 import type { ImproveFields } from "../../api/queries";
 import type { Batch, ImprovementOperation, Project } from "../../api/types";
 import { ConfirmButton } from "../../components/Confirm";
+import { useDraft } from "../../draft";
 import { Evidence } from "./ImprovementHistory";
 
-export type Send = (operation: ImprovementOperation, fields?: ImproveFields) => void;
+/** Resolves to whether the server accepted it. */
+export type Send = (operation: ImprovementOperation, fields?: ImproveFields) => Promise<boolean>;
 
-type Props = { batch: Batch; send: Send };
+type Props = { project: Project; batch: Batch; send: Send };
 
-export function Comparison({ project, batch, send }: Props & { project: Project }) {
-  const [notes, setNotes] = useState<Record<string,string>>({});
+const draftKey = (kind: string, p: Project, b: Batch) => `draft:${kind}:${p.id}:${b.session}:${b.number}`;
+
+export function Comparison({ project, batch, send }: Props) {
+  const [notes, setNotes, clear] = useDraft<Record<string,string>>(draftKey("batch-feedback", project, batch), {});
   const feedback = batch.items.flatMap(({ proposal }) => {
     const text = notes[proposal]?.trim();
     return text ? [{ proposal, text }] : [];
@@ -26,7 +29,7 @@ export function Comparison({ project, batch, send }: Props & { project: Project 
       {batch.verdict === "inconclusive" && <p>Verify the result yourself before accepting.</p>}
       <div className="buttons">
         {can("accept") && <button className="button button-primary" disabled={feedback.length > 0} onClick={() => send("accept")}>Accept batch</button>}
-        {can("changes") && <button className="button" disabled={!feedback.length} onClick={() => send("changes", { items: feedback })}>Request changes</button>}
+        {can("changes") && <button className="button" disabled={!feedback.length} onClick={async () => { if (await send("changes", { items: feedback })) clear(); }}>Request changes</button>}
         {can("rerun") && <button className="button" disabled={feedback.length > 0} onClick={() => send("rerun")}>Rerun evaluation</button>}
         <ConfirmButton label="Reject batch" question="Reject all work in this batch and assess the accepted version again?"
           confirm="Reject all" refuse="Keep reviewing" onConfirm={() => send("reject", { text: "Rejected by owner" })} />
@@ -35,9 +38,16 @@ export function Comparison({ project, batch, send }: Props & { project: Project 
   );
 }
 
-export function ProposalSelection({ batch, send }: Props) {
-  const [order, setOrder] = useState<string[]>([]);
-  const [briefs, setBriefs] = useState<Record<string,string>>({});
+interface Selection {
+  /** Ids of the selected proposals. */
+  order: string[];
+  briefs: Record<string,string>;
+}
+
+export function ProposalSelection({ project, batch, send }: Props) {
+  const [draft, setDraft, clear] = useDraft<Selection>(draftKey("selection", project, batch), { order: [], briefs: {} });
+  const { order, briefs } = draft;
+  const setOrder = (order: string[]) => setDraft({ ...draft, order });
   const selected = order.flatMap(id => batch.proposals.filter(v => v.id === id && v.status !== "dismissed"));
   const move = (index: number, offset: number) => {
     const ids = selected.map(v => v.id);
@@ -82,11 +92,13 @@ export function ProposalSelection({ batch, send }: Props) {
             <button className="link" aria-label={`Remove ${v.title}`} onClick={() => setOrder(order.filter(id => id !== v.id))}>Remove</button>
           </div>
           <label>Brief for {v.title}<textarea rows={3} value={briefs[v.id] ?? v.title+"\n"+v.benefit}
-            onChange={e => setBriefs({ ...briefs, [v.id]: e.target.value })} /></label>
+            onChange={e => setDraft({ ...draft, briefs: { ...briefs, [v.id]: e.target.value } })} /></label>
         </li>)}
       </ol>
       <button className="button button-primary" disabled={!selected.length || selected.some(v => briefs[v.id]?.trim() === "")}
-        onClick={() => send("select", { items: selected.map(v => ({ proposal: v.id, text: briefs[v.id]?.trim() ?? "" })) })}>Start batch</button>
+        onClick={async () => {
+          if (await send("select", { items: selected.map(v => ({ proposal: v.id, text: briefs[v.id]?.trim() ?? "" })) })) clear();
+        }}>Start batch</button>
     </div>
   );
 }
