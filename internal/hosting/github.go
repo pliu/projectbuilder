@@ -199,6 +199,9 @@ func (g *GitHub) findPR(ctx context.Context, r Repo, branch, base string) (*gith
 // Keep manual titles and notes. If someone edited the generated summary
 // itself, preserve it below the current one. A retry must not add it again.
 func (p PullRequest) updatedBody(old string) string {
+	// A description edited on the website comes back with CRLF line endings.
+	lf := strings.NewReplacer("\r\n", "\n").Replace
+	old, p.Body, p.PreviousBody = lf(old), lf(p.Body), lf(p.PreviousBody)
 	if old == "" || old == p.PreviousBody {
 		return p.Body
 	}

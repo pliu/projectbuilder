@@ -63,6 +63,7 @@ func TestSummaryReplacement(t *testing.T) {
 		{"summary", "summary\ndefects", "note\nsummary", "note\nsummary\ndefects"},
 		{"summary", "updated", "new summary by hand", "updated\n\n---\n\nnew summary by hand"},
 		{"summary", "updated", "manual summary\nsummary\nmore", "manual summary\nupdated\nmore"},
+		{"summary\ndefects", "updated", "summary\r\ndefects\r\nnote", "updated\nnote"},
 	} {
 		p := PullRequest{PreviousBody: tc.previous, Body: tc.body}
 		got := p.updatedBody(tc.old)
