@@ -17,7 +17,6 @@ import (
 type Input struct {
 	ResumingQuota bool // a matching session was selected before rendering
 	Retained      bool // checkout and output survived the interruption
-	Compact       bool // render the short instruction for the existing session
 	Action        project.Action
 	Snapshot      project.Snapshot
 	Rounds        []project.QuestionRound  // current build, for planning and evaluation
@@ -89,6 +88,13 @@ type earlierComment struct {
 // Prompt returns the prompt for an agent's turn. It does not depend on the agent
 // remembering anything.
 func Prompt(in Input, prefixer Prefixer) (string, error) {
+	prompt, _, err := Prompts(in, prefixer, false)
+	return prompt, err
+}
+
+// Prompts builds the invocation and its optional full fallback from the same
+// snapshot. Only the first string is sent when the CLI resumes successfully.
+func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, error) {
 	p := in.Snapshot.Project
 	p.Notes = "" // private even when an agent supplies its own prefix
 	previous := in.Snapshot.Previous()
@@ -125,7 +131,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 			d.ownerAnswers(in)
 		}
 		if err := d.improvementContext(in.Snapshot); err != nil {
-			return "", err
+			return "", "", err
 		}
 	case project.RunPlanner:
 		d.ownerAnswers(in)
@@ -134,7 +140,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	case project.DoImplement, project.DoReview:
 		t, err := currentTask(in.Action, in.Snapshot)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		d.Task, d.Findings, d.Cleanup = t, in.Snapshot.FindingsToAddress(t), t.Stage == project.StageCleanup
 		if t.IsBuildReview() {
@@ -157,7 +163,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 			d.OpenDefects = slices.DeleteFunc(in.Snapshot.OpenFindings(t), func(f project.Finding) bool { return f.Stage == t.Stage })
 		}
 	default:
-		return "", fmt.Errorf("%s is not carried out by an agent", in.Action.Kind)
+		return "", "", fmt.Errorf("%s is not carried out by an agent", in.Action.Kind)
 	}
 
 	d.retryHistory(in)
@@ -165,9 +171,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	if prefixer != nil {
 		b.WriteString(prefixer.PromptPrefix(d))
 	}
-	if in.Compact && in.Retained {
-		return b.String() + "Continue.", nil
-	}
+	prefix := b.String()
 	if p.Candidate() && (d.Kind == project.RunImplement || d.Kind == project.RunReview) {
 		c := p.Improvement.Current()
 		b.WriteString("## Batch boundaries\n")
@@ -182,8 +186,45 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 			b.WriteString(markdown.Quote(f) + "\n")
 		}
 	}
-	err := templates.ExecuteTemplate(&b, name, d)
-	return b.String(), err
+	// Candidate boundaries and owner feedback apply to both versions.
+	preamble := b.String()
+	if err := templates.ExecuteTemplate(&b, name, d); err != nil {
+		return "", "", err
+	}
+	full := b.String()
+	if !hasSession {
+		return full, "", nil
+	}
+	if in.Retained {
+		return prefix + "Continue.", full, nil
+	}
+	short := d.followUp()
+	if short == "" {
+		return full, "", nil
+	}
+	b.Reset()
+	b.WriteString(preamble)
+	if err := templates.ExecuteTemplate(&b, short, d); err != nil {
+		return "", "", err
+	}
+	return b.String(), full, nil
+}
+
+// During the same stage, only fixes and incremental task reviews inherit
+// the previous round's instructions. Retries need the full recovery guidance.
+func (d Context) followUp() string {
+	if d.ResumingQuota || d.Repeated || d.Guidance != "" || d.Task.Iteration < 2 || len(d.Findings) == 0 {
+		return ""
+	}
+	switch d.Kind {
+	case project.RunImplement:
+		return "fix"
+	case project.RunReview:
+		if d.Task.Incremental() && d.Task.PreviousCheckpointSHA != "" {
+			return "recheck"
+		}
+	}
+	return ""
 }
 
 func (d *Context) repairs(s project.Snapshot) {

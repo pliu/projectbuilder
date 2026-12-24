@@ -123,6 +123,13 @@ func TestWholeProject(t *testing.T) {
 				k += " " + h.Stage
 			}
 			conversations[k] = append(conversations[k], turn.SessionID)
+			if !h.BuildReview && h.Iteration > 1 {
+				if turn.SessionID == "" || len(turn.FullPrompt) <= len(turn.Prompt) || !strings.Contains(turn.Prompt, turn.OutputDir) || !strings.Contains(turn.FullPrompt, turn.OutputDir) {
+					t.Errorf("%s round %d did not get a short follow-up with fallback", k, h.Iteration)
+				}
+			} else if turn.FullPrompt != "" {
+				t.Errorf("%s got an unexpected short prompt", k)
+			}
 		}
 		return run(ctx, turn)
 	}

@@ -76,18 +76,9 @@ func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 	in.ResumingQuota, in.Retained = quota, retained
 	ag, ok := a.Agents.Get(run.Agent)
 	prefixer, _ := ag.(roles.Prefixer)
-	prompt, err := roles.Prompt(in, prefixer)
+	prompt, fallback, err := roles.Prompts(in, prefixer, conversation.SessionID != "")
 	if err != nil {
 		return nil, err
-	}
-	var fallback string
-	if retained {
-		fallback = prompt
-		in.Compact = true
-		prompt, err = roles.Prompt(in, prefixer)
-		if err != nil {
-			return nil, err
-		}
 	}
 	dir, err := a.Workspace.NewInvocation(p, run, prompt)
 	if err != nil {

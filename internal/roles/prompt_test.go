@@ -440,3 +440,55 @@ func TestIncrementalNoChange(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestFollowUpPrompts(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   Input
+		want []string
+	}{
+		{"fix", withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), []string{"finding_id", "disputed", "blocked", "store.go", "task 2"}},
+		{"recheck", withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), []string{"Added the commands.", "git diff previous bbb", "The caller holds the lock.", "fixed", "disputed", "focused checks"}},
+		{"build fix", withFindings(onBuild(project.DoImplement, project.StageCorrectness, 2)), []string{"Group duplicate findings", "Report from claude", "Report from codex", "Report from agy", "git diff d1 bbb"}},
+		{"final cleanup", withFindings(onBuild(project.DoImplement, project.StageCleanup, 3)), []string{"final response for this stage", "verification suite", "cleanup", "Report from agy"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			full, _ := prompt(t, tc.in)
+			short, fallback, err := Prompts(tc.in, nil, true)
+			if err != nil || fallback != full || len(short) >= len(full) {
+				t.Fatalf("short %d, full %d, fallback %d: %v", len(short), len(full), len(fallback), err)
+			}
+			t.Logf("prompt size: %d -> %d bytes", len(full), len(short))
+			for _, part := range append(tc.want, tc.in.OutputDir, "result.json", "f1", "f2", "Body of f2.") {
+				if !strings.Contains(short, part) {
+					t.Errorf("missing %q in %s", part, short)
+				}
+			}
+			got, other, err := Prompts(tc.in, nil, false)
+			if err != nil || got != full || other != "" {
+				t.Fatal("fresh session did not receive the complete instructions")
+			}
+		})
+	}
+}
+
+func TestFullInstructionsOnRetryAndStageChange(t *testing.T) {
+	guidance := withFindings(onTask(project.DoReview, project.StageCorrectness, 2))
+	guidance.Snapshot.Project.Guidance = "Keep the command names"
+	failed := retried(withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), project.RunImplement)
+	failed.Snapshot.Project.Guidance = ""
+	reset := withFindings(onTask(project.DoReview, project.StageCorrectness, 2))
+	reset.ResumingQuota = true
+	for _, in := range []Input{guidance, failed, reset, onTask(project.DoReview, project.StageCorrectness, 1), withFindings(onBuild(project.DoImplement, project.StageCleanup, 1)), withFindings(onBuild(project.DoReview, project.StageCorrectness, 2)), afterFeedback()} {
+		full, _ := prompt(t, in)
+		got, fallback, err := Prompts(in, nil, true)
+		if err != nil || got != full || fallback != "" {
+			t.Errorf("unexpected short prompt for %s: %v", in.Action.Kind, err)
+		}
+	}
+	reset.Retained = true
+	got, fallback, err := Prompts(reset, nil, true)
+	if err != nil || got != "Continue." || !strings.Contains(fallback, "git diff previous bbb") || !strings.Contains(fallback, "partial work") {
+		t.Fatal("suspension must take precedence over an incremental review")
+	}
+}
