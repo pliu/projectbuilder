@@ -140,16 +140,19 @@ func TestAbandonedRevision(t *testing.T) {
 }
 
 func TestProgressAfterRejectedBuild(t *testing.T) {
-	for _, status := range []TaskStatus{TaskDone, TaskDoneWithIssues} {
-		s := Snapshot{Project: Project{Phase: PhaseCompleted, Improvement: &Improvement{Batches: []Batch{{Build: 2, Decision: BatchRejected}, {Build: 3, Decision: BatchDiscarded}}}},
-			PreviousBuilds: []Build{{Number: 1, LastTask: 1}, {Number: 2, LastTask: 2}}, Tasks: []Task{{Number: 1, Status: status}, {Number: 2, Status: TaskDoneWithIssues}}}
-		if tasks := s.ProgressTasks(); len(tasks) != 1 || tasks[0].Number != 1 || tasks[0].Status != status {
-			t.Fatal(tasks)
-		}
-		s.Project.Improvement.Batches = append([]Batch{{Build: 1, Decision: BatchRejected}}, s.Project.Improvement.Batches...)
-		if len(s.ProgressTasks()) != 0 {
-			t.Fatal("imported baseline has tasks")
-		}
+	s := Snapshot{Project: Project{Phase: PhaseCompleted, Improvement: &Improvement{Batches: []Batch{{Build: 2, Decision: BatchRejected}, {Build: 3, Decision: BatchDiscarded}}}},
+		PreviousBuilds: []Build{{Number: 1, LastTask: 1}, {Number: 2, LastTask: 2}}, Tasks: []Task{{Number: 1, Status: TaskDone}, {Number: 2, Status: TaskDone}},
+		BuildReviews: []Task{{AfterTask: 1, Status: TaskDone}, {AfterTask: 2, Status: TaskDoneWithIssues}}}
+	if got := s.Progress(); got != (Progress{TasksTotal: 1, TasksFinished: 1}) {
+		t.Fatal(got)
+	}
+	s.BuildReviews[0].Status = TaskDoneWithIssues
+	if !s.Progress().HasIssues {
+		t.Fatal("lost the accepted build's issues")
+	}
+	s.Project.Improvement.Batches = append([]Batch{{Build: 1, Decision: BatchRejected}}, s.Project.Improvement.Batches...)
+	if s.Progress() != (Progress{}) {
+		t.Fatal("imported baseline has tasks")
 	}
 }
 

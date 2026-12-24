@@ -256,7 +256,7 @@ export const project = (change: Partial<Project> = {}): Project => ({
   recovery_pending: false,
   tasks_total: change.tasks?.length ?? 0,
   tasks_finished: change.tasks?.filter((t) => t.finished_at).length ?? 0,
-  has_issues: change.tasks?.some((t) => t.status === "done_with_issues") ?? false,
+  has_issues: change.build_reviews?.some((t) => t.status === "done_with_issues") ?? false,
   brief: "A todo list",
   notes: "",
   folder: "/home/me/projectbuilder/projects/todo-app-1",

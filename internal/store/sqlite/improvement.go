@@ -43,7 +43,7 @@ func loadBatches(ctx context.Context, q querier, p project.Project, worker bool)
 	if p.Improvement == nil {
 		return nil
 	}
-	// The engine needs lineage, ranking history and pending publication.
+	// The engine needs lineage, earlier proposals and pending publication.
 	// Only the current batch is mutable. archiveBatches never rewrites earlier rows.
 	columns := "batch"
 	if worker {

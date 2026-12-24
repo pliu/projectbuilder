@@ -20,11 +20,9 @@ export function Evidence({ id, batch: b, feedback }: { id: string; batch: Batch;
       return <div className="proposal" key={item.proposal}>
         <strong>{n+1}. {v.title} · {item.status.replaceAll("_"," ")}</strong>
         {b.evidence[n] && <p>{b.evidence[n]}</p>}
-        {!b.evidence[n] && item.summary && <p>{item.summary}</p>}
         <details><summary>Brief and criteria</summary>
           <p className="text">{item.brief}</p>
-          {b.evidence[n] && item.summary && <p>{item.summary}</p>}
-          {v.criteria.map((criterion,k) => <p key={k}><strong>{criterion}</strong> {item.evidence[k]}</p>)}
+          {v.criteria.map((criterion,k) => <p key={k}><strong>{criterion}</strong></p>)}
         </details>
         {feedback?.(v.id, v.title)}
       </div>;

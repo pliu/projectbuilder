@@ -55,18 +55,10 @@ func (d Disk) RunDir(p project.Project, runID string) RunDir {
 	return RunDir{project: d.ProjectDir(p), id: runID}
 }
 
-func (d Disk) NewRun(p project.Project, runID, prompt string) (RunDir, error) {
-	return d.newRun(p, runID, prompt, true)
-}
-
-// NewInvocation gives a suspended turn a separate prompt and log. Its output
-// remains with the original attempt, even across multiple quota holds.
-func (d Disk) NewInvocation(p project.Project, r project.Run, prompt string) (RunDir, error) {
-	return d.newRun(p, r.ID, prompt, r.OutputRunID == "" || r.OutputRunID == r.ID)
-}
-
-func (d Disk) newRun(p project.Project, runID, prompt string, createOutput bool) (RunDir, error) {
-	run := d.RunDir(p, runID)
+// NewRun creates the folder of an attempt, with its prompt and an empty log. An
+// attempt that resumes a suspended turn has no output folder of its own.
+func (d Disk) NewRun(p project.Project, r project.Run, prompt string) (RunDir, error) {
+	run := d.RunDir(p, r.ID)
 	dir, err := run.path()
 	if err != nil {
 		return run, err
@@ -82,7 +74,7 @@ func (d Disk) newRun(p project.Project, runID, prompt string, createOutput bool)
 	if err := f.Mkdir(dir, 0o755); err != nil {
 		return run, err
 	}
-	if createOutput {
+	if r.OutputRunID == r.ID {
 		if err := f.Mkdir(path.Join(dir, "output"), 0o755); err != nil {
 			return run, err
 		}

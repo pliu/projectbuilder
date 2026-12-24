@@ -247,7 +247,6 @@ test("turns show batch, build and task in order whenever assigned", async () => 
   await open("turns", {}, {
     "GET /projects/p1/runs": () => [
       run({ id: "inspect", kind: "inspect", batch: 1, build: 0 }),
-      run({ id: "rank", kind: "rank", batch: 1, build: 0 }),
       run({ id: "plan", kind: "plan", batch: 1, build: 1 }),
       run({ id: "task", kind: "implement", batch: 1, build: 1, task: 2, stage: "correctness", iteration: 1 }),
       run({ id: "later", kind: "plan", batch: 1, build: 4 }),
@@ -257,7 +256,6 @@ test("turns show batch, build and task in order whenever assigned", async () => 
   await screen.findByRole("link", { name: "Batch 1 · Inspecting the product" });
   expect(rows(screen.getByRole("table", { name: "Agent turns" })).map(([title]) => title)).toEqual([
     "Batch 1 · Inspecting the product",
-    "Batch 1 · Ranking improvement proposals",
     "Batch 1 · Build 1 · Planning",
     "Batch 1 · Build 1 · Task 2 · Implementation, iteration 1",
     "Batch 1 · Build 4 · Planning",

@@ -106,11 +106,6 @@ func scanProject(r scanner) (p project.Project, err error) {
 		&p.DesignCommit, &p.Delivery, &p.PRURL, &p.PRTitle, &p.PRBody, &p.Version, &p.CreatedBy, timeInto{&p.CreatedAt}, timeInto{&p.UpdatedAt}, timeInto{&p.FinishedAt}, &improvement, &review)
 	if err == nil && improvement != "null" {
 		err = json.Unmarshal([]byte(improvement), &p.Improvement)
-		// Older sessions paused between inspection and ranking need a fresh
-		// inspection to produce proposals before the owner can select them.
-		if err == nil && p.Improvement != nil && p.Improvement.Stage == "rank" {
-			p.Improvement.Stage = project.ImprovementInspect
-		}
 	}
 	if err == nil && review != "null" {
 		err = json.Unmarshal([]byte(review), &p.ProductReview)

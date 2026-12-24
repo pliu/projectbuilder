@@ -58,20 +58,6 @@ test("a cancel confirmation expires when a later build appears", async () => {
   expect(screen.queryByRole("button", { name: "Cancel the project" })).toBeNull();
 });
 
-test.each([[false, "No response yet"], [true, "Still open"]])("an unanswered last task review, finished: %s", (finished, text) => {
-  const it: Iteration = {
-    task: 1, after_task: 0, task_title: "Storage", stage: "correctness", iteration: 3,
-    implementer: null, review_complete: true, additional_reviewers: [], reviewer: run({ kind: "review", status: "succeeded" }),
-    findings: [finding({ title: "Unresolved" })],
-  };
-  render(
-    <MemoryRouter>
-      <IterationView projectId="p1" iteration={it} all={[it]} finished={finished} />
-    </MemoryRouter>,
-  );
-  expect(screen.getByText(text)).toBeInTheDocument();
-});
-
 test("the response to the last task review is shown as the final fixes", () => {
   const review: Iteration = {
     task: 1, after_task: 0, task_title: "Storage", stage: "correctness", iteration: 3,
@@ -81,7 +67,7 @@ test("the response to the last task review is shown as the final fixes", () => {
   const fix: Iteration = { ...review, iteration: 4, reviewer: null, findings: [], implementer: run({ kind: "implement", status: "succeeded" }) };
   render(
     <MemoryRouter>
-      <IterationView projectId="p1" iteration={review} all={[review, fix]} finished />
+      <IterationView projectId="p1" iteration={review} all={[review, fix]} />
     </MemoryRouter>,
   );
   expect(screen.getByText(/Responses in final fixes/)).toBeInTheDocument();

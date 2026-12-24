@@ -18,7 +18,7 @@ export type TaskStatus = "pending" | "implementing" | "reviewing" | "finalizing"
 export type Stage = "correctness" | "cleanup";
 export type FindingKind = "defect" | "cleanup";
 export type EventType = "product_review" | "improvement" | "created" | "repo_ready" | "questions_asked" | "answered" | "design_ready" | "changes_requested" | "approved" | "design_published" | "tasks_ready" | "task_started" | "task_implemented" | "task_reviewed" | "task_finished" | "delivery_started" | "completed" | "continued" | "paused" | "resumed" | "attempt_failed" | "limited" | "failed" | "retried" | "cancelled" | "run_changed" | "details_changed";
-export type RunKind = "inspect" | "rank" | "scope" | "evaluate" | "plan" | "breakdown" | "implement" | "review";
+export type RunKind = "inspect" | "scope" | "evaluate" | "plan" | "breakdown" | "implement" | "review";
 export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "limited" | "interrupted";
 export type CostSource = "reported" | "calculated" | "simulated" | "unknown";
 
@@ -385,8 +385,6 @@ export interface BatchItem {
   proposal: string;
   brief: string;
   status: string;
-  summary: string;
-  evidence: string[];
   first_task: number /* int */;
   last_task: number /* int */;
 }
@@ -402,7 +400,6 @@ export interface Batch {
   build: number /* int */;
   candidate: string;
   critique: string;
-  ranking: string;
   proposals: Proposal[];
   brief: string;
   before: Measurement | null;

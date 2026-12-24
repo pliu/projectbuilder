@@ -18,21 +18,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 11
-
-// The per-run session history is additive to version 11. Older databases can be
-// opened in place and older servers can safely ignore it.
-const runSessions = `CREATE TABLE IF NOT EXISTS run_sessions (
-    run_id       TEXT PRIMARY KEY REFERENCES runs(id),
-    role         TEXT NOT NULL,
-    independent  INTEGER NOT NULL,
-    quota_action TEXT NOT NULL,
-    checkpoint   TEXT NOT NULL,
-    revision     INTEGER NOT NULL,
-    item         INTEGER NOT NULL,
-    session_id   TEXT NOT NULL,
-    resume_state TEXT NOT NULL
-)`
+const schemaVersion = 1
 
 // Store keeps everything in one database file.
 type Store struct{ db *sql.DB }
@@ -69,18 +55,7 @@ func (s *Store) initialize(ctx context.Context) error {
 			return err
 		}
 		if version == schemaVersion {
-			// Additive, like run_sessions. A legacy quota hold has no retained checkout.
-			var linked bool
-			if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('runs') WHERE name='output_run_id')`).Scan(&linked); err != nil {
-				return err
-			}
-			if !linked {
-				if _, err := q.ExecContext(ctx, "ALTER TABLE runs ADD COLUMN output_run_id TEXT NOT NULL DEFAULT ''"); err != nil {
-					return err
-				}
-			}
-			_, err := q.ExecContext(ctx, runSessions)
-			return err
+			return nil
 		}
 		var empty bool
 		if err := q.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)").Scan(&empty); err != nil {
@@ -89,7 +64,7 @@ func (s *Store) initialize(ctx context.Context) error {
 		if version != 0 || !empty {
 			return fmt.Errorf("unsupported database version %d (expected %d). Choose a fresh data directory", version, schemaVersion)
 		}
-		if _, err := q.ExecContext(ctx, schema+"\n"+runSessions); err != nil {
+		if _, err := q.ExecContext(ctx, schema); err != nil {
 			return err
 		}
 		_, err := q.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))

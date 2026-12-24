@@ -89,7 +89,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 
 ### improvement_history
 
-The latest batch keeps ranked `proposals` and ordered `items`. Each item carries the numbers of its first and last task and its status. Older items may also have a summary and evidence from their own evaluation. Archiving and starting a fresh assessment are atomic.
+The latest batch keeps ranked `proposals` and ordered `items`. Each item carries the numbers of its first and last task and its status. Archiving and starting a fresh assessment are atomic.
 
 Each row holds an earlier batch in full, including its comparison. The project ID and ordinal identify the row. Separate build and decision columns let the project list find the accepted build without reading past logs and diffs.
 
@@ -137,17 +137,17 @@ The table stores numbered tasks and build reviews. A build review uses the negat
 
 `id`, `task_id`, `stage`, `iteration`, `kind` (`defect` or `cleanup`), `position`, `title`, `body`, `file`, `line`, `response_action` (`fixed`, `disputed` or empty), `response_note`
 
-Reviewers reassess the previous round's findings and responses. After a stage, only unanswered or disputed findings from the final review remain open. Earlier rounds stay in history.
+Reviewers reassess the previous round's findings and responses. After a build review stage, only unanswered or disputed findings from the final review remain open. Earlier rounds stay in history.
 
 ### runs
 
-One row per agent attempt. Opening a version 11 database adds the output folder reference. Existing rows default to an empty reference.
+One row per agent attempt.
 
 | Column | Notes |
 |---|---|
 | `id`, `project_id`, `task_id`, `stage`, `iteration` | The last three are empty for planner runs |
-| `output_run_id` | The attempt that owns the output directory. Quota retries keep the original ID. Older runs use their own ID for reading completed reports. |
-| `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `scope` or `evaluate`. Older histories may also contain `rank`. |
+| `output_run_id` | The attempt that owns the output directory. Quota retries keep the original ID. |
+| `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `scope` or `evaluate`. |
 | `build`, `session`, `batch` | Owner of the run. Assessment runs before selection have build number zero |
 | `agent` | Name of the agent used |
 | `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |
@@ -164,7 +164,7 @@ Costs are fixed when the turn ends, so later price changes don't alter history. 
 
 ### run_sessions
 
-The server adds this table when opening a version 11 database. Each row is keyed by run ID and holds the agent session ID, role, independence flag and usage accounting state. The engine writes the ID as soon as it is available and saves the final values with usage. A quota interruption also records the action, checkout commit and revision. The `item` column is no longer used. The engine checks these values and the run’s project, agent, build, batch, task, stage and iteration before resuming. Earlier runs without a saved session remain in history.
+Each row is keyed by run ID and holds the agent session ID, role, independence flag and usage accounting state. The engine writes the ID as soon as it is available and saves the final values with usage. A quota interruption also records the action, checkout commit and revision. The engine checks these values and the run’s project, agent, build, batch, task, stage and iteration before resuming.
 
 ### conversations
 
@@ -180,7 +180,7 @@ An append-only timeline, written in the same transaction as the change it descri
 
 ## History view
 
-The history shown in the UI is assembled from `question_rounds`, `design_revisions`, `design_comments`, `findings`, `runs`, and the events for failures and retries, ordered by time. Each successful planning turn commits a question round or design revision and the corresponding event together. History pairs successful planning turns in creation order with those events in ID order before sorting for display. If the counts disagree, the planner links stay empty.
+The history shown in the UI is assembled from `question_rounds`, `design_revisions`, `design_comments`, `findings`, `runs`, and the events for failures and retries, ordered by time. Each successful planning turn commits a question round or design revision and the corresponding event together. History pairs successful planning turns in creation order with those events in ID order before sorting for display.
 
 ## Concurrent changes
 
@@ -204,4 +204,4 @@ A crash before step 3 leaves the old state, and repeating the action overwrites 
 
 ## Database initialization
 
-The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with schema version 11 and refuses all other existing schemas. SQLite uses WAL mode and enforces foreign keys.
+The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with schema version 1 and refuses all other existing schemas. SQLite uses WAL mode and enforces foreign keys.

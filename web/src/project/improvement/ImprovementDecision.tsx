@@ -49,7 +49,6 @@ export function ProposalSelection({ batch, send }: Props) {
     <div>
       <h3>Choose improvements</h3>
       {batch.critique && <details><summary>Assessment</summary><p className="text">{batch.critique}</p></details>}
-      {batch.ranking && <p className="text">{batch.ranking}</p>}
       {batch.proposals.map(v => {
         if (v.status === "dismissed") return <p key={v.id} className="quiet">{v.title} · dismissed</p>;
         const checked = order.includes(v.id);
@@ -59,7 +58,7 @@ export function ProposalSelection({ batch, send }: Props) {
               onChange={() => setOrder(checked ? order.filter(id => id !== v.id) : [...order, v.id])} /> <strong>{v.title}</strong></label>
             <p className="quiet">{v.priority} priority · {v.effort} effort{v.status === "deferred" && " · deferred"}</p>
             <p>{v.benefit}</p>
-            {v.rationale && <p><strong>Why this priority</strong> · {v.rationale}</p>}
+            <p><strong>Why this priority</strong> · {v.rationale}</p>
             {!!v.dependencies.length && <p>Suggested prerequisites · {v.dependencies.join(", ")}</p>}
             <details><summary>Evidence and criteria</summary>
               <p>{v.evidence}</p>

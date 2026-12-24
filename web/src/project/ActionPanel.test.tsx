@@ -115,7 +115,6 @@ const finished = { phase: "completed", run_state: "finished", allowed_actions: [
 test("completed in a local repo", () => {
   show({
     ...finished,
-    tasks: [task({ status: "done_with_issues", open_defects: 1 })],
     build_reviews: [task({ number: 0, after_task: 1, status: "done" })],
   });
   expect(title()).toBe("Completed");

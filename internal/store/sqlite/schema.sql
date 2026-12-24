@@ -168,7 +168,7 @@ CREATE TABLE runs (
     task_id             TEXT,
     stage               TEXT CHECK (stage IN ('correctness', 'cleanup')),
     iteration           INTEGER,
-    kind                TEXT NOT NULL CHECK (kind IN ('plan', 'breakdown', 'implement', 'review', 'inspect', 'rank', 'scope', 'evaluate')),
+    kind                TEXT NOT NULL CHECK (kind IN ('plan', 'breakdown', 'implement', 'review', 'inspect', 'scope', 'evaluate')),
     agent               TEXT NOT NULL,
     status              TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'limited', 'interrupted')),
     not_before          TEXT,
@@ -189,11 +189,24 @@ CREATE TABLE runs (
     session             TEXT NOT NULL,
     batch               INTEGER NOT NULL,
     build               INTEGER NOT NULL,
-    output_run_id       TEXT NOT NULL DEFAULT '',
+    output_run_id       TEXT NOT NULL,
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
 );
 CREATE INDEX runs_by_project ON runs (project_id, seq);
 CREATE INDEX open_runs ON runs (status) WHERE status IN ('queued', 'running');
+
+-- The session of each attempt. The quota columns are only set if a usage
+-- limit interrupted it.
+CREATE TABLE run_sessions (
+    run_id       TEXT PRIMARY KEY REFERENCES runs (id),
+    role         TEXT NOT NULL,
+    independent  INTEGER NOT NULL,
+    quota_action TEXT NOT NULL,
+    checkpoint   TEXT NOT NULL,
+    revision     INTEGER NOT NULL,
+    session_id   TEXT NOT NULL,
+    resume_state TEXT NOT NULL
+);
 
 CREATE TABLE conversations (
     project_id   TEXT NOT NULL REFERENCES projects (id),

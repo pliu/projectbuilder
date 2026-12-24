@@ -164,13 +164,11 @@ func newImprovement(i project.Improvement) Improvement {
 		Batches: each(i.Batches, func(c project.Batch) Batch {
 			return Batch{
 				Session: c.Session, Number: c.Number, Settings: ImprovementSettings(c.Settings), Base: c.Base, Build: c.Build,
-				Candidate: c.Candidate, Critique: c.Critique, Ranking: c.Ranking, Brief: c.Brief,
+				Candidate: c.Candidate, Critique: c.Critique, Brief: c.Brief,
 				Before: (*Measurement)(c.Before), After: (*Measurement)(c.After), Diff: c.Diff, Verdict: c.Verdict,
 				Evaluation: c.Evaluation, Evidence: append([]string{}, c.Evidence...), Decision: c.Decision, Reason: c.Reason,
 				Repairs: c.Repairs, Verify: c.Verify, Feedback: append([]string{}, c.Feedback...),
-				Items: each(c.Items, func(it project.BatchItem) BatchItem {
-					return BatchItem{Proposal: it.Proposal, Brief: it.Brief, Status: it.Status, Summary: it.Summary, Evidence: append([]string{}, it.Evidence...), FirstTask: it.FirstTask, LastTask: it.LastTask}
-				}),
+				Items: each(c.Items, func(it project.BatchItem) BatchItem { return BatchItem(it) }),
 				Proposals: each(c.Proposals, func(v project.Proposal) Proposal {
 					v.Dependencies = append([]string{}, v.Dependencies...)
 					v.Criteria = append([]string{}, v.Criteria...)

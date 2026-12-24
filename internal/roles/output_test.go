@@ -61,7 +61,7 @@ func TestOptionalBaselineChecks(t *testing.T) {
 	in.Action.Kind = project.InspectProduct
 	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{{Base: "abc"}}}
 	for _, raw := range []string{
-		`{"proposals":[],"summary":"legacy"}`,
+		`{"proposals":[],"summary":"none"}`,
 		`{"proposals":[],"summary":"partial","checks":[{},{"command":"test","toolchain":"v1","status":"maybe","detail":"ok"}]}`,
 		`{"proposals":[],"summary":"verbose","checks":[{"command":"test","toolchain":"v1","status":"pass","detail":"` + strings.Repeat("x", 601) + `"}]}`,
 	} {

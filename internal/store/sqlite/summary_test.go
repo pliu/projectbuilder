@@ -27,8 +27,8 @@ func BenchmarkProjectSummaries(b *testing.B) {
 		b.Fatal(err)
 	}
 	_, err = db.db.Exec(`WITH RECURSIVE history(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM history WHERE n < 2000)
- INSERT INTO runs (id,project_id,kind,agent,status,summary,error,created_at,started_at,finished_at,duration_ms,cost_usd,cost_source,session,batch,build)
- SELECT printf('run%d',n),?,'review','a','succeeded',printf('%02048d',n),'',?,?,?,123,1.25,'reported','',0,1 FROM history`, p.ID, ts(now), ts(now), ts(now))
+ INSERT INTO runs (id,project_id,kind,agent,status,summary,error,created_at,started_at,finished_at,duration_ms,cost_usd,cost_source,session,batch,build,output_run_id)
+ SELECT printf('run%d',n),?,'review','a','succeeded',printf('%02048d',n),'',?,?,?,123,1.25,'reported','',0,1,printf('run%d',n) FROM history`, p.ID, ts(now), ts(now), ts(now))
 	if err != nil {
 		b.Fatal(err)
 	}

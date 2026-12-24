@@ -95,7 +95,7 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 				break
 			}
 			// A retry can replace a missing CLI session before being interrupted.
-			if latestOutput != "" && latestOutput == prior.OutputRunID && latest.SessionID != "" && latest.SessionID != c.SessionID {
+			if latestOutput == prior.OutputRunID && latest.SessionID != "" && latest.SessionID != c.SessionID {
 				c.SessionID, c.ResumeState = latest.SessionID, latest.ResumeState
 			} else if latest.SessionID == c.SessionID && latest.ResumeState != "" {
 				c.ResumeState = latest.ResumeState

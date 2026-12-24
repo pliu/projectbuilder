@@ -80,7 +80,7 @@ func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := a.Workspace.NewInvocation(p, run, prompt)
+	dir, err := a.Workspace.NewRun(p, run, prompt)
 	if err != nil {
 		return nil, err
 	}

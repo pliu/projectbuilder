@@ -14,7 +14,7 @@ async function open(first: Partial<Project>, actions: Record<string, Partial<Pro
 }
 
 test("shows how far the project is", async () => {
-  const done = task({ status: "done_with_issues", finished_at: "2026-12-03T10:00:00Z" });
+  const done = task({ status: "done", finished_at: "2026-12-03T10:00:00Z" });
   await open({ phase: "implementation", tasks: [done, task({ number: 2 }), task({ number: 3 })] });
   const phases = within(screen.getByRole("list", { name: "Phases" })).getAllByRole("listitem");
   expect(phases.map((p) => p.textContent)).toEqual([
@@ -29,7 +29,7 @@ test("shows how far the project is", async () => {
 });
 
 test("a completed project has no current phase", async () => {
-  await open({ phase: "completed", run_state: "finished", tasks: [task({ status: "done_with_issues" })] });
+  await open({ phase: "completed", run_state: "finished", build_reviews: [task({ number: 0, after_task: 1, status: "done_with_issues" })] });
   expect(screen.getByText("Completed with open issues", { selector: ".status" })).toBeInTheDocument();
   expect(screen.getByText("Delivery")).toHaveTextContent("Delivery (done)");
   expect(document.querySelector("[aria-current=step]")).toBeNull();

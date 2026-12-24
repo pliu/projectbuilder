@@ -267,7 +267,7 @@ func TestNextCoversEveryState(t *testing.T) {
 	} {
 		s := Snapshot{
 			Project: Project{Phase: PhaseImplementation, State: StateActive},
-			Tasks:   []Task{{ID: "1", Status: TaskDone}, {ID: "2", Status: TaskDoneWithIssues}, {ID: "3", Status: status}, {ID: "4", Status: TaskPending}},
+			Tasks:   []Task{{ID: "1", Status: TaskDone}, {ID: "2", Status: TaskDone}, {ID: "3", Status: status}, {ID: "4", Status: TaskPending}},
 		}
 		if got := Next(s); got != (Action{want, "3"}) {
 			t.Errorf("%s: got %+v", status, got)
@@ -397,18 +397,6 @@ func neverPassingTask(t *testing.T, action ResponseAction) {
 		t.Errorf("task: %+v", w.s.Tasks[0])
 	}
 	w.expect(PhaseImplementation, StateActive, StartTask)
-}
-
-// Tasks used to finish right after the last review, without a response to it.
-func TestUnansweredTaskFindingsStayOpen(t *testing.T) {
-	task := Task{ID: "t", Number: 1, Stage: StageCorrectness, Iteration: MaxCorrectnessIterations}
-	s := Snapshot{Findings: []Finding{{ID: "f", TaskID: "t", Stage: StageCorrectness, Iteration: MaxCorrectnessIterations, Kind: KindDefect}}}
-	for _, status := range []TaskStatus{TaskFinalizing, TaskDoneWithIssues} {
-		task.Status = status
-		if len(s.OpenDefects(task)) != 1 {
-			t.Errorf("%s: the old defect is gone", status)
-		}
-	}
 }
 
 func TestPassingClosesEarlierFindings(t *testing.T) {
@@ -698,28 +686,4 @@ func TestDeliveredMustFitTheKind(t *testing.T) {
 			}
 		}
 	}
-}
-
-func TestBuildReviewReassessesTaskDefects(t *testing.T) {
-	w := newWorld(t)
-	w.startFirstTask(1)
-	for range MaxCorrectnessIterations {
-		w.implement()
-		w.advance(Reviewed{Findings: []Finding{defect}})
-	}
-	// A task from before the final response, which ended with an open defect.
-	w.s.Tasks[0].Status, w.s.Tasks[0].Iteration = TaskFinalizing, MaxCorrectnessIterations
-	w.advance(TaskFinalized{"task"})
-	if !w.s.Progress().HasIssues || w.s.Progress().TasksTotal != 1 {
-		t.Fatal(w.s.Progress())
-	}
-	w.advance(Reviewed{Findings: []Finding{defect}})
-	w.implement()
-	w.advance(Reviewed{})
-	w.advance(Reviewed{})
-	w.advance(TaskFinalized{"reviewed"})
-	if w.s.Progress().HasIssues || w.s.Progress().TasksFinished != 1 || len(w.s.OpenFindings(w.s.Tasks[0])) != 1 {
-		t.Fatalf("reassessment lost history or retained stale defect: %+v", w.s)
-	}
-	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
 }

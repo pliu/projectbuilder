@@ -93,9 +93,6 @@ interface EntryProps {
 
 function Entry({ project: p, item: entry, all, iterations }: EntryProps) {
   const { round, revision, iteration, event, planner } = entry;
-  const finished = iteration && (iteration.after_task
-    ? p.build_reviews.some(r => r.after_task === iteration.after_task && r.finished_at)
-    : p.tasks.some(t => t.number === iteration.task && t.finished_at));
   return (
     <section className="entry">
       <h3>{title(entry)}</h3>
@@ -105,7 +102,7 @@ function Entry({ project: p, item: entry, all, iterations }: EntryProps) {
       {planner && <TurnLink projectId={p.id} run={planner} />}
       {round && <RoundView round={round} />}
       {revision && <RevisionView project={p} revision={revision} all={all} />}
-      {iteration && <IterationView projectId={p.id} iteration={iteration} all={iterations} finished={Boolean(finished)} />}
+      {iteration && <IterationView projectId={p.id} iteration={iteration} all={iterations} />}
       {event && <p className="text">{event.message}</p>}
     </section>
   );

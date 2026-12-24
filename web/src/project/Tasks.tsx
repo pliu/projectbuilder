@@ -32,7 +32,7 @@ function Tasks({ project: p, tasks }: { project: Project; tasks: Project["tasks"
             <Link to={`/projects/${p.id}/tasks/${t.number}`}>
               {t.number}. {t.title}
             </Link>
-            <span className={t.status === "done_with_issues" ? "attention" : undefined}>{taskStatus(t)}</span>
+            <span>{taskStatus(t)}</span>
             {t.usage.turns > 0 && <UsageTotal usage={t.usage} />}
           </li>
         ))}
@@ -95,7 +95,7 @@ function TaskIterations({ projectId, task }: { projectId: string; task: TaskDeta
       {iterations.map((it) => (
         <details key={it.iteration} open>
           <summary>Iteration {it.iteration}</summary>
-          <IterationView projectId={projectId} iteration={it} all={iterations} finished={task.finished_at !== null} />
+          <IterationView projectId={projectId} iteration={it} all={iterations} />
         </details>
       ))}
     </section>

@@ -249,8 +249,8 @@ func saveSession(ctx context.Context, q querier, r project.Run, c project.Conver
 	}
 	k := c.Quota
 	_, err := q.ExecContext(ctx, `INSERT OR REPLACE INTO run_sessions
-		(run_id, role, independent, quota_action, checkpoint, revision, item, session_id, resume_state)
-		VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`, // the item is no longer used
+		(run_id, role, independent, quota_action, checkpoint, revision, session_id, resume_state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, c.Role, c.Independent, k.Action, k.Checkpoint, k.Revision, c.SessionID, c.ResumeState)
 	return err
 }

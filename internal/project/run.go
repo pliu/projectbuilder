@@ -7,7 +7,6 @@ type RunKind string
 
 const (
 	RunInspect   RunKind = "inspect"
-	LegacyRank   RunKind = "rank" // Historical turns only.
 	RunScope     RunKind = "scope"
 	RunEvaluate  RunKind = "evaluate"
 	RunPlan      RunKind = "plan"
@@ -33,7 +32,7 @@ type Run struct {
 	Session     string
 	Batch       int
 	ID          string
-	OutputRunID string // original attempt owning the output folder, empty on legacy runs
+	OutputRunID string // original attempt owning the output folder
 	ProjectID   string
 	TaskID      string // empty for planner turns, like Stage and Iteration
 	Stage       Stage
@@ -70,8 +69,6 @@ func NewRun(s Snapshot, a Action, now time.Time) Run {
 // Role returns the role the agent played.
 func (r Run) Role() Role {
 	switch {
-	case r.Kind == LegacyRank:
-		return "manager" // Preserve historical usage totals.
 	case r.Kind == RunInspect:
 		return RoleCritic
 	case r.Kind == RunEvaluate || r.Kind == RunScope:

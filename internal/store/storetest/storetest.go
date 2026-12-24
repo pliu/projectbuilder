@@ -668,7 +668,10 @@ func testList(t *testing.T, s store.Store) {
 
 	c := change(old)
 	c.Tasks = []project.Task{fullTask("1", "old", 1), fullTask("2", "old", 2), fullTask("3", "old", 3)}
-	c.Tasks[0].Status, c.Tasks[1].Status = project.TaskDone, project.TaskDoneWithIssues
+	c.Tasks[0].Status, c.Tasks[1].Status = project.TaskDone, project.TaskDone
+	review := fullTask("review", "old", 0)
+	review.AfterTask, review.Status = 2, project.TaskDoneWithIssues
+	c.BuildReview = &review
 	ok(t, s.Commit(ctx, "old", c))
 	for i, cost := range []*float64{new(1.0), nil} {
 		r := run(fmt.Sprint("run", i), "old")
@@ -694,16 +697,19 @@ func testListBuildProgress(t *testing.T, s store.Store) {
 	c := change(p)
 	c.Tasks = []project.Task{fullTask("one", p.ID, 1), fullTask("two", p.ID, 2), fullTask("three", p.ID, 3)}
 	for i := range c.Tasks {
-		c.Tasks[i].Status = project.TaskDoneWithIssues
+		c.Tasks[i].Status = project.TaskDone
 	}
-	// The first build's full review cleared its issues. Two rejected builds
-	// follow it, including one whose batch has moved into archived history.
+	// Two rejected builds follow the accepted one, including one with open issues
+	// whose batch has moved into archived history.
 	review := fullTask("review", p.ID, 0)
 	review.AfterTask, review.Status = 1, project.TaskDone
 	c.BuildReview = &review
 	c.Archive = &project.Build{Number: 1, LastTask: 1, Revision: 1, FinishedAt: at(2)}
 	ok(t, s.Commit(ctx, p.ID, c))
 	c = change(c.Project)
+	rejected := fullTask("rejected", p.ID, 0)
+	rejected.AfterTask, rejected.Status = 2, project.TaskDoneWithIssues
+	c.BuildReview = &rejected
 	c.Archive = &project.Build{Number: 2, LastTask: 2, Revision: 2, FinishedAt: at(3)}
 	c.Project.Phase, c.Project.State = project.PhaseCompleted, project.StateFinished
 	c.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Batches: []project.Batch{

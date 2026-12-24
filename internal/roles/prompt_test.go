@@ -415,10 +415,13 @@ func TestRetryHistoryAfterDiscard(t *testing.T) {
 func TestBuildReviewScope(t *testing.T) {
 	in := onTask(project.DoReview, project.StageCorrectness, 1)
 	in.TaskFile, in.TaskDir = "", "/build/tasks"
-	in.Snapshot.Tasks = in.Snapshot.Tasks[:1]
-	in.Snapshot.Tasks[0].Iteration = project.MaxCorrectnessIterations
-	in.Snapshot.Findings = []project.Finding{{TaskID: "t1", Stage: project.StageCorrectness, Iteration: project.MaxCorrectnessIterations, Kind: project.KindDefect, Title: "Lost write"}}
-	in.Snapshot.BuildReviews = []project.Task{{ID: "r", AfterTask: 1, Status: project.TaskReviewing, Stage: project.StageCorrectness, Iteration: 1, BaseSHA: "task-end", CheckpointSHA: "candidate", Document: project.Document{Title: "build 1"}}}
+	in.Snapshot.Tasks = in.Snapshot.Tasks[:2]
+	in.Snapshot.Tasks[1].Status, in.Snapshot.Tasks[1].RepairBrief = project.TaskDone, "Keep every write"
+	in.Snapshot.Findings = []project.Finding{{TaskID: "earlier", Stage: project.StageCleanup, Iteration: 3, Kind: project.KindDefect, Title: "Lost write"}}
+	in.Snapshot.BuildReviews = []project.Task{
+		{ID: "r", AfterTask: 2, Status: project.TaskReviewing, Stage: project.StageCorrectness, Iteration: 1, BaseSHA: "task-end", CheckpointSHA: "candidate", Document: project.Document{Title: "build 1"}},
+		{ID: "earlier", AfterTask: 1, Status: project.TaskDoneWithIssues, Stage: project.StageCleanup, Iteration: 3},
+	}
 	in.Action.TaskID = "r"
 	got, _ := prompt(t, in)
 	for _, want := range []string{"end to end", "Lost write", "/build/tasks", "git diff d1 candidate", "cross-module", "A command-line todo list"} {

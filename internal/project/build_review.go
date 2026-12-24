@@ -53,17 +53,16 @@ func (s Snapshot) ReviewAfter(number int) Task {
 	return Task{}
 }
 
-// ReviewedWork is authoritative for outstanding findings. Historical task
-// findings remain visible on their original iterations after reassessment.
-func (s Snapshot) ReviewedWork(tasks []Task) []Task {
-	// A repair appends tasks to the same build. The previous full review
-	// supersedes only the work it covered.
-	for i := len(tasks) - 1; i >= 0; i-- {
-		if r := s.ReviewAfter(tasks[i].Number); r.Finished() {
-			return append([]Task{r}, tasks[i+1:]...)
+// LastReview returns the newest finished review of these tasks, or a zero Task.
+// Numbered tasks settle their own findings, so only a build review can leave
+// some open. A repair appends tasks, which the next review then covers.
+func (s Snapshot) LastReview(tasks []Task) Task {
+	for _, t := range slices.Backward(tasks) {
+		if r := s.ReviewAfter(t.Number); r.Finished() {
+			return r
 		}
 	}
-	return tasks
+	return Task{}
 }
 
 // OpenDefects excludes optional cleanup work from release decisions.
@@ -72,11 +71,7 @@ func (s Snapshot) OpenDefects(t Task) []Finding {
 }
 
 func (s Snapshot) BuildDefects() []Finding {
-	var defects []Finding
-	for _, t := range s.ReviewedWork(s.BuildTasks()) {
-		defects = append(defects, s.OpenDefects(t)...)
-	}
-	return defects
+	return s.OpenDefects(s.LastReview(s.BuildTasks()))
 }
 
 func (s Snapshot) Progress() Progress {
@@ -87,7 +82,7 @@ func (s Snapshot) Progress() Progress {
 			p.TasksFinished++
 		}
 	}
-	p.HasIssues = slices.ContainsFunc(s.ReviewedWork(tasks), func(t Task) bool { return t.Status == TaskDoneWithIssues })
+	p.HasIssues = s.LastReview(tasks).Status == TaskDoneWithIssues
 	return p
 }
 

@@ -24,12 +24,15 @@ type fixture struct {
 	run RunDir
 }
 
+// attempt is a run with its own output folder.
+func attempt(id string) project.Run { return project.Run{ID: id, OutputRunID: id} }
+
 func setup(t *testing.T) *fixture {
 	t.Helper()
 	data := t.TempDir()
 	f := &fixture{T: t, Disk: NewDisk(data), dir: filepath.Join(data, "projects", todo.DirName)}
 	f.ok(f.Create(todo))
-	run, err := f.NewRun(todo, "r1", "the prompt")
+	run, err := f.NewRun(todo, attempt("r1"), "the prompt")
 	f.ok(err)
 	f.run = run
 	return f
@@ -124,7 +127,7 @@ func TestRun(t *testing.T) {
 	if b, err := f.run.Prompt(); err != nil || string(b) != "the prompt" {
 		t.Errorf("prompt: %q, %v", b, err)
 	}
-	if _, err := f.NewRun(todo, "r1", "other"); !errors.Is(err, fs.ErrExist) {
+	if _, err := f.NewRun(todo, attempt("r1"), "other"); !errors.Is(err, fs.ErrExist) {
 		t.Errorf("reusing a run: %v", err)
 	}
 	if _, err := f.OpenLog(todo, "r2"); !errors.Is(err, fs.ErrNotExist) {
@@ -134,7 +137,7 @@ func TestRun(t *testing.T) {
 	for _, id := range []string{"", ".", "..", "../tasks-001", "r1/../../tasks-001", "/etc", `a\b`, "a\x00"} {
 		_, logErr := f.OpenLog(todo, id)
 		_, promptErr := f.RunDir(todo, id).Prompt()
-		_, newErr := f.NewRun(todo, id, "")
+		_, newErr := f.NewRun(todo, attempt(id), "")
 		for _, err := range []error{logErr, promptErr, newErr, f.ImportTasks(todo, f.RunDir(todo, id).Files(), 1, []string{"a.md"})} {
 			if !errors.Is(err, ErrInvalidFile) {
 				t.Errorf("run id %q: %v", id, err)
@@ -298,7 +301,7 @@ func TestLinkedProjectFolder(t *testing.T) {
 	if err := f.Create(p); err == nil {
 		t.Error("created a project through a link")
 	}
-	if _, err := f.NewRun(p, "r", ""); err == nil {
+	if _, err := f.NewRun(p, attempt("r"), ""); err == nil {
 		t.Error("created a run through a link")
 	}
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
@@ -311,7 +314,7 @@ func TestRunOfAnotherProject(t *testing.T) {
 	f.write(f.run.Output(), map[string]string{"a.md": "a"})
 	other := project.Project{DirName: "other"}
 	f.ok(f.Create(other))
-	run, err := f.NewRun(other, "r1", "")
+	run, err := f.NewRun(other, attempt("r1"), "")
 	f.ok(err)
 	if err := f.ImportTasks(todo, run.Files(), 1, []string{"a.md"}); err == nil {
 		t.Error("imported from a run of another project")

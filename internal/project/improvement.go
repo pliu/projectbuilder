@@ -116,7 +116,7 @@ func (p Project) DesignBase() string {
 	return p.BaseSHA
 }
 
-// Rankings assign fresh IDs. New evidence can justify revisiting the same title.
+// Assessments assign fresh IDs. New evidence can justify revisiting the same title.
 func (v Proposal) SameSuggestion(other Proposal) bool {
 	return strings.TrimSpace(v.Evidence) == strings.TrimSpace(other.Evidence) &&
 		strings.EqualFold(strings.TrimSpace(v.Title), strings.TrimSpace(other.Title))

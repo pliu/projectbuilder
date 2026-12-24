@@ -223,7 +223,7 @@ func (d Context) followUp() string {
 	case project.RunImplement:
 		return "fix"
 	case project.RunReview:
-		if d.Task.Incremental() && d.Task.PreviousCheckpointSHA != "" {
+		if d.Task.Incremental() {
 			return "recheck"
 		}
 	}

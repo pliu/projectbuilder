@@ -51,13 +51,11 @@ type Selection struct {
 }
 
 type BatchItem struct {
-	Proposal  string   `json:"proposal"`
-	Brief     string   `json:"brief"`
-	Status    string   `json:"status"`
-	Summary   string   `json:"summary"`  // only in older batches, like Evidence
-	Evidence  []string `json:"evidence"` // observations for each criterion
-	FirstTask int      `json:"first_task"`
-	LastTask  int      `json:"last_task"`
+	Proposal  string `json:"proposal"`
+	Brief     string `json:"brief"`
+	Status    string `json:"status"`
+	FirstTask int    `json:"first_task"`
+	LastTask  int    `json:"last_task"`
 }
 
 type Improve struct {
@@ -114,7 +112,6 @@ type Batch struct {
 	Build     int                 `json:"build"`
 	Candidate string              `json:"candidate"`
 	Critique  string              `json:"critique"`
-	Ranking   string              `json:"ranking,omitempty"` // Saved summaries from the former two-turn assessment.
 	Proposals []Proposal          `json:"proposals"`
 
 	Brief      string       `json:"brief"`

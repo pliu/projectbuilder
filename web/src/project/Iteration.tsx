@@ -20,12 +20,10 @@ interface Props {
   iteration: Iteration;
   /** All iterations of the task, or more. */
   all: Iteration[];
-  /** Whether the task is finished. */
-  finished: boolean;
 }
 
 /** What the implementer did, what the reviewer found, and the responses. */
-export function IterationView({ projectId, iteration: it, all, finished }: Props) {
+export function IterationView({ projectId, iteration: it, all }: Props) {
   // Task responses start the next iteration. Build responses end this round.
   const build = it.after_task > 0;
   const next = build ? undefined : all.find((o) => o.task === it.task && o.iteration === it.iteration + 1);
@@ -53,7 +51,7 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
           {it.findings.length > 0 && (
             <ul className="comments">
               {it.findings.map((f) => (
-                <FindingView key={f.id} finding={f} final={finished} />
+                <FindingView key={f.id} finding={f} />
               ))}
             </ul>
           )}
@@ -80,7 +78,7 @@ export function FindingLocation({ finding: f }: { finding: Pick<Finding, "file" 
   );
 }
 
-function FindingView({ finding: f, final }: { finding: Finding; final: boolean }) {
+function FindingView({ finding: f }: { finding: Finding }) {
   return (
     <li>
       <p className="comment-subject">{f.title}</p>
@@ -90,7 +88,7 @@ function FindingView({ finding: f, final }: { finding: Finding; final: boolean }
       </p>
       <Markdown text={f.body} />
       <ResponseNote to={f}>
-        <p className="response quiet">{final ? "Still open" : "No response yet"}</p>
+        <p className="response quiet">No response yet</p>
       </ResponseNote>
     </li>
   );

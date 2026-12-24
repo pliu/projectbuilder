@@ -391,12 +391,8 @@ func (t Task) findingOpen(f Finding) bool {
 		return false
 	}
 	if t.Status == TaskFinalizing || t.Finished() {
-		if !t.IsBuildReview() {
-			// The last response settles a numbered task, disputes included. Tasks
-			// from before that turn existed can still have unanswered findings.
-			return f.Iteration == t.Iteration && f.ResponseAction == ""
-		}
-		return f.Iteration == t.Iteration && f.ResponseAction != ResponseFixed
+		// The last response settles a numbered task, disputes included.
+		return t.IsBuildReview() && f.Iteration == t.Iteration && f.ResponseAction != ResponseFixed
 	}
 	if t.IsBuildReview() && t.Status == TaskImplementing {
 		return f.Iteration == t.Iteration

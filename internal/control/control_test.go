@@ -672,7 +672,7 @@ func TestQueries(t *testing.T) {
 	if err := b.Workspace.Create(p.Project); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Workspace.NewRun(p.Project, run.ID, "the prompt"); err != nil {
+	if _, err := b.Workspace.NewRun(p.Project, run.Run, "the prompt"); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := b.Service.Run(ctx, run.ID); err != nil || r.Prompt != "the prompt" || r.ID != run.ID {

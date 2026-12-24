@@ -30,7 +30,6 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 			c.Proposals = append(c.Proposals, *i.Current().ItemProposal(it))
 		}
 	}
-	var defects []project.Finding
 	build := accepted.Number
 	if d.Kind == project.RunEvaluate {
 		build = s.BuildNumber()
@@ -41,14 +40,11 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 			tasks = append(tasks, t)
 		}
 	}
-	for _, t := range s.ReviewedWork(tasks) {
-		if d.Kind == project.RunEvaluate {
-			defects = append(defects, s.OpenDefects(t)...)
-		} else {
-			defects = append(defects, s.OpenFindings(t)...)
-		}
+	open := s.OpenFindings(s.LastReview(tasks))
+	if d.Kind == project.RunEvaluate {
+		open = s.OpenDefects(s.LastReview(tasks))
 	}
-	data, err := json.Marshal(map[string]any{"batch": c, "recent_backlog": history, "open_findings": defects, "accepted_brief": accepted.Brief})
+	data, err := json.Marshal(map[string]any{"batch": c, "recent_backlog": history, "open_findings": open, "accepted_brief": accepted.Brief})
 	if err != nil {
 		return err
 	}

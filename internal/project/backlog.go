@@ -11,7 +11,7 @@ func (b *builder) startBatch(next Batch) {
 	i.Stage, b.Project.State = ImprovementInspect, StateActive
 }
 
-// Owner order is authoritative. A new ranking never authorizes work.
+// Owner order is authoritative. A new assessment never authorizes work.
 func (b *builder) selectBatch(choices []Selection) error {
 	i := b.Project.Improvement
 	c := i.Current()

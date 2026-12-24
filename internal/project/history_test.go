@@ -23,12 +23,6 @@ func TestPlannerLinksFollowCommitOrder(t *testing.T) {
 			t.Fatalf("entry %d linked to %+v, want %s", i, e.Planner, want)
 		}
 	}
-	r.Events = r.Events[1:]
-	for _, e := range r.History() {
-		if e.Planner != nil {
-			t.Fatal("guessed a link for incomplete records")
-		}
-	}
 }
 
 func TestFirstCleanupReviewCannotReportARegression(t *testing.T) {

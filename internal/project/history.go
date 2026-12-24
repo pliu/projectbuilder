@@ -28,8 +28,9 @@ func (r Records) Snapshot() Snapshot {
 	return s
 }
 
-// Each successful planner turn commits exactly one output and its event in
-// the same transaction. Use their sequence numbers before sorting for display.
+// linkPlanners sets the turn behind each round and revision, which entries lists
+// in that order. Each successful planner turn commits exactly one of them and its
+// event in the same transaction, so the runs and events are in the same order.
 func (r Records) linkPlanners(entries []HistoryEntry) {
 	var plans []*Run
 	for i, run := range r.Runs {
@@ -37,26 +38,18 @@ func (r Records) linkPlanners(entries []HistoryEntry) {
 			plans = append(plans, &r.Runs[i])
 		}
 	}
-	if len(plans) != len(entries) {
-		return
+	round, revision := 0, len(r.Rounds)
+	link := func(next *int) {
+		entries[*next].Planner, plans = plans[0], plans[1:]
+		*next++
 	}
-	var indices []int
-	round, revision := 0, 0
 	for _, e := range r.Events {
 		switch e.Type {
 		case EventQuestionsAsked:
-			indices = append(indices, round)
-			round++
+			link(&round)
 		case EventDesignReady:
-			indices = append(indices, len(r.Rounds)+revision)
-			revision++
+			link(&revision)
 		}
-	}
-	if round != len(r.Rounds) || revision != len(r.Revisions) {
-		return
-	}
-	for i, index := range indices {
-		entries[index].Planner = plans[i]
 	}
 }
 

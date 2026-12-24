@@ -20,8 +20,6 @@ export function turnAction(run: Run, stage?: ImprovementStage): string {
   switch (run.kind) {
     case "inspect":
       return "Inspecting the product";
-    case "rank": // Historical turns only.
-      return "Ranking improvement proposals";
     case "scope":
       return "Checking the proposed scope";
     case "evaluate":
@@ -46,7 +44,6 @@ function running(run: Run, stage?: ImprovementStage): string {
   }
   switch (run.kind) {
     case "inspect":
-    case "rank":
     case "scope":
     case "evaluate":
       return turnAction(run, stage);

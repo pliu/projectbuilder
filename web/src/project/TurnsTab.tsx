@@ -64,7 +64,6 @@ export function TurnsTab({ project: p }: { project: Project }) {
 }
 
 const roles: Record<string, string> = {
-  manager: "Product manager",
   critic: "Product critic",
   evaluator: "Evaluator",
   planner: "Planner",

@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +23,7 @@ func (a *action) completedReview(t project.Task, name string) (project.Reviewed,
 		if r.Kind != project.RunReview || r.TaskID != t.ID || r.Stage != t.Stage || r.Iteration != t.Iteration || r.Agent != name || r.Status != project.RunSucceeded {
 			continue
 		}
-		out, err := a.readOutput(a.Workspace.RunDir(a.snapshot.Project, cmp.Or(r.OutputRunID, r.ID)))
+		out, err := a.readOutput(a.Workspace.RunDir(a.snapshot.Project, r.OutputRunID))
 		if review, ok := out.(project.Reviewed); ok && err == nil {
 			return review, true
 		}
