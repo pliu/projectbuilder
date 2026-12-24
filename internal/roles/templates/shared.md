@@ -9,7 +9,7 @@ The last attempt failed, and the owner has read why. Follow this advice:
 {{- define "reset"}}{{if .Repeated}}
 ## This turn is being repeated
 
-An earlier attempt at this turn did not finish or its output could not be used. The repository has been reset to how it was before that attempt. If you remember edits from it, they are gone: check the files as they are now, and write the output again from the start.
+{{if .Limited}}A usage limit interrupted this turn.{{else}}An earlier attempt at this turn did not finish or its output could not be used. The repository has been reset to how it was before that attempt. If you remember edits from it, they are gone: check the files as they are now, and write the output again from the start.{{end}}
 {{end}}{{end}}
 
 {{- define "problems"}}{{if .Problems}}
@@ -45,6 +45,9 @@ The checkout also contains the approved design commit. Check any assumptions aff
 
 {{- define "result"}}
 ## Output
+{{- if .Limited}}
+Continue from any useful work in this conversation. The checkout was restored to its saved commit. Check the current files, reapply any missing edits allowed by this task and finish the remaining checks. Write the complete result to the new folder below, even if you wrote part of it elsewhere before the usage limit.
+{{end}}
 
 Your result is what you write to this folder, not your final message:
 

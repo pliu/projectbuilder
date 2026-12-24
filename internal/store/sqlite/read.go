@@ -110,6 +110,16 @@ func (s *Store) History(ctx context.Context, projectID string) ([]project.Histor
 	return r.History(), nil
 }
 
+func (s *Store) RunConversation(ctx context.Context, runID string) (project.Conversation, error) {
+	return one(ctx, s.db, func(row scanner) (c project.Conversation, err error) {
+		err = row.Scan(&c.ProjectID, &c.Role, &c.TaskID, &c.Agent, &c.SessionID, &c.ResumeState,
+			&c.Independent, &c.Quota.Action, &c.Quota.Checkpoint, &c.Quota.Revision, &c.Quota.Item)
+		return c, err
+	}, `SELECT r.project_id, s.role, coalesce(r.task_id,''), r.agent, s.session_id, s.resume_state,
+		s.independent, s.quota_action, s.checkpoint, s.revision, s.item
+		FROM run_sessions s JOIN runs r ON r.id=s.run_id WHERE s.run_id=?`, runID)
+}
+
 func (s *Store) Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error) {
 	scan := func(r scanner) (project.Conversation, error) {
 		c := project.Conversation{ConversationKey: k}

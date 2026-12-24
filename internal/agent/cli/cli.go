@@ -29,10 +29,11 @@ const maxStderr = 64 << 10
 
 // Command is a program that carries out a turn.
 type Command struct {
-	Name string
-	Args []string
-	Env  []string          // in addition to the server's environment
-	Line func(line []byte) // gets each line of the output, without its end
+	Name      string
+	Args      []string
+	Env       []string          // in addition to the server's environment
+	Line      func(line []byte) // gets each line of the output, without its end
+	SessionID *string           // updated by Line when the CLI assigns its own ID
 }
 
 // Run carries out a turn. The prompt is the program's input, where it has no size limit
@@ -40,11 +41,32 @@ type Command struct {
 // its last part is returned. When Run returns, nothing that the program started is
 // left running, as far as it can be found.
 func Run(ctx context.Context, t agent.Turn, c Command) (stderr string, err error) {
+	// Claude accepts a caller-assigned UUID. All CLIs also know the ID up
+	// front on resume. A missing conversation can cause a second launch.
+	if t.OnSession != nil && t.SessionID != "" {
+		if err := t.OnSession(t.SessionID); err != nil {
+			return "", err
+		}
+	}
 	cmd := exec.CommandContext(ctx, c.Name, c.Args...)
 	cmd.Dir = t.WorkDir
 	cmd.Env = append(environment(), c.Env...)
 	cmd.Stdin = strings.NewReader(t.Prompt)
 	out, errs := &lines{each: c.Line}, &tail{}
+	if c.SessionID != nil && t.OnSession != nil {
+		reported := t.SessionID
+		out.each = func(line []byte) {
+			c.Line(line)
+			if id := *c.SessionID; id != "" && id != reported {
+				reported = id
+				// The process is already running. Final usage records the ID
+				// again if the early write failed.
+				if err := t.OnSession(id); err != nil {
+					fmt.Fprintf(t.Log, "Could not save the session at startup: %v\n", err)
+				}
+			}
+		}
+	}
 	cmd.Stdout, cmd.Stderr = out, errs
 	cmd.WaitDelay = grace
 	err = subprocess.Run(ctx, cmd, syscall.SIGINT)

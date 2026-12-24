@@ -278,8 +278,22 @@ func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {
 	b.engine.LimitCooldown = 50 * time.Millisecond
 	var attempts atomic.Int32
 	programs[agy.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Stage == "correctness" && attempts.Add(1) == 1 {
-			return nil, &agent.LimitError{Agent: agy.Name}
+		if h.Stage == "correctness" {
+			switch attempts.Add(1) {
+			case 1:
+				return &agent.Result{SessionID: "first", ResumeState: "usage-1"}, &agent.LimitError{Agent: agy.Name}
+			case 2:
+				if turn.SessionID != "first" || turn.ResumeState != "usage-1" {
+					t.Error("did not resume the limited reviewer")
+				}
+				return &agent.Result{SessionID: "second", ResumeState: "usage-2"}, &agent.LimitError{Agent: agy.Name}
+			case 3:
+				if turn.SessionID != "second" || turn.ResumeState != "usage-2" {
+					t.Error("did not use the latest session after a second limit")
+				}
+			}
+		} else if turn.SessionID != "" || turn.ResumeState != "" {
+			t.Error("resumed correctness review during cleanup")
 		}
 		return run(ctx, turn)
 	}
@@ -296,8 +310,34 @@ func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {
 			finished++
 		}
 	}
-	if limited != 1 || finished != 3 || attempts.Load() != 2 {
+	if limited != 2 || finished != 3 || attempts.Load() != 3 {
 		t.Fatalf("limited %d finished %d attempts %d", limited, finished, attempts.Load())
+	}
+}
+
+func TestParallelQuotaSessionsAreSeparate(t *testing.T) {
+	b, programs := reviewBench(t)
+	b.engine.LimitCooldown = time.Millisecond
+	var resumed atomic.Int32
+	for name, program := range programs {
+		var limited atomic.Bool
+		program.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+			if h.Kind == "review" && h.BuildReview && h.Stage == "cleanup" {
+				if limited.CompareAndSwap(false, true) {
+					return &agent.Result{SessionID: "review-" + name, ResumeState: "usage-" + name}, &agent.LimitError{Agent: name}
+				}
+				if turn.SessionID != "review-"+name || turn.ResumeState != "usage-"+name || !strings.Contains(turn.Prompt, "Continue from any useful work") {
+					t.Errorf("%s did not resume its own cleanup review", name)
+				}
+				resumed.Add(1)
+			}
+			return run(ctx, turn)
+		}
+	}
+	_, s := b.build(scratch, "Resume each reviewer separately")
+	b.completed(s, done, done, done)
+	if resumed.Load() != 3 {
+		t.Fatalf("resumed %d reviewers", resumed.Load())
 	}
 }
 

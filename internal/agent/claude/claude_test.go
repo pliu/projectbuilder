@@ -33,11 +33,22 @@ func TestTurns(t *testing.T) {
 	f := clitest.New(t, Name, reply+ending(`0.'$CALL'5`))
 	a := New("opus")
 	first, log := clitest.Turn(t)
+	var reserved string
+	first.OnSession = func(id string) error {
+		if f.Args("1") != "" {
+			t.Error("Claude launched before its session was recorded")
+		}
+		reserved = id
+		return nil
+	}
 	first.Effort = "xhigh"
 	first.ReadDirs = []string{"/design"}
 	got, err := a.Run(t.Context(), first)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if reserved == "" || reserved != got.SessionID {
+		t.Error("Claude did not use its preassigned session")
 	}
 	if got.Message != "Done." || got.Model != "claude-opus-5-6" || got.CostSource != agent.CostReported || math.Abs(*got.CostUSD-0.15) > 1e-9 ||
 		*got.Usage != (agent.Usage{InputTokens: 111, OutputTokens: 21, CachedInputTokens: 31, CacheWriteTokens: 41}) {

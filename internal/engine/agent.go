@@ -13,6 +13,17 @@ import (
 // runAgent calls the agent and saves its time, usage and conversation, whatever
 // the outcome. After a usage limit, it also holds the gate.
 func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn agent.Turn) error {
+	saveCtx := context.WithoutCancel(ctx)
+	conversation := project.Conversation{
+		ConversationKey: a.run.Conversation(), Agent: a.run.Agent, Independent: a.independent(),
+	}
+	turn.OnSession = func(id string) error {
+		conversation.SessionID, conversation.ResumeState = id, ""
+		if id == turn.SessionID {
+			conversation.ResumeState = turn.ResumeState
+		}
+		return a.persist(saveCtx, func() error { return a.Store.RecordSession(saveCtx, a.run.ID, conversation) })
+	}
 	start := time.Now()
 	result, err := a.call(ctx, ag, turn)
 	duration := time.Since(start)
@@ -32,14 +43,11 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	a.run.RunUsage = usage(result, duration)
 	if limited {
 		a.run.LimitedUntil = a.run.NotBefore
+		conversation.Quota = a.quotaScope()
 	}
-	conversation := project.Conversation{
-		ConversationKey: a.run.Conversation(), Agent: a.run.Agent, SessionID: result.SessionID, ResumeState: result.ResumeState,
+	if result.SessionID != "" {
+		conversation.SessionID, conversation.ResumeState = result.SessionID, result.ResumeState
 	}
-	if a.independent() {
-		conversation.SessionID = ""
-	}
-	saveCtx := context.WithoutCancel(ctx)
 	saveErr := a.persist(saveCtx, func() error { return a.Store.RecordUsage(saveCtx, a.run.ID, a.run.RunUsage, conversation) })
 	if saveErr != nil {
 		// Another turn would not know where the conversation or its totals are.

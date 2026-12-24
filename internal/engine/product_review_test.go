@@ -7,12 +7,48 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/project"
 )
+
+func TestProductReviewResumesQuotaSessionAfterRestart(t *testing.T) {
+	b := newSerialBench(t)
+	var output string
+	var attempts int
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind == "evaluate" {
+			attempts++
+			switch attempts {
+			case 1:
+				output = turn.OutputDir
+				return &agent.Result{SessionID: "evaluation", ResumeState: "totals"},
+					&agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(2 * time.Second)}
+			case 2:
+				if turn.SessionID != "evaluation" || turn.ResumeState != "totals" || turn.OutputDir == output {
+					t.Error("lost the interrupted session or reused its output directory")
+				}
+				return &agent.Result{SessionID: "evaluation"}, errors.New("ordinary failure")
+			case 3:
+				if turn.SessionID != "" || turn.ResumeState != "" {
+					t.Error("ordinary failure reused the earlier quota session")
+				}
+			}
+		}
+		return run(ctx, turn)
+	}
+	id := b.approved(scratch, "Resume the final evaluation")
+	b.eventually("evaluation queued behind quota", func() bool {
+		r := b.lastRun(id)
+		return r.Kind == project.RunEvaluate && r.Status == project.RunQueued && !r.NotBefore.IsZero()
+	})
+	b.stopAndRestart()
+	b.completed(b.settle(id), done, done, done)
+	b.equal("evaluation attempts", b.statuses(id, project.RunEvaluate), []project.RunStatus{limited, interrupted, failed, succeeded})
+}
 
 func TestProductReviewBeforePush(t *testing.T) {
 	b := newBench(t)

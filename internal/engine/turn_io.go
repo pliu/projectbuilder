@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/routing"
@@ -14,18 +15,20 @@ import (
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
+func (a *action) turnCommit() string {
+	if a.Kind == project.InspectProduct {
+		return a.snapshot.Project.Improvement.Current().Base
+	}
+	return a.snapshot.SavedCommit()
+}
+
 func (a *action) checkoutTurn(ctx context.Context, dir string) error {
 	p := a.snapshot.Project
 	docs := ""
-	if p.DesignCommit != "" || len(a.snapshot.PreviousBuilds) > 0 {
+	if p.DesignCommit != "" || len(a.snapshot.PreviousBuilds) > 0 || a.Kind == project.InspectProduct {
 		docs = p.DocsDir()
 	}
-	sha := a.snapshot.SavedCommit()
-	if a.Kind == project.InspectProduct {
-		sha = p.Improvement.Current().Base
-		docs = p.DocsDir()
-	}
-	return gitops.PlannerCheckout(ctx, a.repo(), dir, sha, docs)
+	return gitops.PlannerCheckout(ctx, a.repo(), dir, a.turnCommit(), docs)
 }
 
 // promptInput collects what the prompt is made from.
@@ -55,13 +58,46 @@ func (a *action) promptInput(run project.Run) roles.Input {
 	return in
 }
 
+func (a *action) quotaScope() project.QuotaScope {
+	p := a.snapshot.Project
+	k := project.QuotaScope{Action: a.Kind, Checkpoint: a.turnCommit(), Revision: p.CurrentRevision}
+	if p.Improvement.Live() {
+		k.Item = p.Improvement.Current().Index
+	}
+	return k
+}
+
+// Work returns earlier runs in creation order. A restart while waiting can
+// leave several interrupted queue entries after the actual limited attempt.
+func (a *action) conversation(ctx context.Context) (project.Conversation, error) {
+	run := a.run
+	for _, prior := range slices.Backward(a.runs) {
+		if prior.StartedAt.IsZero() || prior.Agent != run.Agent || prior.ProjectID != run.ProjectID ||
+			prior.Build != run.Build || prior.Session != run.Session || prior.Batch != run.Batch ||
+			prior.Kind != run.Kind || prior.TaskID != run.TaskID || prior.Stage != run.Stage || prior.Iteration != run.Iteration {
+			continue
+		}
+		// Usage can reach disk just before shutdown interrupts the run.
+		if prior.Status == project.RunLimited || prior.Status == project.RunInterrupted {
+			c, err := a.Store.RunConversation(ctx, prior.ID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return project.Conversation{}, err
+			}
+			if err == nil && c.Quota.Action != "" && c.Quota == a.quotaScope() {
+				return c, nil
+			}
+		}
+		break
+	}
+	if a.independent() {
+		return project.Conversation{}, nil
+	}
+	return a.Store.Conversation(ctx, run.Conversation())
+}
+
 // agentTurn returns what the agent is given besides the prompt and the log.
 func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, error) {
-	var conversation project.Conversation
-	var err error
-	if !a.independent() {
-		conversation, err = a.Store.Conversation(ctx, a.run.Conversation())
-	}
+	conversation, err := a.conversation(ctx)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return agent.Turn{}, err
 	}

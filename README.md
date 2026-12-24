@@ -207,6 +207,8 @@ Set these as environment variables:
 
 When an agent reports a usage limit with a reset time, ProjectBuilder waits one extra minute before retrying. For example, an 8:29 AM reset allows work to resume at 8:30 AM. If the agent gives no reset time, ProjectBuilder uses `LIMIT_COOLDOWN` instead.
 
+For every turn, ProjectBuilder saves the agent’s session ID as soon as it is available. After a usage limit it resumes the interrupted conversation, even across a server restart. Each parallel reviewer resumes its own session. The checkout returns to the last saved commit, so the agent must reapply any unfinished edits. If the CLI never supplied an ID or can no longer find that conversation, it starts fresh.
+
 ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `high` effort for task implementation. Codex uses `xhigh` for build-wide consolidation and fixes. Claude also uses `high` for scope review and final evaluation. Other Codex and Claude roles use `xhigh`, including the critic, correctness reviewer and cleanup reviewer. For agy, the model ID sets the effort for every role.
 
 ## Where things are

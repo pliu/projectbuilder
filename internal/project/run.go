@@ -215,11 +215,22 @@ type ConversationKey struct {
 	TaskID    string
 }
 
+// QuotaScope distinguishes actions that can share a run kind, such as
+// evaluating different improvements at the same commit.
+type QuotaScope struct {
+	Action     ActionKind
+	Checkpoint string
+	Revision   int
+	Item       int
+}
+
 type Conversation struct {
 	ConversationKey
 	Agent       string
 	SessionID   string
-	ResumeState string // opaque to everything but the agent
+	ResumeState string     // opaque to everything but the agent
+	Independent bool       // save on this run only, never as the role's ongoing session
+	Quota       QuotaScope // populated only when quota interrupted the turn
 }
 
 // Summary is a project as shown in the list.

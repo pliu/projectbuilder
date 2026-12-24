@@ -238,6 +238,11 @@ func (d *Context) retryHistory(in Input) {
 			d.Problems = outputProblems(r.Error)
 		case project.RunLimited:
 			d.Limited = true
+		case project.RunInterrupted:
+			// A shutdown can fall between saving the quota hold and finishing the run.
+			if !r.StartedAt.IsZero() && !r.NotBefore.IsZero() {
+				d.Limited = true
+			}
 		}
 	}
 }

@@ -31,6 +31,7 @@ type Turn struct {
     SessionID   string    // conversation to resume; empty starts a new one
     ResumeState string    // opaque value from the previous Result
     Log         io.Writer // the agent's process output
+    OnSession   func(string) error // record the ID as soon as it is known
 }
 
 type Result struct {
@@ -327,11 +328,13 @@ The reader drains stdout even after a line exceeds 8 MiB. It discards oversized 
 |---|---|---|
 | Reasoning effort | `--effort <level>` | `-c model_reasoning_effort="<level>"` |
 | Permissions | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` |
-| Conversation id | Chosen by the server | First line of the output |
+| Conversation id | UUID saved before launch with `--session-id` | Saved on the `thread.started` event |
 | Usage limit | An event with the reset time, or the text of the error | Text of the error, with the reset time |
 | Turned off | Background tasks, which would keep it from ending; memory, which a reviewer would share with the implementer; connectors to the user's accounts; tools for scheduling and for other sessions | |
 
-The agy adapter uses `--no-server`, stream JSON for input and output, `--disable-slash-commands` and `--dangerously-skip-permissions`. It resumes by passing the conversation ID to `--conversation`. Its model ID includes effort, defaulting to `gemini-4-neon-xhigh` for all roles.
+Quota retries reuse the saved ID with `claude --resume`, `codex exec resume` or `agy --conversation`. A resumed turn gets its previous usage totals to avoid billing the same tokens twice. The CLI can replace an unavailable session with a new one. When that happens the engine records the replacement ID on the same run.
+
+The agy adapter saves the first conversation ID in the event stream. It uses `--no-server`, stream JSON for input and output, `--disable-slash-commands` and `--dangerously-skip-permissions`. It resumes by passing the conversation ID to `--conversation`. Its model ID includes effort, defaulting to `gemini-4-neon-xhigh` for all roles.
 
 For quota errors, agy can report a countdown such as `Resets in 57m20s.` or an RFC 3339 timestamp. The adapter checks both the result error and standard error. For all real agents the engine adds one minute to the reported reset before saving the retry time. A repeated reset that has already passed its margin triggers another minute of waiting. A usage limit does not count as a failed attempt. If no reset time is available, it uses `LIMIT_COOLDOWN`.
 
@@ -342,7 +345,7 @@ For Claude Code and Codex the engine requests `high` effort for task implementat
 Each one is a single `Agent` implementation, registered in `main`. Claude Code, Codex and agy are registered in the server. An adapter must:
 
 1. Run without prompts for approval, with write access to `WorkDir` and `OutputDir`.
-2. Return a conversation id, choosing it up front if the CLI allows, so that it is known even if the process is killed.
+2. Report the session ID through `Turn.OnSession` before launch when possible or as soon as the CLI supplies it. Return the final ID and usage state with the result.
 3. Run the CLI in its own process group, and on cancellation stop the whole group, so that test servers and build tools don't linger.
 4. Remove `GITHUB_TOKEN` from the environment.
 5. Recognize the CLI's usage-limit message and return `LimitError`.

@@ -161,11 +161,15 @@ One row per agent attempt.
 
 Costs are fixed when the turn ends, so later price changes don't alter history. Task and project totals are summed from runs when read and are not stored. A total also says how many turns have an unknown time or cost, and whether it includes calculated or simulated costs.
 
+### run_sessions
+
+The server adds this table when opening a version 11 database. Each row is keyed by run ID and holds the agent session ID, role, independence flag and usage accounting state. The engine writes the ID as soon as it is available and saves the final values with usage. A quota interruption also records the action, checkout commit, revision and batch item. The engine checks these values and the run’s project, agent, build, batch, task, stage and iteration before resuming. Earlier runs without a saved session remain in history.
+
 ### conversations
 
 `project_id`, `role` (`planner`, `implementer`, `reviewer` or `cleanup_reviewer`), `task_id` (empty for the planner), `agent`, `session_id`, `resume_state`
 
-Written after every turn that returns a conversation id, including failed ones, and passed back on the next. Some agents report running totals for a conversation, and `resume_state` holds the last total seen. Skipping it after a failure would count that turn twice.
+This table tracks the latest session for roles that share context across turns, including failed attempts. Independent turns use only `run_sessions`. Some agents report running totals for a conversation, and `resume_state` holds the last total seen. Skipping it after a failure would count that turn twice.
 
 ### events
 

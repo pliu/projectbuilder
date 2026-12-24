@@ -46,6 +46,11 @@ func (a *Agent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	if !ok {
 		return result, fmt.Errorf("the simulated agent does not know the turn kind %q", h.Kind)
 	}
+	if t.OnSession != nil {
+		if err := t.OnSession(result.SessionID); err != nil {
+			return result, err
+		}
+	}
 	if err := a.work(ctx, t, h); err != nil {
 		return result, err
 	}

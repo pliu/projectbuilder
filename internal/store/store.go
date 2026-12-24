@@ -81,6 +81,9 @@ type Store interface {
 	// change. They do not write the run's usage.
 	CreateRun(ctx context.Context, r project.Run, ev project.Event) error
 	UpdateRun(ctx context.Context, r project.Run, ev project.Event) error
+	// RecordSession stores an early session ID without changing the role's
+	// conversation or marking this run as quota-limited.
+	RecordSession(ctx context.Context, runID string, c project.Conversation) error
 	// RecordUsage saves what a turn took, including the end of a usage limit it
 	// met, together with its conversation. It does not depend on the project's
 	// version, so a discarded result is still accounted for. A conversation
@@ -99,7 +102,9 @@ type Store interface {
 	Revisions(ctx context.Context, projectID string) ([]project.DesignRevision, error)
 	// History returns the project's exchanges, oldest first.
 	History(ctx context.Context, projectID string) ([]project.HistoryEntry, error)
-	// Conversation returns ErrNotFound if there is none yet.
+	// RunConversation returns the session of this exact attempt, or ErrNotFound.
+	RunConversation(ctx context.Context, runID string) (project.Conversation, error)
+	// Conversation returns the continuing role session, or ErrNotFound.
 	Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
 	// LastEventID returns zero for an empty timeline.
 	LastEventID(ctx context.Context) (int64, error)

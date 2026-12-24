@@ -42,8 +42,19 @@ func TestTurns(t *testing.T) {
 	f := clitest.New(t, Name, reply)
 	a := New("gpt-6-astra")
 	first, log := clitest.Turn(t)
+	var started string
+	first.OnSession = func(id string) error {
+		if log.Len() != 0 {
+			t.Error("session was not captured at thread.started")
+		}
+		started = id
+		return nil
+	}
 	first.Effort = "xhigh"
 	got, err := a.Run(t.Context(), first)
+	if started != "t1" {
+		t.Error("missing Codex session event")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

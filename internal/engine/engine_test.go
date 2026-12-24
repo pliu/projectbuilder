@@ -535,6 +535,51 @@ func TestConcurrency(t *testing.T) {
 	}
 }
 
+func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
+	b := newBench(t)
+	b.engine.LimitCooldown = time.Millisecond
+	var pending string
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if pending == "" {
+			pending = project.NewID()
+			if err := turn.OnSession(pending); err != nil {
+				return nil, err
+			}
+			// No final result. The early session ID is all we have.
+			return nil, &agent.LimitError{Agent: simulated.Name}
+		}
+		if turn.SessionID != pending {
+			t.Errorf("%s %s task %d: did not resume the quota session", h.Kind, h.BatchStage, h.Task)
+		}
+		pending = ""
+		return run(ctx, turn)
+	}
+	_, draft := remote(t)
+	draft.Improvement = &project.ImprovementSettings{Mission: "Improve entry", Delegated: true}
+	b.start()
+	id := b.createFrom(draft, "")
+	b.expect(id, project.PhaseCompleted, project.StateWaiting)
+	s := b.improve(id, project.SelectBatch)
+	if s.Project.Improvement.Stage != project.ImprovementDecision {
+		t.Fatalf("expected a batch decision, got %s", s.Project.Improvement.Stage)
+	}
+	runs := b.runs(id)
+	if len(runs) == 0 || len(runs)%2 != 0 {
+		t.Fatalf("unexpected number of attempts: %d", len(runs))
+	}
+	for i := 0; i < len(runs); i += 2 {
+		first, next := runs[i], runs[i+1]
+		before, err := b.store.RunConversation(t.Context(), first.ID)
+		if err != nil || before.SessionID == "" || before.Quota.Action == "" || first.Status != limited {
+			t.Fatalf("missing quota session for %s: %v", first.Kind, err)
+		}
+		after, err := b.store.RunConversation(t.Context(), next.ID)
+		if err != nil || after.SessionID != before.SessionID || after.Quota.Action != "" || next.Status != succeeded {
+			t.Fatalf("missing completed session for %s: %v", next.Kind, err)
+		}
+	}
+}
+
 func TestLimit(t *testing.T) {
 	// The second project must finish Git setup within the hold. Keep this
 	// wall-clock test out of the parallel builds, especially under -race.

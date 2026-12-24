@@ -32,6 +32,9 @@ type Turn struct {
 	SessionID   string    // conversation to resume; empty starts a new one
 	ResumeState string    // opaque value from the previous Result
 	Log         io.Writer // the agent's process output
+	// OnSession records the CLI session before launch or as soon as its ID
+	// arrives on the event stream. Calls are serial and finish before Run returns.
+	OnSession func(string) error
 }
 
 // Result is what a turn left behind, besides files.

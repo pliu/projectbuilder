@@ -230,6 +230,31 @@ func updateRun(ctx context.Context, q querier, r project.Run) error {
 		r.Status, ts(r.NotBefore), r.Summary, r.Error, ts(r.StartedAt), ts(r.FinishedAt), r.ID, r.ProjectID)
 }
 
+func (s *Store) RecordSession(ctx context.Context, runID string, c project.Conversation) error {
+	return s.tx(ctx, func(q querier) error {
+		r, err := getRun(ctx, q, runID)
+		if err != nil {
+			return err
+		}
+		if r.Status != project.RunRunning || c.Quota != (project.QuotaScope{}) {
+			return fmt.Errorf("cannot start session for run %s", runID)
+		}
+		return saveSession(ctx, q, r, c)
+	})
+}
+
+func saveSession(ctx context.Context, q querier, r project.Run, c project.Conversation) error {
+	if c.SessionID == "" || c.ConversationKey != r.Conversation() || c.Agent != r.Agent {
+		return fmt.Errorf("run %s is not part of the conversation %+v", r.ID, c.ConversationKey)
+	}
+	k := c.Quota
+	_, err := q.ExecContext(ctx, `INSERT OR REPLACE INTO run_sessions
+		(run_id, role, independent, quota_action, checkpoint, revision, item, session_id, resume_state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, c.Role, c.Independent, k.Action, k.Checkpoint, k.Revision, k.Item, c.SessionID, c.ResumeState)
+	return err
+}
+
 func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error {
 	var ms, input, cached, written, output any
 	if u.Duration != nil {
@@ -248,8 +273,11 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 		if err != nil {
 			return err
 		}
-		if c.ConversationKey != r.Conversation() || c.Agent != r.Agent {
-			return fmt.Errorf("run %s is not part of the conversation %+v", runID, c.ConversationKey)
+		if k := c.Quota; k.Action != "" && (u.LimitedUntil.IsZero() || (project.Action{Kind: k.Action}).RunKind() != r.Kind) {
+			return fmt.Errorf("invalid quota session for run %s", runID)
+		}
+		if err := saveSession(ctx, q, r, c); err != nil || c.Independent {
+			return err
 		}
 		// Archive clears the planner conversation. A cancelled turn may
 		// still report its cost after the next brief has started.

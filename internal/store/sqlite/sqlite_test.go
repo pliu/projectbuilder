@@ -83,3 +83,47 @@ func TestUnsupportedSchema(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionHistoryOnExistingDatabase(t *testing.T) {
+	ctx := t.Context()
+	s, id, path := historyFixture(t, 0)
+	// Recreate a version 11 database from before per-run session storage.
+	if _, err := s.db.Exec("DROP TABLE run_sessions"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, path)
+	now := time.Now()
+	r := project.Run{ID: "inspection", ProjectID: id, Agent: "claude", Kind: project.RunInspect,
+		Status: project.RunRunning, CreatedAt: now, StartedAt: now}
+	if err := s.CreateRun(ctx, r, project.Event{Type: project.EventRunChanged, ProjectID: id, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	c := project.Conversation{ConversationKey: r.Conversation(), Agent: r.Agent, Independent: true, SessionID: "early"}
+	if err := s.RecordSession(ctx, r.ID, c); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.RunConversation(ctx, r.ID); err != nil || got != c {
+		t.Fatalf("before return: %+v, %v", got, err)
+	}
+	c.SessionID, c.ResumeState = "replacement", "usage"
+	c.Quota = project.QuotaScope{Action: project.InspectProduct, Checkpoint: "base"}
+	if err := s.RecordUsage(ctx, r.ID, project.RunUsage{LimitedUntil: now.Add(time.Hour)}, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, path)
+	if err := s.InterruptOpenRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.RunConversation(ctx, r.ID); err != nil || got != c {
+		t.Fatalf("after restart: %+v, %v", got, err)
+	}
+	if _, err := s.Conversation(ctx, r.Conversation()); err != store.ErrNotFound {
+		t.Fatalf("inspection left a shared conversation: %v", err)
+	}
+}

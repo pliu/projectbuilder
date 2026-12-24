@@ -27,10 +27,22 @@ echo '{"event":"result","result":{"conversation_id":"test","status":"SUCCESS","r
 fi`)
 	a := New("")
 	in, log := clitest.Turn(t)
+	var started string
+	in.OnSession = func(id string) error {
+		if log.Len() != 0 {
+			t.Error("session was not captured at init")
+		}
+		started = id
+		return nil
+	}
 	in.Prompt = "line 1\n\"quoted\""
 	in.ReadDirs = []string{"/design"}
 	in.Effort = "high"
 	r, err := a.Run(t.Context(), in)
+	if started != "test" {
+		t.Error("missing agy session event")
+	}
+	in.OnSession = nil
 	if err != nil {
 		t.Fatal(err)
 	}

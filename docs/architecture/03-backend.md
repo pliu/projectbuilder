@@ -86,6 +86,8 @@ type Store interface {
     // Run changes also record an event, so the UI sees them live.
     CreateRun(ctx context.Context, r project.Run, ev project.Event) error
     UpdateRun(ctx context.Context, r project.Run, ev project.Event) error
+    RecordSession(ctx context.Context, runID string, c project.Conversation) error
+    RunConversation(ctx context.Context, runID string) (project.Conversation, error)
     // RecordUsage saves a turn's time, tokens, cost and conversation, and until
     // when the agent is held if the turn met a usage limit. It does not depend
     // on state_version, so a discarded result is still accounted for.
@@ -199,7 +201,7 @@ For an agent turn, `perform` does the following:
 1. Reset the repo to the checkpoint (implementer and reviewer only).
 2. Build the prompt and create the run as `queued`.
 3. Wait for a slot from that agent's gate, then mark the run `running`.
-4. Call the agent with a timeout, measuring how long it runs.
+4. Record a known session ID before launching the CLI, or save it as soon as the CLI reports it. Run the turn with a timeout and measure its duration.
 5. Save time, tokens, cost and conversation, whatever the outcome.
 6. Check the output with `roles` and import files.
 7. Commit the results, the new state and the finished run together.

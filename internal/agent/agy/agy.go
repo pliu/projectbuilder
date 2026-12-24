@@ -61,7 +61,7 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	}
 	t.Prompt = string(input) + "\n"
 	s := stream{session: t.SessionID, log: cli.Log{To: t.Log}}
-	stderr, err := cli.Run(ctx, t, cli.Command{Name: Name, Args: args, Line: s.line})
+	stderr, err := cli.Run(ctx, t, cli.Command{Name: Name, Args: args, Line: s.line, SessionID: &s.session})
 	r := &agent.Result{SessionID: s.session, Model: cmp.Or(s.model, a.model), Message: strings.TrimSpace(s.result.Response)}
 	if r.Message == "" {
 		r.Message = strings.TrimSpace(s.text.String())

@@ -57,7 +57,7 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 		args = append(args, t.SessionID)
 	}
 	s := stream{log: cli.Log{To: t.Log}, session: t.SessionID}
-	stderr, err := cli.Run(ctx, t, cli.Command{Name: Name, Args: append(args, "-"), Line: s.line})
+	stderr, err := cli.Run(ctx, t, cli.Command{Name: Name, Args: append(args, "-"), Line: s.line, SessionID: &s.session})
 
 	result := &agent.Result{SessionID: s.session, Message: s.log.Last(), Model: a.model}
 	result.Usage, result.ResumeState = pricing.SinceLastTurn(s.session, t.ResumeState, s.totals)
