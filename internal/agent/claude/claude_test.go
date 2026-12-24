@@ -105,10 +105,14 @@ echo '{"type":"result","subtype":"error_during_execution","is_error":true,"total
 exit 1; fi
 `+ending("0.2"))
 	in, _ := clitest.Turn(t)
+	in.Prompt, in.FullPrompt = "Continue.", "full instructions"
 	in.SessionID, in.ResumeState = "s", `{"session":"s","cost_usd":0.1}`
 	got, err := New("opus").Run(t.Context(), in)
 	if err != nil || got.SessionID == "s" || *got.CostUSD != 0.2 || !strings.Contains(f.Args("2"), "--session-id "+got.SessionID) {
 		t.Errorf("got %+v, %v", got, err)
+	}
+	if !strings.Contains(f.Input(), "full instructions") {
+		t.Errorf("fresh session got %q", f.Input())
 	}
 }
 

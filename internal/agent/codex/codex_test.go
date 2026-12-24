@@ -88,9 +88,13 @@ echo 'Error: thread/resume: thread/resume failed: no rollout found for thread id
 exit 1; fi
 `+reply)
 	in, _ := clitest.Turn(t)
+	in.Prompt, in.FullPrompt = "Continue.", "full instructions"
 	in.SessionID = "t0"
 	if got, err := New("gpt-6.2-sol").Run(t.Context(), in); err != nil || got.SessionID != "t1" || strings.Contains(f.Args("2"), "resume") {
 		t.Errorf("got %+v, %v", got, err)
+	}
+	if !strings.Contains(f.Input(), "full instructions") {
+		t.Errorf("fresh session got %q", f.Input())
 	}
 }
 

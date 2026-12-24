@@ -69,7 +69,7 @@ The engine measures time, the same way for every agent. Cost comes from the adap
 | Codex | Tokens, as running totals for the conversation | `calculated` from the increase since the last turn |
 | agy | Conversation token totals and the model in the init event | `calculated` from the increase since the last turn |
 
-Claude Code (2.1.334), Codex (0.173.0) and agy (1.6.1) were checked. Codex does not name its model, so the cost is calculated for `CODEX_MODEL`.
+Two CLI invocations in one conversation verified these fields for Claude Code 2.1.358, Codex 0.180.0 and agy 1.6.3. Claude's `usage` covers the invocation. The adapter uses cumulative `modelUsage` and `total_cost_usd`. Codex emits cumulative `turn.completed.usage` and agy emits cumulative `result.usage`. The [regression tests](../../internal/agent/resume_test.go) replay the observed counters. Codex does not name its model, so the cost is calculated for `CODEX_MODEL`.
 
 `agent/pricing` holds list prices per million tokens for each model and is the only place costs are calculated. It starts from codey's tables. Rules:
 
@@ -85,7 +85,7 @@ For `CODEX_MODEL=gpt-6.3-astra`, the [standard OpenAI rates](https://developers.
 
 ## Results are files
 
-Every prompt names the output directory for `result.json` and any documents. The engine reads those files. The final message only goes to the run's log.
+The initial prompt names the output directory for `result.json` and any documents. The engine reads those files. The final message only goes to the run's log.
 
 - Every coding agent can write files. Their final-message formats differ, and JSON inside prose is fragile to extract.
 - Long documents don't have to be packed into a message.
@@ -97,7 +97,7 @@ If the check fails, the turn counts as a failed attempt, and the retry prompt li
 
 Prompts are Go templates embedded in the binary, one per turn kind. They follow these rules:
 
-- **Each is complete on its own.** A resumed conversation is an optimization. If it is lost, the same prompt still works in a new one.
+- **Keep a complete fallback.** A suspended turn with its workspace intact receives `Continue.` If the CLI reports a missing conversation, the adapter restores the full instructions before starting a fresh session.
 - **Documents are passed by path**, not pasted, except for short items such as findings, comments and answers.
 - **Guidance** from a human retry appears in its own clearly marked section.
 - **Text from outside**, such as the contents of a cloned repo, is described as material to work on and not as instructions.
@@ -334,7 +334,7 @@ The reader drains stdout even after a line exceeds 8 MiB. It discards oversized 
 
 Quota retries reuse the saved ID with `claude --resume`, `codex exec resume` or `agy --conversation`. A resumed turn gets its previous usage totals to avoid billing the same tokens twice. The CLI can replace an unavailable session with a new one. When that happens the engine records the replacement ID on the same run.
 
-The agy adapter saves the first conversation ID in the event stream. It uses `--no-server`, stream JSON for input and output, `--disable-slash-commands` and `--dangerously-skip-permissions`. It resumes by passing the conversation ID to `--conversation`. Its model ID includes effort, defaulting to `gemini-4-neon-xhigh` for all roles.
+The agy adapter keeps the requested ID on resume. On a new turn it saves the first conversation ID in the event stream and ignores any different IDs on later steps. It uses `--no-server`, stream JSON for input and output, `--disable-slash-commands` and `--dangerously-skip-permissions`. It resumes by passing the conversation ID to `--conversation`. Its model ID includes effort, defaulting to `gemini-4-neon-xhigh` for all roles.
 
 For quota errors, agy can report a countdown such as `Resets in 57m20s.` or an RFC 3339 timestamp. The adapter checks both the result error and standard error. For all real agents the engine adds one minute to the reported reset before saving the retry time. A repeated reset that has already passed its margin triggers another minute of waiting. A usage limit does not count as a failed attempt. If no reset time is available, it uses `LIMIT_COOLDOWN`.
 

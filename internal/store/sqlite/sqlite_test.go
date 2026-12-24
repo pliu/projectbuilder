@@ -88,7 +88,7 @@ func TestSessionHistoryOnExistingDatabase(t *testing.T) {
 	ctx := t.Context()
 	s, id, path := historyFixture(t, 0)
 	// Recreate a version 11 database from before per-run session storage.
-	if _, err := s.db.Exec("DROP TABLE run_sessions"); err != nil {
+	if _, err := s.db.Exec("DROP TABLE run_sessions; ALTER TABLE runs DROP COLUMN output_run_id"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

@@ -69,6 +69,16 @@ func (s *Store) initialize(ctx context.Context) error {
 			return err
 		}
 		if version == schemaVersion {
+			// Additive, like run_sessions. A legacy quota hold has no retained checkout.
+			var linked bool
+			if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('runs') WHERE name='output_run_id')`).Scan(&linked); err != nil {
+				return err
+			}
+			if !linked {
+				if _, err := q.ExecContext(ctx, "ALTER TABLE runs ADD COLUMN output_run_id TEXT NOT NULL DEFAULT ''"); err != nil {
+					return err
+				}
+			}
 			_, err := q.ExecContext(ctx, runSessions)
 			return err
 		}

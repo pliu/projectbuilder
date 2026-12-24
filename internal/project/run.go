@@ -29,23 +29,24 @@ const (
 
 // Run is one attempt at one agent turn.
 type Run struct {
-	Build      int // owning build, zero before selection
-	Session    string
-	Batch      int
-	ID         string
-	ProjectID  string
-	TaskID     string // empty for planner turns, like Stage and Iteration
-	Stage      Stage
-	Iteration  int
-	Kind       RunKind
-	Agent      string
-	Status     RunStatus
-	NotBefore  time.Time // set while the agent is held by a usage limit
-	Summary    string
-	Error      string
-	CreatedAt  time.Time
-	StartedAt  time.Time // when the agent started, not when it was queued
-	FinishedAt time.Time
+	Build       int // owning build, zero before selection
+	Session     string
+	Batch       int
+	ID          string
+	OutputRunID string // original attempt owning the output folder, empty on legacy runs
+	ProjectID   string
+	TaskID      string // empty for planner turns, like Stage and Iteration
+	Stage       Stage
+	Iteration   int
+	Kind        RunKind
+	Agent       string
+	Status      RunStatus
+	NotBefore   time.Time // set while the agent is held by a usage limit
+	Summary     string
+	Error       string
+	CreatedAt   time.Time
+	StartedAt   time.Time // when the agent started, not when it was queued
+	FinishedAt  time.Time
 	RunUsage
 }
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"strings"
 
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/safefile"
@@ -27,7 +28,7 @@ func (d Disk) Checkouts(reviewers []string) (string, []string) {
 }
 
 // TurnDir gives concurrent build reviewers separate disposable checkouts.
-func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(), error) {
+func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(keep bool), error) {
 	name := plannerName
 	if reviewer != "" {
 		if !filepath.IsLocal(reviewer) || filepath.Base(reviewer) != reviewer || reviewer == "." {
@@ -39,7 +40,24 @@ func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(), error
 	if err != nil {
 		return "", nil, err
 	}
-	return filepath.Join(root.Name(), name), func() { defer root.Close(); root.RemoveAll(name) }, nil
+	return filepath.Join(root.Name(), name), func(keep bool) {
+		defer root.Close()
+		if !keep {
+			root.RemoveAll(name)
+		}
+	}, nil
+}
+
+// AtCheckpoint verifies a disposable checkout's detached HEAD without
+// following a replacement directory or Git metadata link.
+func AtCheckpoint(dir, sha string) bool {
+	root, err := safefile.OpenDir(dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	head, err := safefile.Read(root, ".git/HEAD")
+	return err == nil && sha != "" && strings.TrimSpace(string(head)) == sha
 }
 
 // The repo and reset marker must always belong to the same checkout.

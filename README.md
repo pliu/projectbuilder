@@ -207,7 +207,7 @@ Set these as environment variables:
 
 When an agent reports a usage limit with a reset time, ProjectBuilder waits one extra minute before retrying. For example, an 8:29 AM reset allows work to resume at 8:30 AM. If the agent gives no reset time, ProjectBuilder uses `LIMIT_COOLDOWN` instead.
 
-For every turn, ProjectBuilder saves the agent’s session ID as soon as it is available. After a usage limit it resumes the interrupted conversation, even across a server restart. Each parallel reviewer resumes its own session. The checkout returns to the last saved commit, so the agent must reapply any unfinished edits. If the CLI never supplied an ID or can no longer find that conversation, it starts fresh.
+After a usage limit, ProjectBuilder keeps the unfinished checkout and output folder for the saved agent session, including across server restarts. Each parallel reviewer resumes separately. Leave these files alone during a hold. Pause the project first if you need to edit the checkout. Pausing discards unfinished edits. A missing session ID triggers a clean retry. If the CLI has forgotten a saved session, it gets the full instructions and can inspect the partial work.
 
 ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `high` effort for task implementation. Codex uses `xhigh` for build-wide consolidation and fixes. Claude also uses `high` for scope review and final evaluation. Other Codex and Claude roles use `xhigh`, including the critic, correctness reviewer and cleanup reviewer. For agy, the model ID sets the effort for every role.
 
@@ -227,7 +227,7 @@ Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a 
     design/approved-002/   files frozen for revision 2
     tasks-001/             tasks for build 1
     tasks-002/             tasks for build 2
-    runs/<turn>/           the prompt, log and output of each agent turn
+    runs/<attempt>/        prompt and log per attempt, output in the first attempt
 ```
 
 Local edits to a draft are allowed. Approval checks the documents against the version shown for review. Once approved, the saved copy is used even if you edit the draft later.

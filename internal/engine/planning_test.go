@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
@@ -79,4 +80,29 @@ func TestDesignRejectsReservedGitDirectory(t *testing.T) {
 	if s.Project.State != project.StateFailed || !strings.Contains(s.Project.Error, ".git") {
 		t.Fatalf("expected rejection before review, got %+v", s.Project)
 	}
+}
+
+func TestQuotaRetryWithMissingOutput(t *testing.T) {
+	b := newSerialBench(t)
+	b.engine.LimitCooldown = time.Millisecond
+	var output string
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		scratch := filepath.Join(turn.WorkDir, "partial.txt")
+		if output == "" {
+			output = turn.OutputDir
+			if err := os.WriteFile(scratch, []byte("draft"), 0600); err != nil {
+				return nil, err
+			}
+			if err := os.Remove(output); err != nil {
+				return nil, err
+			}
+			return &agent.Result{SessionID: "draft"}, &agent.LimitError{Agent: simulated.Name}
+		}
+		if _, err := os.Stat(scratch); !errors.Is(err, os.ErrNotExist) || turn.SessionID != "draft" || output == turn.OutputDir || !strings.Contains(turn.Prompt, turn.OutputDir) || !strings.Contains(turn.Prompt, "checkout was reset") {
+			t.Error("missing output did not trigger a full retry from the checkpoint")
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	b.expect(b.create("Resume with missing output"), project.PhasePlanning, project.StateWaiting)
 }

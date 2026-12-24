@@ -10,10 +10,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-// The steps below can be repeated after a crash. Those that work on the code first
-// return the repo to a commit that has been saved, so whatever an earlier attempt left
-// is undone.
-
 // startTask starts from the last finished task, or the design.
 func (a *action) startTask(ctx context.Context) (project.Result, error) {
 	base := a.snapshot.SavedCommit()
@@ -27,12 +23,6 @@ func (a *action) startTask(ctx context.Context) (project.Result, error) {
 
 func (a *action) implement(ctx context.Context) (project.Result, error) {
 	t := a.task()
-	if err := a.reset(ctx, a.snapshot.Project, t.CheckpointSHA); err != nil {
-		return nil, err
-	}
-	if err := a.Workspace.MarkReset(a.snapshot.Project, t.CheckpointSHA); err != nil {
-		return nil, err
-	}
 	result, err := a.turn(ctx)
 	done, ok := result.(project.Implemented)
 	if err != nil || !ok {
@@ -56,18 +46,23 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 
 func (a *action) review(ctx context.Context) (_ project.Result, err error) {
 	p, sha := a.snapshot.Project, a.task().CheckpointSHA
-	if err := a.reset(ctx, p, sha); err != nil {
-		return nil, err
-	}
-	if err := a.Workspace.MarkReset(p, sha); err != nil {
-		return nil, err
-	}
-	// Reviewers can't change code, also when they are stopped.
-	defer func() { err = errors.Join(err, a.reset(context.WithoutCancel(ctx), p, sha)) }()
 	if reviewers := routing.Resolve(a.Agents, p.Agents).BuildReviewers; a.task().IsBuildReview() && len(reviewers) > 1 {
+		if err := a.prepareRepoTurn(ctx); err != nil {
+			return nil, err
+		}
+		defer func() { err = errors.Join(err, a.reset(context.WithoutCancel(ctx), p, sha)) }()
 		return a.buildReview(ctx, reviewers)
 	}
 	return a.turn(ctx)
+}
+
+// A fresh turn starts from the checkpoint and leaves a marker until accepted.
+func (a *action) prepareRepoTurn(ctx context.Context) error {
+	p, sha := a.snapshot.Project, a.task().CheckpointSHA
+	if err := a.reset(ctx, p, sha); err != nil {
+		return err
+	}
+	return a.Workspace.MarkReset(p, sha)
 }
 
 func (a *action) finalizeTask(ctx context.Context) (project.Result, error) {

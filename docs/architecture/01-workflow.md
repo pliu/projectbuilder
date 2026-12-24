@@ -84,7 +84,7 @@ The [owner guide](../../README.md#improve-a-completed-project) describes selecti
 
 ## Planning
 
-Each planner turn starts with a fresh checkout at the recorded base commit. Breakdown uses the design commit. The conversation can resume across turns. Files created in the checkout are discarded when the turn ends.
+Each planner turn starts with a fresh checkout at the recorded base commit. Breakdown uses the design commit. The conversation can resume across turns. The checkout survives a quota hold and is discarded when the turn ends.
 
 Each planner turn receives the brief, every question and answer for this build, and, after feedback, the previous design and all comments with their earlier responses. On import, assessment and planning check existing architecture documents against the code. The planner builds on a prior ProjectBuilder design or extends compatible custom documents, retaining relevant decisions and links. Importing a design does not count as approving a revision.
 
@@ -224,6 +224,8 @@ Failed attempts do not use up review iterations, but their time and cost are rec
 
 On startup, agents that a killed server left running are stopped ([as far as they can be found](README.md#known-limits)), any turn recorded as queued or running is marked `interrupted`, and the engine continues every `active` project by computing its next action as usual.
 
-Before changing the checkout, the worker records a pending reset. It clears the marker once the database accepts the corresponding commit or the checkout has been restored. A stopped turn loses any unaccepted edits. Wait for the recovery notice to clear before editing the checkout. If cleanup failed, a restart retries it from the saved state.
+Before changing the checkout, the worker records a pending reset. It clears the marker once the database accepts the corresponding commit or the checkout has been restored. An explicit pause or cancellation discards unaccepted edits. Wait for the recovery notice to clear before editing the checkout. If cleanup failed, a restart retries it from the saved state.
 
-Before an implementer or reviewer turn, the repo is reset to the last checkpoint, so a half-finished turn leaves nothing behind. After a usage limit, every role resumes the session of the most recent matching attempt that actually started. A restart while queued preserves that choice. The retry prompt tells the agent to reuse relevant work, verify the restored files and write a complete result to the new output directory. Each retry is a new CLI invocation. Startup also finishes a reset that failed or was cut off.
+A usage limit suspends the turn when the CLI supplied a session ID. The next invocation reuses its checkout, output folder and usage baseline, even after another limit or a server restart. The worker matches the action, checkpoint, revision, batch item and reviewer before sending `Continue.` It skips interrupted retries when locating the suspension and uses the latest usage totals from the resumed session. A completed or failed attempt ends that search.
+
+The worker checks the checkout and output folder before resuming. If either is unavailable, it prepares a clean checkout and sends complete instructions with the new output path. The same applies to legacy runs without an output association. If only the CLI session is missing, the adapter starts a new session with full instructions to inspect the retained work. Ordinary failures and explicit stops still trigger checkout cleanup.

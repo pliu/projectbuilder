@@ -326,7 +326,7 @@ func TestParallelQuotaSessionsAreSeparate(t *testing.T) {
 				if limited.CompareAndSwap(false, true) {
 					return &agent.Result{SessionID: "review-" + name, ResumeState: "usage-" + name}, &agent.LimitError{Agent: name}
 				}
-				if turn.SessionID != "review-"+name || turn.ResumeState != "usage-"+name || !strings.Contains(turn.Prompt, "Continue from any useful work") {
+				if turn.SessionID != "review-"+name || turn.ResumeState != "usage-"+name || !strings.HasSuffix(turn.Prompt, "Continue.") {
 					t.Errorf("%s did not resume its own cleanup review", name)
 				}
 				resumed.Add(1)

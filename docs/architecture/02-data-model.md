@@ -141,11 +141,12 @@ Reviewers reassess the previous round's findings and responses. After a stage, o
 
 ### runs
 
-One row per agent attempt.
+One row per agent attempt. Opening a version 11 database adds the output folder reference. Existing rows default to an empty reference.
 
 | Column | Notes |
 |---|---|
 | `id`, `project_id`, `task_id`, `stage`, `iteration` | The last three are empty for planner runs |
+| `output_run_id` | The attempt that owns the output directory. Quota retries keep the original ID. Older runs use their own ID for reading completed reports. |
 | `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `scope` or `evaluate`. Older histories may also contain `rank`. |
 | `build`, `session`, `batch` | Owner of the run. Assessment runs before selection have build number zero |
 | `agent` | Name of the agent used |

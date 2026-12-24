@@ -15,11 +15,14 @@ import (
 
 // Input is everything a prompt is made from.
 type Input struct {
-	Action    project.Action
-	Snapshot  project.Snapshot
-	Rounds    []project.QuestionRound  // current build, for planning and evaluation
-	Revisions []project.DesignRevision // current build, for planning
-	Runs      []project.Run            // earlier attempts in creation order
+	ResumingQuota bool // a matching session was selected before rendering
+	Retained      bool // checkout and output survived the interruption
+	Compact       bool // render the short instruction for the existing session
+	Action        project.Action
+	Snapshot      project.Snapshot
+	Rounds        []project.QuestionRound  // current build, for planning and evaluation
+	Revisions     []project.DesignRevision // current build, for planning
+	Runs          []project.Run            // earlier attempts in creation order
 
 	// Absolute paths.
 	OutputDir string // where the agent writes its result
@@ -54,6 +57,8 @@ type Context struct {
 	Kind            project.RunKind
 	Attempt         int
 	Limited         bool
+	ResumingQuota   bool
+	Retained        bool
 	Project         project.Project
 	Guidance        string
 	Existing        bool // there is already code to study
@@ -90,7 +95,7 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	acceptedPrevious := in.Snapshot.AcceptedPrevious()
 	previous.Brief = acceptedPrevious.Brief
 	d := Context{
-		Kind: in.Action.RunKind(), Attempt: 1,
+		Kind: in.Action.RunKind(), Attempt: 1, ResumingQuota: in.ResumingQuota, Retained: in.Retained,
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile, TaskDir: in.TaskDir,
 	}
@@ -159,6 +164,9 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 	var b strings.Builder
 	if prefixer != nil {
 		b.WriteString(prefixer.PromptPrefix(d))
+	}
+	if in.Compact && in.Retained {
+		return b.String() + "Continue.", nil
 	}
 	if p.Candidate() && (d.Kind == project.RunImplement || d.Kind == project.RunReview) {
 		c := p.Improvement.Current()
@@ -234,6 +242,7 @@ func (d *Context) retryHistory(in Input) {
 		case project.RunSucceeded:
 			d.Attempt, d.Limited, d.Repeated, d.Problems = 1, false, false, ""
 		case project.RunFailed:
+			d.Limited = false
 			d.Attempt++
 			d.Problems = outputProblems(r.Error)
 		case project.RunLimited:

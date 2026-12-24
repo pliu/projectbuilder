@@ -36,7 +36,7 @@ func (*Agent) Available(ctx context.Context) bool {
 func (a *Agent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	result, err := a.run(ctx, t)
 	if t.SessionID != "" && errors.Is(err, errNoConversation) {
-		t.SessionID, t.ResumeState = "", "" // the prompt works without it
+		t.StartFresh()
 		return a.run(ctx, t)
 	}
 	return result, err

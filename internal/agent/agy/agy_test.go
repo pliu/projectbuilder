@@ -83,11 +83,29 @@ echo '{"event":"result","result":{"status":"ERROR","conversation_id":"fresh","er
 fi
 exit 1`)
 	in, _ := clitest.Turn(t)
+	in.Prompt, in.FullPrompt = "Continue.", "full instructions"
 	in.SessionID = "gone"
 	r, err := New("custom").Run(t.Context(), in)
 	limit, ok := errors.AsType[*agent.LimitError](err)
 	if !ok || limit.RetryAt.Hour() != 3 || r.SessionID != "fresh" || r.CostUSD != nil || r.Usage.InputTokens != 3 || strings.Contains(f.Args("2"), "--conversation") || !strings.Contains(f.Args("2"), "--model custom") {
 		t.Fatalf("%+v %v", r, err)
+	}
+	if !strings.Contains(f.Input(), "full instructions") {
+		t.Errorf("fresh session got %q", f.Input())
+	}
+}
+
+func TestQuotaKeepsOriginalConversation(t *testing.T) {
+	clitest.New(t, Name, `echo '{"event":"init","conversation_id":"parent"}'
+echo '{"event":"step_update","step_update":{"conversation_id":"other","step_type":"tool"}}'
+echo 'RESOURCE_EXHAUSTED' >&2
+exit 3`)
+	in, _ := clitest.Turn(t)
+	var saved []string
+	in.OnSession = func(id string) error { saved = append(saved, id); return nil }
+	r, err := New("").Run(t.Context(), in)
+	if _, limited := errors.AsType[*agent.LimitError](err); !limited || r.SessionID != "parent" || len(saved) != 1 || saved[0] != "parent" {
+		t.Fatalf("reported %v, returned %+v, %v", saved, r, err)
 	}
 }
 

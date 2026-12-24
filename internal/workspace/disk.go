@@ -56,6 +56,16 @@ func (d Disk) RunDir(p project.Project, runID string) RunDir {
 }
 
 func (d Disk) NewRun(p project.Project, runID, prompt string) (RunDir, error) {
+	return d.newRun(p, runID, prompt, true)
+}
+
+// NewInvocation gives a suspended turn a separate prompt and log. Its output
+// remains with the original attempt, even across multiple quota holds.
+func (d Disk) NewInvocation(p project.Project, r project.Run, prompt string) (RunDir, error) {
+	return d.newRun(p, r.ID, prompt, r.OutputRunID == "" || r.OutputRunID == r.ID)
+}
+
+func (d Disk) newRun(p project.Project, runID, prompt string, createOutput bool) (RunDir, error) {
 	run := d.RunDir(p, runID)
 	dir, err := run.path()
 	if err != nil {
@@ -69,8 +79,11 @@ func (d Disk) NewRun(p project.Project, runID, prompt string) (RunDir, error) {
 	if err := safefile.NoLinks(f.Root, dir); err != nil {
 		return run, err
 	}
-	for _, dir := range []string{dir, path.Join(dir, "output")} {
-		if err := f.Mkdir(dir, 0o755); err != nil {
+	if err := f.Mkdir(dir, 0o755); err != nil {
+		return run, err
+	}
+	if createOutput {
+		if err := f.Mkdir(path.Join(dir, "output"), 0o755); err != nil {
 			return run, err
 		}
 	}
@@ -312,6 +325,26 @@ func (r RunDir) path() (string, error) {
 		return "", fmt.Errorf("%w: run id %q", ErrInvalidFile, r.id)
 	}
 	return "runs/" + r.id, nil
+}
+
+// HasOutput rejects missing folders and links before handing an existing path
+// back to an agent. Individual result files are checked again on import.
+func (r RunDir) HasOutput() bool {
+	dir, err := r.path()
+	if err != nil {
+		return false
+	}
+	root, err := open(r.project)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	name := path.Join(dir, "output")
+	if safefile.NoLinks(root.Root, name) != nil {
+		return false
+	}
+	info, err := root.Lstat(name)
+	return err == nil && info.IsDir()
 }
 
 // Prompt returns the prompt saved by NewRun.

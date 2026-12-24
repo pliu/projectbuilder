@@ -89,7 +89,13 @@ func (e *Engine) Start(ctx context.Context) error {
 			g.hold(until)
 		}
 	}
+	deferred := make(map[string]project.Project)
 	for _, p := range projects {
+		// The worker must check for suspended work before undoing edits.
+		if p.State == project.StateActive && p.Phase == project.PhaseImplementation {
+			deferred[p.ID] = p
+			continue
+		}
 		e.tryReset(ctx, p)
 	}
 	// Projects that are woken from here on are not missed.
@@ -101,7 +107,12 @@ func (e *Engine) Start(ctx context.Context) error {
 		return err
 	}
 	for _, id := range ids {
+		delete(deferred, id)
 		e.Wake(id)
+	}
+	// If a project stopped during recovery, no worker will finish its reset.
+	for _, p := range deferred {
+		e.tryReset(ctx, p)
 	}
 	return nil
 }
@@ -214,9 +225,16 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 
 	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs}
 	var result project.Result
-	if *checkCheckout && (a.Kind == project.StartTask || a.Kind == project.DoImplement || a.Kind == project.DoReview || a.Kind == project.FinalizeTask) {
-		err = e.finishReset(ctx, s.Project)
-		if err == nil {
+	if *checkCheckout && s.Project.Phase == project.PhaseImplementation {
+		// With a pending reset we still own the checkout. A task turn decides
+		// whether to keep it after matching the saved session and checkpoint.
+		var pending bool
+		if a.Kind == project.DoImplement || a.Kind == project.DoReview {
+			pending, err = e.Workspace.PendingReset(s.Project)
+		} else {
+			err = e.finishReset(ctx, s.Project)
+		}
+		if err == nil && !pending && a.TaskID != "" {
 			err = act.requireClean(ctx, s.SavedCommit())
 		}
 		if err != nil {
@@ -236,7 +254,9 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 	}
 	if failed, ok := result.(project.Failed); ok {
 		act.log.Warn("action failed", "kind", failed.Kind, "error", failed.Message)
-		e.tryReset(ctx, s.Project) // before the human is told and can work in the repo
+		if failed.Kind != project.FailureLimited || !act.suspended {
+			e.tryReset(ctx, s.Project) // before handing the repo back to the owner
+		}
 	}
 	err = act.save(ctx, result)
 	if err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {

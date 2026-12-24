@@ -38,7 +38,7 @@ var missing = errors.New("conversation not found")
 func (a *Agent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	r, err := a.run(ctx, t)
 	if errors.Is(err, missing) && ctx.Err() == nil {
-		t.SessionID, t.ResumeState = "", ""
+		t.StartFresh()
 		return a.run(ctx, t)
 	}
 	return r, err
@@ -158,7 +158,8 @@ func (s *stream) line(line []byte) {
 	if json.Unmarshal(line, &e) != nil {
 		return
 	}
-	s.session = cmp.Or(e.ID, e.Step.ID, e.Result.ID, s.session)
+	// Keep the original conversation even if a later step has its own ID.
+	s.session = cmp.Or(s.session, e.ID, e.Step.ID, e.Result.ID)
 	switch e.Event {
 	case "init":
 		s.model = e.Init.Model

@@ -28,6 +28,7 @@ type Turn struct {
 	OutputDir   string   // where it must write its result; outside WorkDir
 	ReadDirs    []string // extra directories it needs to read
 	Prompt      string
+	FullPrompt  string    // self-contained fallback if the requested session is gone
 	Effort      string    // reasoning effort for this turn, empty for the CLI default
 	SessionID   string    // conversation to resume; empty starts a new one
 	ResumeState string    // opaque value from the previous Result
@@ -35,6 +36,14 @@ type Turn struct {
 	// OnSession records the CLI session before launch or as soon as its ID
 	// arrives on the event stream. Calls are serial and finish before Run returns.
 	OnSession func(string) error
+}
+
+// StartFresh restores the full instructions before retrying a missing session.
+func (t *Turn) StartFresh() {
+	t.SessionID, t.ResumeState = "", ""
+	if t.FullPrompt != "" {
+		t.Prompt, t.FullPrompt = t.FullPrompt, ""
+	}
 }
 
 // Result is what a turn left behind, besides files.

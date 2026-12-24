@@ -15,7 +15,7 @@ import (
 func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn agent.Turn) error {
 	saveCtx := context.WithoutCancel(ctx)
 	conversation := project.Conversation{
-		ConversationKey: a.run.Conversation(), Agent: a.run.Agent, Independent: a.independent(),
+		ConversationKey: a.run.Conversation(), Agent: a.run.Agent, Independent: a.independent(*a.run),
 	}
 	turn.OnSession = func(id string) error {
 		conversation.SessionID, conversation.ResumeState = id, ""
@@ -47,6 +47,9 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	}
 	if result.SessionID != "" {
 		conversation.SessionID, conversation.ResumeState = result.SessionID, result.ResumeState
+		if result.SessionID == turn.SessionID && result.ResumeState == "" {
+			conversation.ResumeState = turn.ResumeState
+		}
 	}
 	saveErr := a.persist(saveCtx, func() error { return a.Store.RecordUsage(saveCtx, a.run.ID, a.run.RunUsage, conversation) })
 	if saveErr != nil {
@@ -54,6 +57,7 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 		// This matters more than the turn's own error, which is only mentioned.
 		return fmt.Errorf("%w: %w (the turn itself returned: %v)", errNotSaved, saveErr, err)
 	}
+	a.suspended = limited && conversation.SessionID != ""
 	if err != nil && !limited && ctx.Err() == nil {
 		// The agent may have been logged out since the last check.
 		if a.Agents.Refresh(ctx); !a.Agents.Available(ag.Name()) {

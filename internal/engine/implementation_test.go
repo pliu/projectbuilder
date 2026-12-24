@@ -715,3 +715,44 @@ func TestRecovery(t *testing.T) {
 		t.Errorf("branches: %s", got)
 	}
 }
+
+func TestImplementationSurvivesQuotaRestart(t *testing.T) {
+	b := newSerialBench(t)
+	var calls int
+	var output string
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind != "implement" || h.Task != 1 {
+			return run(ctx, turn)
+		}
+		calls++
+		file := filepath.Join(turn.WorkDir, "draft.txt")
+		switch calls {
+		case 1:
+			output = turn.OutputDir
+			if err := os.WriteFile(file, []byte("unfinished"), 0600); err != nil {
+				return nil, err
+			}
+			return &agent.Result{SessionID: "author", ResumeState: "usage"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(2 * time.Second)}
+		case 2, 3:
+			if data, e := os.ReadFile(file); e != nil || string(data) != "unfinished" || turn.SessionID != "author" || turn.OutputDir != output || turn.ResumeState != "usage" || !strings.HasSuffix(turn.Prompt, "Continue.") {
+				t.Error("lost unfinished work or usage baseline")
+			}
+			if calls == 2 {
+				return &agent.Result{SessionID: "author"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Millisecond)}
+			}
+		}
+		return run(ctx, turn)
+	}
+	id := b.approved(scratch, "Keep unfinished changes")
+	b.eventually("implementation suspended", func() bool {
+		r := b.lastRun(id)
+		return r.Kind == project.RunImplement && r.Status == project.RunQueued && !r.NotBefore.IsZero()
+	})
+	b.stopAndRestart()
+	s := b.settle(id)
+	b.completed(s, done, done, done)
+	if calls != 3 || b.git(id, "show", s.Tasks[0].CommitSHA+":draft.txt") != "unfinished" {
+		t.Error("missing resumed edit")
+	}
+	b.expectCleanRepo(id)
+}

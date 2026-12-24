@@ -245,6 +245,7 @@ func TestConditionalParts(t *testing.T) {
 		"interrupted":         {with(invalid, interrupted), []string{reset, problems}, 2},
 		"never started":       {with(func(r *project.Run) { r.Status, r.StartedAt = project.RunInterrupted, time.Time{} }), nil, 1},
 		"limited":             {with(invalid, func(r *project.Run) { r.Status = project.RunLimited }), []string{reset, problems}, 2},
+		"failed after limit":  {with(func(r *project.Run) { r.Status = project.RunLimited }, invalid), []string{reset, problems}, 2},
 		"succeeded since":     {with(invalid, func(r *project.Run) { r.Status = project.RunSucceeded }), nil, 1},
 		"other iteration":     {with(func(r *project.Run) { invalid(r); r.Iteration = 2 }), nil, 1},
 		"other stage":         {with(func(r *project.Run) { invalid(r); r.Stage = project.StageCleanup }), nil, 1},
@@ -254,6 +255,9 @@ func TestConditionalParts(t *testing.T) {
 		"guidance":            {func() Input { in := first; in.Snapshot.Project.Guidance = "g"; return in }(), []string{guidance}, 1},
 	} {
 		text, h := prompt(t, c.in)
+		if (name == "limited" || name == "failed after limit") && !strings.Contains(text, "output could not be used") {
+			t.Errorf("%s: missing reset warning for a fresh session", name)
+		}
 		for _, part := range []string{guidance, problems, reset} {
 			if want := slices.Contains(c.parts, part); strings.Contains(text, part) != want {
 				t.Errorf("%s: %q present: %v, want %v", name, part, !want, want)

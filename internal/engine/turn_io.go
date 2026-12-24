@@ -34,7 +34,7 @@ func (a *action) checkoutTurn(ctx context.Context, dir string) error {
 // promptInput collects what the prompt is made from.
 func (a *action) promptInput(run project.Run) roles.Input {
 	p := a.snapshot.Project
-	in := roles.Input{Action: a.Action, Snapshot: a.snapshot, OutputDir: a.Workspace.RunDir(p, run.ID).Output()}
+	in := roles.Input{Action: a.Action, Snapshot: a.snapshot, OutputDir: a.Workspace.RunDir(p, run.OutputRunID).Output()}
 	if p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" && (a.Kind == project.RunPlanner || a.Kind == project.CheckScope) {
 		in.DesignDir = a.Workspace.DesignDir(p, p.CurrentRevision)
 	}
@@ -67,43 +67,57 @@ func (a *action) quotaScope() project.QuotaScope {
 	return k
 }
 
-// Work returns earlier runs in creation order. A restart while waiting can
-// leave several interrupted queue entries after the actual limited attempt.
-func (a *action) conversation(ctx context.Context) (project.Conversation, error) {
-	run := a.run
+// A quota retry can itself be interrupted, including while still queued.
+// Walk back through interruptions to find the matching quota response. A
+// completed or failed attempt ends that chain.
+func (a *action) conversation(ctx context.Context, run *project.Run) (project.Conversation, error) {
+	var latest project.Conversation
+	var latestOutput string
 	for _, prior := range slices.Backward(a.runs) {
-		if prior.StartedAt.IsZero() || prior.Agent != run.Agent || prior.ProjectID != run.ProjectID ||
+		if prior.Agent != run.Agent || prior.ProjectID != run.ProjectID ||
 			prior.Build != run.Build || prior.Session != run.Session || prior.Batch != run.Batch ||
 			prior.Kind != run.Kind || prior.TaskID != run.TaskID || prior.Stage != run.Stage || prior.Iteration != run.Iteration {
 			continue
 		}
-		// Usage can reach disk just before shutdown interrupts the run.
-		if prior.Status == project.RunLimited || prior.Status == project.RunInterrupted {
-			c, err := a.Store.RunConversation(ctx, prior.ID)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
-				return project.Conversation{}, err
-			}
-			if err == nil && c.Quota.Action != "" && c.Quota == a.quotaScope() {
-				return c, nil
-			}
+		if prior.Status != project.RunLimited && prior.Status != project.RunInterrupted {
+			break
 		}
-		break
+		if prior.StartedAt.IsZero() {
+			continue
+		}
+		c, err := a.Store.RunConversation(ctx, prior.ID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return project.Conversation{}, err
+		}
+		// A shutdown can interrupt the run after the quota record is saved.
+		if c.Quota.Action != "" {
+			if c.Quota != a.quotaScope() {
+				break
+			}
+			// A retry can replace a missing CLI session before being interrupted.
+			if latestOutput != "" && latestOutput == prior.OutputRunID && latest.SessionID != "" && latest.SessionID != c.SessionID {
+				c.SessionID, c.ResumeState = latest.SessionID, latest.ResumeState
+			} else if latest.SessionID == c.SessionID && latest.ResumeState != "" {
+				c.ResumeState = latest.ResumeState
+			}
+			run.OutputRunID = prior.OutputRunID
+			return c, nil
+		}
+		if prior.Status == project.RunLimited || !prior.NotBefore.IsZero() {
+			break // quota was reached before the CLI supplied a session ID
+		}
+		if latest.SessionID == "" {
+			latest, latestOutput = c, prior.OutputRunID
+		}
 	}
-	if a.independent() {
+	if a.independent(*run) {
 		return project.Conversation{}, nil
 	}
 	return a.Store.Conversation(ctx, run.Conversation())
 }
 
 // agentTurn returns what the agent is given besides the prompt and the log.
-func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, error) {
-	conversation, err := a.conversation(ctx)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return agent.Turn{}, err
-	}
-	if conversation.Agent != a.run.Agent {
-		conversation = project.Conversation{}
-	}
+func (a *action) agentTurn(in roles.Input, conversation project.Conversation) agent.Turn {
 	turn := agent.Turn{
 		WorkDir: a.repo(), OutputDir: in.OutputDir,
 		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
@@ -118,7 +132,7 @@ func (a *action) agentTurn(ctx context.Context, in roles.Input) (agent.Turn, err
 	if in.TaskFile != "" {
 		turn.ReadDirs = append(turn.ReadDirs, filepath.Dir(in.TaskFile))
 	}
-	return turn, nil
+	return turn
 }
 
 // readOutput checks what the agent wrote and copies documents into place.

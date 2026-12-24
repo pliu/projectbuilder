@@ -198,7 +198,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	equal(t, "rounds", get[project.Records](t)(s.Records(ctx, "p")).Rounds, []project.QuestionRound{round})
 	equal(t, "revisions", get[[]project.DesignRevision](t)(s.Revisions(ctx, "p")), []project.DesignRevision{revision})
 
-	r := project.Run{Session: "session", Batch: 2, Build: 1,
+	r := project.Run{Session: "session", Batch: 2, Build: 1, OutputRunID: "original",
 		ID: "run", ProjectID: "p", TaskID: "t1", Stage: project.StageCleanup, Iteration: 2, Kind: project.RunReview, Agent: "a",
 		Status: project.RunSucceeded, NotBefore: at(1), Summary: "s", Error: "e", CreatedAt: at(1), StartedAt: at(2), FinishedAt: at(3),
 		RunUsage: project.RunUsage{

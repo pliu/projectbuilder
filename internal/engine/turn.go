@@ -8,6 +8,7 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/routing"
+	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
@@ -16,19 +17,79 @@ import (
 
 // turn has an agent carry out the action, records what it took, and returns its
 // checked result. An error means that the turn failed.
-func (a *action) turn(ctx context.Context) (project.Result, error) {
+func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 	p := a.snapshot.Project
 	run := project.NewRun(a.snapshot, a.Action, time.Now())
 	run.Agent = routing.Resolve(a.Agents, p.Agents).Agent(run, a.task().IsBuildReview(), a.reviewer)
 	a.log = a.log.With("run", run.ID)
+	conversation, err := a.conversation(ctx, &run)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	if conversation.Agent != run.Agent {
+		conversation = project.Conversation{}
+	}
+	quota := conversation.SessionID != "" && conversation.Quota.Action != ""
+	retained := quota && run.OutputRunID != "" && a.Workspace.RunDir(p, run.OutputRunID).HasOutput()
+	// A shutdown while queued or running must not discard a suspended turn.
+	// Explicit pauses and cancellations still return a clean repo to the owner.
+	keep := func() bool { return a.suspended || retained && ctx.Err() != nil && a.Engine.ctx.Err() != nil }
+	work := a.repo()
+	if run.Role() == project.RolePlanner || a.independent(run) {
+		dir, cleanup, e := a.Workspace.TurnDir(p, a.reviewer)
+		if e != nil {
+			return nil, e
+		}
+		defer func() { cleanup(keep()) }()
+		work = dir
+		retained = retained && workspace.AtCheckpoint(dir, a.turnCommit())
+		if !retained {
+			if err := a.checkoutTurn(ctx, dir); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		if retained {
+			pending, e := a.Workspace.PendingReset(p)
+			if e != nil {
+				return nil, e
+			}
+			retained = pending && gitops.CheckBranch(ctx, work, p.WorkBranch, a.turnCommit()) == nil
+		}
+		if !retained {
+			if err := a.prepareRepoTurn(ctx); err != nil {
+				return nil, err
+			}
+		}
+		if run.Kind == project.RunReview {
+			defer func() {
+				if !keep() {
+					err = errors.Join(err, a.reset(context.WithoutCancel(ctx), p, a.task().CheckpointSHA))
+				}
+			}()
+		}
+	}
+	if !retained {
+		run.OutputRunID = run.ID
+	}
 	in := a.promptInput(run)
+	in.ResumingQuota, in.Retained = quota, retained
 	ag, ok := a.Agents.Get(run.Agent)
 	prefixer, _ := ag.(roles.Prefixer)
 	prompt, err := roles.Prompt(in, prefixer)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := a.Workspace.NewRun(p, run.ID, prompt)
+	var fallback string
+	if retained {
+		fallback = prompt
+		in.Compact = true
+		prompt, err = roles.Prompt(in, prefixer)
+		if err != nil {
+			return nil, err
+		}
+	}
+	dir, err := a.Workspace.NewInvocation(p, run, prompt)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +97,6 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	a.run = &run
-
 	if !ok {
 		return nil, fmt.Errorf("the agent %q %w: this server doesn't have it", run.Agent, errUnavailable)
 	}
@@ -45,33 +105,18 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	defer log.Close()
-	turn, err := a.agentTurn(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	turn.Prompt, turn.Log = prompt, log
-	if run.Role() == project.RolePlanner || a.independent() {
-		dir, cleanup, err := a.Workspace.TurnDir(p, a.reviewer)
-		if err != nil {
-			return nil, err
-		}
-		defer cleanup()
-		turn.WorkDir = dir
-		if err := a.checkoutTurn(ctx, dir); err != nil {
-			return nil, err
-		}
-	}
-
+	turn := a.agentTurn(in, conversation)
+	turn.WorkDir, turn.Prompt, turn.FullPrompt, turn.Log = work, prompt, fallback, log
 	g := a.gates[run.Agent]
 	if err := a.begin(ctx, ag, g); err != nil {
 		return nil, err
 	}
 	defer g.release()
-	return a.executeTurn(ctx, ag, g, turn, dir)
+	return a.executeTurn(ctx, ag, g, turn, a.Workspace.RunDir(p, run.OutputRunID))
 }
 
-func (a *action) independent() bool {
-	return a.reviewer != "" || a.run.Independent()
+func (a *action) independent(run project.Run) bool {
+	return a.reviewer != "" || run.Independent()
 }
 
 func (a *action) executeTurn(ctx context.Context, ag agent.Agent, g *gate, turn agent.Turn, dir workspace.RunDir) (project.Result, error) {

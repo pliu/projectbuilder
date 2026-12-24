@@ -61,7 +61,7 @@ func (a *Agent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 		if !errors.Is(err, errNoConversation) {
 			return result, err
 		}
-		t.SessionID, t.ResumeState = "", "" // the prompt works without it
+		t.StartFresh()
 	}
 	// With an id of our own, the conversation can be continued however the turn ends.
 	t.SessionID = uuid.NewString()

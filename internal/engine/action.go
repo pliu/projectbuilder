@@ -30,6 +30,7 @@ type action struct {
 	runs      []project.Run
 	run       *project.Run // the agent's turn, once it has been recorded
 	reviewer  string       // only set on a build reviewer
+	suspended bool         // retain this checkout across the quota hold
 }
 
 // perform carries out the action.

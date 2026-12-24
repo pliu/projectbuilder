@@ -189,6 +189,7 @@ CREATE TABLE runs (
     session             TEXT NOT NULL,
     batch               INTEGER NOT NULL,
     build               INTEGER NOT NULL,
+    output_run_id       TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
 );
 CREATE INDEX runs_by_project ON runs (project_id, seq);

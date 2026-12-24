@@ -54,10 +54,7 @@ func TestTurnEffort(t *testing.T) {
 	} {
 		for name, want := range map[string]string{"claude": tc.claude, "codex": tc.codex} {
 			a.run = &project.Run{ProjectID: a.snapshot.Project.ID, Agent: name, Kind: tc.kind, Stage: tc.stage}
-			turn, err := a.agentTurn(t.Context(), roles.Input{})
-			if err != nil {
-				t.Fatal(err)
-			}
+			turn := a.agentTurn(roles.Input{}, project.Conversation{})
 			if turn.Effort != want {
 				t.Errorf("%s %s %s: effort %q, want %q", name, tc.kind, tc.stage, turn.Effort, want)
 			}
@@ -538,10 +535,16 @@ func TestConcurrency(t *testing.T) {
 func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
 	b := newBench(t)
 	b.engine.LimitCooldown = time.Millisecond
-	var pending string
+	var pending, work, output string
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if pending == "" {
 			pending = project.NewID()
+			work, output = turn.WorkDir, turn.OutputDir
+			for _, dir := range []string{work, output} {
+				if err := os.WriteFile(filepath.Join(dir, "draft"), []byte(pending), 0600); err != nil {
+					return nil, err
+				}
+			}
 			if err := turn.OnSession(pending); err != nil {
 				return nil, err
 			}
@@ -550,6 +553,17 @@ func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
 		}
 		if turn.SessionID != pending {
 			t.Errorf("%s %s task %d: did not resume the quota session", h.Kind, h.BatchStage, h.Task)
+		}
+		if turn.WorkDir != work || turn.OutputDir != output || !strings.HasSuffix(turn.Prompt, "Continue.") || !strings.Contains(turn.FullPrompt, output) || !strings.Contains(turn.FullPrompt, "partial work") {
+			t.Errorf("%s did not continue in the same workspace with a complete fallback", h.Kind)
+		}
+		for _, dir := range []string{turn.WorkDir, turn.OutputDir} {
+			file := filepath.Join(dir, "draft")
+			if data, err := os.ReadFile(file); err != nil || string(data) != pending {
+				t.Errorf("%s lost partial file %s: %v", h.Kind, file, err)
+			} else if err := os.Remove(file); err != nil {
+				return nil, err
+			}
 		}
 		pending = ""
 		return run(ctx, turn)
@@ -570,7 +584,7 @@ func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
 	for i := 0; i < len(runs); i += 2 {
 		first, next := runs[i], runs[i+1]
 		before, err := b.store.RunConversation(t.Context(), first.ID)
-		if err != nil || before.SessionID == "" || before.Quota.Action == "" || first.Status != limited {
+		if err != nil || before.SessionID == "" || before.Quota.Action == "" || first.Status != limited || next.OutputRunID != first.ID {
 			t.Fatalf("missing quota session for %s: %v", first.Kind, err)
 		}
 		after, err := b.store.RunConversation(t.Context(), next.ID)
