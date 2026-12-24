@@ -3,7 +3,6 @@ package project
 type ImprovementStage string
 
 const (
-	ImprovementRollback ImprovementStage = "rollback"
 	ImprovementFeedback ImprovementStage = "feedback"
 	ImprovementSync     ImprovementStage = "sync"
 	ImprovementSetup    ImprovementStage = "setup"
@@ -24,6 +23,7 @@ const (
 const (
 	legacyCheckItem    ImprovementStage = "check_item"    // before the item's tasks were created
 	legacyEvaluateItem ImprovementStage = "evaluate_item" // after its last task was saved
+	legacyRollback     ImprovementStage = "rollback"      // before undoing a failed item
 )
 
 type BatchDecision string
@@ -60,12 +60,11 @@ type Selection struct {
 type BatchItem struct {
 	Proposal   string     `json:"proposal"`
 	Brief      string     `json:"brief"`
-	Requires   []int      `json:"requires"`
 	Status     string     `json:"status"`
 	Checkpoint string     `json:"checkpoint"`
 	Commit     string     `json:"commit"`
-	Summary    string     `json:"summary"`  // why it failed or is blocked
-	Evidence   []string   `json:"evidence"` // only in older sessions, which evaluated each item
+	Summary    string     `json:"summary"`  // only in older sessions, like Evidence
+	Evidence   []string   `json:"evidence"` // observations for each criterion
 	FirstTask  int        `json:"first_task"`
 	LastTask   int        `json:"last_task"`
 	Documents  []Document `json:"documents,omitempty"`

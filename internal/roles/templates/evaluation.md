@@ -59,11 +59,11 @@ Verdict must be pass, fail or inconclusive. Include 1 to 20 observations. Use at
 
 {{- define "evaluate"}}# Evaluate the candidate independently
 {{template "wholeProduct" .}}
-Compare git diff against batch.base. Test the integrated product against the criteria of every passed and already satisfied item. Account explicitly for rolled back, stale and blocked items. Do not require excluded work. Owner feedback overrides conflicting original criteria. Describe what actually changed, important assumptions, limitations and risks. Give practical, numbered owner verification steps in verify.
+Compare git diff against batch.base. Test the integrated product against the criteria of every item, including those already satisfied without changes. Do not require unselected work. Owner feedback overrides conflicting original criteria. Describe what actually changed, important assumptions, limitations and risks. Give practical, numbered owner verification steps in verify.
 {{if .Project.Improvement.Current.Settings.Check}}Use both measurements.{{else}}The owner configured no verification command, so both measurements are empty. That is not missing evidence. Rely on the journeys and tests you run yourself.{{end}} Reject regressions and out-of-scope changes. Treat missing, inconsistent or subjective evidence as inconclusive.
 Do not infer success from the implementer or reviewer reports.
 {{template "objective" .}}
-Return {"summary":"reason and regressions","verdict":"pass","evidence":["one observation per selected item in order, including skipped items"],"verify":"manual verification steps"}.
+Return {"summary":"reason and regressions","verdict":"pass","evidence":["one observation per selected item in order"],"verify":"manual verification steps"}.
 Use verdict pass, fail or inconclusive.
 {{end}}
 

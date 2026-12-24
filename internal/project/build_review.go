@@ -74,9 +74,7 @@ func (s Snapshot) OpenDefects(t Task) []Finding {
 func (s Snapshot) BuildDefects() []Finding {
 	var defects []Finding
 	for _, t := range s.ReviewedWork(s.BuildTasks()) {
-		if t.Status != TaskRolledBack {
-			defects = append(defects, s.OpenDefects(t)...)
-		}
+		defects = append(defects, s.OpenDefects(t)...)
 	}
 	return defects
 }

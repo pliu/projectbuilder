@@ -178,7 +178,7 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 		for n, it := range c.Items {
 			fmt.Fprintf(&b, "Item %d (%s) · %s\n", n+1, it.Status, markdown.OneLine(c.ItemProposal(it).Title))
 		}
-		b.WriteString("Do not implement or restore failed, blocked, stale or unselected work. Treat the approved design as a plan. Respect the owner revisions below.\n")
+		b.WriteString("Do not implement unselected work. Treat the approved design as a plan. Respect the owner revisions below.\n")
 		for _, f := range c.Feedback {
 			b.WriteString(markdown.Quote(f) + "\n")
 		}

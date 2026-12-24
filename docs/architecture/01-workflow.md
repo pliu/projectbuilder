@@ -70,10 +70,10 @@ The [owner guide](../../README.md#improve-a-completed-project) describes selecti
 | Inspect | The critic inspects the baseline and returns ranked proposals with reasons in one turn. Empty results finish. Otherwise both modes wait for selection. |
 | Select | Validate an ordered list of one to ten distinct open or deferred proposal IDs. Freeze briefs and criteria. |
 | Prepare | Measure the baseline and clone it into one candidate. Start one build. |
-| Plan | Produce one integrated design. Dependencies refer to earlier items. The owner approves in assisted mode. Delegated scope review escalates ambiguity. |
+| Plan | Produce one integrated design. The planner checks suggested prerequisites and asks the owner about conflicts with the selected order. The owner approves in assisted mode. Delegated scope review escalates ambiguity. |
 | Break down | Save the design commit and partition task documents into one contiguous group per improvement. |
-| Implement | Save the checkpoint and start the first task directly. Block items with unmet dependencies. The implementer verifies existing behavior and fills gaps. Each task gets the usual correctness reviews. |
-| Finish item | After its last task, start the next item without a separate evaluation. An item without a new commit counts as satisfied and unblocks dependent work. If an implementer reports that it is blocked, or an implementer or reviewer turn fails three times, restore the checkpoint and record rolled-back tasks in history. |
+| Implement | Save the checkpoint and start the first task directly. Items run in the selected order. The implementer verifies existing behavior and fills gaps. Each task gets the usual correctness reviews. |
+| Finish item | After its last task, start the next item without a separate evaluation. An item without a new commit counts as satisfied. A turn that is blocked or fails three times stops the project, as in any build. The owner can retry it with guidance or discard the batch. |
 | Integrate | After the last item run full correctness and cleanup reviews against the required outcomes of all items. Then measure and evaluate the product. The verification command is optional. Without one, nothing is measured and the evaluator relies on the journeys and tests it runs. If no changes passed, retain the original baseline. |
 | Repair | Recheck the integrated result after each of up to three automatic repairs. Owner feedback can trigger another design revision or a targeted task. |
 | Decide | Assisted passes promote automatically. Delegated results, inconclusive evidence and exhausted repairs await an owner decision. Required check failures, empty diffs and unresolved defects veto promotion. |

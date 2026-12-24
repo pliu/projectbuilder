@@ -167,7 +167,7 @@ func plan(h Header) written {
 		output[doc.file] = render(path.Base(doc.file), d)
 	}
 	return written{message: "Wrote the design", output: output, result: object{
-		"kind": "design", "dependencies": make([][]int, h.Items), "summary": summary, "documents": documents, "responses": responses,
+		"kind": "design", "summary": summary, "documents": documents, "responses": responses,
 	}}
 }
 

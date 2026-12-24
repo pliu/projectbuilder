@@ -19,7 +19,6 @@ export function Evidence({ id, batch: b, feedback }: { id: string; batch: Batch;
       const v = b.proposals.find(p => p.id === item.proposal)!;
       return <div className="proposal" key={item.proposal}>
         <strong>{n+1}. {v.title} · {item.status.replaceAll("_"," ")}</strong>
-        {!!item.requires.length && <p>Requires items {item.requires.join(", ")}</p>}
         {b.evidence[n] && <p>{b.evidence[n]}</p>}
         {!b.evidence[n] && item.summary && <p>{item.summary}</p>}
         <details><summary>Brief and criteria</summary>

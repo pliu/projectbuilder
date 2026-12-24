@@ -34,7 +34,7 @@ func (b *builder) partition(s Snapshot, r TasksWritten) error {
 func (b *builder) appendTask(s Snapshot, doc Document, repair string) int {
 	number := len(s.Tasks) + 1
 	if n := len(b.Tasks); n > 0 {
-		// A rollback updates existing tasks in this same change.
+		// This change can also finish a task or add several.
 		number = b.Tasks[n-1].Number + 1
 	}
 	p := b.Project
@@ -56,70 +56,37 @@ func (b *builder) startItem(s Snapshot, checkpoint string) {
 	i.Stage = ImprovementBuild
 }
 
+// resumeItem continues a session saved by an older version.
+func (b *builder) resumeItem(s Snapshot) {
+	i := b.Project.Improvement
+	if i.Stage == legacyCheckItem {
+		b.startItem(s, s.SavedCommit())
+	} else if _, unfinished := s.CurrentTask(); unfinished {
+		item := i.Current().Item()
+		item.Status, item.Summary = "building", ""
+		i.Stage = ImprovementBuild
+	} else {
+		b.finishItem(s, s.SavedCommit())
+	}
+}
+
 // finishItem moves on once the item's last task is saved. The full build review
 // and the candidate's evaluation check the outcomes of all items together.
 func (b *builder) finishItem(s Snapshot, commit string) {
-	item := b.Project.Improvement.Current().Item()
-	item.Commit, item.Summary, item.Evidence = commit, "", nil
-	status := "passed"
-	if commit == item.Checkpoint {
-		status = "satisfied"
-	}
-	b.task = 0
-	b.endItem(s, status, commit)
-}
-
-func (b *builder) failItem(reason string) {
-	i := b.Project.Improvement
-	item := i.Current().Item()
-	item.Status, item.Summary = "rolling_back", reason
-	i.Stage = ImprovementRollback
-	b.Project.State = StateActive
-	b.Project.clearAttempt()
-}
-
-func (b *builder) rolledBack(s Snapshot) {
-	item := b.Project.Improvement.Current().Item()
-	for _, t := range s.BuildTasks() {
-		if t.Number < item.FirstTask {
-			continue
-		}
-		t.Status, t.FinishedAt = TaskRolledBack, b.now
-		b.Tasks = append(b.Tasks, t)
-	}
-	b.endItem(s, "failed", item.Checkpoint)
-}
-
-// checkpoint is the retained commit, including when this change rolls back
-// tasks that are still present in the incoming snapshot.
-func (b *builder) endItem(s Snapshot, status, checkpoint string) {
 	i := b.Project.Improvement
 	c := i.Current()
-	for item := c.Item(); item != nil; item = c.Item() {
-		if status == "" {
-			for _, dep := range item.Requires {
-				if prior := c.Items[dep-1]; prior.Status != "passed" && prior.Status != "satisfied" {
-					status = "blocked"
-					item.Summary = fmt.Sprintf("Requires item %d (%s)", dep, prior.Status)
-					break
-				}
-			}
-			if status == "" {
-				b.startItem(s, checkpoint)
-				return
-			}
-		}
-		item.Status = status
-		item.Documents = nil
-		v := c.ItemProposal(*item)
-		v.Status, v.Reason = status, item.Summary
-		message := fmt.Sprintf("Item %d %s", c.Index+1, status)
-		if item.Summary != "" {
-			message += " · " + item.Summary
-		}
-		b.event(EventImprovement, "%s", message)
-		c.Index++
-		status = ""
+	item := c.Item()
+	item.Commit, item.Summary, item.Evidence, item.Status = commit, "", nil, "passed"
+	if commit == item.Checkpoint {
+		item.Status = "satisfied"
+	}
+	c.ItemProposal(*item).Status = item.Status
+	b.task = 0
+	b.event(EventImprovement, "Item %d %s", c.Index+1, item.Status)
+	c.Index++
+	if c.Item() != nil {
+		b.startItem(s, commit)
+		return
 	}
 	if !slices.ContainsFunc(c.Items, func(item BatchItem) bool { return item.Status == "passed" }) {
 		b.finishBatch(BatchNoChange, "No product changes to apply", false)
@@ -127,7 +94,7 @@ func (b *builder) endItem(s Snapshot, status, checkpoint string) {
 	}
 	i.Stage = ImprovementBuild
 	last := s.Tasks[len(s.Tasks)-1]
-	last.CommitSHA = checkpoint
+	last.CommitSHA = commit // the snapshot predates it
 	b.startBuildReview(s, last)
 }
 

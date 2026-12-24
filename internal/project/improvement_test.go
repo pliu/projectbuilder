@@ -109,7 +109,7 @@ func TestBaselineChecksFollowOneBatch(t *testing.T) {
 	updated.Detail = "version mismatch confirmed"
 	w.must(Improve{Operation: SelectBatch, Version: w.s.Project.Version, Items: []Selection{{Proposal: first.Proposals[0].ID}}})
 	w.advance(ImprovementResult{Action: PrepareCandidate, Measurement: &Measurement{}})
-	w.advance(DesignWritten{Dependencies: [][]int{{}}, Documents: []Document{{Path: "overview.md"}}, Checks: []BaselineCheck{updated}})
+	w.advance(DesignWritten{Documents: []Document{{Path: "overview.md"}}, Checks: []BaselineCheck{updated}})
 	i := w.s.Project.Improvement
 	if !slices.Equal(first.Checks, []BaselineCheck{failed, pinned}) || !slices.Equal(i.Current().Checks, []BaselineCheck{pinned, updated}) {
 		t.Fatal("previous snapshot changed or the toolchains were merged")

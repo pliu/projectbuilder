@@ -89,7 +89,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 
 ### improvement_history
 
-The latest batch keeps ranked `proposals`, ordered `items`, a zero-based execution index and the approved dependency graph. Each item carries task boundaries, a rollback checkpoint, its outcome and the reason if it failed or was blocked. Older items may also have evidence from their own evaluation. Before implementation its pending documents stay in the batch. Archiving and starting a fresh assessment are atomic.
+The latest batch keeps ranked `proposals`, ordered `items` and a zero-based execution index. Each item carries task boundaries, its starting checkpoint and its outcome. Older items may also have a summary and evidence from their own evaluation, or have failed or been blocked. Before implementation its pending documents stay in the batch. Archiving and starting a fresh assessment are atomic.
 
 Each row holds an earlier batch in full, including its comparison. The project ID and ordinal identify the row. Separate build and decision columns let the project list find the accepted build without reading past logs and diffs.
 
@@ -122,7 +122,7 @@ The table stores numbered tasks and build reviews. A build review uses the negat
 |---|---|
 | `id`, `project_id`, `number`, `title`, `path` | `number` sets the order |
 | `repair_brief` | Inline instructions for a repair task, which has an empty path |
-| `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done`, `rolled_back` or `done_with_issues` |
+| `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done`, `done_with_issues`, or `rolled_back` in older batches |
 | `stage` | `correctness` for numbered tasks. Build reviews progress from `correctness` to `cleanup` |
 | `iteration` | 0 before the task starts, then 1 to 3 within each stage. A numbered task shows 4 while the implementer responds to its third review |
 | `final_correctness_round` | Last correctness round when a build review enters cleanup. Zero for numbered tasks and builds still in correctness review |

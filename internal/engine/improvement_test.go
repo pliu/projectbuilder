@@ -425,7 +425,7 @@ func TestDesignOnlyCandidateCannotPass(t *testing.T) {
 	}
 }
 
-func TestBatchRollbackContinuesIndependentWork(t *testing.T) {
+func TestBlockedBatchWaitsForOwner(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
 	d.Improvement = &project.ImprovementSettings{Mission: "Improve input [sim:backlog] [sim:blocked]", Scope: "Input"}
@@ -436,12 +436,18 @@ func TestBatchRollbackContinuesIndependentWork(t *testing.T) {
 	b.command(id, project.Improve{Version: s.Project.Version, Operation: project.SelectBatch, Items: []project.Selection{{Proposal: choices[1].ID}, {Proposal: choices[0].ID}}})
 	design := b.untilDesign(id)
 	b.command(id, project.Approve{Revision: design.Project.CurrentRevision})
+	stuck := b.expect(id, project.PhaseImplementation, project.StateFailed)
+	if c := stuck.Project.Improvement.Current(); c.Index != 0 || !strings.Contains(stuck.Project.Error, "blocked") {
+		t.Fatalf("stuck batch: %+v", c)
+	}
+	b.stopAndRestart()
+	b.command(id, project.Retry{Guidance: "Go on"})
 	done := b.expect(id, project.PhaseCompleted, project.StateWaiting)
 	batch := done.Project.Improvement.Batches[0]
-	if batch.Decision != "accepted" || batch.Items[0].Status != "failed" || batch.Items[1].Status != "passed" || done.Tasks[0].Status != project.TaskRolledBack || len(done.BuildReviews) != 1 {
-		t.Fatalf("partial batch: %+v", batch)
+	if batch.Decision != "accepted" || batch.Items[0].Status != "passed" || batch.Items[1].Status != "passed" || len(done.BuildReviews) != 1 {
+		t.Fatalf("resumed batch: %+v", batch)
 	}
-	if b.git(id, "ls-files", "simulated/task-1.md") != "" || b.git(id, "ls-files", "simulated/task-2.md") == "" {
+	if b.git(id, "ls-files", "simulated/task-1.md") == "" || b.git(id, "ls-files", "simulated/task-2.md") == "" {
 		t.Fatal("wrong files after promotion")
 	}
 }

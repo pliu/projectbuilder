@@ -26,11 +26,10 @@ type (
 		Checks    []BaselineCheck
 	}
 	DesignWritten struct {
-		Dependencies [][]int
-		Checks       []BaselineCheck
-		Summary      string
-		Documents    []Document
-		Responses    []Response // one for each comment on the previous revision
+		Checks    []BaselineCheck
+		Summary   string
+		Documents []Document
+		Responses []Response // one for each comment on the previous revision
 	}
 	DesignPublished struct{ Commit string }
 	TasksWritten    struct {
@@ -54,7 +53,6 @@ type (
 	// the title and body are set.
 	Delivered struct{ PRURL, PRTitle, PRBody string }
 	Failed    struct {
-		Blocked bool
 		Kind    FailureKind
 		Message string
 		RetryAt time.Time // for FailureLimited
@@ -136,10 +134,6 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error) {
 	f, failed := o.Result.(Failed)
 	if failed {
 		b.fail(f)
-		if p := b.Project; p.State == StateFailed && p.Candidate() && p.Improvement.Current().Item() != nil &&
-			(a.Kind == DoImplement || a.Kind == DoReview) && (f.Kind == FailureRetryable || f.Blocked) {
-			b.failItem(f.Message)
-		}
 	} else {
 		if origin(o.Result) != a.Kind {
 			return Change{}, fmt.Errorf("%s cannot result in %T", a.Kind, o.Result)
@@ -319,15 +313,6 @@ func (b *builder) ask(s Snapshot, r QuestionsAsked) error {
 
 func (b *builder) design(s Snapshot, r DesignWritten) error {
 	p := &b.Project
-	if p.Candidate() && p.Improvement.Current().RevisionBase == "" {
-		c := p.Improvement.Current()
-		if err := c.ValidateDependencies(r.Dependencies); err != nil {
-			return err
-		}
-		for n := range c.Items {
-			c.Items[n].Requires = r.Dependencies[n]
-		}
-	}
 	p.CurrentRevision++
 	if s.Revision != nil && s.Revision.Number > s.Previous().Revision && len(s.Revision.Comments) > 0 {
 		previous := *s.Revision

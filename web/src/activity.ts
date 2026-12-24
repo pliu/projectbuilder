@@ -72,7 +72,6 @@ export function activity(project: Project): string {
   }
   if (run) return running(run, stage);
   switch (stage) {
-    case "rollback": return "Restoring the previous checkpoint";
     case "sync": return "Syncing with upstream";
     case "feedback": return "Reviewing your feedback";
     case "prepare": return "Checking the baseline";

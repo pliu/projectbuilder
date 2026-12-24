@@ -49,20 +49,3 @@ func (c *Batch) Item() *BatchItem {
 }
 
 func (c *Batch) ItemProposal(item BatchItem) *Proposal { return c.proposal(item.Proposal) }
-
-// A dependency must be another, earlier item in this frozen selection.
-func (c *Batch) ValidateDependencies(graph [][]int) error {
-	if len(graph) != len(c.Items) {
-		return fmt.Errorf("supply dependencies for all %d items", len(c.Items))
-	}
-	for n, row := range graph {
-		seen := map[int]bool{}
-		for _, dep := range row {
-			if dep < 1 || dep > n || seen[dep] {
-				return fmt.Errorf("item %d needs distinct earlier prerequisites, ask the owner about conflicts", n+1)
-			}
-			seen[dep] = true
-		}
-	}
-	return nil
-}

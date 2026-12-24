@@ -215,7 +215,7 @@ type Response struct {
 type TaskStatus string
 
 const (
-	TaskRolledBack     TaskStatus = "rolled_back"
+	TaskRolledBack     TaskStatus = "rolled_back" // only in older batches; its commit was undone
 	TaskPending        TaskStatus = "pending"
 	TaskImplementing   TaskStatus = "implementing"
 	TaskReviewing      TaskStatus = "reviewing"

@@ -357,7 +357,6 @@ type Measurement struct {
 type BatchItem struct {
 	Proposal   string   `json:"proposal"`
 	Brief      string   `json:"brief"`
-	Requires   []int    `json:"requires"`
 	Status     string   `json:"status"`
 	Checkpoint string   `json:"checkpoint"`
 	Commit     string   `json:"commit"`

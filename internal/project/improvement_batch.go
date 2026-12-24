@@ -68,13 +68,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 	b.event(EventImprovement, "Batch %d · %s", c.Number, r.Summary)
 	switch r.Action {
 	case ResumeItem:
-		if i.Stage == legacyEvaluateItem {
-			b.finishItem(s, s.SavedCommit())
-		} else {
-			b.startItem(s, s.SavedCommit())
-		}
-	case RollbackItem:
-		b.rolledBack(s)
+		b.resumeItem(s)
 	case ReviewFeedback:
 		feedback := c.Feedback[len(c.Feedback)-1]
 		p.Brief += "\nOwner revision request (supersedes conflicting original criteria):\n" + feedback

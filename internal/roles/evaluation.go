@@ -44,9 +44,6 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 		}
 	}
 	for _, t := range s.ReviewedWork(tasks) {
-		if t.Status == project.TaskRolledBack {
-			continue
-		}
 		if d.Kind == project.RunEvaluate {
 			defects = append(defects, s.OpenDefects(t)...)
 		} else {

@@ -64,10 +64,6 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 			err = gitops.Promote(context.WithoutCancel(ctx), a.repo(), dir, p.WorkBranch, base, target, p.DocsDir())
 		}
 		result = project.ImprovementResult{Action: a.Kind, Candidate: target}
-	case project.RollbackItem:
-		p := a.snapshot.Project
-		err = a.reset(ctx, p, p.Improvement.Current().Item().Checkpoint)
-		result = project.ImprovementResult{Action: a.Kind, Summary: "Restored the pre-improvement checkpoint"}
 	case project.PrepareCandidate:
 		result, err = a.prepareCandidate(ctx)
 	case project.CheckScope:

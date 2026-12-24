@@ -145,7 +145,7 @@ planning starts in either review mode.
 
 ### Batch results
 
-A batch design includes `dependencies`, one list of earlier one-based item numbers per selected improvement. Breakdown returns `counts`, a positive task count per improvement in order. The implementer checks for existing behavior during each task. An item whose tasks leave the checkpoint unchanged is recorded as `satisfied`. Integrated evaluation reports evidence per selected item and a `verify` guide for the owner. Feedback classification chooses `revise` for targeted edits or `replan` to reopen design review.
+Breakdown of a batch returns `counts`, a positive task count per improvement in order. The implementer checks for existing behavior during each task. An item whose tasks leave the checkpoint unchanged is recorded as `satisfied`. Integrated evaluation reports evidence per selected item and a `verify` guide for the owner. Feedback classification chooses `revise` for targeted edits or `replan` to reopen design review.
 
 ### Planner: plan
 

@@ -6,7 +6,6 @@ type ActionKind string
 const (
 	ResumeItem        ActionKind = "resume_item"
 	ReviewFeedback    ActionKind = "review_feedback"
-	RollbackItem      ActionKind = "rollback_item"
 	SyncBranch        ActionKind = "sync_branch"
 	InspectProduct    ActionKind = "inspect_product"
 	PrepareCandidate  ActionKind = "prepare_candidate"

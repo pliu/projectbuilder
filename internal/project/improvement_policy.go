@@ -13,10 +13,8 @@ func (r ReviewContext) MayApprove() bool {
 
 func (i *Improvement) nextAction() ActionKind {
 	switch i.Stage {
-	case legacyCheckItem, legacyEvaluateItem:
+	case legacyCheckItem, legacyEvaluateItem, legacyRollback:
 		return ResumeItem
-	case ImprovementRollback:
-		return RollbackItem
 	case ImprovementFeedback:
 		return ReviewFeedback
 	case ImprovementSync:

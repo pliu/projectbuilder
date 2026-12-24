@@ -247,10 +247,9 @@ type responseJSON struct {
 
 func (o *output) plan(s project.Snapshot) project.Result {
 	var r struct {
-		Dependencies [][]int
-		Kind         string
-		Checks       []project.BaselineCheck
-		Questions    []struct {
+		Kind      string
+		Checks    []project.BaselineCheck
+		Questions []struct {
 			Text, Why string
 			Options   []string
 		}
@@ -279,12 +278,6 @@ func (o *output) plan(s project.Snapshot) project.Result {
 		return out
 	case "design":
 		out := project.DesignWritten{Summary: o.require(r.Summary, `"summary"`), Checks: baselineChecks(r.Checks)}
-		if s.Project.Candidate() && s.Project.Improvement.Current().RevisionBase == "" {
-			if err := s.Project.Improvement.Current().ValidateDependencies(r.Dependencies); err != nil {
-				o.problem("%s", err)
-			}
-			out.Dependencies = r.Dependencies
-		}
 		out.Documents = o.documents(r.Documents, `"documents"`, designSections)
 		if !slices.ContainsFunc(out.Documents, func(d project.Document) bool { return d.Path == "overview.md" }) {
 			o.problem(`"documents" must list overview.md`)
@@ -366,7 +359,7 @@ func (o *output) implement(findings []project.Finding) project.Result {
 			Responses: o.responses(r.Responses, "finding", ids, project.ResponseFixed, project.ResponseDisputed),
 		}
 	case "blocked":
-		return project.Failed{Kind: project.FailureFatal, Blocked: true, Message: "The implementer is blocked: " + o.require(r.Reason, `"reason"`)}
+		return project.Failed{Kind: project.FailureFatal, Message: "The implementer is blocked: " + o.require(r.Reason, `"reason"`)}
 	default:
 		o.problem(`"kind" must be "done" or "blocked", not %q`, r.Kind)
 		return nil
