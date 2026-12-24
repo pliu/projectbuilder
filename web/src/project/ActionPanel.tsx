@@ -173,7 +173,7 @@ function Completed({ project: p, actions }: Props) {
 
 function ContinueBuild({ project: p, actions }: Props) {
   const revision = p.revisions.at(-1)?.number ?? 0;
-  const [brief, setBrief, clear] = useDraft(`draft:continue:${p.id}:${revision}`, "");
+  const [brief, setBrief, clear] = useDraft(`draft:continue:${p.id}:${p.accepted}`, "");
   const [open, setOpen] = useState(Boolean(brief));
   if (!open) {
     return (
