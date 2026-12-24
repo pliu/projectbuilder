@@ -497,6 +497,21 @@ func TestDelegatedBatchFeedback(t *testing.T) {
 	}
 }
 
+func TestReplacedDocuments(t *testing.T) {
+	approved := func(n int, file string) project.DesignRevision {
+		return project.DesignRevision{Number: n, Decision: project.DecisionApproved, Documents: []project.Document{{Path: file}}}
+	}
+	draft := approved(4, "draft.md")
+	draft.Decision = project.DecisionChangesRequested
+	a := action{snapshot: project.Snapshot{
+		Project:        project.Project{AcceptedBuild: 2, CurrentRevision: 5},
+		PreviousBuilds: []project.Build{{Number: 1, Revision: 1}, {Number: 2, Revision: 2}, {Number: 3, Revision: 3}},
+	}, revisions: []project.DesignRevision{approved(1, "older.md"), approved(2, "accepted.md"), approved(3, "rejected.md"), draft, approved(5, "current.md")}}
+	if got := a.replacedDocuments(); !slices.Equal(got, []string{"accepted.md", "current.md"}) {
+		t.Error(got)
+	}
+}
+
 func TestBatchDesignRevisionPreservesOriginalApproval(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)

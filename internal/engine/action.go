@@ -216,6 +216,19 @@ func roomForDesign(repo, docsDir string) error {
 	return nil
 }
 
+// replacedDocuments lists the documents that a new design retires if it omits
+// them: those of the accepted design, and of the build's own earlier revisions if
+// feedback on a batch changed it. A rejected build left none in the repo.
+func (a *action) replacedDocuments() (files []string) {
+	for _, r := range a.revisions {
+		if r.Decision == project.DecisionApproved &&
+			(r.Number == a.snapshot.Accepted().Revision || r.Number > a.snapshot.Previous().Revision) {
+			files = append(files, paths(r.Documents)...)
+		}
+	}
+	return files
+}
+
 // publishDesign commits the approved design as the only change since the start.
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
@@ -240,13 +253,7 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 		if len(a.snapshot.PreviousBuilds) > 0 {
 			imported = a.snapshot.PreviousBuilds[0].StartSHA
 		}
-		var earlier []string
-		for _, r := range a.revisions {
-			if r.Decision == project.DecisionApproved {
-				earlier = append(earlier, paths(r.Documents)...)
-			}
-		}
-		kept, err := gitops.RestoreOtherFiles(ctx, dir, imported, p.DocsDir(), files, earlier)
+		kept, err := gitops.RestoreOtherFiles(ctx, dir, imported, p.DocsDir(), files, a.replacedDocuments())
 		if err != nil {
 			return err
 		}

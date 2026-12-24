@@ -106,7 +106,7 @@ Both actions name the revision being reviewed. If that is no longer the current 
 
 ## Breakdown
 
-1. Copy the frozen documents to `docs/architecture/<slug>/` in the repo. Restore every other file in that folder from the Git index, including files that came from upstream. Only documents of earlier approved revisions are retired, unless they were present at import. Verify that the commit contains exactly the approved and preserved paths in this directory. Extra files in the draft folder stay out of Git. A later revision retires such a document by omitting it.
+1. Copy the frozen documents to `docs/architecture/<slug>/` in the repo. Restore every other file in that folder from the Git index, including files that came from upstream. Only documents of the accepted design, or of an earlier revision of the same build, are retired, unless they were present at import. Verify that the commit contains exactly the approved and preserved paths in this directory. Extra files in the draft folder stay out of Git. A later revision retires such a document by omitting it.
 2. The planner splits the design into ordered tasks, each in its own document, written for an agent that has seen nothing else.
 
 Tasks must be ordered so that each one builds on finished work. The repo should build and pass its tests after every task.
