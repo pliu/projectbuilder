@@ -74,6 +74,19 @@ func TestFeedbackRemovesItems(t *testing.T) {
 	}
 }
 
+func TestMeasurementClearsOldEvaluation(t *testing.T) {
+	w := newSession(t)
+	w.s.Project.Phase, w.s.Project.State = PhaseImplementation, StateActive
+	i := w.s.Project.Improvement
+	i.Stage = ImprovementMeasure
+	c := i.Current()
+	c.Verdict, c.Evaluation, c.Evidence, c.Verify, c.Reason = VerdictPass, "old", []string{"old"}, "old", "old"
+	w.advance(ImprovementResult{Action: MeasureCandidate, Measurement: &Measurement{Exit: 1}, Diff: "product"})
+	if c := w.s.Project.Improvement.Current(); c.After.Exit != 1 || c.Verdict != "" || c.Evaluation+c.Verify+c.Reason != "" || c.Evidence != nil {
+		t.Errorf("%+v", c)
+	}
+}
+
 func TestAssistedAndDelegatedAcceptance(t *testing.T) {
 	for _, tc := range []struct {
 		delegated bool

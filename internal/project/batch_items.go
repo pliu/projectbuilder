@@ -92,10 +92,15 @@ func (b *builder) requestFeedback(items []Selection, text string) error {
 	return nil
 }
 
+func (c *Batch) clearEvaluation() {
+	c.Verdict, c.Evidence, c.Evaluation, c.Verify, c.Reason = "", nil, "", "", ""
+}
+
 func (b *builder) repairBatch(s Snapshot, title, brief string) {
 	i := b.Project.Improvement
 	c := i.Current()
-	c.Verdict, c.Evidence, c.After, c.Diff, c.Evaluation, c.Verify, c.Reason = "", nil, nil, "", "", "", ""
+	c.clearEvaluation()
+	c.After, c.Diff = nil, ""
 	i.Stage, b.Project.State, b.Project.Phase = ImprovementBuild, StateActive, PhaseImplementation
 	number := b.appendTask(s, Document{Title: title}, "Apply the following changes to the integrated product. Preserve unrelated behavior, test the changes and check regressions.\n"+brief)
 	b.event(EventImprovement, "Added task %d · %s", number, title)

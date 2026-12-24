@@ -123,6 +123,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		}
 		b.event(EventApproved, "Delegated approval of revision %d", p.CurrentRevision)
 	case MeasureCandidate:
+		c.clearEvaluation() // of an earlier measurement
 		c.After, c.Candidate, c.Diff = r.Measurement, r.Candidate, r.Diff
 		i.Stage = ImprovementEvaluate
 	case EvaluateCandidate:
