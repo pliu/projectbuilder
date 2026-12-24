@@ -7,7 +7,7 @@ One Go process that serves the API and the UI and runs the engine.
 | Package | Responsibility | Depends on |
 |---|---|---|
 | `cmd/projectbuilder` | Read config, wire everything, start, shut down | All |
-| `internal/config` | Parse and check environment variables | |
+| `internal/config` | Parse and check environment variables | `agent/pricing` |
 | `internal/project` | Domain types and workflow rules; no I/O | |
 | `internal/datadir` | Lock the data directory, so that only one server uses it | |
 | `internal/store` | Persistence interface; `store/sqlite` implements it | `project` |
@@ -19,10 +19,14 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/hosting` | Match repositories, check access and reconcile pull requests | `githuburl` |
 | `internal/subprocess` | Start commands and clean up descendants for agents and verification checks | |
 | `internal/agent` | Generic agent interface, registry and limits | |
+| `internal/agent/cli` | Run an agent CLI and collect its output | `agent`, `subprocess` |
+| `internal/agent/claude`, `internal/agent/codex`, `internal/agent/agy` | Adapters for each CLI | `agent`, `agent/cli`, `agent/pricing` |
+| `internal/agent/pricing` | Calculate costs from tokens | `agent` |
+| `internal/agent/routing` | Choose the reviewers and implementer of each stage | `agent`, its adapters, `project` |
 | `internal/agent/simulated` | Generate the simulator header, interpret test directives and write placeholder output | `agent`, `roles`, `project`, `safefile`, `markdown` |
 | `internal/roles` | Role prompts and output checks | `project`, `safefile`, `markdown` |
-| `internal/engine` | Carry out the next action for every active project | `agent`, `project`, `store`, `workspace`, `gitops`, `hosting`, `roles`, `subprocess` |
-| `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent` |
+| `internal/engine` | Carry out the next action for every active project | `agent`, `agent/routing`, `project`, `store`, `workspace`, `gitops`, `hosting`, `roles`, `markdown`, `subprocess` |
+| `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent`, `agent/routing` |
 | `internal/server` | HTTP, live updates, embedded UI | `control`, `project`, `agent` |
 
 `control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine. It also checks the worker through `Busy` when reporting pending recovery.
@@ -130,6 +134,8 @@ func Init(ctx context.Context, dir string) (sha string, err error)
 func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseSHA string, err error)
 func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error
 func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string) error
+func RestoreOtherFiles(ctx context.Context, dir, imported, prefix string, approved, earlier []string) ([]string, error)
+func CheckBranch(ctx context.Context, dir, branch, sha string) error
 func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error
 func CommitDesign(ctx context.Context, dir, message string) (string, error)
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
@@ -139,6 +145,10 @@ func ResetTo(ctx context.Context, dir, sha string) error         // keeps ignore
 func RestorePath(ctx context.Context, dir, sha, path string) error
 func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err error)
 func Push(ctx context.Context, dir string, dst Source, branch, sha string) error
+func Candidate(ctx context.Context, src, dir, branch, sha string) error // separate checkout for a batch
+func CandidateDiff(ctx context.Context, dir, base, sha, docs string) (string, error)
+func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string) error
+func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBranch, base, docs string) (string, error)
 ```
 
 `Source` is a URL plus an optional token. Safety rules:
@@ -213,7 +223,7 @@ A wake that arrives while a worker is exiting must start it again, so worker reg
 
 ## control
 
-Holds one method for each human action and query. Commands follow one pattern: load the snapshot, call `project.Apply`, commit, then wake or interrupt the engine. It also performs the creation checks listed under [Setup](01-workflow.md#setup).
+Holds one `Do` method for all human actions and one method for each query. Commands follow one pattern: load the snapshot, call `project.Apply`, commit, then wake or interrupt the engine. It also performs the creation checks listed under [Setup](01-workflow.md#setup).
 
 The actor is taken from the request context. Nothing sets it yet, so it is always `local`. When login is added, `server` will put the user there, and nothing else has to change.
 

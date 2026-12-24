@@ -33,7 +33,7 @@ export function ImprovementFields({ draft, onChange, errors = {} }: Props) {
       </Field>
       <p className="hint">You choose and order the proposed improvements. {draft.delegated
         ? "AI plans and reviews the design, asking you about consequential decisions. You review the finished batch."
-        : "You answer planning questions and approve the design. Passing batches are accepted locally, including partial successes."}</p>
+        : "You answer planning questions and approve the design. Passing batches are accepted locally."}</p>
       <Field label="Verification command (optional)" hint="Runs in fresh local checkouts before and after the batch. A failing final check blocks acceptance. Agents and commands run with your permissions.">
         {props => <textarea {...props} rows={2} value={draft.check} onChange={e => set({ check: e.target.value })} />}
       </Field>

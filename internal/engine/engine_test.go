@@ -192,7 +192,7 @@ func (b *bench) command(id string, r project.Request) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if err := s.Approve(b.Context(), id, approval.Revision, p.Revisions[len(p.Revisions)-1].Hashes); err != nil {
+		if err := s.Do(b.Context(), id, project.Approve{Revision: approval.Revision, Hashes: p.Revisions[len(p.Revisions)-1].Hashes}); err != nil {
 			b.Fatal(err)
 		}
 		return

@@ -1,7 +1,6 @@
 package project
 
 import (
-	"math"
 	"slices"
 	"strings"
 )
@@ -144,33 +143,17 @@ func (i *Improvement) proposalStatus(v Proposal) string {
 	return "open"
 }
 
-// Sum session prices in billionths of a dollar to keep sub-cent usage. Saturate instead of overflowing on large inputs.
-func nanos(usd float64) int64 {
-	if usd >= float64(math.MaxInt64)/1e9 {
-		return math.MaxInt64
-	}
-	return max(0, int64(math.Round(usd*1e9)))
-}
-
-// Spend includes interrupted and failed turns, which may have incurred costs.
+// Spend sums the current session's turns that ended, including interrupted and
+// failed ones, which may have cost something too.
 func (i *Improvement) Spend(runs []Run) (spent float64, unknown bool) {
-	total, unknown := i.spendNanos(runs)
-	return float64(total) / 1e9, unknown
-}
-
-func (i *Improvement) spendNanos(runs []Run) (total int64, unknown bool) {
 	if i == nil || len(i.Batches) == 0 {
-		return
+		return 0, false
 	}
+	var u UsageTotals
 	for _, r := range runs {
-		if r.Session != i.Current().Session || r.StartedAt.IsZero() {
-			continue
-		}
-		if r.CostUSD == nil {
-			unknown = true
-		} else {
-			total += min(nanos(*r.CostUSD), math.MaxInt64-total)
+		if r.Session == i.Current().Session {
+			u.Add(r)
 		}
 	}
-	return total, unknown
+	return u.CostUSD, u.UnknownCost > 0
 }

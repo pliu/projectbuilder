@@ -14,7 +14,7 @@ async function open(first: Partial<Project>, actions: Record<string, Partial<Pro
 }
 
 test("shows how far the project is", async () => {
-  const done = task({ status: "done", finished_at: "2026-12-03T10:00:00Z" });
+  const done = task({ status: "done" });
   await open({ phase: "implementation", tasks: [done, task({ number: 2 }), task({ number: 3 })] });
   const phases = within(screen.getByRole("list", { name: "Phases" })).getAllByRole("listitem");
   expect(phases.map((p) => p.textContent)).toEqual([
@@ -130,7 +130,7 @@ test("notes can't be saved twice at once by switching tabs", async () => {
 test("drafts that were accepted before a reload are dropped", async () => {
   localStorage.setItem("draft:answers:p1:1", '{"q":"One"}');
   localStorage.setItem("draft:notes:p1", '{"from":"old","to":"saved"}');
-  const round = { number: 1, created_at: "", answered_at: "2026-12-03T10:00:00Z", answered_by: "local", questions: [] };
+  const round = { number: 1, answered_at: "2026-12-03T10:00:00Z", questions: [] };
   await open({ notes: "saved", rounds: [round] });
   await waitFor(() => expect(localStorage).toHaveLength(0));
 });
@@ -261,7 +261,7 @@ test("a field that was changed back is not sent", async () => {
 
 test("sent answers are cleared even if the next questions are already there", async () => {
   const round = (number: number) => ({
-    number, created_at: "", answered_at: null, answered_by: "",
+    number, answered_at: null,
     questions: [{ id: `q${number}`, text: `Question ${number}`, why: "", options: ["Yes"], answer: "" }],
   });
   const asking = (...rounds: number[]): Partial<Project> => ({ run_state: "waiting", allowed_actions: ["answers"], rounds: rounds.map(round) });

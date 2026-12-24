@@ -345,7 +345,7 @@ func TestWholeProject(t *testing.T) {
 	b.fails("POST", base+"/approve", ApproveRequest{Revision: 2}, 409, "conflict")
 	b.post(base+"/approve", ApproveRequest{Revision: 2, Hashes: p.Revisions[1].Hashes})
 	p = b.settle(p.ID)
-	if p.Phase != project.PhaseCompleted || p.FinishedAt == nil || len(p.Tasks) != 3 || p.CurrentRun != nil || !slices.Equal(p.AllowedActions, []project.ActionName{project.ActionContinue}) {
+	if p.Phase != project.PhaseCompleted || len(p.Builds) != 1 || p.Builds[0].FinishedAt == nil || len(p.Tasks) != 3 || p.CurrentRun != nil || !slices.Equal(p.AllowedActions, []project.ActionName{project.ActionContinue}) {
 		t.Fatalf("got %+v", p)
 	}
 
@@ -822,7 +822,7 @@ func TestContinueBuild(t *testing.T) {
 			if _, err := os.Stat(stale); !os.IsNotExist(err) {
 				t.Fatalf("completed build's marker survived: %v", err)
 			}
-			if p.TasksTotal != 0 || p.TasksFinished != 0 || p.HasIssues || p.Brief != next.Brief || p.FinishedAt != nil || p.Phase != project.PhasePlanning || len(p.Builds) != 2 {
+			if p.TasksTotal != 0 || p.TasksFinished != 0 || p.HasIssues || p.Brief != next.Brief || p.Phase != project.PhasePlanning || len(p.Builds) != 2 {
 				t.Fatalf("continued: %s %s", p.Phase, p.Error)
 			}
 			b.fails("POST", base+"/continue", next, 409, "conflict")

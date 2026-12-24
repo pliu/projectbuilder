@@ -67,58 +67,9 @@ func actor(ctx context.Context) string {
 	return "local"
 }
 
-// SubmitAnswers answers a round of questions, by question id.
-func (s *Service) SubmitAnswers(ctx context.Context, id string, round int, answers map[string]string) error {
-	return s.command(ctx, id, project.SubmitAnswers{Round: round, Answers: answers})
-}
-
-// Approve accepts a design revision.
-func (s *Service) Approve(ctx context.Context, id string, revision int, hashes []string) error {
-	return s.command(ctx, id, project.Approve{Revision: revision, Hashes: hashes})
-}
-
-// RequestChanges sends comments on a design revision to the planner.
-func (s *Service) RequestChanges(ctx context.Context, id string, revision int, comments []project.NewComment) error {
-	return s.command(ctx, id, project.RequestChanges{Revision: revision, Comments: comments})
-}
-
-// Pause stops the current turn and does nothing more until Resume.
-func (s *Service) Pause(ctx context.Context, id string) error {
-	return s.command(ctx, id, project.Pause{})
-}
-
-// Resume continues a paused project.
-func (s *Service) Resume(ctx context.Context, id string) error {
-	return s.command(ctx, id, project.Resume{})
-}
-
-// Retry continues a failed project. Guidance for the agent is optional.
-func (s *Service) Retry(ctx context.Context, id, guidance string) error {
-	return s.command(ctx, id, project.Retry{Guidance: guidance})
-}
-
-// Improve applies a versioned command to the improvement session.
-func (s *Service) Improve(ctx context.Context, id string, r project.Improve) error {
-	return s.command(ctx, id, r)
-}
-
-// Continue starts a new brief at the result of the completed build.
-func (s *Service) Continue(ctx context.Context, id string, revision int, brief string) error {
-	return s.command(ctx, id, project.Continue{Revision: revision, Brief: brief})
-}
-
-func (s *Service) DecideProductReview(ctx context.Context, id string, r project.DecideProductReview) error {
-	return s.command(ctx, id, r)
-}
-
-// Cancel ends a project and keeps its folder.
-func (s *Service) Cancel(ctx context.Context, id string, build int) error {
-	return s.command(ctx, id, project.Cancel{Build: build})
-}
-
-// command applies a request to the project's current state. If the engine changes
+// Do applies a request to the project's current state. If the engine changes
 // the state at the same time, the request is checked again on the new one.
-func (s *Service) command(ctx context.Context, id string, r project.Request) error {
+func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 	s.changing.Lock()
 	defer s.changing.Unlock()
 	for {

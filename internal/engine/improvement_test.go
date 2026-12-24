@@ -322,7 +322,7 @@ func TestPromotionRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := svc.Improve(t.Context(), id, project.Improve{Operation: project.DiscardImprovement, Version: p.Version})
+			err := svc.Do(t.Context(), id, project.Improve{Operation: project.DiscardImprovement, Version: p.Version})
 			if moved {
 				if !errors.Is(err, project.ErrConflict) {
 					t.Fatalf("discard after promotion: %v", err)

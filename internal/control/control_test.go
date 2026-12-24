@@ -172,7 +172,7 @@ func (b *bench) approve(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return b.Approve(ctx, id, 1, p.Revisions[0].Hashes)
+	return b.Do(ctx, id, project.Approve{Revision: 1, Hashes: p.Revisions[0].Hashes})
 }
 
 func (b *bench) reviewing() string {
@@ -392,34 +392,36 @@ func TestCommands(t *testing.T) {
 		calls   []string
 		want    project.RunState
 	}{
-		"answers": {(*bench).asking, func(b *bench, id string) error { return b.SubmitAnswers(ctx, id, 1, answers(b, id)) },
+		"answers": {(*bench).asking, func(b *bench, id string) error {
+			return b.Do(ctx, id, project.SubmitAnswers{Round: 1, Answers: answers(b, id)})
+		},
 			func(b *bench, id string) error {
-				return b.SubmitAnswers(ctx, id, 1, map[string]string{"unknown": "x"})
+				return b.Do(ctx, id, project.SubmitAnswers{Round: 1, Answers: map[string]string{"unknown": "x"}})
 			},
 			project.EventAnswered, []string{"wake active"}, project.StateActive},
 		"approve": {(*bench).reviewing, func(b *bench, id string) error { return b.approve(ctx, id) }, nil,
 			project.EventApproved, []string{"wake active"}, project.StateActive},
 		"feedback": {(*bench).reviewing, func(b *bench, id string) error {
-			return b.RequestChanges(ctx, id, 1, []project.NewComment{{Document: "modules/a.md", Body: "x"}, {Body: "y"}})
+			return b.Do(ctx, id, project.RequestChanges{Revision: 1, Comments: []project.NewComment{{Document: "modules/a.md", Body: "x"}, {Body: "y"}}})
 		}, func(b *bench, id string) error {
-			return b.RequestChanges(ctx, id, 1, []project.NewComment{{Document: "gone.md", Body: "x"}})
+			return b.Do(ctx, id, project.RequestChanges{Revision: 1, Comments: []project.NewComment{{Document: "gone.md", Body: "x"}}})
 		}, project.EventChangesRequested, []string{"wake active"}, project.StateActive},
-		"pause": {(*bench).create, func(b *bench, id string) error { return b.Pause(ctx, id) }, nil,
+		"pause": {(*bench).create, func(b *bench, id string) error { return b.Do(ctx, id, project.Pause{}) }, nil,
 			project.EventPaused, []string{"interrupt paused", "wake paused"}, project.StatePaused},
 		"resume": {func(b *bench) string {
 			id := b.create()
-			if err := b.Pause(ctx, id); err != nil {
+			if err := b.Do(ctx, id, project.Pause{}); err != nil {
 				b.Fatal(err)
 			}
 			b.calls = nil
 			return id
-		}, func(b *bench, id string) error { return b.Resume(ctx, id) }, nil, project.EventResumed, []string{"wake active"}, project.StateActive},
+		}, func(b *bench, id string) error { return b.Do(ctx, id, project.Resume{}) }, nil, project.EventResumed, []string{"wake active"}, project.StateActive},
 		"retry": {func(b *bench) string {
 			id := b.create()
 			b.advance(id, project.Failed{Kind: project.FailureFatal, Message: "x"})
 			return id
-		}, func(b *bench, id string) error { return b.Retry(ctx, id, "try this") }, nil, project.EventRetried, []string{"wake active"}, project.StateActive},
-		"cancel": {(*bench).create, func(b *bench, id string) error { return b.Cancel(ctx, id, 1) }, nil,
+		}, func(b *bench, id string) error { return b.Do(ctx, id, project.Retry{Guidance: "try this"}) }, nil, project.EventRetried, []string{"wake active"}, project.StateActive},
+		"cancel": {(*bench).create, func(b *bench, id string) error { return b.Do(ctx, id, project.Cancel{Build: 1}) }, nil,
 			project.EventCancelled, []string{"interrupt finished", "wake finished"}, project.StateFinished},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -455,10 +457,10 @@ func TestCommands(t *testing.T) {
 	}
 	b := newBench(t)
 	id := b.reviewing()
-	if err := b.Approve(t.Context(), id, 2, nil); !errors.Is(err, project.ErrConflict) {
+	if err := b.Do(t.Context(), id, project.Approve{Revision: 2, Hashes: nil}); !errors.Is(err, project.ErrConflict) {
 		t.Errorf("another revision: %v", err)
 	}
-	if err := b.Approve(t.Context(), id, 1, b.get(id).Revisions[0].Hashes); err != nil {
+	if err := b.Do(t.Context(), id, project.Approve{Revision: 1, Hashes: b.get(id).Revisions[0].Hashes}); err != nil {
 		t.Fatal(err)
 	}
 	if r := b.get(id).Revisions[0]; r.DecidedBy != "local" {
@@ -488,18 +490,18 @@ func TestCommandRaces(t *testing.T) {
 		b.Store = &racingStore{Store: inner, before: func() { b.advance(id, r) }}
 	}
 	race(project.RepoPrepared{BaseSHA: "a"})
-	if err := b.Pause(t.Context(), id); err != nil {
+	if err := b.Do(t.Context(), id, project.Pause{}); err != nil {
 		t.Fatal(err)
 	}
 	if p := b.get(id); p.State != project.StatePaused || p.Phase != project.PhasePlanning {
 		t.Errorf("the project is %s in %s", p.State, p.Phase)
 	}
-	if err := b.Resume(t.Context(), id); err != nil {
+	if err := b.Do(t.Context(), id, project.Resume{}); err != nil {
 		t.Fatal(err)
 	}
 	b.calls = nil
 	race(project.QuestionsAsked{Questions: []project.Question{{Text: "Q"}}})
-	if err := b.Pause(t.Context(), id); !errors.Is(err, project.ErrConflict) {
+	if err := b.Do(t.Context(), id, project.Pause{}); !errors.Is(err, project.ErrConflict) {
 		t.Errorf("got %v", err)
 	}
 	b.equalCalls()
@@ -512,7 +514,7 @@ func TestCommandsReachTheEngineInOrder(t *testing.T) {
 	resumed := make(chan error, 1)
 	interrupt := b.Interrupt
 	b.Interrupt = func(id string) {
-		go func() { resumed <- b.Resume(t.Context(), id) }()
+		go func() { resumed <- b.Do(t.Context(), id, project.Resume{}) }()
 		select {
 		case err := <-resumed:
 			t.Errorf("resumed before the interrupt: %v", err)
@@ -521,7 +523,7 @@ func TestCommandsReachTheEngineInOrder(t *testing.T) {
 		}
 		interrupt(id)
 	}
-	if err := b.Pause(t.Context(), id); err != nil {
+	if err := b.Do(t.Context(), id, project.Pause{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-resumed; err != nil {
@@ -612,7 +614,7 @@ func TestQueries(t *testing.T) {
 	if text, err := b.Design(ctx, id, 1, "overview.md"); err != nil || string(text.Text) != "# Overview" {
 		t.Errorf("design: %q, %v", text, err)
 	}
-	if err := b.Approve(ctx, id, 1, b.get(id).Revisions[0].Hashes); err != nil {
+	if err := b.Do(ctx, id, project.Approve{Revision: 1, Hashes: b.get(id).Revisions[0].Hashes}); err != nil {
 		t.Fatal(err)
 	}
 	b.advance(id, project.DesignPublished{Commit: "d"})
@@ -764,7 +766,7 @@ func TestApprovalUsesReviewedBytes(t *testing.T) {
 	doc := "overview.md"
 	file := filepath.Join(b.Workspace.DesignDir(p.Project, 1), doc)
 	b.write(file, "edited")
-	if err := b.Approve(t.Context(), id, 1, p.Revisions[0].Hashes); !errors.Is(err, project.ErrConflict) || !strings.Contains(err.Error(), doc) {
+	if err := b.Do(t.Context(), id, project.Approve{Revision: 1, Hashes: p.Revisions[0].Hashes}); !errors.Is(err, project.ErrConflict) || !strings.Contains(err.Error(), doc) {
 		t.Fatalf("stale approval: %v", err)
 	}
 	b.equalCalls()
@@ -883,7 +885,7 @@ func TestLiveReadCounts(t *testing.T) {
 func TestCheckoutRecoveryNotice(t *testing.T) {
 	b := newBench(t)
 	id := b.reviewing()
-	if err := b.Cancel(t.Context(), id, 1); err != nil {
+	if err := b.Do(t.Context(), id, project.Cancel{Build: 1}); err != nil {
 		t.Fatal(err)
 	}
 	p := b.get(id)

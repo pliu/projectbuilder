@@ -55,7 +55,9 @@ project 1--* question_round 1--* question
         1--* design_revision 1--* design_document
                              1--* design_comment
         1--* task 1--* finding
-        1--* run
+        1--* run 1--0..1 run_session
+        1--* previous_build
+        1--* improvement_history (one per earlier batch)
         1--* conversation
         1--* event
 ```

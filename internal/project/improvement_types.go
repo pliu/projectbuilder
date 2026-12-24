@@ -20,7 +20,6 @@ const (
 type BatchDecision string
 
 const (
-	BatchUndecided BatchDecision = ""
 	BatchAccepted  BatchDecision = "accepted"
 	BatchRejected  BatchDecision = "rejected"
 	BatchDiscarded BatchDecision = "discarded"
@@ -30,7 +29,6 @@ const (
 type Verdict string
 
 const (
-	VerdictPending      Verdict = ""
 	VerdictPass         Verdict = "pass"
 	VerdictFail         Verdict = "fail"
 	VerdictInconclusive Verdict = "inconclusive"

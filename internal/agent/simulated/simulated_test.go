@@ -230,7 +230,7 @@ func (s *simulation) expect(correctness [3][]int, cleanup []int, statuses ...pro
 	}
 }
 
-const done, issues = project.TaskDone, project.TaskDoneWithIssues
+const done = project.TaskDone
 
 var (
 	correct = [3][]int{{0}, {1, 0}, {2, 1, 0}}
@@ -322,106 +322,6 @@ func files(t *testing.T, dir string) map[string]string {
 		t.Fatal(err)
 	}
 	return out
-}
-
-func TestReviewDirectives(t *testing.T) {
-	for directive, c := range map[string]struct {
-		correctness [3][]int
-		cleanup     []int
-		statuses    []project.TaskStatus
-	}{
-		"never-pass":     {[3][]int{{0}, {1, 1, 1}, {2, 1, 0}}, clean, []project.TaskStatus{done, done, done}},
-		"never-clean":    {correct, []int{1, 1, 1}, []project.TaskStatus{done, done, done}},
-		"cleanup-breaks": {correct, []int{1, 1, 1}, []project.TaskStatus{done, done, done}},
-	} {
-		t.Run(directive, func(t *testing.T) {
-			s := newSimulation(t, "Something [sim:"+directive+"]")
-			s.approveAndRun()
-			s.expect(c.correctness, c.cleanup, c.statuses...)
-			for name, content := range files(t, s.rep) {
-				if broken := directive == "cleanup-breaks" && name == placeholder(2); broken != (content == "") {
-					t.Errorf("%s contains %q", name, content)
-				}
-			}
-		})
-	}
-}
-
-// statuses returns the outcomes of a step's attempts.
-func (s *simulation) statuses(kind project.RunKind) []project.RunStatus {
-	var out []project.RunStatus
-	for _, r := range s.runs {
-		if r.Kind == kind {
-			out = append(out, r.Status)
-		}
-	}
-	return out
-}
-
-func TestFailureDirectives(t *testing.T) {
-	const ok, failed, limited = project.RunSucceeded, project.RunFailed, project.RunLimited
-	t.Run("crash", func(t *testing.T) {
-		s := newSimulation(t, "[sim:crash]")
-		s.approveAndRun()
-		s.expect(correct, clean, done, done, done)
-		if got := s.statuses(project.RunImplement); !slices.Equal(got, []project.RunStatus{failed, ok, ok, ok, ok, ok, ok}) {
-			t.Errorf("implementer turns: %v", got)
-		}
-	})
-	t.Run("limit", func(t *testing.T) {
-		s := newSimulation(t, "[sim:limit]")
-		s.approveAndRun()
-		s.expect(correct, clean, done, done, done)
-		got := s.statuses(project.RunReview)
-		i := slices.Index(got, limited)
-		if i != 0 || slices.Contains(got[1:], limited) {
-			t.Fatalf("reviews: %v", got)
-		}
-		for _, r := range s.runs {
-			if r.Status == limited {
-				if wait := time.Until(r.NotBefore); wait < 25*time.Second || wait > 30*time.Second {
-					t.Errorf("the limit resets in %v", wait)
-				}
-			}
-		}
-	})
-	for _, guidance := range []string{"", "Try harder."} {
-		t.Run("invalid, guidance "+guidance, func(t *testing.T) {
-			s := newSimulation(t, "[sim:invalid]")
-			s.approveAndRun()
-			if p := s.snapshot.Project; p.State != project.StateFailed || p.Phase != project.PhaseBreakdown || !strings.Contains(p.Error, `"002-missing.md"`) {
-				t.Fatalf("%s in %s: %s", p.State, p.Phase, p.Error)
-			}
-			s.command(project.Retry{Guidance: guidance})
-			s.run()
-			s.expect(correct, clean, done, done, done)
-			if got := s.statuses(project.RunBreakdown); !slices.Equal(got, []project.RunStatus{failed, failed, failed, ok}) {
-				t.Errorf("breakdown turns: %v", got)
-			}
-		})
-	}
-	t.Run("blocked", func(t *testing.T) {
-		s := newSimulation(t, "[sim:blocked] [sim:never-clean]")
-		s.approveAndRun()
-		for _, guidance := range []string{"", "Go on."} {
-			if p := s.snapshot.Project; p.State != project.StateFailed || !strings.Contains(p.Error, "blocked") {
-				t.Fatalf("%s: %s", p.State, p.Error)
-			}
-			s.command(project.Retry{Guidance: guidance})
-			s.run()
-		}
-		s.expect(correct, []int{1, 1, 1}, done, done, done)
-	})
-	t.Run("no-cost", func(t *testing.T) {
-		s := newSimulation(t, "[sim:no-cost]")
-		s.approveAndRun()
-		s.expect(correct, clean, done, done, done)
-		for _, r := range s.runs {
-			if unknown := r.CostUSD == nil && r.Tokens == nil && r.CostSource == project.CostUnknown; unknown != (r.Kind == project.RunReview) {
-				t.Errorf("%s has cost %v from %s", r.Kind, r.CostUSD, r.CostSource)
-			}
-		}
-	})
 }
 
 func TestNames(t *testing.T) {

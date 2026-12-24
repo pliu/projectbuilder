@@ -41,8 +41,8 @@ func TestTargetPreflightAndRetarget(t *testing.T) {
 	if err := f.CheckTarget(t.Context(), repo, pr.Head, pr.Base); !errors.Is(err, ErrRejected) {
 		t.Fatal(err)
 	}
-	if _, err := f.OpenPR(t.Context(), repo, pr); !errors.Is(err, ErrRejected) {
-		t.Fatal(err)
+	if u, err := f.OpenPR(t.Context(), repo, pr); !errors.Is(err, ErrRejected) || u != "" || f.created != 0 {
+		t.Fatalf("reused or opened %q: %v", u, err)
 	}
 }
 

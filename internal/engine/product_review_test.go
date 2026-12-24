@@ -96,7 +96,7 @@ func TestProductReviewBeforePush(t *testing.T) {
 	b.stopAndRestart()
 	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
 	decide := func(decision project.ProductDecision) error {
-		return service.DecideProductReview(t.Context(), id, project.DecideProductReview{Version: s.Project.Version, Decision: decision, Guidance: "Test on reload"})
+		return service.Do(t.Context(), id, project.DecideProductReview{Version: s.Project.Version, Decision: decision, Guidance: "Test on reload"})
 	}
 	if err := decide(project.ApproveDelivery); !errors.Is(err, project.ErrConflict) {
 		t.Fatalf("bypassed failure: %v", err)

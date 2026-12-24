@@ -42,9 +42,9 @@ func newMeta(m control.Meta) Meta {
 
 func newSummary(p control.Summary) ProjectSummary {
 	return ProjectSummary{
-		ID: p.Project.ID, Name: p.Project.Name, Phase: p.Project.Phase, RunState: p.Project.State, Error: p.Project.Error,
+		ID: p.Project.ID, Name: p.Project.Name, Phase: p.Project.Phase, RunState: p.Project.State,
 		TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
-		CurrentRun: maybe(p.CurrentRun, newRun), Usage: newUsage(p.Usage), CreatedAt: p.Project.CreatedAt, UpdatedAt: p.Project.UpdatedAt,
+		CurrentRun: maybe(p.CurrentRun, newRun), Usage: newUsage(p.Usage), UpdatedAt: p.Project.UpdatedAt,
 	}
 }
 
@@ -53,7 +53,7 @@ func newProject(p control.Project) Project {
 		RecoveryPending: p.RecoveryPending, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
 		Builds: each(p.Builds, func(b project.Build) Build {
 			return Build{ProductReview: (*ProductReview)(b.ProductReview), Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
-				LastRound: b.LastRound, Revision: b.Revision, LastTask: b.LastTask, PRURL: b.PRURL, PRTitle: b.PRTitle, PRBody: b.PRBody, FinishedAt: optional(b.FinishedAt)}
+				Revision: b.Revision, LastTask: b.LastTask, PRURL: b.PRURL, FinishedAt: optional(b.FinishedAt)}
 		}),
 		ID: p.ID, Name: p.Name, Brief: p.Brief, Notes: p.Notes, Folder: p.Folder,
 		Source: Source{Kind: p.Source, URL: p.RepoURL, BaseBranch: p.BaseBranch, WorkBranch: p.WorkBranch},
@@ -65,7 +65,7 @@ func newProject(p control.Project) Project {
 		BuildReviews: each(p.BuildReviews, newTask),
 		Usage:        newUsage(p.Usage.Total), UsageByRole: map[string]Usage{}, UsageByAgent: map[string]Usage{},
 		Delivery:  Delivery{Kind: p.Delivery, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody},
-		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, FinishedAt: optional(p.FinishedAt),
+		UpdatedAt: p.UpdatedAt,
 	}
 	for role, u := range p.Usage.ByRole {
 		out.UsageByRole[string(role)] = newUsage(u)
@@ -85,7 +85,7 @@ func newUsage(u project.UsageTotals) Usage {
 
 func newRound(r project.QuestionRound) Round {
 	return Round{
-		Number: r.Number, CreatedAt: r.CreatedAt, AnsweredAt: optional(r.AnsweredAt), AnsweredBy: r.AnsweredBy,
+		Number: r.Number, AnsweredAt: optional(r.AnsweredAt),
 		Questions: each(r.Questions, func(q project.Question) Question {
 			return Question{ID: q.ID, Text: q.Text, Why: q.Why, Options: append([]string{}, q.Options...), Answer: q.Answer}
 		}),
@@ -105,7 +105,6 @@ func newTask(t control.Task) Task {
 		Build: t.Build, Defects: each(t.Defects, func(f project.Finding) Defect { return Defect{ID: f.ID, Title: f.Title, File: f.File, Line: f.Line} }),
 		AfterTask: t.AfterTask, Number: t.Number, Title: t.Title, Status: t.Status, Stage: t.Stage, Iteration: t.Iteration,
 		OpenDefects: t.OpenDefects, OpenCleanups: t.OpenCleanups, Commit: t.CommitSHA, Usage: newUsage(t.Usage),
-		StartedAt: optional(t.StartedAt), FinishedAt: optional(t.FinishedAt),
 	}
 }
 
@@ -134,7 +133,7 @@ func newRun(r control.Run) Run {
 	out := Run{Build: r.Build, Batch: r.Batch, Session: r.Session,
 		ID: r.ID, Kind: r.Kind, Agent: r.Agent, Status: r.Status, Task: r.TaskNumber, Stage: r.Stage, Iteration: r.Iteration,
 		NotBefore: optional(r.NotBefore), Summary: r.Summary, Error: r.Error,
-		CreatedAt: r.CreatedAt, StartedAt: optional(r.StartedAt), FinishedAt: optional(r.FinishedAt),
+		StartedAt: optional(r.StartedAt), FinishedAt: optional(r.FinishedAt),
 		Model: r.Model, CostUSD: r.CostUSD, CostSource: r.CostSource,
 	}
 	if r.Duration != nil {
@@ -164,10 +163,10 @@ func newImprovement(i project.Improvement) Improvement {
 		Batches: each(i.Batches, func(c project.Batch) Batch {
 			return Batch{
 				Session: c.Session, Number: c.Number, Settings: ImprovementSettings(c.Settings), Base: c.Base, Build: c.Build,
-				Candidate: c.Candidate, Critique: c.Critique, Brief: c.Brief,
+				Candidate: c.Candidate, Critique: c.Critique,
 				Before: (*Measurement)(c.Before), After: (*Measurement)(c.After), Diff: c.Diff, Verdict: c.Verdict,
 				Evaluation: c.Evaluation, Evidence: append([]string{}, c.Evidence...), Decision: c.Decision, Reason: c.Reason,
-				Repairs: c.Repairs, Verify: c.Verify, Feedback: append([]string{}, c.Feedback...),
+				Verify: c.Verify, Feedback: append([]string{}, c.Feedback...),
 				Items: each(c.Items, func(it project.BatchItem) BatchItem { return BatchItem(it) }),
 				Proposals: each(c.Proposals, func(v project.Proposal) Proposal {
 					v.Dependencies = append([]string{}, v.Dependencies...)

@@ -35,11 +35,6 @@ func (w Disk) TaskFile(p project.Project, build int, path string) string {
 	return filepath.Join(w.ProjectDir(p), buildDir(tasksDir, build), path)
 }
 
-// ResetFile is where the engine notes that the repo must be reset.
-func (w Disk) ResetFile(p project.Project) string {
-	return filepath.Join(w.ProjectDir(p), checkoutFor(p).reset)
-}
-
 // AcceptedDir is the permanent checkout, including while a candidate is active.
 func (w Disk) AcceptedDir(p project.Project) string {
 	return filepath.Join(w.ProjectDir(p), repoName)

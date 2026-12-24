@@ -95,7 +95,7 @@ test("without tasks", async () => {
 
 test("a task shows its document, iterations, findings and responses", async () => {
   const details: TaskDetails = {
-    ...task({ status: "done", iteration: 2, commit: "0123456789abcdef", finished_at: "2026-12-03T11:00:00Z", usage: usage() }),
+    ...task({ status: "done", iteration: 2, commit: "0123456789abcdef", usage: usage() }),
     document: "# Storage document",
     iterations: [iteration(), iteration({ iteration: 2, findings: [] })],
   };
@@ -164,9 +164,7 @@ const history: HistoryEntry[] = [
         { id: "a", text: "Who uses it?", why: "", options: [], answer: "Me" },
         { id: "b", text: "How fast?", why: "", options: [], answer: "" },
       ],
-      created_at: "2026-12-03T10:00:00Z",
       answered_at: "2026-12-03T10:01:00Z",
-      answered_by: "local",
     },
   }),
   entry("2026-12-03T10:10:00Z", {

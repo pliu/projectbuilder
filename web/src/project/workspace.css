@@ -183,11 +183,6 @@
   width: 100%;
 }
 
-.project-info .session-actions .button {
-  font-size: 0.8125rem;
-  padding: 0.45rem 0.6rem;
-}
-
 .project-info .improvement fieldset.form {
   gap: 0;
   margin: 0;

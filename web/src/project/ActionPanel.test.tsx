@@ -124,7 +124,7 @@ test("completed in a local repo", () => {
 
 test("completed with a pull request and open issues", async () => {
   const review = task({
-    number: 0, after_task: 2, title: "build 1", status: "done_with_issues", open_defects: 2, finished_at: "2026-12-03T11:00:00Z",
+    number: 0, after_task: 2, title: "build 1", status: "done_with_issues", open_defects: 2,
     defects: [finding({ title: "Finds nothing", file: "search.go", line: 7 }), finding({ title: "Broke sorting" })],
   });
   const url = "https://github.com/me/todo/pull/1";
@@ -152,12 +152,10 @@ const questions: Partial<Project> = {
   run_state: "waiting",
   allowed_actions: ["answers", "cancel"],
   rounds: [
-    { number: 1, questions: [], created_at: "", answered_at: "", answered_by: "local" },
+    { number: 1, questions: [], answered_at: "" },
     {
       number: 2,
-      created_at: "",
       answered_at: null,
-      answered_by: "",
       questions: [
         { id: "a", text: "Who uses it?", why: "It decides about accounts.", options: ["Me", "My team"], answer: "" },
         { id: "b", text: "Where does it run?", why: "", options: [], answer: "" },
@@ -220,8 +218,8 @@ test("continuing requires a new brief, survives a reload and names the completed
 const held = (verdict: "fail" | "inconclusive"): Partial<Project> => ({
   phase: "implementation", run_state: "waiting", version: 42, allowed_actions: ["product_review", "cancel"],
   builds: [{
-    number: 1, brief: "Save", start_sha: "abc", end_sha: "", last_round: 1, revision: 1, last_task: 3,
-    pr_url: "", pr_body: "", pr_title: "", finished_at: null,
+    number: 1, brief: "Save", start_sha: "abc", end_sha: "", revision: 1, last_task: 3,
+    pr_url: "", finished_at: null,
     product_review: { verdict, commit: "def", summary: "Check saving", evidence: ["Reload lost the item"] },
   }],
 });

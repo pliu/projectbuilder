@@ -161,54 +161,6 @@ func TestWholeProject(t *testing.T) {
 	}
 }
 
-func TestReviewLimits(t *testing.T) {
-	for directive, c := range map[string]struct {
-		statuses []project.TaskStatus
-		reviews  [2]int
-	}{
-		"never-pass":     {[]project.TaskStatus{done, done, done}, [2]int{3, 1}},
-		"never-clean":    {[]project.TaskStatus{done, done, done}, [2]int{1, 3}},
-		"cleanup-breaks": {[]project.TaskStatus{done, done, done}, [2]int{1, 3}},
-	} {
-		t.Run(directive, func(t *testing.T) {
-			b := newBench(t)
-			id, s := b.build(scratch, "[sim:"+directive+"]")
-			b.completed(s, c.statuses...)
-			review := s.ReviewAfter(3)
-			if directive == "never-pass" {
-				b.expectReviews(s.Tasks[1], 3, 0)
-				var fixes []int
-				for _, run := range b.runs(id) {
-					if run.TaskID == s.Tasks[1].ID && run.Kind == project.RunImplement {
-						fixes = append(fixes, run.Iteration)
-					}
-				}
-				if !slices.Equal(fixes, []int{1, 2, 3, 4}) {
-					t.Errorf("implementer turns of task 2: %v", fixes)
-				}
-			}
-			b.expectReviews(review, c.reviews[0], c.reviews[1])
-			var responses []int
-			for _, run := range b.runs(id) {
-				if run.TaskID == review.ID && run.Kind == project.RunImplement {
-					responses = append(responses, run.Iteration)
-				}
-			}
-			if !slices.Equal(responses, []int{1, 2, 3}) {
-				t.Errorf("build responses: %v", responses)
-			}
-			if len(s.OpenFindings(review)) == 0 {
-				t.Error("the open findings are gone")
-			}
-			commits := allCommits
-			if directive == "cleanup-breaks" {
-				commits = "Address review findings for build 1\n" + commits
-			}
-			b.expectCommitSubjects(id, "main", commits)
-		})
-	}
-}
-
 func TestFailureDirectives(t *testing.T) {
 	t.Run("crash", func(t *testing.T) {
 		b := newBench(t)
@@ -364,20 +316,21 @@ func TestDelivery(t *testing.T) {
 	for _, c := range []struct {
 		brief string
 		draft bool
-		tasks []project.TaskStatus
+		// How many correctness and cleanup reviews the build has.
+		reviews [2]int
 	}{
-		{"x", false, []project.TaskStatus{done, done, done}},
-		{"[sim:never-clean]", false, []project.TaskStatus{done, done, done}},
-		{"[sim:never-pass]", true, []project.TaskStatus{done, done, done}},
-		{"[sim:cleanup-breaks]", true, []project.TaskStatus{done, done, done}},
+		{"x", false, [2]int{1, 1}},
+		{"[sim:never-clean]", false, [2]int{1, 3}},
+		{"[sim:never-pass]", true, [2]int{3, 1}},
+		{"[sim:cleanup-breaks]", true, [2]int{1, 3}},
 	} {
 		t.Run("pull request "+c.brief, func(t *testing.T) {
 			b := newBench(t)
 			b.hosting.nextErr = errors.New("connection reset")
 			dir, d := remote(t)
 			d.GitHub = true
-			_, s := b.build(d, c.brief)
-			b.completed(s, c.tasks...)
+			id, s := b.build(d, c.brief)
+			b.completed(s, done, done, done)
 			p := s.Project
 			tip := "Task 3: Finishing touches"
 			if c.brief == "[sim:cleanup-breaks]" {
@@ -392,6 +345,33 @@ func TestDelivery(t *testing.T) {
 			}
 			if c.draft != strings.Contains(p.PRBody, "Unresolved defects") {
 				t.Errorf("body: %s", p.PRBody)
+			}
+
+			// Each loop ends with a response, also at its limit.
+			review := s.ReviewAfter(3)
+			b.expectReviews(review, c.reviews[0], c.reviews[1])
+			fixes := func(taskID string) (iterations []int) {
+				for _, run := range b.runs(id) {
+					if run.TaskID == taskID && run.Kind == project.RunImplement {
+						iterations = append(iterations, run.Iteration)
+					}
+				}
+				return iterations
+			}
+			if c.brief == "x" {
+				return
+			}
+			if got := fixes(review.ID); !slices.Equal(got, []int{1, 2, 3}) {
+				t.Errorf("build responses: %v", got)
+			}
+			if len(s.OpenFindings(review)) == 0 {
+				t.Error("the open findings are gone")
+			}
+			if c.brief == "[sim:never-pass]" {
+				b.expectReviews(s.Tasks[1], 3, 0)
+				if got := fixes(s.Tasks[1].ID); !slices.Equal(got, []int{1, 2, 3, 4}) {
+					t.Errorf("implementer turns of task 2: %v", got)
+				}
 			}
 		})
 	}

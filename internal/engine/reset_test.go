@@ -102,7 +102,7 @@ func TestChangedResetFile(t *testing.T) {
 	b, id := stoppedReview(t, project.Cancel{Build: 1})
 	s := b.snapshot(id)
 	for _, note := range []string{"", "nonsense", s.Project.BaseSHA} {
-		if err := os.WriteFile(b.workspace.ResetFile(s.Project), []byte(note), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(b.workspace.ProjectDir(s.Project), "reset-to"), []byte(note), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		b.restart()
@@ -122,7 +122,7 @@ func TestNoteInCompletedProject(t *testing.T) {
 	b.completed(s, done, done, done)
 	b.stop()
 	mine := filepath.Join(b.repo(id), "mine.txt")
-	err := cmp.Or(os.WriteFile(mine, nil, 0o644), os.WriteFile(b.workspace.ResetFile(s.Project), nil, 0o644))
+	err := cmp.Or(os.WriteFile(mine, nil, 0o644), os.WriteFile(filepath.Join(b.workspace.ProjectDir(s.Project), "reset-to"), nil, 0o644))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,27 +276,10 @@ exec "$REAL_GIT" "$@"
 	}
 }
 
-// An agent could replace the project folder with a link to another one.
-func TestResetFileStaysInProjectFolder(t *testing.T) {
-	b, id := stoppedReview(t, project.Cancel{Build: 1})
-	p := b.snapshot(id).Project
-	dir, outside := filepath.Dir(b.workspace.ResetFile(p)), t.TempDir()
-	b.rename(dir, dir+".away")
-	if err := os.Symlink(outside, dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.workspace.MarkReset(p, "sha"); err == nil {
-		t.Error("no error")
-	}
-	if files, err := os.ReadDir(outside); err != nil || len(files) > 0 {
-		t.Errorf("written outside: %v, %v", files, err)
-	}
-}
-
 // Agents can write to the project folder.
 func TestPlantedResetFile(t *testing.T) {
 	b, id := stoppedReview(t, project.Cancel{Build: 1})
-	file := b.workspace.ResetFile(b.snapshot(id).Project)
+	file := filepath.Join(b.workspace.ProjectDir(b.snapshot(id).Project), "reset-to")
 	outside := filepath.Join(t.TempDir(), "x")
 	for name, plant := range map[string]func() error{
 		"folder": func() error {

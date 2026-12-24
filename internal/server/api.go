@@ -55,13 +55,13 @@ func (a *api) routes(mux *http.ServeMux) {
 		return a.Control.UpdateDetails(ctx, id, control.Edit(b))
 	}))
 	handle("POST /api/projects/{id}/answers", action(a, func(ctx context.Context, id string, b AnswersRequest) error {
-		return a.Control.SubmitAnswers(ctx, id, b.Round, b.Answers)
+		return a.Control.Do(ctx, id, project.SubmitAnswers(b))
 	}))
 	handle("POST /api/projects/{id}/product_review", action(a, func(ctx context.Context, id string, b ProductReviewRequest) error {
-		return a.Control.DecideProductReview(ctx, id, project.DecideProductReview(b))
+		return a.Control.Do(ctx, id, project.DecideProductReview(b))
 	}))
 	handle("POST /api/projects/{id}/improve", action(a, func(ctx context.Context, id string, b Improve) error {
-		return a.Control.Improve(ctx, id, project.Improve{Version: b.Version, Operation: b.Operation, Settings: project.ImprovementSettings(b.Settings), Proposal: b.Proposal, Text: b.Text, Items: each(b.Items, func(v Selection) project.Selection { return project.Selection(v) })})
+		return a.Control.Do(ctx, id, project.Improve{Version: b.Version, Operation: b.Operation, Settings: project.ImprovementSettings(b.Settings), Proposal: b.Proposal, Text: b.Text, Items: each(b.Items, func(v Selection) project.Selection { return project.Selection(v) })})
 	}))
 	handle("GET /api/projects/{id}/screenshots/{name}", func(w http.ResponseWriter, r *http.Request) error {
 		data, err := a.Control.Screenshot(r.Context(), r.PathValue("id"), r.PathValue("name"))
@@ -73,26 +73,26 @@ func (a *api) routes(mux *http.ServeMux) {
 		return err
 	})
 	handle("POST /api/projects/{id}/continue", action(a, func(ctx context.Context, id string, b ContinueRequest) error {
-		return a.Control.Continue(ctx, id, b.Revision, b.Brief)
+		return a.Control.Do(ctx, id, project.Continue(b))
 	}))
 	handle("POST /api/projects/{id}/approve", action(a, func(ctx context.Context, id string, b ApproveRequest) error {
-		return a.Control.Approve(ctx, id, b.Revision, b.Hashes)
+		return a.Control.Do(ctx, id, project.Approve{Revision: b.Revision, Hashes: b.Hashes})
 	}))
 	handle("POST /api/projects/{id}/feedback", action(a, func(ctx context.Context, id string, b FeedbackRequest) error {
 		comments := each(b.Comments, func(c CommentRequest) project.NewComment { return project.NewComment(c) })
-		return a.Control.RequestChanges(ctx, id, b.Revision, comments)
+		return a.Control.Do(ctx, id, project.RequestChanges{Revision: b.Revision, Comments: comments})
 	}))
 	handle("POST /api/projects/{id}/pause", action(a, func(ctx context.Context, id string, _ struct{}) error {
-		return a.Control.Pause(ctx, id)
+		return a.Control.Do(ctx, id, project.Pause{})
 	}))
 	handle("POST /api/projects/{id}/resume", action(a, func(ctx context.Context, id string, _ struct{}) error {
-		return a.Control.Resume(ctx, id)
+		return a.Control.Do(ctx, id, project.Resume{})
 	}))
 	handle("POST /api/projects/{id}/retry", action(a, func(ctx context.Context, id string, b RetryRequest) error {
-		return a.Control.Retry(ctx, id, b.Guidance)
+		return a.Control.Do(ctx, id, project.Retry(b))
 	}))
 	handle("POST /api/projects/{id}/cancel", action(a, func(ctx context.Context, id string, b CancelRequest) error {
-		return a.Control.Cancel(ctx, id, b.Build)
+		return a.Control.Do(ctx, id, project.Cancel(b))
 	}))
 	handle("GET /api/projects/{id}/designs/{revision}/{path...}", a.design)
 	handle("GET /api/projects/{id}/tasks/{number}", a.task)

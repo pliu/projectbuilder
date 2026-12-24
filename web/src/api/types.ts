@@ -3,8 +3,8 @@ export type FailureKind = "retryable" | "fatal" | "limited";
 export type ActionName = "product_review" | "improve" | "answers" | "approve" | "feedback" | "pause" | "resume" | "retry" | "cancel" | "continue";
 export type ImprovementOperation = "start" | "publish" | "select" | "dismiss" | "defer" | "accept" | "reject" | "rerun" | "changes" | "sync" | "discard";
 export type ImprovementStage = "feedback" | "setup" | "inspect" | "select" | "prepare" | "build" | "scope" | "measure" | "evaluate" | "decision" | "promote" | "finished";
-export type BatchDecision = "" | "accepted" | "rejected" | "discarded" | "no_change";
-export type Verdict = "" | "pass" | "fail" | "inconclusive";
+export type BatchDecision = "accepted" | "rejected" | "discarded" | "no_change";
+export type Verdict = "pass" | "fail" | "inconclusive";
 export type ActionKind = "review_feedback" | "sync_branch" | "inspect_product" | "prepare_candidate" | "check_scope" | "measure_candidate" | "evaluate_candidate" | "promote_candidate" | "wait" | "prepare_repo" | "run_planner" | "publish_design" | "run_breakdown" | "start_task" | "run_implementer" | "run_reviewer" | "finalize_task" | "evaluate_product" | "deliver";
 export type ProductDecision = "fix" | "rerun" | "deliver";
 export type Phase = "setup" | "planning" | "approval" | "breakdown" | "implementation" | "delivery" | "completed" | "cancelled";
@@ -72,13 +72,11 @@ export interface ProjectSummary {
   name: string;
   phase: Phase;
   run_state: RunState;
-  error: string;
   tasks_total: number /* int */;
   tasks_finished: number /* int */;
   has_issues: boolean;
   current_run: Run | null;
   usage: Usage;
-  created_at: string;
   updated_at: string;
 }
 /**
@@ -118,16 +116,14 @@ export interface Project {
   usage_by_role: { [key: string]: Usage};
   usage_by_agent: { [key: string]: Usage};
   delivery: Delivery;
-  created_at: string;
   updated_at: string;
-  finished_at: string | null;
 }
 /**
  * ProductReview is the latest whole-product evaluation of a standard build.
  */
 export interface ProductReview {
   commit: string;
-  verdict: Verdict;
+  verdict: Verdict | '';
   summary: string;
   evidence: string[];
 }
@@ -140,12 +136,9 @@ export interface Build {
   brief: string;
   start_sha: string;
   end_sha: string;
-  last_round: number /* int */;
   revision: number /* int */;
   last_task: number /* int */;
   pr_url: string;
-  pr_title: string;
-  pr_body: string;
   finished_at: string | null;
 }
 export interface Source {
@@ -178,9 +171,7 @@ export interface Usage {
 export interface Round {
   number: number /* int */;
   questions: Question[];
-  created_at: string;
   answered_at: string | null;
-  answered_by: string;
 }
 export interface Question {
   id: string;
@@ -237,8 +228,6 @@ export interface Task {
   open_cleanups: number /* int */;
   commit: string;
   usage: Usage;
-  started_at: string | null;
-  finished_at: string | null;
 }
 /**
  * Defect describes an unresolved defect without loading a task document.
@@ -298,7 +287,6 @@ export interface Run {
   not_before: string | null;
   summary: string;
   error: string;
-  created_at: string;
   started_at: string | null;
   finished_at: string | null;
   duration_ms: number /* int64 */ | null;
@@ -390,7 +378,6 @@ export interface BatchItem {
 }
 export interface Batch {
   items: BatchItem[];
-  repairs: number /* int */;
   feedback: string[];
   verify: string;
   session: string;
@@ -401,14 +388,13 @@ export interface Batch {
   candidate: string;
   critique: string;
   proposals: Proposal[];
-  brief: string;
   before: Measurement | null;
   after: Measurement | null;
   diff: string;
-  verdict: Verdict;
+  verdict: Verdict | '';
   evaluation: string;
   evidence: string[];
-  decision: BatchDecision;
+  decision: BatchDecision | '';
   reason: string;
 }
 export interface Improvement {

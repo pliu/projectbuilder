@@ -49,13 +49,11 @@ type ProjectSummary struct {
 	Name          string           `json:"name"`
 	Phase         project.Phase    `json:"phase"`
 	RunState      project.RunState `json:"run_state"`
-	Error         string           `json:"error"`
 	TasksTotal    int              `json:"tasks_total"`
 	TasksFinished int              `json:"tasks_finished"`
 	HasIssues     bool             `json:"has_issues"`
 	CurrentRun    *Run             `json:"current_run"`
 	Usage         Usage            `json:"usage"`
-	CreatedAt     time.Time        `json:"created_at"`
 	UpdatedAt     time.Time        `json:"updated_at"`
 }
 
@@ -94,15 +92,13 @@ type Project struct {
 	UsageByRole         map[string]Usage               `json:"usage_by_role"`
 	UsageByAgent        map[string]Usage               `json:"usage_by_agent"`
 	Delivery            Delivery                       `json:"delivery"`
-	CreatedAt           time.Time                      `json:"created_at"`
 	UpdatedAt           time.Time                      `json:"updated_at"`
-	FinishedAt          *time.Time                     `json:"finished_at"`
 }
 
 // ProductReview is the latest whole-product evaluation of a standard build.
 type ProductReview struct {
 	Commit   string          `json:"commit"`
-	Verdict  project.Verdict `json:"verdict"`
+	Verdict  project.Verdict `json:"verdict" tstype:"Verdict | ''"`
 	Summary  string          `json:"summary"`
 	Evidence []string        `json:"evidence"`
 }
@@ -114,12 +110,9 @@ type Build struct {
 	Brief         string         `json:"brief"`
 	StartSHA      string         `json:"start_sha"`
 	EndSHA        string         `json:"end_sha"`
-	LastRound     int            `json:"last_round"`
 	Revision      int            `json:"revision"`
 	LastTask      int            `json:"last_task"`
 	PRURL         string         `json:"pr_url"`
-	PRTitle       string         `json:"pr_title"`
-	PRBody        string         `json:"pr_body"`
 	FinishedAt    *time.Time     `json:"finished_at"`
 }
 
@@ -152,9 +145,7 @@ type Usage struct {
 type Round struct {
 	Number     int        `json:"number"`
 	Questions  []Question `json:"questions"`
-	CreatedAt  time.Time  `json:"created_at"`
 	AnsweredAt *time.Time `json:"answered_at"`
-	AnsweredBy string     `json:"answered_by"`
 }
 
 type Question struct {
@@ -210,8 +201,6 @@ type Task struct {
 	OpenCleanups int                `json:"open_cleanups"`
 	Commit       string             `json:"commit"`
 	Usage        Usage              `json:"usage"`
-	StartedAt    *time.Time         `json:"started_at"`
-	FinishedAt   *time.Time         `json:"finished_at"`
 }
 
 // Defect describes an unresolved defect without loading a task document.
@@ -269,7 +258,6 @@ type Run struct {
 	NotBefore         *time.Time         `json:"not_before"`
 	Summary           string             `json:"summary"`
 	Error             string             `json:"error"`
-	CreatedAt         time.Time          `json:"created_at"`
 	StartedAt         *time.Time         `json:"started_at"`
 	FinishedAt        *time.Time         `json:"finished_at"`
 	DurationMS        *int64             `json:"duration_ms"`
@@ -363,7 +351,6 @@ type BatchItem struct {
 }
 type Batch struct {
 	Items    []BatchItem `json:"items"`
-	Repairs  int         `json:"repairs"`
 	Feedback []string    `json:"feedback"`
 	Verify   string      `json:"verify"`
 
@@ -376,14 +363,13 @@ type Batch struct {
 	Critique  string              `json:"critique"`
 	Proposals []Proposal          `json:"proposals"`
 
-	Brief      string                `json:"brief"`
 	Before     *Measurement          `json:"before"`
 	After      *Measurement          `json:"after"`
 	Diff       string                `json:"diff"`
-	Verdict    project.Verdict       `json:"verdict"`
+	Verdict    project.Verdict       `json:"verdict" tstype:"Verdict | ''"`
 	Evaluation string                `json:"evaluation"`
 	Evidence   []string              `json:"evidence"`
-	Decision   project.BatchDecision `json:"decision"`
+	Decision   project.BatchDecision `json:"decision" tstype:"BatchDecision | ''"`
 	Reason     string                `json:"reason"`
 }
 

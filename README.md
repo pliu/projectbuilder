@@ -100,7 +100,7 @@ Choose **Improve this project**. Describe your priorities in **Improvement direc
 
 | Mode | Planning and design | Acceptance |
 |---|---|---|
-| Assisted | Answer questions and approve one integrated design | Passing work is accepted locally, including partial successes |
+| Assisted | Answer questions and approve one integrated design | Passing work is accepted locally |
 | Delegated | AI records routine assumptions and asks about consequential decisions. An independent reviewer checks the design | Review the whole batch and decide whether to accept it |
 
 Choose **Assess project**. In one turn, the critic inspects the accepted checkout, ranks up to ten proposals and explains each priority. In both modes, you select the proposals you want, put them in order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.

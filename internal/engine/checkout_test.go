@@ -38,7 +38,7 @@ func TestCancelImplement(t *testing.T) {
 }
 
 // Model an existing PR on the work branch with a different base. The provider
-// detects this before pushing, as covered by hosting.TestRejectMismatchedPRBase.
+// detects this before pushing, as covered by hosting.TestTargetPreflightAndRetarget.
 func TestTargetConflict(t *testing.T) {
 	dir, d := remote(t)
 	d.GitHub = true
@@ -121,7 +121,7 @@ func TestProtectOwnerEditsOnResumeAndRetry(t *testing.T) {
 		}
 	}
 	write(tracked, []byte("owner"))
-	if err := service.Resume(t.Context(), id); !errors.Is(err, project.ErrConflict) {
+	if err := service.Do(t.Context(), id, project.Resume{}); !errors.Is(err, project.ErrConflict) {
 		t.Fatalf("resume: %v", err)
 	}
 	write(tracked, original)
@@ -132,7 +132,7 @@ func TestProtectOwnerEditsOnResumeAndRetry(t *testing.T) {
 	if !strings.Contains(failed.Project.Error, s.SavedCommit()) {
 		t.Fatal(failed.Project.Error)
 	}
-	if err := service.Retry(t.Context(), id, ""); !errors.Is(err, project.ErrConflict) {
+	if err := service.Do(t.Context(), id, project.Retry{Guidance: ""}); !errors.Is(err, project.ErrConflict) {
 		t.Fatalf("retry: %v", err)
 	}
 	if data, err := os.ReadFile(added); err != nil || string(data) != "owner" {
@@ -141,7 +141,7 @@ func TestProtectOwnerEditsOnResumeAndRetry(t *testing.T) {
 	if err := os.Remove(added); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Retry(t.Context(), id, ""); err != nil {
+	if err := service.Do(t.Context(), id, project.Retry{Guidance: ""}); err != nil {
 		t.Fatal(err)
 	}
 	b.completed(b.settle(id), done, done, done)

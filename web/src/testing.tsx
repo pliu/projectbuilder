@@ -154,7 +154,6 @@ export const run = (change: Partial<Run> = {}): Run => ({
   not_before: null,
   summary: "",
   error: "",
-  created_at: "2026-12-03T10:00:00Z",
   started_at: "2026-12-03T10:00:00Z",
   finished_at: null,
   duration_ms: null,
@@ -197,8 +196,6 @@ export const task = (change: Partial<Task> = {}): Task => ({
   open_cleanups: 0,
   commit: "",
   usage: noUsage,
-  started_at: null,
-  finished_at: null,
   ...change,
 });
 
@@ -231,11 +228,9 @@ const common = () => ({
   name: "Todo app",
   phase: "planning" as const,
   run_state: "active" as const,
-  error: "",
   current_run: null,
   current_runs: [],
   usage: usage(),
-  created_at: "2026-12-03T10:00:00Z",
   updated_at: "2026-12-03T10:00:00Z",
 });
 
@@ -252,10 +247,11 @@ const simulated = { planner: "simulated", implementer: "simulated", reviewer: "s
 export const project = (change: Partial<Project> = {}): Project => ({
   improvement: null, allowed_improvements: [], spent: 0, unknown: false, accepted: 1, version: 1,
   ...common(),
+  error: "",
   builds: [],
   recovery_pending: false,
   tasks_total: change.tasks?.length ?? 0,
-  tasks_finished: change.tasks?.filter((t) => t.finished_at).length ?? 0,
+  tasks_finished: change.tasks?.filter((t) => t.status.startsWith("done")).length ?? 0,
   has_issues: change.build_reviews?.some((t) => t.status === "done_with_issues") ?? false,
   brief: "A todo list",
   notes: "",
@@ -271,7 +267,6 @@ export const project = (change: Partial<Project> = {}): Project => ({
   usage_by_role: {},
   usage_by_agent: {},
   delivery: { kind: "none", pr_url: "", pr_title: "", pr_body: "" },
-  finished_at: null,
   ...change,
 });
 

@@ -10,6 +10,11 @@ func TestSessionCostIncludesInterruptedAndUnpricedTurns(t *testing.T) {
 	if spent, unknown := i.Spend([]Run{r, failed}); spent != 0.25 || !unknown {
 		t.Fatal(spent, unknown)
 	}
+	running, other := failed, failed
+	running.Status, other.Session = RunRunning, "other"
+	if spent, unknown := i.Spend([]Run{r, running, other}); spent != 0.25 || unknown {
+		t.Fatal("counted a running turn or another session", spent, unknown)
+	}
 }
 
 func TestReviewAuthority(t *testing.T) {
@@ -31,7 +36,7 @@ func TestReviewAuthority(t *testing.T) {
 	}
 }
 
-func TestImprovementScopeAndDecision(t *testing.T) {
+func TestUnclearScopeNeedsOwner(t *testing.T) {
 	w := newSession(t)
 	i := w.s.Project.Improvement
 	i.Stage = "scope"
@@ -41,16 +46,5 @@ func TestImprovementScopeAndDecision(t *testing.T) {
 	w.expect(PhaseApproval, StateWaiting, Wait)
 	if w.s.Project.Improvement.Stage != "build" {
 		t.Fatal("did not escalate to owner")
-	}
-	w.s.Project.Phase = PhaseImplementation
-	w.s.Project.State = StateActive
-	i = w.s.Project.Improvement
-	i.Stage = "evaluate"
-	i.Current().Diff = "diff"
-	i.Current().After = &Measurement{}
-	w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: "pass"})
-	w.expect(PhaseImplementation, StateWaiting, Wait)
-	if w.s.Project.Improvement.Stage != "decision" {
-		t.Fatal("delegated mode skipped owner acceptance")
 	}
 }

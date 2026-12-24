@@ -43,8 +43,8 @@ test("editing a second comment does not bring back a stale first comment", () =>
 
 test("a cancel confirmation expires when a later build appears", async () => {
   const first = {
-    number: 1, brief: "a", start_sha: "abc", end_sha: "", last_round: 1, revision: 1, last_task: 1,
-    pr_url: "", pr_body: "", pr_title: "", finished_at: null, product_review: null,
+    number: 1, brief: "a", start_sha: "abc", end_sha: "", revision: 1, last_task: 1,
+    pr_url: "", finished_at: null, product_review: null,
   };
   const server = fakeProject({ builds: [first], phase: "delivery" });
   renderApp("/projects/p1");
