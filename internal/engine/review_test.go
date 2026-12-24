@@ -275,10 +275,11 @@ func TestParallelReviewPause(t *testing.T) {
 
 func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {
 	b, programs := reviewBench(t)
+	b.engine.LimitCooldown = 50 * time.Millisecond
 	var attempts atomic.Int32
 	programs[agy.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Stage == "correctness" && attempts.Add(1) == 1 {
-			return nil, &agent.LimitError{Agent: agy.Name, RetryAt: time.Now().Add(50 * time.Millisecond)}
+			return nil, &agent.LimitError{Agent: agy.Name}
 		}
 		return run(ctx, turn)
 	}

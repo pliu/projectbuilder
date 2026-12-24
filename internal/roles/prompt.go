@@ -112,12 +112,11 @@ func Prompt(in Input, prefixer Prefixer) (string, error) {
 		d.ownerAnswers(in)
 		d.repairs(in.Snapshot)
 		d.OpenDefects = in.Snapshot.BuildDefects()
-	case project.CheckItem, project.EvaluateItem, project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
-		if in.Action.Kind == project.CheckItem || in.Action.Kind == project.EvaluateItem || in.Action.Kind == project.ReviewFeedback {
+	case project.EvaluateItem, project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
+		if in.Action.Kind == project.EvaluateItem || in.Action.Kind == project.ReviewFeedback {
 			name = string(in.Action.Kind)
-			d.ownerAnswers(in)
 		}
-		if in.Action.Kind == project.CheckScope || in.Action.Kind == project.EvaluateCandidate {
+		if in.Action.Kind != project.InspectProduct {
 			d.ownerAnswers(in)
 		}
 		if err := d.improvementContext(in.Snapshot); err != nil {

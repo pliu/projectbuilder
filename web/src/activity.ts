@@ -1,4 +1,4 @@
-import type { Project, Run } from "./api/types";
+import type { ImprovementStage, Project, Run } from "./api/types";
 import { isHeld, reviewIteration } from "./status";
 
 /** A batch can start before it has a build. Manual builds have no batch. */
@@ -10,7 +10,7 @@ export function turnContext(run: Run): string {
   return parts.join(" · ");
 }
 
-export function turnAction(run: Run): string {
+export function turnAction(run: Run, stage?: ImprovementStage): string {
   if (run.task === 0 && run.stage) {
     const review = run.stage === "cleanup" ? "Cleanup review" : "Correctness review";
     const action = run.kind === "implement" ? `Response to ${review.toLowerCase()}` : review;
@@ -25,6 +25,8 @@ export function turnAction(run: Run): string {
     case "scope":
       return "Checking the proposed scope";
     case "evaluate":
+      if (stage === "evaluate_item") return "Testing the current improvement";
+      if (stage === "feedback") return "Reviewing your feedback";
       return run.session ? "Evaluating the candidate" : "Reviewing the finished product";
     case "plan":
       return "Planning";
@@ -37,7 +39,7 @@ export function turnAction(run: Run): string {
   }
 }
 
-function running(run: Run): string {
+function running(run: Run, stage?: ImprovementStage): string {
   const iteration = run.stage && reviewIteration(run.stage, run.iteration, run.task === 0);
   if (run.task === 0 && run.stage) {
     const action = run.kind === "implement" ? "Addressing findings from" : "Running";
@@ -48,7 +50,7 @@ function running(run: Run): string {
     case "rank":
     case "scope":
     case "evaluate":
-      return turnAction(run);
+      return turnAction(run, stage);
     case "plan":
       return "Planner is working on the design";
     case "breakdown":
@@ -63,14 +65,14 @@ function running(run: Run): string {
 /** Says what is happening in an active project. */
 export function activity(project: Project): string {
   const run = project.current_run;
+  const stage = project.improvement?.stage;
   if (isHeld(run)) return `${run.agent} has reached its usage limit`;
   if (run?.status === "queued") {
-    const title = [turnContext(run), turnAction(run)].filter(Boolean).join(" · ");
+    const title = [turnContext(run), turnAction(run, stage)].filter(Boolean).join(" · ");
     return `Waiting until ${run.agent} is free: ${title.toLowerCase()}`;
   }
-  if (run) return running(run);
-  switch (project.improvement?.stage) {
-    case "check_item": return "Checking the next improvement";
+  if (run) return running(run, stage);
+  switch (stage) {
     case "evaluate_item": return "Testing the current improvement";
     case "rollback": return "Restoring the previous checkpoint";
     case "sync": return "Syncing with upstream";

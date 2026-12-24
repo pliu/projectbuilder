@@ -59,7 +59,7 @@ Verdict must be pass, fail or inconclusive. Include 1 to 20 observations. Use at
 
 {{- define "evaluate"}}# Evaluate the candidate independently
 {{template "wholeProduct" .}}
-Compare git diff against batch.base. Test the integrated product against every successful item and its criteria. Account explicitly for rolled back, stale, satisfied and blocked items. Do not require excluded work. Owner feedback overrides conflicting original criteria. Describe what actually changed, important assumptions, limitations and risks. Give practical, numbered owner verification steps in verify.
+Compare git diff against batch.base. Test the integrated product against the criteria of every passed and already satisfied item. Account explicitly for rolled back, stale and blocked items. Do not require excluded work. Owner feedback overrides conflicting original criteria. Describe what actually changed, important assumptions, limitations and risks. Give practical, numbered owner verification steps in verify.
 Use both measurements. Reject regressions and out-of-scope changes. Treat missing, inconsistent or subjective evidence as inconclusive.
 Do not infer success from the implementer or reviewer reports.
 {{template "objective" .}}
@@ -67,14 +67,8 @@ Return {"summary":"reason and regressions","verdict":"pass","evidence":["one obs
 Use verdict pass, fail or inconclusive.
 {{end}}
 
-{{- define "check_item"}}# Check the next improvement against the current checkout
-Use batch.items[batch.index] (zero-based). Inspect the current code and approved design, including earlier work. If still applicable or partially complete, describe precisely what remains. If already satisfied, give concrete evidence. Flag any material conflict or change of scope as stale.
-{{template "objective" .}}
-Return {"disposition":"ready","summary":"observations and remaining work"} with ready, satisfied or stale.
-{{end}}
-
 {{- define "evaluate_item"}}# Evaluate one improvement independently
-Check batch.items[batch.index] (zero-based) against the matching proposal. Inspect the diff from the item's checkpoint to HEAD, exercise relevant journeys and run focused tests. Require concrete evidence of all outcomes. Fail for regressions, missing work or out-of-scope changes. Report missing evidence as inconclusive.
+Check batch.items[batch.index] (zero-based) against the matching proposal. Inspect the diff from the item's checkpoint to HEAD, exercise relevant journeys and run focused tests. Require concrete evidence of all outcomes. An empty diff can pass if you independently verify that the current product already meets every criterion. Fail for regressions, missing work or out-of-scope changes. Report missing evidence as inconclusive.
 {{template "objective" .}}
 Return {"verdict":"pass","summary":"what changed and what was tested","evidence":["one observation for each criterion in order"]} with pass, fail or inconclusive.
 {{end}}

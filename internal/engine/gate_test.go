@@ -7,6 +7,24 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
+func TestLimitRetryAt(t *testing.T) {
+	b, programs := reviewBench(t)
+	reset := time.Date(2026, 12, 24, 8, 29, 0, 0, time.FixedZone("JST", 9*3600))
+	for name := range programs {
+		for _, tc := range []struct{ reported, now, want time.Time }{
+			{reset, reset.Add(-time.Hour), reset.Add(time.Minute)},
+			{reset, reset.Add(37 * time.Second), reset.Add(time.Minute)},
+			{reset.Add(17 * time.Second), reset, reset.Add(77 * time.Second)},
+			{reset, reset.Add(time.Minute), reset.Add(2 * time.Minute)},
+			{time.Time{}, reset, reset.Add(b.engine.LimitCooldown)},
+		} {
+			if got := b.engine.limitRetryAt(name, tc.reported, tc.now); !got.Equal(tc.want) {
+				t.Errorf("%s reset %v at %v: got %v, want %v", name, tc.reported, tc.now, got, tc.want)
+			}
+		}
+	}
+}
+
 func TestExpiredHoldClearsWhileQueued(t *testing.T) {
 	b := newSerialBench(t)
 	g := b.engine.gates[b.agent.Name()]

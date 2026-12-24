@@ -28,6 +28,10 @@ test.each<[string, Partial<Project>]>([
   ["Planner is working on the design", { current_run: run() }],
   ["Waiting until claude is free: batch 1 · inspecting the product", { current_run: run({ kind: "inspect", status: "queued", batch: 1, build: 0 }) }],
   ["Evaluating the candidate", { current_run: run({ kind: "evaluate", session: "session" }) }],
+  ["Testing the current improvement", {
+    current_run: run({ kind: "evaluate", session: "session" }),
+    improvement: { stage: "evaluate_item", batches: [], stop_reason: "", unpublished: [] },
+  }],
   ["Reviewing the finished product", { current_run: run({ kind: "evaluate" }) }],
   ["Adding the approved design to the repo", { phase: "breakdown" }],
   ["Planner is splitting the design into tasks", { phase: "breakdown", current_run: run({ kind: "breakdown" }) }],

@@ -67,8 +67,8 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 	p.recordChecks(r.Action, r.Checks)
 	b.event(EventImprovement, "Batch %d · %s", c.Number, r.Summary)
 	switch r.Action {
-	case CheckItem:
-		b.checkItem(s, r)
+	case ResumeItem:
+		b.startItem(s, s.SavedCommit())
 	case EvaluateItem:
 		b.evaluateItem(s, r)
 	case RollbackItem:

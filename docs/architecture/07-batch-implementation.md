@@ -3,7 +3,7 @@
 ## Commit-sized implementation plan
 
 1. Replace session limits, automatic picking and reusable rankings with an ordered selection command. Preserve saved history and distinguish assisted and delegated decisions. Test invalid, duplicate and stale selections.
-2. Give the planner and reviewer one integrated brief, an ordered task partition, dependency validation and a focused check before and after each item. Update simulated turns and test the agent contracts.
+2. Give the planner and reviewer one integrated brief, an ordered task partition, dependency validation and focused verification after each item. Update simulated turns and test the agent contracts.
 3. Execute one item at a time in the existing candidate checkout. Persist checkpoints and outcomes, roll back failed groups, block dependents and run the integrated reviews after the queue. Test restart and partial success.
 4. Implement batch acceptance, bounded integration repairs, item feedback and adaptive design revisions. Test both modes and verification vetoes.
 5. Support explicit publication and manual upstream sync. Test clean merges, conflict isolation and subsequent accepted baselines.

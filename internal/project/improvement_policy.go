@@ -13,8 +13,8 @@ func (r ReviewContext) MayApprove() bool {
 
 func (i *Improvement) nextAction() ActionKind {
 	switch i.Stage {
-	case ImprovementCheck:
-		return CheckItem
+	case "check_item": // Older sessions saved before the item's tasks were created.
+		return ResumeItem
 	case ImprovementFocus:
 		return EvaluateItem
 	case ImprovementRollback:

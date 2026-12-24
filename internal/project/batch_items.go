@@ -9,8 +9,8 @@ import (
 const MaxRepairRounds = 3
 
 // Store the ordered partition in the batch. Materialize numbered tasks only
-// for the next applicable item so repairs can append tasks without renumbering.
-func (b *builder) partition(r TasksWritten) error {
+// for the current item so repairs can append tasks without renumbering.
+func (b *builder) partition(s Snapshot, r TasksWritten) error {
 	c := b.Project.Improvement.Current()
 	if len(c.Items) != len(r.Counts) {
 		return fmt.Errorf("missing task partition")
@@ -26,28 +26,27 @@ func (b *builder) partition(r TasksWritten) error {
 		return fmt.Errorf("unassigned tasks")
 	}
 	b.Project.Phase = PhaseImplementation
-	b.Project.Improvement.Stage = ImprovementCheck
+	b.startItem(s, s.SavedCommit())
 	b.event(EventTasksReady, "Planned %d tasks for %d improvements", len(r.Tasks), len(c.Items))
 	return nil
 }
 
 func (b *builder) appendTask(s Snapshot, doc Document, repair string) int {
-	number := len(s.Tasks) + len(b.Tasks) + 1
+	number := len(s.Tasks) + 1
+	if n := len(b.Tasks); n > 0 {
+		// A rollback updates existing tasks in this same change.
+		number = b.Tasks[n-1].Number + 1
+	}
 	p := b.Project
 	b.Tasks = append(b.Tasks, Task{ID: derivedID(p.ID, "task", number), ProjectID: p.ID, Number: number,
 		Document: doc, RepairBrief: repair, Status: TaskPending, Stage: StageCorrectness})
 	return number
 }
 
-func (b *builder) checkItem(s Snapshot, r ImprovementResult) {
+func (b *builder) startItem(s Snapshot, checkpoint string) {
 	i := b.Project.Improvement
 	item := i.Current().Item()
-	item.Summary = r.Summary
-	item.Checkpoint = s.SavedCommit()
-	if r.Disposition != "ready" {
-		b.endItem(s, r.Disposition)
-		return
-	}
+	item.Checkpoint = checkpoint
 	item.Status = "building"
 	item.FirstTask = len(s.Tasks) + 1
 	for _, doc := range item.Documents {
@@ -62,8 +61,12 @@ func (b *builder) evaluateItem(s Snapshot, r ImprovementResult) {
 	item := i.Current().Item()
 	item.Summary, item.Evidence = r.Summary, r.Evidence
 	item.Commit = s.SavedCommit()
-	if r.Verdict == VerdictPass && item.Commit != item.Checkpoint {
-		b.endItem(s, "passed")
+	if r.Verdict == VerdictPass {
+		status := "passed"
+		if item.Commit == item.Checkpoint {
+			status = "satisfied"
+		}
+		b.endItem(s, status, item.Commit)
 	} else if r.Verdict == VerdictFail && item.Repairs < MaxRepairRounds {
 		item.Repairs++
 		item.LastTask = b.appendTask(s, Document{Title: "Repair " + i.Current().ItemProposal(*item).Title},
@@ -92,10 +95,12 @@ func (b *builder) rolledBack(s Snapshot) {
 		t.Status, t.FinishedAt = TaskRolledBack, b.now
 		b.Tasks = append(b.Tasks, t)
 	}
-	b.endItem(s, "failed")
+	b.endItem(s, "failed", item.Checkpoint)
 }
 
-func (b *builder) endItem(s Snapshot, status string) {
+// checkpoint is the retained commit, including when this change rolls back
+// tasks that are still present in the incoming snapshot.
+func (b *builder) endItem(s Snapshot, status, checkpoint string) {
 	i := b.Project.Improvement
 	c := i.Current()
 	for item := c.Item(); item != nil; item = c.Item() {
@@ -108,7 +113,7 @@ func (b *builder) endItem(s Snapshot, status string) {
 				}
 			}
 			if status == "" {
-				i.Stage = ImprovementCheck
+				b.startItem(s, checkpoint)
 				return
 			}
 		}
@@ -121,17 +126,12 @@ func (b *builder) endItem(s Snapshot, status string) {
 		status = ""
 	}
 	if !slices.ContainsFunc(c.Items, func(item BatchItem) bool { return item.Status == "passed" }) {
-		b.finishBatch(BatchNoChange, "No improvement passed", false)
+		b.finishBatch(BatchNoChange, "No product changes to apply", false)
 		return
 	}
 	i.Stage = ImprovementBuild
 	last := s.Tasks[len(s.Tasks)-1]
-	// The final group's commits may have just been rolled back.
-	for _, v := range c.Items {
-		if v.Status == "passed" {
-			last.CommitSHA = v.Commit
-		}
-	}
+	last.CommitSHA = checkpoint
 	b.startBuildReview(s, last)
 }
 

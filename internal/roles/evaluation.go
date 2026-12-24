@@ -149,11 +149,6 @@ func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.
 			}
 		}
 		r.Proposals = v.Proposals
-	case project.CheckItem:
-		if !slices.Contains([]string{"ready", "satisfied", "stale"}, v.Disposition) {
-			o.problem("use ready, satisfied or stale")
-		}
-		r.Disposition = v.Disposition
 	case project.ReviewFeedback:
 		if v.Disposition != "revise" && v.Disposition != "replan" {
 			o.problem("use revise or replan")

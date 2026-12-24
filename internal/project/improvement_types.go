@@ -3,7 +3,6 @@ package project
 type ImprovementStage string
 
 const (
-	ImprovementCheck    ImprovementStage = "check_item"
 	ImprovementFocus    ImprovementStage = "evaluate_item"
 	ImprovementRollback ImprovementStage = "rollback"
 	ImprovementFeedback ImprovementStage = "feedback"

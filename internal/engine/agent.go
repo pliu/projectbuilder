@@ -19,14 +19,7 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	a.run.StartedAt = start // instead of when it was recorded as running
 	limit, limited := errors.AsType[*agent.LimitError](err)
 	if limited {
-		a.run.NotBefore = limit.RetryAt
-		if limit.RetryAt.IsZero() {
-			a.run.NotBefore = time.Now().Add(a.LimitCooldown)
-		}
-		// A time that has passed must not make the agent run in a tight loop.
-		if now := time.Now(); !a.run.NotBefore.After(now) {
-			a.run.NotBefore = now.Add(a.retryDelay)
-		}
+		a.run.NotBefore = a.limitRetryAt(ag.Name(), limit.RetryAt, time.Now())
 		g.hold(a.run.NotBefore) // at once, before another project starts a turn
 	}
 
@@ -60,6 +53,23 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 		}
 	}
 	return err
+}
+
+func (e *Engine) limitRetryAt(name string, reset, now time.Time) time.Time {
+	if reset.IsZero() {
+		return now.Add(e.LimitCooldown)
+	}
+	delay := e.retryDelay
+	if !e.Agents.TestOnly(name) {
+		// Providers may omit seconds. Give every reported reset a full minute
+		// of margin, including when the provider repeats an expired time.
+		reset = reset.Add(time.Minute)
+		delay = time.Minute
+	}
+	if !reset.After(now) {
+		return now.Add(delay)
+	}
+	return reset
 }
 
 // call runs the agent's turn within the time limit.

@@ -72,9 +72,9 @@ The [owner guide](../../README.md#improve-a-completed-project) describes selecti
 | Prepare | Measure the baseline and clone it into one candidate. Start one build. |
 | Plan | Produce one integrated design. Dependencies refer to earlier items. The owner approves in assisted mode. Delegated scope review escalates ambiguity. |
 | Break down | Save the design commit and partition task documents into one contiguous group per improvement. |
-| Check item | Check applicability at the latest checkpoint. Skip satisfied or stale items. Block work missing prerequisites. |
-| Implement and evaluate | Run task correctness reviews and a focused evaluator. After bounded repairs, restore the pre-item checkpoint on failure. Record rolled-back tasks in history. |
-| Integrate | After the last item run full correctness and cleanup reviews, then measure and evaluate the product. If nothing passed, retain the original baseline. |
+| Implement | Save the checkpoint and start the first task directly. Block items with unmet dependencies. The implementer verifies existing behavior and fills gaps. Each task gets a correctness review. |
+| Evaluate item | Verify each criterion independently. A pass without a new commit counts as satisfied and unblocks dependent work. On failure after bounded repairs, restore the checkpoint and record rolled-back tasks in history. |
+| Integrate | After the last item run full correctness and cleanup reviews, then measure and evaluate the product. If no changes passed, retain the original baseline. |
 | Repair | Recheck the integrated result after each of up to three automatic repairs. Owner feedback can trigger another design revision or a targeted task. |
 | Decide | Assisted passes promote automatically. Delegated results, inconclusive evidence and exhausted repairs await an owner decision. Required check failures, empty diffs and unresolved defects veto promotion. |
 | Promote | Fast-forward the clean accepted branch. Reassess after acceptance, rejection or a batch with no successful changes. Always wait for selection. |
@@ -212,7 +212,7 @@ Nothing said during a project is overwritten or deleted, including after it comp
 | Problem | Response |
 |---|---|
 | Agent crashes, times out or returns invalid output | Retry the turn automatically, up to three attempts in total, then `failed`. After invalid output, the retry prompt includes what was wrong |
-| Agent hits a usage limit | Hold all turns for that agent until the limit resets, or for one hour if no time is given. Not counted as an attempt; the project stays `active` and shows when it will continue |
+| Agent hits a usage limit | Hold all turns for that agent until one minute after the reported reset. With no reset time, use `LIMIT_COOLDOWN` (default one hour). The project stays `active` and shows when it will continue without consuming an attempt |
 | Agent is unavailable (not installed or logged out) | `failed` straight away, naming the agent |
 | Implementer reports it is blocked | `failed` straight away, with its reason. Retry with guidance is the expected response |
 | Network error in clone, push or pull request | Same three attempts, then `failed` |

@@ -314,8 +314,6 @@ func assessment(h Header) written {
 		}
 		if h.Kind == "evaluate" {
 			switch project.ImprovementStage(h.BatchStage) {
-			case project.ImprovementCheck:
-				v["disposition"] = "ready"
 			case project.ImprovementFeedback:
 				v["disposition"] = "revise"
 			case project.ImprovementEvaluate:

@@ -105,9 +105,9 @@ Choose **Improve this project**. Describe your priorities in **Improvement direc
 
 Choose **Assess project**. In one turn, the critic inspects the accepted checkout, ranks up to ten proposals and explains each priority. In both modes, you select the proposals you want, put them in order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
 
-**Start batch** locks the selection and order. Planning checks suggested dependencies and raises conflicts with you. Implementation checks the current product before each improvement. Already satisfied work is skipped. Material conflicts are flagged. Failed improvements roll back to their own checkpoints. Dependent work is blocked and independent work continues.
+**Start batch** locks the selection and order. Planning checks suggested dependencies and raises conflicts with you. After task breakdown, the implementer starts the first task directly. If earlier work already meets a task’s requirements, the implementer verifies it without making changes. Failed improvements roll back to their own checkpoints. Dependent work is blocked and independent work continues.
 
-Each task gets correctness reviews. Each improvement gets focused verification against its criteria. Full correctness and cleanup reviews run on the integrated product, followed by an independent comparison with the accepted version. A failed evaluation can trigger up to three integrated repairs, each followed by fresh reviews. A failed required check, empty product diff or unresolved defect blocks acceptance. An inconclusive integrated evaluation requires your judgment.
+Each task gets correctness reviews. Each improvement gets focused verification against its criteria. Verified improvements that needed no changes count as satisfied and unblock dependent work. Full correctness and cleanup reviews run on the integrated product, followed by an independent comparison with the accepted version. A failed evaluation can trigger up to three integrated repairs, each followed by fresh reviews. A failed required check, empty product diff or unresolved defect blocks acceptance. An inconclusive integrated evaluation requires your judgment.
 
 When a decision is needed, **Review batch** shows the summary, verification steps, evidence and diff. Leave feedback beside any item and choose **Request changes** to adjust or remove it. Material changes reopen design review. Minor changes go directly to a repair task. **Accept batch** applies the whole result locally. **Reject batch** retains the prior version. **Rerun evaluation** checks the same candidate again.
 
@@ -204,6 +204,8 @@ Set these as environment variables:
 | `ENABLE_SIMULATED_AGENT` | `false` | Register the simulated agent for testing and development |
 | `SIMULATED_DELAY` | `2s` | How long a simulated turn takes |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Allows opting in to real pull requests for simulated work. The form warns when this applies. Use only on a throwaway repo |
+
+When an agent reports a usage limit with a reset time, ProjectBuilder waits one extra minute before retrying. For example, an 8:29 AM reset allows work to resume at 8:30 AM. If the agent gives no reset time, ProjectBuilder uses `LIMIT_COOLDOWN` instead.
 
 ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `high` effort for task implementation. Codex uses `xhigh` for build-wide consolidation and fixes. Claude also uses `high` for scope review and final evaluation. Other Codex and Claude roles use `xhigh`, including the critic, correctness reviewer and cleanup reviewer. For agy, the model ID sets the effort for every role.
 

@@ -59,7 +59,7 @@ func ReadOutput(a project.Action, s project.Snapshot, read func(string) ([]byte,
 	switch a.Kind {
 	case project.EvaluateProduct:
 		result = o.productReview()
-	case project.CheckItem, project.EvaluateItem, project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
+	case project.EvaluateItem, project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
 		result = o.improvement(a.Kind, s.Project.Improvement.Current())
 	case project.RunPlanner:
 		result = o.plan(s)

@@ -223,7 +223,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			return errors.New("the breakdown has no tasks")
 		}
 		if p.Candidate() {
-			return b.partition(r)
+			return b.partition(s, r)
 		}
 		for i, d := range r.Tasks {
 			number := s.Previous().LastTask + i + 1
