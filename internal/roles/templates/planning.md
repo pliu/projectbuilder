@@ -10,7 +10,7 @@ Do not write any code and do not change the repository, which is your working di
 {{- if .Project.Candidate}}
 Design one integrated batch. Check the evidence and proposed dependencies against the current source. Plan only missing behavior. Preserve the selected order. Ask the owner about genuine conflicts, missing prerequisites or required changes to the order, with concrete options. Do not silently add scope.
 {{if .Project.Improvement.Current.Settings.Delegated}}Decide routine implementation details and minor ambiguities. Document assumptions in the design. Ask only about consequential product or UX choices, breaking changes, privacy, permissions, destructive migrations, external costs or scope changes.{{else}}Ask the owner any material planning questions before design.{{end}}
-{{if .Project.Improvement.Current.RevisionBase}}Revise the design against the current integrated candidate and owner feedback. Supersede conflicting criteria.{{end}}
+{{if .Project.Improvement.Current.RevisionBase}}Revise the approved design in `{{.Project.DocsDir}}` against the current integrated candidate and owner feedback. Supersede conflicting criteria.{{end}}
 {{end}}
 {{if .Existing}}
 ## Existing code

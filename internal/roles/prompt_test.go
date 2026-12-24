@@ -41,7 +41,7 @@ func afterFeedback() Input {
 	}
 	in.Revisions = []project.DesignRevision{
 		{Number: 1, Comments: []project.Comment{{ID: "c0", Document: "overview.md", Body: "Too big.", ResponseAction: project.ResponseChanged, ResponseNote: "Removed sync.", ResponseRevision: 2}}},
-		{Number: 2, Comments: []project.Comment{{ID: "c1", Document: "modules/storage.md", Body: "Use SQLite.\n\n```\ncode\n```"}, {ID: "c2", Body: "Simpler, please."}}},
+		{Number: 2, Decision: project.DecisionChangesRequested, Comments: []project.Comment{{ID: "c1", Document: "modules/storage.md", Body: "Use SQLite.\n\n```\ncode\n```"}, {ID: "c2", Body: "Simpler, please."}}},
 	}
 	in.Snapshot.Revision = &in.Revisions[1]
 	return in

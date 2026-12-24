@@ -37,7 +37,7 @@ func TestHeaderRoundTrip(t *testing.T) {
 func TestOnlySimulatedTurnsHaveAHeader(t *testing.T) {
 	in := roles.Input{Action: project.Action{Kind: project.RunPlanner},
 		Snapshot: project.Snapshot{Project: project.Project{Details: project.Details{Name: "Todo app"}, Brief: strings.Repeat("é", 1000) + "[sim:limit]", CurrentRevision: 2},
-			Revision: &project.DesignRevision{Number: 2, Comments: []project.Comment{{ID: "c1", Document: "overview.md", Body: "Simpler"}}}},
+			Revision: &project.DesignRevision{Number: 2, Decision: project.DecisionChangesRequested, Comments: []project.Comment{{ID: "c1", Document: "overview.md", Body: "Simpler"}}}},
 		Rounds: []project.QuestionRound{{Number: 1}, {Number: 2}}}
 	plain, err := roles.Prompt(in, nil)
 	if err != nil || strings.Contains(plain, headerStart) || !strings.HasPrefix(plain, "# ") {

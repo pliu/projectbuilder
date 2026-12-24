@@ -35,7 +35,8 @@ func (a *action) checkoutTurn(ctx context.Context, dir string) error {
 func (a *action) promptInput(run project.Run) roles.Input {
 	p := a.snapshot.Project
 	in := roles.Input{Action: a.Action, Snapshot: a.snapshot, OutputDir: a.Workspace.RunDir(p, run.OutputRunID).Output()}
-	if p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" && (a.Kind == project.RunPlanner || a.Kind == project.CheckScope) {
+	if r := a.snapshot.Revision; p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" &&
+		(a.Kind == project.CheckScope || a.Kind == project.RunPlanner && r.Decision == project.DecisionChangesRequested) {
 		in.DesignDir = a.Workspace.DesignDir(p, p.CurrentRevision)
 	}
 	if t, ok := a.snapshot.CurrentTask(); ok && !t.IsRepair() {

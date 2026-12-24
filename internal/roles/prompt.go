@@ -239,15 +239,12 @@ func (d *Context) repairs(s project.Snapshot) {
 }
 
 func (d *Context) planning(in Input) {
-	if d.Previous.Number > 0 && d.Project.CurrentRevision == d.Previous.Revision {
-		return
-	}
-	d.Revision = in.Snapshot.Revision
-	if d.Revision == nil {
-		return
+	// An approved revision is in the repository instead, with nothing to respond to.
+	if r := in.Snapshot.Revision; r != nil && r.Number > d.Previous.Revision && r.Decision == project.DecisionChangesRequested {
+		d.Revision = r
 	}
 	for _, r := range in.Revisions {
-		if r.Number == d.Revision.Number || r.Number <= d.Previous.Revision {
+		if r.Number <= d.Previous.Revision || (d.Revision != nil && r.Number == d.Revision.Number) {
 			continue
 		}
 		for _, c := range r.Comments {

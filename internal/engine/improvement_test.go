@@ -506,6 +506,9 @@ func TestBatchDesignRevisionPreservesOriginalApproval(t *testing.T) {
 		if err == nil && h.BatchStage == "feedback" {
 			err = os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(`{"summary":"Requires a revised design","disposition":"replan"}`), 0600)
 		}
+		if h.Kind == "plan" && strings.Contains(turn.Prompt, "Change the flow") && (len(turn.ReadDirs) > 0 || strings.Contains(turn.Prompt, "Feedback on the last design")) {
+			t.Errorf("the planner got the draft of the approved design: %v", turn.ReadDirs)
+		}
 		return r, err
 	}
 	b.start()
