@@ -72,8 +72,9 @@ func TestCandidateCombinesProductAndBaselineReview(t *testing.T) {
 		Stage:   project.ImprovementEvaluate,
 		Batches: []project.Batch{{Base: "baseline-commit", Verdict: project.VerdictPass, Evaluation: "previous verdict"}},
 	}
+	in.Snapshot.Tasks = []project.Task{{Number: 1, RepairBrief: "Restore keyboard focus"}}
 	prompt, err := Prompt(in, nil)
-	if err != nil || !strings.Contains(prompt, "end to end") || !strings.Contains(prompt, "baseline-commit") || !strings.Contains(prompt, "observation per selected item") || strings.Contains(prompt, "previous verdict") {
+	if err != nil || !strings.Contains(prompt, "Restore keyboard focus") || !strings.Contains(prompt, "end to end") || !strings.Contains(prompt, "baseline-commit") || !strings.Contains(prompt, "observation per selected item") || strings.Contains(prompt, "previous verdict") {
 		t.Fatalf("expected an independent comparison and whole-product review: %v", err)
 	}
 }

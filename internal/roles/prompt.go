@@ -130,6 +130,9 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 		if in.Action.Kind != project.InspectProduct {
 			d.ownerAnswers(in)
 		}
+		if in.Action.Kind == project.EvaluateCandidate {
+			d.repairs(in.Snapshot)
+		}
 		if err := d.improvementContext(in.Snapshot); err != nil {
 			return "", "", err
 		}
