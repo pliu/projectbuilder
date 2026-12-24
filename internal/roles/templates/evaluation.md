@@ -60,17 +60,11 @@ Verdict must be pass, fail or inconclusive. Include 1 to 20 observations. Use at
 {{- define "evaluate"}}# Evaluate the candidate independently
 {{template "wholeProduct" .}}
 Compare git diff against batch.base. Test the integrated product against the criteria of every passed and already satisfied item. Account explicitly for rolled back, stale and blocked items. Do not require excluded work. Owner feedback overrides conflicting original criteria. Describe what actually changed, important assumptions, limitations and risks. Give practical, numbered owner verification steps in verify.
-Use both measurements. Reject regressions and out-of-scope changes. Treat missing, inconsistent or subjective evidence as inconclusive.
+{{if .Project.Improvement.Current.Settings.Check}}Use both measurements.{{else}}The owner configured no verification command, so both measurements are empty. That is not missing evidence. Rely on the journeys and tests you run yourself.{{end}} Reject regressions and out-of-scope changes. Treat missing, inconsistent or subjective evidence as inconclusive.
 Do not infer success from the implementer or reviewer reports.
 {{template "objective" .}}
 Return {"summary":"reason and regressions","verdict":"pass","evidence":["one observation per selected item in order, including skipped items"],"verify":"manual verification steps"}.
 Use verdict pass, fail or inconclusive.
-{{end}}
-
-{{- define "evaluate_item"}}# Evaluate one improvement independently
-Check batch.items[batch.index] (zero-based) against the matching proposal. Inspect the diff from the item's checkpoint to HEAD, exercise relevant journeys and run focused tests. Require concrete evidence of all outcomes. An empty diff can pass if you independently verify that the current product already meets every criterion. Fail for regressions, missing work or out-of-scope changes. Report missing evidence as inconclusive.
-{{template "objective" .}}
-Return {"verdict":"pass","summary":"what changed and what was tested","evidence":["one observation for each criterion in order"]} with pass, fail or inconclusive.
 {{end}}
 
 {{- define "review_feedback"}}# Classify owner feedback on the integrated batch

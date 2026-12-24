@@ -2,10 +2,10 @@
 export type FailureKind = "retryable" | "fatal" | "limited";
 export type ActionName = "product_review" | "improve" | "answers" | "approve" | "feedback" | "pause" | "resume" | "retry" | "cancel" | "continue";
 export type ImprovementOperation = "start" | "publish" | "select" | "dismiss" | "defer" | "accept" | "reject" | "rerun" | "changes" | "sync" | "discard";
-export type ImprovementStage = "evaluate_item" | "rollback" | "feedback" | "sync" | "setup" | "inspect" | "select" | "prepare" | "build" | "scope" | "measure" | "evaluate" | "decision" | "promote" | "publish" | "finished";
+export type ImprovementStage = "rollback" | "feedback" | "sync" | "setup" | "inspect" | "select" | "prepare" | "build" | "scope" | "measure" | "evaluate" | "decision" | "promote" | "publish" | "finished" | "check_item" | "evaluate_item";
 export type BatchDecision = "" | "accepted" | "rejected" | "discarded" | "no_change";
 export type Verdict = "" | "pass" | "fail" | "inconclusive";
-export type ActionKind = "resume_item" | "evaluate_item" | "review_feedback" | "rollback_item" | "sync_branch" | "inspect_product" | "prepare_candidate" | "check_scope" | "measure_candidate" | "evaluate_candidate" | "promote_candidate" | "publish_accepted" | "wait" | "prepare_repo" | "run_planner" | "publish_design" | "run_breakdown" | "start_task" | "run_implementer" | "run_reviewer" | "finalize_task" | "evaluate_product" | "deliver";
+export type ActionKind = "resume_item" | "review_feedback" | "rollback_item" | "sync_branch" | "inspect_product" | "prepare_candidate" | "check_scope" | "measure_candidate" | "evaluate_candidate" | "promote_candidate" | "publish_accepted" | "wait" | "prepare_repo" | "run_planner" | "publish_design" | "run_breakdown" | "start_task" | "run_implementer" | "run_reviewer" | "finalize_task" | "evaluate_product" | "deliver";
 export type ProductDecision = "fix" | "rerun" | "deliver";
 export type Phase = "setup" | "planning" | "approval" | "breakdown" | "implementation" | "delivery" | "completed" | "cancelled";
 export type RunState = "active" | "waiting" | "paused" | "failed" | "finished";
@@ -392,7 +392,6 @@ export interface BatchItem {
   evidence: string[];
   first_task: number /* int */;
   last_task: number /* int */;
-  repairs: number /* int */;
 }
 export interface Batch {
   items: BatchItem[];

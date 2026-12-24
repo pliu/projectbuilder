@@ -5,7 +5,6 @@ type ActionKind string
 
 const (
 	ResumeItem        ActionKind = "resume_item"
-	EvaluateItem      ActionKind = "evaluate_item"
 	ReviewFeedback    ActionKind = "review_feedback"
 	RollbackItem      ActionKind = "rollback_item"
 	SyncBranch        ActionKind = "sync_branch"
@@ -90,7 +89,7 @@ func (a Action) RunKind() RunKind {
 		return RunInspect
 	case CheckScope:
 		return RunScope
-	case EvaluateItem, ReviewFeedback, EvaluateCandidate, EvaluateProduct:
+	case ReviewFeedback, EvaluateCandidate, EvaluateProduct:
 		return RunEvaluate
 	case RunPlanner:
 		return RunPlan

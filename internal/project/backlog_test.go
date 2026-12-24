@@ -103,13 +103,13 @@ func (w *world) completeBatchTask(commit string) {
 	w.advance(Implemented{CheckpointSHA: commit})
 	w.advance(Reviewed{})
 	w.advance(TaskFinalized{Commit: commit})
-	w.expect(PhaseImplementation, StateActive, EvaluateItem)
 }
 
 func TestDependentItemsBlockedAfterRollback(t *testing.T) {
 	w := plannedBatch(t)
-	w.completeBatchTask("rejected")
-	w.advance(ImprovementResult{Action: EvaluateItem, Verdict: VerdictInconclusive})
+	w.advance(TaskStarted{BaseSHA: "design"})
+	w.advance(Implemented{CheckpointSHA: "rejected"})
+	w.advance(Failed{Kind: FailureFatal, Blocked: true, Message: "blocked"})
 	w.advance(ImprovementResult{Action: RollbackItem})
 	c := w.s.Project.Improvement.Current()
 	if c.Items[0].Status != "failed" || c.Items[1].Status != "blocked" || c.Items[2].Status != "blocked" || c.Index != 3 {
@@ -121,7 +121,6 @@ func TestDependentItemsBlockedAfterRollback(t *testing.T) {
 		t.Fatal(item, w.s.Tasks)
 	}
 	w.completeBatchTask("design")
-	w.advance(ImprovementResult{Action: EvaluateItem, Verdict: VerdictPass})
 	w.expect(PhaseCompleted, StateActive, InspectProduct)
 	if w.s.Accepted().EndSHA != "good" {
 		t.Fatal("promoted an empty batch")
@@ -131,14 +130,12 @@ func TestDependentItemsBlockedAfterRollback(t *testing.T) {
 func TestSatisfiedItemAllowsDependentWork(t *testing.T) {
 	w := plannedBatch(t)
 	w.completeBatchTask("design")
-	w.advance(ImprovementResult{Action: EvaluateItem, Verdict: VerdictPass, Evidence: []string{"already works"}})
 	w.expect(PhaseImplementation, StateActive, StartTask)
 	c := w.s.Project.Improvement.Current()
-	if c.Items[0].Status != "satisfied" || c.Items[0].Evidence[0] != "already works" || c.Index != 1 || c.Item().Checkpoint != "design" {
+	if c.Items[0].Status != "satisfied" || c.Index != 1 || c.Item().Checkpoint != "design" {
 		t.Fatal(c.Items)
 	}
 	w.completeBatchTask("changed")
-	w.advance(ImprovementResult{Action: EvaluateItem, Verdict: VerdictPass})
 	w.expect(PhaseImplementation, StateActive, StartTask)
 	if item := w.s.Project.Improvement.Current().Item(); item.Checkpoint != "changed" {
 		t.Fatal(item)
@@ -148,7 +145,6 @@ func TestSatisfiedItemAllowsDependentWork(t *testing.T) {
 	w.advance(ImprovementResult{Action: RollbackItem})
 	w.expect(PhaseImplementation, StateActive, StartTask)
 	w.completeBatchTask("changed")
-	w.advance(ImprovementResult{Action: EvaluateItem, Verdict: VerdictPass})
 	w.expect(PhaseImplementation, StateActive, DoReview)
 	if r := w.s.FinalReview(); r.BaseSHA != "changed" {
 		t.Fatal(r)
@@ -167,4 +163,27 @@ func TestResumeLegacyItemWithoutAgent(t *testing.T) {
 	}
 	w.advance(ImprovementResult{Action: ResumeItem})
 	w.expect(PhaseImplementation, StateActive, StartTask)
+}
+
+func TestResumeLegacyItemEvaluation(t *testing.T) {
+	w := plannedBatch(t)
+	w.completeBatchTask("changed")
+	// Task 1 belongs to the accepted build and task 2 to the first item.
+	// Restore the state saved by a version that evaluated each item.
+	i := w.s.Project.Improvement
+	i.Stage = legacyEvaluateItem
+	c := i.Current()
+	c.Index = 0
+	c.Items[0].Status, c.Items[0].Summary = "building", "failed an earlier evaluation"
+	c.Items[1] = BatchItem{Proposal: c.Items[1].Proposal, Requires: []int{1}, Status: "queued", Documents: []Document{w.s.Tasks[2].Document}}
+	w.s.Tasks = w.s.Tasks[:2]
+	if a := Next(w.s); a.Kind != ResumeItem || a.IsTurn() {
+		t.Fatal(a)
+	}
+	w.advance(ImprovementResult{Action: ResumeItem})
+	w.expect(PhaseImplementation, StateActive, StartTask)
+	c = w.s.Project.Improvement.Current()
+	if c.Index != 1 || c.Items[0].Status != "passed" || c.Items[0].Summary != "" || c.Item().Checkpoint != "changed" || len(w.s.Tasks) != 3 {
+		t.Fatal(c.Items, w.s.Tasks)
+	}
 }

@@ -22,13 +22,8 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 	}
 	if i := d.Project.Improvement; i.Live() {
 		h.Batch = i.Current().Number
-		c := i.Current()
-		h.Items = len(c.Items)
+		h.Items = len(i.Current().Items)
 		h.BatchStage = string(i.Stage)
-		h.Criteria = h.Items
-		if item := c.Item(); item != nil && i.Stage == project.ImprovementFocus {
-			h.Criteria = len(c.ItemProposal(*item).Criteria)
-		}
 		h.Directives = Directives(i.Current().Settings.Mission)
 	}
 	if d.Revision != nil {
@@ -51,7 +46,6 @@ type Header struct {
 	BuildReview      bool            `json:"build_review,omitempty"`
 	Product          bool            `json:"product,omitempty"`
 	Repaired         bool            `json:"repaired,omitempty"`
-	Criteria         int             `json:"criteria,omitempty"`
 	Batch            int             `json:"batch,omitempty"`
 	PreviousTasks    int             `json:"previous_tasks,omitempty"` // task numbers continue across builds
 	PreviousRevision int             `json:"previous_revision,omitempty"`

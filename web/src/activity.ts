@@ -25,7 +25,6 @@ export function turnAction(run: Run, stage?: ImprovementStage): string {
     case "scope":
       return "Checking the proposed scope";
     case "evaluate":
-      if (stage === "evaluate_item") return "Testing the current improvement";
       if (stage === "feedback") return "Reviewing your feedback";
       return run.session ? "Evaluating the candidate" : "Reviewing the finished product";
     case "plan":
@@ -73,7 +72,6 @@ export function activity(project: Project): string {
   }
   if (run) return running(run, stage);
   switch (stage) {
-    case "evaluate_item": return "Testing the current improvement";
     case "rollback": return "Restoring the previous checkpoint";
     case "sync": return "Syncing with upstream";
     case "feedback": return "Reviewing your feedback";

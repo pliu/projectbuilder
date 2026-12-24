@@ -123,8 +123,8 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 		d.ownerAnswers(in)
 		d.repairs(in.Snapshot)
 		d.OpenDefects = in.Snapshot.BuildDefects()
-	case project.EvaluateItem, project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
-		if in.Action.Kind == project.EvaluateItem || in.Action.Kind == project.ReviewFeedback {
+	case project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
+		if in.Action.Kind == project.ReviewFeedback {
 			name = string(in.Action.Kind)
 		}
 		if in.Action.Kind != project.InspectProduct {
@@ -177,9 +177,6 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 		b.WriteString("## Batch boundaries\n")
 		for n, it := range c.Items {
 			fmt.Fprintf(&b, "Item %d (%s) · %s\n", n+1, it.Status, markdown.OneLine(c.ItemProposal(it).Title))
-			if it.Status == "building" {
-				b.WriteString(markdown.Quote(it.Summary) + "\n")
-			}
 		}
 		b.WriteString("Do not implement or restore failed, blocked, stale or unselected work. Treat the approved design as a plan. Respect the owner revisions below.\n")
 		for _, f := range c.Feedback {

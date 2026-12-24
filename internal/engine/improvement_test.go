@@ -399,7 +399,7 @@ func TestDesignOnlyCandidateCannotPass(t *testing.T) {
 	b.expect(id, project.PhaseCompleted, project.StateWaiting)
 	s := b.improve(id, "select")
 	c := s.Project.Improvement.Batches[0]
-	if c.Decision != project.BatchNoChange || s.Accepted().Number != 0 || c.Items[0].Status != "satisfied" || len(c.Items[0].Evidence) == 0 {
+	if c.Decision != project.BatchNoChange || s.Accepted().Number != 0 || c.Items[0].Status != "satisfied" {
 		t.Fatalf("design-only result: %+v", c)
 	}
 	var evaluations int
@@ -408,8 +408,8 @@ func TestDesignOnlyCandidateCannotPass(t *testing.T) {
 			evaluations++
 		}
 	}
-	if evaluations != 1 {
-		t.Fatalf("expected only the focused evaluation, got %d evaluations", evaluations)
+	if evaluations != 0 {
+		t.Fatalf("expected no evaluation without product changes, got %d", evaluations)
 	}
 	svc := control.New(control.Deps{Store: b.store, Workspace: b.workspace})
 	detail, err := svc.Project(t.Context(), id)

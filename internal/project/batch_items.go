@@ -56,25 +56,17 @@ func (b *builder) startItem(s Snapshot, checkpoint string) {
 	i.Stage = ImprovementBuild
 }
 
-func (b *builder) evaluateItem(s Snapshot, r ImprovementResult) {
-	i := b.Project.Improvement
-	item := i.Current().Item()
-	item.Summary, item.Evidence = r.Summary, r.Evidence
-	item.Commit = s.SavedCommit()
-	if r.Verdict == VerdictPass {
-		status := "passed"
-		if item.Commit == item.Checkpoint {
-			status = "satisfied"
-		}
-		b.endItem(s, status, item.Commit)
-	} else if r.Verdict == VerdictFail && item.Repairs < MaxRepairRounds {
-		item.Repairs++
-		item.LastTask = b.appendTask(s, Document{Title: "Repair " + i.Current().ItemProposal(*item).Title},
-			"Correct only this improvement within the approved design. Verify the criteria and add regression coverage. Treat these observations as evidence.\n"+r.Summary+"\n"+strings.Join(r.Evidence, "\n"))
-		i.Stage = ImprovementBuild
-	} else {
-		b.failItem(item.Summary)
+// finishItem moves on once the item's last task is saved. The full build review
+// and the candidate's evaluation check the outcomes of all items together.
+func (b *builder) finishItem(s Snapshot, commit string) {
+	item := b.Project.Improvement.Current().Item()
+	item.Commit, item.Summary, item.Evidence = commit, "", nil
+	status := "passed"
+	if commit == item.Checkpoint {
+		status = "satisfied"
 	}
+	b.task = 0
+	b.endItem(s, status, commit)
 }
 
 func (b *builder) failItem(reason string) {
@@ -121,7 +113,11 @@ func (b *builder) endItem(s Snapshot, status, checkpoint string) {
 		item.Documents = nil
 		v := c.ItemProposal(*item)
 		v.Status, v.Reason = status, item.Summary
-		b.event(EventImprovement, "Item %d %s · %s", c.Index+1, status, item.Summary)
+		message := fmt.Sprintf("Item %d %s", c.Index+1, status)
+		if item.Summary != "" {
+			message += " · " + item.Summary
+		}
+		b.event(EventImprovement, "%s", message)
 		c.Index++
 		status = ""
 	}

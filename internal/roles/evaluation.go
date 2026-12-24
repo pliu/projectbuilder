@@ -154,18 +154,12 @@ func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.
 			o.problem("use revise or replan")
 		}
 		r.Disposition = v.Disposition
-	case project.CheckScope, project.EvaluateCandidate, project.EvaluateItem:
+	case project.CheckScope, project.EvaluateCandidate:
 		r.Verdict = o.verdict(v.Verdict)
 		if kind != project.CheckScope {
-			if kind == project.EvaluateItem {
-				if item := c.Item(); item == nil || len(v.Evidence) != len(c.ItemProposal(*item).Criteria) {
-					o.problem("give one observation per criterion")
-				}
-			} else {
-				r.Verify = o.require(v.Verify, "verify")
-				if len(v.Evidence) != len(c.Items) {
-					o.problem("give one observation per batch item in order")
-				}
+			r.Verify = o.require(v.Verify, "verify")
+			if len(v.Evidence) != len(c.Items) {
+				o.problem("give one observation per batch item in order")
 			}
 			for _, x := range v.Evidence {
 				o.require(x, "evidence")

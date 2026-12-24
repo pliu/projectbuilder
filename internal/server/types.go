@@ -365,7 +365,6 @@ type BatchItem struct {
 	Evidence   []string `json:"evidence"`
 	FirstTask  int      `json:"first_task"`
 	LastTask   int      `json:"last_task"`
-	Repairs    int      `json:"repairs"`
 }
 type Batch struct {
 	Items    []BatchItem `json:"items"`

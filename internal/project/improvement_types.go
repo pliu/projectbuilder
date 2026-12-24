@@ -3,7 +3,6 @@ package project
 type ImprovementStage string
 
 const (
-	ImprovementFocus    ImprovementStage = "evaluate_item"
 	ImprovementRollback ImprovementStage = "rollback"
 	ImprovementFeedback ImprovementStage = "feedback"
 	ImprovementSync     ImprovementStage = "sync"
@@ -19,6 +18,12 @@ const (
 	ImprovementPromote  ImprovementStage = "promote"
 	ImprovementPublish  ImprovementStage = "publish"
 	ImprovementFinished ImprovementStage = "finished"
+)
+
+// Older sessions can be saved at these stages. ResumeItem moves them on.
+const (
+	legacyCheckItem    ImprovementStage = "check_item"    // before the item's tasks were created
+	legacyEvaluateItem ImprovementStage = "evaluate_item" // after its last task was saved
 )
 
 type BatchDecision string
@@ -59,11 +64,10 @@ type BatchItem struct {
 	Status     string     `json:"status"`
 	Checkpoint string     `json:"checkpoint"`
 	Commit     string     `json:"commit"`
-	Summary    string     `json:"summary"`
-	Evidence   []string   `json:"evidence"`
+	Summary    string     `json:"summary"`  // why it failed or is blocked
+	Evidence   []string   `json:"evidence"` // only in older sessions, which evaluated each item
 	FirstTask  int        `json:"first_task"`
 	LastTask   int        `json:"last_task"`
-	Repairs    int        `json:"repairs"`
 	Documents  []Document `json:"documents,omitempty"`
 }
 

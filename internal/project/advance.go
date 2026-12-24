@@ -137,7 +137,7 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error) {
 	if failed {
 		b.fail(f)
 		if p := b.Project; p.State == StateFailed && p.Candidate() && p.Improvement.Current().Item() != nil &&
-			(a.Kind == DoImplement || a.Kind == DoReview || a.Kind == EvaluateItem) && (f.Kind == FailureRetryable || f.Blocked) {
+			(a.Kind == DoImplement || a.Kind == DoReview) && (f.Kind == FailureRetryable || f.Blocked) {
 			b.failItem(f.Message)
 		}
 	} else {
@@ -252,7 +252,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			b.Tasks = []Task{t}
 			if t.Finished() && t.Number == s.Tasks[len(s.Tasks)-1].Number {
 				if p.Candidate() && p.Improvement.Current().Item() != nil {
-					p.Improvement.Stage = ImprovementFocus
+					b.finishItem(s, t.CommitSHA)
 				} else {
 					b.startBuildReview(s, t)
 				}

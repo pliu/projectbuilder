@@ -145,7 +145,7 @@ planning starts in either review mode.
 
 ### Batch results
 
-A batch design includes `dependencies`, one list of earlier one-based item numbers per selected improvement. Breakdown returns `counts`, a positive task count per improvement in order. The implementer checks for existing behavior during each task. Focused evaluation reports evidence per criterion after the last task in the group. A passing item with an unchanged checkpoint is recorded as `satisfied`. Integrated evaluation reports evidence per selected item and a `verify` guide for the owner. Feedback classification chooses `revise` for targeted edits or `replan` to reopen design review.
+A batch design includes `dependencies`, one list of earlier one-based item numbers per selected improvement. Breakdown returns `counts`, a positive task count per improvement in order. The implementer checks for existing behavior during each task. An item whose tasks leave the checkpoint unchanged is recorded as `satisfied`. Integrated evaluation reports evidence per selected item and a `verify` guide for the owner. Feedback classification chooses `revise` for targeted edits or `replan` to reopen design review.
 
 ### Planner: plan
 
@@ -215,7 +215,7 @@ The planner is told to use Mermaid for diagrams, in fenced `mermaid` blocks, and
 
 ### Implementer
 
-The task implementer receives the task document, the design and any findings from the previous iteration. The build implementer receives all reports and findings from the current round and must preserve behavior and documented interfaces during cleanup. On the final response of each stage it must run the verification suite and report any gaps.
+The task implementer receives the task document, the design and any findings from the previous iteration. The build implementer receives all reports and findings from the current round and must preserve behavior and documented interfaces during cleanup. On the final response of each stage it must run the verification suite and report any gaps. The task implementer is told when it is answering the last review of a task.
 
 **Returns:**
 
@@ -308,7 +308,7 @@ Adding a directive to the project brief triggers the less common paths, from the
 
 | Directive | Effect |
 |---|---|
-| `[sim:never-pass]` | Task 2 never passes its correctness review, so it reaches three iterations |
+| `[sim:never-pass]` | Task 2 never passes its correctness review, so it gets three reviews and a final response |
 | `[sim:never-clean]` | The build keeps one cleanup finding for all three iterations |
 | `[sim:cleanup-breaks]` | Build cleanup introduces a defect that is never fixed |
 | `[sim:crash]` | The first implementer turn fails once, then recovers |

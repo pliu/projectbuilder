@@ -57,7 +57,7 @@ Initial builds and **Continue building** each include a final turn by the config
 
 **Request fixes** adds one task within the approved design. You can supply guidance. The repair gets the usual task correctness checks, followed by fresh build correctness and cleanup reviews and another product evaluation. **Rerun product review** rechecks the same saved commit without changing the code. A failure cannot trigger an unlimited repair loop.
 
-The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. Each improvement gets a focused evaluation. A separate evaluation tests the integrated batch after full reviews.
+The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. It tests the integrated batch once, after the full reviews.
 
 ## Improve an existing repository
 
@@ -107,7 +107,7 @@ Choose **Assess project**. In one turn, the critic inspects the accepted checkou
 
 **Start batch** locks the selection and order. Planning checks suggested dependencies and raises conflicts with you. After task breakdown, the implementer starts the first task directly. If earlier work already meets a task’s requirements, the implementer verifies it without making changes. Failed improvements roll back to their own checkpoints. Dependent work is blocked and independent work continues.
 
-Each task gets correctness reviews. Each improvement gets focused verification against its criteria. Verified improvements that needed no changes count as satisfied and unblock dependent work. Full correctness and cleanup reviews run on the integrated product, followed by an independent comparison with the accepted version. A failed evaluation can trigger up to three integrated repairs, each followed by fresh reviews. A failed required check, empty product diff or unresolved defect blocks acceptance. An inconclusive integrated evaluation requires your judgment.
+Each task gets correctness reviews. Improvements that needed no changes count as satisfied and unblock dependent work. Full correctness and cleanup reviews run on the integrated product against the outcomes of all improvements, followed by an independent comparison with the accepted version. The verification command is optional. Without one, that comparison relies on the journeys and tests the evaluator runs. A failed evaluation can trigger up to three integrated repairs, each followed by fresh reviews. A failed required check, empty product diff or unresolved defect blocks acceptance. An inconclusive integrated evaluation requires your judgment.
 
 When a decision is needed, **Review batch** shows the summary, verification steps, evidence and diff. Leave feedback beside any item and choose **Request changes** to adjust or remove it. Material changes reopen design review. Minor changes go directly to a repair task. **Accept batch** applies the whole result locally. **Reject batch** retains the prior version. **Rerun evaluation** checks the same candidate again.
 

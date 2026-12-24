@@ -22,7 +22,7 @@ export function Evidence({ id, batch: b, feedback }: { id: string; batch: Batch;
         {!!item.requires.length && <p>Requires items {item.requires.join(", ")}</p>}
         {b.evidence[n] && <p>{b.evidence[n]}</p>}
         {!b.evidence[n] && item.summary && <p>{item.summary}</p>}
-        <details><summary>Brief, criteria and initial review</summary>
+        <details><summary>Brief and criteria</summary>
           <p className="text">{item.brief}</p>
           {b.evidence[n] && item.summary && <p>{item.summary}</p>}
           {v.criteria.map((criterion,k) => <p key={k}><strong>{criterion}</strong> {item.evidence[k]}</p>)}

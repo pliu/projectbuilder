@@ -508,3 +508,20 @@ func TestFullInstructionsOnRetryAndStageChange(t *testing.T) {
 		t.Errorf("a suspended turn did not get the owner's guidance: %q %v", got, err)
 	}
 }
+
+func TestCandidateEvaluationWithoutCheck(t *testing.T) {
+	in := planning()
+	p := &in.Snapshot.Project
+	p.Source, p.BaseSHA = project.SourceGit, "baseline"
+	p.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Batches: []project.Batch{{Base: "baseline", Build: 1}}}
+	in.Action.Kind = project.EvaluateCandidate
+	for check, want := range map[string]string{"": "That is not missing evidence.", "make verify": "Use both measurements."} {
+		p.Improvement.Current().Settings.Check = check
+		text, _ := prompt(t, in)
+		for _, line := range []string{"That is not missing evidence.", "Use both measurements."} {
+			if strings.Contains(text, line) != (line == want) {
+				t.Errorf("check %q: unexpected use of %q", check, line)
+			}
+		}
+	}
+}
