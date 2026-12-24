@@ -155,6 +155,13 @@ func TestPullRequestWithLocalImprovements(t *testing.T) {
 	if pr := DescribePullRequest(s); pr.HasDefects || pr.Body != accepted {
 		t.Fatalf("explicit publish included unrelated work: %+v", pr)
 	}
+	// A manual build held with them can have open defects.
+	manual := s
+	manual.Project.Improvement = &project.Improvement{Operation: project.PublishImprovements, Unpublished: []int{1}}
+	if pr := DescribePullRequest(manual); !pr.HasDefects || !strings.HasPrefix(pr.Body, "## Accepted improvements\n\n- Build 1 · ") ||
+		!strings.Contains(pr.Body, "\n\n## Unresolved defects\n") || !strings.Contains(pr.Body, "- Build 1: Loses data") {
+		t.Fatalf("published a build without its defects: %+v", pr)
+	}
 	s.Project.Improvement.Operation = ""
 	if pr := DescribePullRequest(s); !pr.HasDefects || !strings.HasPrefix(pr.Body, "> A CLI") || !strings.Contains(pr.Body, "Loses data") {
 		t.Fatalf("manual delivery lost task details: %+v", pr)
