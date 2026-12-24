@@ -272,8 +272,9 @@ func TestForbiddenChanges(t *testing.T) {
 			write(".gitignore", "ignored.txt\nignored.md\n")
 			write("ignored.txt", "kept")
 		case "review":
-			if _, statErr := os.Stat(filepath.Join(turn.WorkDir, "ignored.txt")); statErr != nil {
-				err = statErr // ignored files, such as dependencies, stay
+			// Ignored files, such as dependencies, stay for a task's reviewer.
+			if _, statErr := os.Stat(filepath.Join(turn.WorkDir, "ignored.txt")); statErr != nil && !h.BuildReview {
+				err = statErr
 			}
 			if b, readErr := os.ReadFile(filepath.Join(turn.WorkDir, overview)); readErr != nil || string(b) == "changed" {
 				err = fmt.Errorf("the reviewer sees a changed design: %v", readErr)
@@ -661,8 +662,8 @@ func TestRecovery(t *testing.T) {
 		}
 		b.stop()
 		if current.place == "usage" {
-			// Only the implementer and the simulated task/build reviewer
-			// work in this checkout. A hard crash leaves their reset marker,
+			// The implementer and the task reviewer work in this checkout, and
+			// a build review holds it. A hard crash leaves their reset marker,
 			// even if the test's graceful shutdown already removed it.
 			r := b.lastRun(id)
 			if r.Kind == project.RunImplement || r.Kind == project.RunReview {
@@ -695,7 +696,7 @@ func TestRecovery(t *testing.T) {
 		}
 		v := want.conversation
 		got, err := b.store.Conversation(t.Context(), v.ConversationKey)
-		if r.Independent() {
+		if v.Independent || r.Independent() {
 			if !errors.Is(err, store.ErrNotFound) {
 				t.Errorf("independent evaluation left a conversation: %+v, %v", got, err)
 			}

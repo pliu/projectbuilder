@@ -46,12 +46,12 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 
 func (a *action) review(ctx context.Context) (_ project.Result, err error) {
 	p, sha := a.snapshot.Project, a.task().CheckpointSHA
-	if reviewers := routing.Resolve(a.Agents, p.Agents).BuildReviewers; a.task().IsBuildReview() && len(reviewers) > 1 {
+	if a.task().IsBuildReview() {
 		if err := a.prepareRepoTurn(ctx); err != nil {
 			return nil, err
 		}
 		defer func() { err = errors.Join(err, a.reset(context.WithoutCancel(ctx), p, sha)) }()
-		return a.buildReview(ctx, reviewers)
+		return a.buildReview(ctx, routing.Resolve(a.Agents, p.Agents).BuildReviewers)
 	}
 	return a.turn(ctx)
 }

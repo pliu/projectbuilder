@@ -38,8 +38,6 @@ func (r Reviews) Agent(run project.Run, build bool, peer string) string {
 	switch {
 	case peer != "":
 		return peer
-	case run.Kind == project.RunReview && build:
-		return r.BuildReviewers[0]
 	case run.Kind == project.RunReview:
 		return r.TaskReviewer
 	case run.Kind == project.RunImplement && build:
