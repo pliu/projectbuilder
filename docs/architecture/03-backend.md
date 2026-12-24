@@ -69,7 +69,6 @@ type Store interface {
     CreateProject(ctx context.Context, p project.Project, ev project.Event) error
     ListProjects(ctx context.Context) ([]project.Summary, error)
     Recovery(ctx context.Context) ([]project.Project, map[string]time.Time, error)
-    Work(ctx context.Context, id string) (project.Records, error) // active workflow and turn inputs
     Snapshot(ctx context.Context, id string) (project.Snapshot, error)
     Records(ctx context.Context, id string) (project.Records, error) // snapshot inputs and runs together
     ActiveProjectIDs(ctx context.Context) ([]string, error)
@@ -181,13 +180,13 @@ func (e *Engine) Interrupt(projectID string)      // stop the current turn
 func (e *Engine) Stop(ctx context.Context) error
 ```
 
-The worker reads the workflow and prompt inputs together through `Store.Work`. It loads the active build's rounds and revisions plus the last of each from the previous build for numbering. It reads the runs for the current action. Archived batches supply decisions, commit IDs and proposals. Full logs and diffs remain available through `Records`.
+The worker reads the workflow and prompt inputs together through `Store.Records`.
 
 At most one worker goroutine runs per project. Its loop follows these steps.
 
 ```
 loop:
-  records = Work(projectID)
+  records = Records(projectID)
   snapshot = records.Snapshot()
   action = Next(snapshot)
   if Wait: finish a reset that is still due, then exit the worker

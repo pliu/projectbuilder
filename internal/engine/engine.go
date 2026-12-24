@@ -206,7 +206,7 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 			more = false
 		}
 	}()
-	records, err := e.Store.Work(ctx, id)
+	records, err := e.Store.Records(ctx, id)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Error("cannot read the project", "error", err)

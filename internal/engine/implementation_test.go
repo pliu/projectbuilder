@@ -486,11 +486,11 @@ func (c *crashingStore) RecordUsage(ctx context.Context, runID string, u project
 	})
 }
 
-func (c *crashingStore) Work(ctx context.Context, id string) (project.Records, error) {
+func (c *crashingStore) Records(ctx context.Context, id string) (project.Records, error) {
 	if c.isDead() {
 		return project.Records{}, errDead
 	}
-	s, err := c.Store.Work(ctx, id)
+	s, err := c.Store.Records(ctx, id)
 	c.mu.Lock()
 	c.version = s.Project.Version
 	c.mu.Unlock()

@@ -39,17 +39,9 @@ func archiveBatches(ctx context.Context, q querier, p project.Project) error {
 	return nil
 }
 
-func loadBatches(ctx context.Context, q querier, p project.Project, worker bool) error {
+func loadBatches(ctx context.Context, q querier, p project.Project) error {
 	if p.Improvement == nil {
 		return nil
-	}
-	// The engine needs lineage, earlier proposals and pending publication.
-	// Only the current batch is mutable. archiveBatches never rewrites earlier rows.
-	columns := "batch"
-	if worker {
-		columns = `json_object('build',build,'decision',decision,
-   'base',json_extract(batch,'$.base'),'candidate',json_extract(batch,'$.candidate'),
-   'items',json_extract(batch,'$.items'),'proposals',json_extract(batch,'$.proposals'))`
 	}
 	history, err := list(ctx, q, func(r scanner) (c project.Batch, err error) {
 		var data string
@@ -57,7 +49,7 @@ func loadBatches(ctx context.Context, q querier, p project.Project, worker bool)
 			err = json.Unmarshal([]byte(data), &c)
 		}
 		return c, err
-	}, "SELECT "+columns+" FROM improvement_history WHERE project_id=? ORDER BY ordinal", p.ID)
+	}, "SELECT batch FROM improvement_history WHERE project_id=? ORDER BY ordinal", p.ID)
 	if err == nil && len(history) > 0 {
 		p.Improvement.Batches = append(history, p.Improvement.Batches...)
 	}
