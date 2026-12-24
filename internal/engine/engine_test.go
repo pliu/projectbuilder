@@ -47,10 +47,11 @@ func TestTurnEffort(t *testing.T) {
 		{project.RunScope, "", "high", "xhigh"},
 		{project.RunBreakdown, "", "xhigh", "xhigh"},
 		{project.RunImplement, project.StageCorrectness, "high", "high"},
-		{project.RunImplement, project.StageCleanup, "high", "high"},
 		{project.RunReview, project.StageCorrectness, "xhigh", "xhigh"},
 		{project.RunReview, project.StageCleanup, "xhigh", "xhigh"},
+		{project.RunFeedback, "", "high", "xhigh"},
 		{project.RunEvaluate, "", "high", "xhigh"},
+		{project.RunProduct, "", "high", "xhigh"},
 	} {
 		for name, want := range map[string]string{"claude": tc.claude, "codex": tc.codex} {
 			a.run = &project.Run{ProjectID: a.snapshot.Project.ID, Agent: name, Kind: tc.kind, Stage: tc.stage}
@@ -555,7 +556,7 @@ func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
 			return nil, &agent.LimitError{Agent: simulated.Name}
 		}
 		if turn.SessionID != pending {
-			t.Errorf("%s %s task %d: did not resume the quota session", h.Kind, h.BatchStage, h.Task)
+			t.Errorf("%s %s task %d: did not resume the quota session", h.Kind, h.Stage, h.Task)
 		}
 		if turn.WorkDir != work || turn.OutputDir != output || !strings.HasSuffix(turn.Prompt, "Continue.") || !strings.Contains(turn.FullPrompt, output) || !strings.Contains(turn.FullPrompt, "partial work") {
 			t.Errorf("%s did not continue in the same workspace with a complete fallback", h.Kind)

@@ -117,16 +117,12 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 	name := string(d.Kind)
 	switch in.Action.Kind {
 	case project.EvaluateProduct:
-		name = "product"
 		d.Project.ProductReview = nil
 		d.Project.Improvement = nil
 		d.ownerAnswers(in)
 		d.repairs(in.Snapshot)
 		d.OpenDefects = in.Snapshot.BuildDefects()
 	case project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
-		if in.Action.Kind == project.ReviewFeedback {
-			name = string(in.Action.Kind)
-		}
 		if in.Action.Kind != project.InspectProduct {
 			d.ownerAnswers(in)
 		}

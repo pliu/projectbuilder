@@ -8,7 +8,9 @@ type RunKind string
 const (
 	RunInspect   RunKind = "inspect"
 	RunScope     RunKind = "scope"
-	RunEvaluate  RunKind = "evaluate"
+	RunFeedback  RunKind = "feedback"
+	RunEvaluate  RunKind = "evaluate" // the candidate of a batch
+	RunProduct   RunKind = "product"  // the result of a standard build
 	RunPlan      RunKind = "plan"
 	RunBreakdown RunKind = "breakdown"
 	RunImplement RunKind = "implement"
@@ -68,16 +70,17 @@ func NewRun(s Snapshot, a Action, now time.Time) Run {
 
 // Role returns the role the agent played.
 func (r Run) Role() Role {
-	switch {
-	case r.Kind == RunInspect:
+	switch r.Kind {
+	case RunInspect:
 		return RoleCritic
-	case r.Kind == RunEvaluate || r.Kind == RunScope:
+	case RunScope, RunFeedback, RunEvaluate, RunProduct:
 		return RoleEvaluator
-	case r.Kind == RunImplement:
+	case RunImplement:
 		return RoleImplementer
-	case r.Kind == RunReview && r.Stage == StageCleanup:
-		return RoleCleanupReviewer
-	case r.Kind == RunReview:
+	case RunReview:
+		if r.Stage == StageCleanup {
+			return RoleCleanupReviewer
+		}
 		return RoleReviewer
 	default:
 		return RolePlanner
@@ -206,15 +209,15 @@ func addTo[K comparable](m map[K]UsageTotals, k K, r Run) {
 }
 
 // ConversationKey identifies an agent's conversation. TaskID is empty for the
-// planner, whose conversation lasts for the whole project.
+// planner, whose conversation lasts for one build.
 type ConversationKey struct {
 	ProjectID string
 	Role      Role
 	TaskID    string
 }
 
-// QuotaScope distinguishes actions that can share a run kind, such as
-// evaluating different improvements at the same commit.
+// QuotaScope says what an interrupted turn was working on. A later turn can only
+// continue it for the same action, commit and design.
 type QuotaScope struct {
 	Action     ActionKind
 	Checkpoint string
@@ -270,7 +273,8 @@ type TaskIteration struct {
 }
 
 func (r Run) Independent() bool {
-	return r.Kind == RunInspect || r.Kind == RunEvaluate || r.Kind == RunScope
+	role := r.Role()
+	return role == RoleCritic || role == RoleEvaluator
 }
 
 // OwnsAttempt scopes retry prompts separately from conversation resumption.

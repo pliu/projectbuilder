@@ -410,7 +410,7 @@ func TestDesignOnlyCandidateCannotPass(t *testing.T) {
 	}
 	var evaluations int
 	for _, r := range b.runs(id) {
-		if r.Kind == project.RunEvaluate {
+		if r.Kind == project.RunEvaluate || r.Kind == project.RunProduct {
 			evaluations++
 		}
 	}
@@ -550,7 +550,7 @@ func TestBatchDesignRevisionPreservesOriginalApproval(t *testing.T) {
 	d.Improvement = &project.ImprovementSettings{Mission: "Improve input", Delegated: true}
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		r, err := run(ctx, turn)
-		if err == nil && h.BatchStage == "feedback" {
+		if err == nil && h.Kind == "feedback" {
 			err = os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(`{"summary":"Requires a revised design","disposition":"replan","removed":[1]}`), 0600)
 		}
 		if h.Kind == "plan" && strings.Contains(turn.Prompt, "Change the flow") && (len(turn.ReadDirs) > 0 || strings.Contains(turn.Prompt, "Feedback on the last design")) {

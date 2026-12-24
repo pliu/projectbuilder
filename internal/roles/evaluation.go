@@ -16,6 +16,7 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	// The planning template quotes these separately. Keep them out of the
 	// candidate evaluator's input, including on a rerun.
 	c.Checks = nil
+	c.Brief = "" // the items, proposals, settings and feedback say the same
 	c.Settings.Scope = c.Settings.AllowedScope()
 	// Keep reruns independent of the previous evaluator's conclusion.
 	c.Verdict, c.Evidence, c.Reason, c.Evaluation, c.Verify = "", nil, "", "", ""
@@ -30,8 +31,9 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 			c.Proposals = append(c.Proposals, *i.Current().ItemProposal(it))
 		}
 	}
+	built := d.Kind == project.RunFeedback || d.Kind == project.RunEvaluate
 	build := accepted.Number
-	if d.Kind == project.RunEvaluate {
+	if built {
 		build = s.BuildNumber()
 	}
 	var tasks []project.Task
@@ -41,7 +43,7 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 		}
 	}
 	open := s.OpenFindings(s.LastReview(tasks))
-	if d.Kind == project.RunEvaluate {
+	if built {
 		open = s.OpenDefects(s.LastReview(tasks))
 	}
 	data, err := json.Marshal(map[string]any{"batch": c, "recent_backlog": history, "open_findings": open, "accepted_brief": accepted.Brief})

@@ -93,8 +93,12 @@ func (a Action) RunKind() RunKind {
 		return RunInspect
 	case CheckScope:
 		return RunScope
-	case ReviewFeedback, EvaluateCandidate, EvaluateProduct:
+	case ReviewFeedback:
+		return RunFeedback
+	case EvaluateCandidate:
 		return RunEvaluate
+	case EvaluateProduct:
+		return RunProduct
 	case RunPlanner:
 		return RunPlan
 	case DoBreakdown:

@@ -150,7 +150,7 @@ One row per agent attempt.
 |---|---|
 | `id`, `project_id`, `task_id`, `stage`, `iteration` | The last three are empty for planner runs |
 | `output_run_id` | The attempt that owns the output directory. Quota retries keep the original ID. |
-| `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `scope` or `evaluate`. |
+| `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `scope`, `feedback`, `evaluate` (a batch) or `product` (a standard build). |
 | `build`, `session`, `batch` | Owner of the run. Assessment runs before selection have build number zero |
 | `agent` | Name of the agent used |
 | `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |

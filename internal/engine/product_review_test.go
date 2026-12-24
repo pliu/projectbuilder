@@ -21,7 +21,7 @@ func TestProductReviewResumesQuotaSessionAfterRestart(t *testing.T) {
 	var output string
 	var attempts int
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Kind == "evaluate" {
+		if h.Kind == "product" {
 			attempts++
 			switch attempts {
 			case 1:
@@ -59,7 +59,7 @@ func TestProductReviewResumesQuotaSessionAfterRestart(t *testing.T) {
 	id := b.approved(scratch, "Resume the final evaluation")
 	b.eventually("evaluation queued behind quota", func() bool {
 		r := b.lastRun(id)
-		return r.Kind == project.RunEvaluate && r.Status == project.RunQueued && !r.NotBefore.IsZero()
+		return r.Kind == project.RunProduct && r.Status == project.RunQueued && !r.NotBefore.IsZero()
 	})
 	b.stopAndRestart()
 	select {
@@ -69,7 +69,7 @@ func TestProductReviewResumesQuotaSessionAfterRestart(t *testing.T) {
 	}
 	b.stopAndRestart()
 	b.completed(b.settle(id), done, done, done)
-	b.equal("evaluation attempts", b.statuses(id, project.RunEvaluate), []project.RunStatus{limited, interrupted, interrupted, failed, limited, succeeded})
+	b.equal("evaluation attempts", b.statuses(id, project.RunProduct), []project.RunStatus{limited, interrupted, interrupted, failed, limited, succeeded})
 }
 
 func TestProductReviewBeforePush(t *testing.T) {
@@ -78,7 +78,7 @@ func TestProductReviewBeforePush(t *testing.T) {
 	d.GitHub = true
 	var copies []string
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Kind == "evaluate" {
+		if h.Kind == "product" {
 			if turn.SessionID != "" || turn.ResumeState != "" {
 				t.Error("review resumed an earlier conversation")
 			}
@@ -133,7 +133,7 @@ func TestProductReviewContinuedBuild(t *testing.T) {
 	}
 	b.command(id, project.DecideProductReview{Version: s.Project.Version, Decision: project.ApproveDelivery})
 	b.expect(id, project.PhaseCompleted, project.StateFinished)
-	if len(b.statuses(id, project.RunEvaluate)) != 2 {
+	if len(b.statuses(id, project.RunProduct)) != 2 {
 		t.Fatal("unexpected number of evaluations")
 	}
 }

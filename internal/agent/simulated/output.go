@@ -285,49 +285,45 @@ func assessment(h Header) written {
 			v["proposals"] = []object{}
 			v["summary"] = "No useful change remains."
 		}
-	case "scope", "evaluate":
-		if h.Product {
-			v["verdict"] = "pass"
-			v["summary"] = "The simulated product matches the approved design."
-			v["evidence"] = []string{"Simulated the main journey across all tasks."}
-			if !h.Repaired && directed(h, "product-fail") {
-				v["verdict"] = "fail"
-				v["summary"] = "The simulated workflow loses saved changes."
-				v["evidence"] = []string{"Saved an item and reopened it. The item was missing."}
-			} else if !h.Repaired && directed(h, "product-inconclusive") {
-				v["verdict"] = "inconclusive"
-				v["summary"] = "The simulated journey needs owner verification."
-				v["evidence"] = []string{"Could not verify the final step."}
-			}
-			break
-		}
+	case "scope":
 		v["verdict"] = "pass"
 		v["summary"] = "The change meets the goal."
-		evidence := make([]string, max(1, h.Items))
+		if directed(h, "scope") {
+			v["verdict"] = "inconclusive"
+			v["summary"] = "Review the proposed scope."
+		}
+	case "feedback":
+		v["disposition"] = "revise"
+		v["removed"] = []int{}
+	case "evaluate":
+		v["verdict"] = "pass"
+		v["summary"] = "The change meets the goal."
+		v["verify"] = "Open the simulated task files and check the requested behavior."
+		evidence := make([]string, h.Items)
 		for n := range evidence {
 			evidence[n] = fmt.Sprintf("Simulated observation for item %d.", n+1)
 		}
 		v["evidence"] = evidence
-		if h.Kind == "scope" && directed(h, "scope") {
-			v["verdict"] = "inconclusive"
-			v["summary"] = "Review the proposed scope."
+		if directed(h, "reject") || (directed(h, "reject-second") && h.Batch == 2) {
+			v["verdict"] = "fail"
+			v["summary"] = "The simulated journey regressed."
 		}
-		if h.Kind == "evaluate" {
-			switch project.ImprovementStage(h.BatchStage) {
-			case project.ImprovementFeedback:
-				v["disposition"] = "revise"
-			case project.ImprovementEvaluate:
-				v["verify"] = "Open the simulated task files and check the requested behavior."
-			}
-
-			if directed(h, "reject") || (directed(h, "reject-second") && h.Batch == 2) {
-				v["verdict"] = "fail"
-				v["summary"] = "The simulated journey regressed."
-			}
-			if project.ImprovementStage(h.BatchStage) == project.ImprovementEvaluate && directed(h, "inconclusive") {
-				v["verdict"] = "inconclusive"
-				v["summary"] = "The result needs owner review."
-			}
+		if directed(h, "inconclusive") {
+			v["verdict"] = "inconclusive"
+			v["summary"] = "The result needs owner review."
+		}
+	case "product":
+		v["verdict"] = "pass"
+		v["summary"] = "The simulated product matches the approved design."
+		v["evidence"] = []string{"Simulated the main journey across all tasks."}
+		if !h.Repaired && directed(h, "product-fail") {
+			v["verdict"] = "fail"
+			v["summary"] = "The simulated workflow loses saved changes."
+			v["evidence"] = []string{"Saved an item and reopened it. The item was missing."}
+		} else if !h.Repaired && directed(h, "product-inconclusive") {
+			v["verdict"] = "inconclusive"
+			v["summary"] = "The simulated journey needs owner verification."
+			v["evidence"] = []string{"Could not verify the final step."}
 		}
 	}
 	return written{result: v, message: v["summary"].(string)}

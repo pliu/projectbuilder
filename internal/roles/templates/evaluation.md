@@ -24,7 +24,7 @@ Limit summary to 16000 bytes. Use one to eight criteria per proposal.
 {{end}}
 
 {{- define "scope"}}# Review the proposed design for delegated approval
-Read all draft documents in {{.DesignDir}}. Compare with {{if .Imported}}the existing repository{{else}}the accepted design{{end}} and selected brief.
+Read all draft documents in {{.DesignDir}}. Compare with {{if .Imported}}the existing repository{{else}}the accepted design{{end}} and the selected items.
 Pass only if every change is clearly authorized by the owner's scope, respects exclusions and covers the criteria as amended by explicit owner feedback.
 If a decision is missing or scope is unclear require owner review.
 {{template "objective" .}}
@@ -67,7 +67,7 @@ Return {"summary":"reason and regressions","verdict":"pass","evidence":["one obs
 Use verdict pass, fail or inconclusive.
 {{end}}
 
-{{- define "review_feedback"}}# Classify owner feedback on the integrated batch
+{{- define "feedback"}}# Classify owner feedback on the integrated batch
 Read the latest entry in batch.feedback against the current implementation and approved design. Use revise for targeted changes within that design. Use replan for a scope, behavior, dependency or architecture change requiring a revised design, including removing a feature.
 {{template "objective" .}}
 Also list in removed the numbers of all items that the owner no longer wants, judging by all entries in batch.feedback. Items are numbered from 1 in the order of batch.items. Use [] if every item stays.

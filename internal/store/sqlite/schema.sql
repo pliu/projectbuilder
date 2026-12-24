@@ -166,7 +166,7 @@ CREATE TABLE runs (
     task_id             TEXT,
     stage               TEXT CHECK (stage IN ('correctness', 'cleanup')),
     iteration           INTEGER,
-    kind                TEXT NOT NULL CHECK (kind IN ('plan', 'breakdown', 'implement', 'review', 'inspect', 'scope', 'evaluate')),
+    kind                TEXT NOT NULL CHECK (kind IN ('plan', 'breakdown', 'implement', 'review', 'inspect', 'scope', 'feedback', 'evaluate', 'product')),
     agent               TEXT NOT NULL,
     status              TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'limited', 'interrupted')),
     not_before          TEXT,

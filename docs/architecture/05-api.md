@@ -115,7 +115,7 @@ For a Git project, replace `brief` with `improvement` to assess the selected bra
 
 ## Product review
 
-Read `builds[].product_review` for the reviewed commit, verdict, summary and evidence. The field is null when no report is available. An evaluation turn with an empty session is a standard product review. Improvement evaluations have their own session and batch.
+Read `builds[].product_review` for the reviewed commit, verdict, summary and evidence. The field is null when no report is available. The turn that wrote it has the kind `product`. The evaluation of a batch has the kind `evaluate`.
 
 When `allowed_actions` includes `product_review`, send the current project `version` and one `decision` to `POST /api/projects/{id}/product_review`. Use `fix` to add a repair task, `rerun` to evaluate the same commit again, or `deliver` to approve an inconclusive result. The first two can include `guidance` of up to 16000 bytes. A stale version, a request to deliver a failed result or a changed checkout before repair returns HTTP 409.
 

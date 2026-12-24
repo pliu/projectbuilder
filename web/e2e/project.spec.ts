@@ -338,5 +338,5 @@ test("an owner can request fixes after a failed product review", async ({ page, 
   expect(project.tasks).toHaveLength(4);
   expect(project.build_reviews.map(r => r.after_task)).toEqual([3, 4]);
   expect(project.builds[0]?.product_review).toMatchObject({ verdict: "pass", commit: project.builds[0]?.end_sha });
-  expect((await app.runs(id)).filter(r => r.kind === "evaluate")).toHaveLength(2);
+  expect((await app.runs(id)).filter(r => r.kind === "product")).toHaveLength(2);
 });

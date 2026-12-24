@@ -14,8 +14,8 @@ import (
 // PromptPrefix serializes only the details needed for deterministic simulation.
 func (*Agent) PromptPrefix(d roles.Context) string {
 	h := Header{
-		Product: d.Kind == project.RunEvaluate && !d.Project.Improvement.Live(), Repaired: len(d.Repairs) > 0,
-		Kind: string(d.Kind), Project: d.Project.Name, Brief: markdown.Shorten(d.Project.Brief, 500),
+		Repaired: len(d.Repairs) > 0,
+		Kind:     string(d.Kind), Project: d.Project.Name, Brief: markdown.Shorten(d.Project.Brief, 500),
 		Revision: d.Project.CurrentRevision, Guidance: d.Guidance != "", Directives: Directives(d.Project.Brief),
 		PreviousTasks: d.Previous.LastTask, PreviousRevision: d.Previous.Revision, Round: len(d.Rounds),
 		BuildReview: d.Task.IsBuildReview(), Task: d.Task.Number, Stage: string(d.Task.Stage), Iteration: d.Task.Iteration, Attempt: d.Attempt, Limited: d.Limited,
@@ -23,7 +23,6 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 	if i := d.Project.Improvement; i.Live() {
 		h.Batch = i.Current().Number
 		h.Items = len(i.Current().Items)
-		h.BatchStage = string(i.Stage)
 		h.Directives = Directives(i.Current().Settings.Mission)
 	}
 	if d.Revision != nil {
@@ -42,9 +41,7 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 // Header is the first line of a simulated turn's prompt.
 type Header struct {
 	Items            int             `json:"items,omitempty"`
-	BatchStage       string          `json:"batch_stage,omitempty"`
 	BuildReview      bool            `json:"build_review,omitempty"`
-	Product          bool            `json:"product,omitempty"`
 	Repaired         bool            `json:"repaired,omitempty"`
 	Batch            int             `json:"batch,omitempty"`
 	PreviousTasks    int             `json:"previous_tasks,omitempty"` // task numbers continue across builds
