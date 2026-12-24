@@ -255,7 +255,7 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 			return err
 		}
 		message := "Add the architecture of " + p.Name
-		if a.snapshot.AcceptedPrevious().Number > 0 {
+		if a.snapshot.Accepted().Number > 0 {
 			message = fmt.Sprintf("Update the architecture of %s for build %d", p.Name, a.snapshot.BuildNumber())
 		}
 		done.Commit, err = gitops.CommitDesign(ctx, dir, message)

@@ -329,6 +329,12 @@ func (b *builder) finish(p Phase) {
 	b.Project.Phase, b.Project.State, b.Project.FinishedAt = p, StateFinished, b.now
 }
 
+// complete accepts the product of the current build.
+func (b *builder) complete(s Snapshot) {
+	b.finish(PhaseCompleted)
+	b.Project.AcceptedBuild, b.Project.AcceptedSHA = s.BuildNumber(), s.SavedCommit()
+}
+
 func (b *builder) continueBuild(s Snapshot, brief string) error {
 	p := &b.Project
 	last := s.Build()

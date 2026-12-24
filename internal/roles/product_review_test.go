@@ -10,6 +10,7 @@ import (
 func TestProductReviewPrompt(t *testing.T) {
 	a := project.Action{Kind: project.EvaluateProduct}
 	p := project.Project{Slug: "sample", Brief: "Allow export", Details: project.Details{Notes: "private note"}, ProductReview: &project.ProductReview{Summary: "prior verdict"}}
+	p.AcceptedBuild = 1
 	s := project.Snapshot{Project: p, PreviousBuilds: []project.Build{{Number: 1, LastRound: 1, Brief: "Make notes"}}}
 	in := Input{Action: a, Snapshot: s, Rounds: []project.QuestionRound{
 		{Number: 1, Questions: []project.Question{{Text: "Old question", Answer: "stale answer"}}},

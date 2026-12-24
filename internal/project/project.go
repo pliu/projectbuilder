@@ -110,7 +110,10 @@ type Project struct {
 	BaseBranch string // empty for a new project
 	BaseSHA    string // commit the work starts from
 	WorkBranch string
-	Agents     Agents
+	// The latest accepted result: build 0 is the imported repository.
+	AcceptedBuild int
+	AcceptedSHA   string
+	Agents        Agents
 
 	Phase           Phase
 	State           RunState

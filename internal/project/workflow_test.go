@@ -305,7 +305,7 @@ func TestApplyInEveryState(t *testing.T) {
 	for _, p := range phases {
 		for _, st := range states {
 			s := Snapshot{
-				Project:      Project{Phase: p, State: st, CurrentRevision: 1},
+				Project:      Project{Phase: p, State: st, CurrentRevision: 1, AcceptedBuild: 1, AcceptedSHA: "done"},
 				Tasks:        []Task{{Number: 1, Status: TaskDone, CommitSHA: "task"}},
 				BuildReviews: []Task{{AfterTask: 1, Status: TaskDone, CommitSHA: "done"}},
 				Round:        &QuestionRound{Number: 1},

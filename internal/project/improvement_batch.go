@@ -21,6 +21,7 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 	base := c.Base
 	if decision == BatchAccepted {
 		base = c.Candidate
+		p.AcceptedBuild, p.AcceptedSHA = c.Build, c.Candidate
 		if p.Delivery == DeliveryPullRequest || p.Delivery == DeliveryDryRun {
 			i.Unpublished = append(i.Unpublished, c.Build)
 		}
@@ -57,9 +58,9 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 			i.SyncTarget = r.Candidate
 			b.event(EventImprovement, "Prepared upstream sync at %s", r.Candidate)
 		} else {
-			i.SyncedBuild, i.SyncedSHA = s.Accepted().Number, i.SyncTarget
+			p.AcceptedSHA = i.SyncTarget
 			i.SyncTarget, i.Stage, p.State = "", ImprovementFinished, StateFinished
-			b.event(EventImprovement, "Synced accepted branch at %s", i.SyncedSHA)
+			b.event(EventImprovement, "Synced accepted branch at %s", p.AcceptedSHA)
 		}
 		return nil
 	}

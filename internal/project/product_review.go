@@ -66,7 +66,7 @@ func (b *builder) startDelivery(s Snapshot) {
 	// Pushing this descendant would implicitly publish every local batch.
 	if i := b.Project.Improvement; i != nil && len(i.Unpublished) > 0 {
 		i.Unpublished = append(i.Unpublished, s.BuildNumber())
-		b.finish(PhaseCompleted)
+		b.complete(s)
 		b.event(EventCompleted, "Kept build %d local with pending improvements until explicit publication", s.BuildNumber())
 		return
 	}

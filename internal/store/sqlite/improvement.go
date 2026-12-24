@@ -27,12 +27,11 @@ func archiveBatches(ctx context.Context, q querier, p project.Project) error {
 		return err
 	}
 	for n := saved; n < len(i.Batches)-1; n++ {
-		c := i.Batches[n]
-		data, err := json.Marshal(c)
+		data, err := json.Marshal(i.Batches[n])
 		if err != nil {
 			return err
 		}
-		if _, err = q.ExecContext(ctx, "INSERT INTO improvement_history (project_id,ordinal,build,decision,batch) VALUES (?,?,?,?,?)", p.ID, n+1, c.Build, c.Decision, string(data)); err != nil {
+		if _, err = q.ExecContext(ctx, "INSERT INTO improvement_history (project_id,ordinal,batch) VALUES (?,?,?)", p.ID, n+1, string(data)); err != nil {
 			return err
 		}
 	}

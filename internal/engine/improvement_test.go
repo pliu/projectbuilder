@@ -106,8 +106,13 @@ func TestImprovementPublication(t *testing.T) {
 		t.Fatalf("failed check: %+v", c)
 	}
 	b.stopAndRestart()
+	addFile(t, d, "upstream.txt", "hello")
+	synced := b.improve(id, "sync").Accepted()
+	if synced.Number != 2 || synced.EndSHA == done.Build().EndSHA {
+		t.Fatalf("synced %+v", synced)
+	}
 	published := b.improve(id, "publish")
-	if len(b.hosting.open) != 1 || head() != done.Build().EndSHA || len(published.Project.Improvement.Unpublished) != 0 || b.hosting.open[0].PreviousBody != s.Project.PRBody {
+	if len(b.hosting.open) != 1 || head() != synced.EndSHA || len(published.Project.Improvement.Unpublished) != 0 || b.hosting.open[0].PreviousBody != s.Project.PRBody {
 		t.Fatal("did not publish just the accepted commit")
 	}
 
@@ -120,7 +125,7 @@ func TestImprovementPublication(t *testing.T) {
 	// commit while still counting the rejected build in the history.
 	b.command(id, project.Continue{Revision: published.Project.CurrentRevision, Brief: "More changes"})
 	next := b.untilDesign(id)
-	if next.Project.BaseSHA != done.Build().EndSHA || next.BuildNumber() != 4 || next.LastPublication().Number != 2 || next.Previous().PRURL != "" {
+	if next.Project.BaseSHA != synced.EndSHA || next.BuildNumber() != 4 || next.LastPublication().Number != 2 || next.Previous().PRURL != "" {
 		t.Fatal("continued the wrong build")
 	}
 }

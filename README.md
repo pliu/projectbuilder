@@ -213,7 +213,7 @@ ProjectBuilder passes `--model` to each CLI, overriding their local model defaul
 
 ## Where things are
 
-Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a version 1 database there and reopens it on later runs. It refuses other schema versions.
+Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a database there and reopens it on later runs. It refuses a database with another schema version.
 
 ```
 ~/projectbuilder/

@@ -76,9 +76,6 @@ func (s Snapshot) ProgressTasks() []Task {
 		return s.BuildTasks()
 	}
 	b := s.Accepted()
-	if b.Number == 0 {
-		return nil
-	}
 	if b.Number == s.BuildNumber() {
 		return s.BuildTasks()
 	}
@@ -98,30 +95,15 @@ func (s Snapshot) TaskBuild(number int) int {
 	return s.BuildNumber()
 }
 
-// Accepted skips all abandoned attempts, including those stopped before breakdown.
+// Accepted is the result the next build starts from. It skips abandoned builds.
 func (s Snapshot) Accepted() Build {
-	return s.acceptedFrom(s.Build())
-}
-
-func (s Snapshot) AcceptedPrevious() Build {
-	return s.acceptedFrom(s.Previous())
-}
-
-func (s Snapshot) acceptedFrom(b Build) Build {
-	if i := s.Project.Improvement; i != nil {
-		for _, c := range slices.Backward(i.Batches) {
-			if c.Build == b.Number && c.Decision != BatchAccepted && b.Number > 0 {
-				if b.Number == 1 {
-					b = Build{EndSHA: c.Base}
-					break
-				}
-				b = s.PreviousBuilds[b.Number-2]
-			}
-		}
-		if i.SyncedSHA != "" && i.SyncedBuild == b.Number {
-			b.EndSHA = i.SyncedSHA
-		}
+	var b Build
+	if n := s.Project.AcceptedBuild; n == s.BuildNumber() {
+		b = s.Build()
+	} else if n > 0 {
+		b = s.PreviousBuilds[n-1]
 	}
+	b.EndSHA = s.Project.AcceptedSHA
 	return b
 }
 

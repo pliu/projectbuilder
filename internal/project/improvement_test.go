@@ -11,6 +11,7 @@ func newSession(t *testing.T) *world {
 	w.s.Project.Phase = PhaseCompleted
 	w.s.Project.State = StateFinished
 	w.s.Project.CurrentRevision = 1
+	w.s.Project.AcceptedBuild, w.s.Project.AcceptedSHA = 1, "good"
 	w.s.Tasks = []Task{{Number: 1, Status: TaskDone, CommitSHA: "task"}}
 	w.s.BuildReviews = []Task{{ID: "review", AfterTask: 1, Status: TaskDone, CommitSHA: "good"}}
 	w.must(Improve{Version: w.s.Project.Version, Operation: "start", Settings: ImprovementSettings{
@@ -126,10 +127,11 @@ func TestAbandonedRevision(t *testing.T) {
 	w := newWorld(t)
 	w.s.Project.Phase = PhasePlanning
 	w.s.Project.CurrentRevision = 2
+	w.s.Project.AcceptedBuild, w.s.Project.AcceptedSHA = 1, "good"
 	w.s.Revision = &DesignRevision{Number: 2, Comments: []Comment{{ID: "abandoned"}}}
 	w.s.PreviousBuilds = []Build{{Number: 1, Revision: 1, EndSHA: "good"}, {Number: 2, Revision: 2}}
 	w.s.Project.Improvement = &Improvement{Stage: "finished", Batches: []Batch{{Build: 2, Decision: "discarded"}}}
-	if w.s.AcceptedPrevious().EndSHA != "good" {
+	if w.s.Accepted().EndSHA != "good" {
 		t.Fatal("lost accepted baseline")
 	}
 	w.advance(DesignWritten{Summary: "Fresh design", Documents: []Document{{Path: "overview.md"}}})
@@ -140,7 +142,7 @@ func TestAbandonedRevision(t *testing.T) {
 }
 
 func TestProgressAfterRejectedBuild(t *testing.T) {
-	s := Snapshot{Project: Project{Phase: PhaseCompleted, Improvement: &Improvement{Batches: []Batch{{Build: 2, Decision: BatchRejected}, {Build: 3, Decision: BatchDiscarded}}}},
+	s := Snapshot{Project: Project{Phase: PhaseCompleted, AcceptedBuild: 1},
 		PreviousBuilds: []Build{{Number: 1, LastTask: 1}, {Number: 2, LastTask: 2}}, Tasks: []Task{{Number: 1, Status: TaskDone}, {Number: 2, Status: TaskDone}},
 		BuildReviews: []Task{{AfterTask: 1, Status: TaskDone}, {AfterTask: 2, Status: TaskDoneWithIssues}}}
 	if got := s.Progress(); got != (Progress{TasksTotal: 1, TasksFinished: 1}) {
@@ -150,7 +152,7 @@ func TestProgressAfterRejectedBuild(t *testing.T) {
 	if !s.Progress().HasIssues {
 		t.Fatal("lost the accepted build's issues")
 	}
-	s.Project.Improvement.Batches = append([]Batch{{Build: 1, Decision: BatchRejected}}, s.Project.Improvement.Batches...)
+	s.Project.AcceptedBuild = 0
 	if s.Progress() != (Progress{}) {
 		t.Fatal("imported baseline has tasks")
 	}

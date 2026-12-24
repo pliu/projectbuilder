@@ -127,9 +127,7 @@ type Batch struct {
 }
 
 type Improvement struct {
-	SyncTarget  string `json:"sync_target,omitempty"`
-	SyncedBuild int    `json:"synced_build,omitempty"`
-	SyncedSHA   string `json:"synced_sha,omitempty"`
+	SyncTarget string `json:"sync_target,omitempty"`
 
 	Stage   ImprovementStage `json:"stage"`
 	Batches []Batch          `json:"batches"`

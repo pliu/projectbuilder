@@ -27,7 +27,7 @@ func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project
 			return err
 		}
 		_, err = q.ExecContext(ctx, insertSQL("projects", projectColumns),
-			p.ID, p.Slug, p.DirName, p.Name, p.Notes, p.Brief, p.Source, p.RepoURL, p.BaseBranch, p.BaseSHA, p.WorkBranch,
+			p.ID, p.Slug, p.DirName, p.Name, p.Notes, p.Brief, p.Source, p.RepoURL, p.BaseBranch, p.BaseSHA, p.WorkBranch, p.AcceptedBuild, p.AcceptedSHA,
 			p.Agents.Planner, p.Agents.Implementer, p.Agents.Reviewer, p.Phase, p.State, p.Error, p.Guidance, p.Attempt, p.CurrentRevision,
 			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt), string(data), reviewValue{p.ProductReview})
 		if err != nil {
@@ -52,7 +52,7 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 			return err
 		}
 		if b := c.Publication; b != nil {
-			if err := execOne(ctx, q, "UPDATE previous_builds SET pr_url=?, pr_title=?, pr_body=? WHERE project_id=? AND number=? AND end_sha=?", b.PRURL, b.PRTitle, b.PRBody, id, b.Number, b.EndSHA); err != nil {
+			if err := execOne(ctx, q, "UPDATE previous_builds SET pr_url=?, pr_title=?, pr_body=? WHERE project_id=? AND number=?", b.PRURL, b.PRTitle, b.PRBody, id, b.Number); err != nil {
 				return fmt.Errorf("publish build: %w", err)
 			}
 		}
@@ -111,10 +111,10 @@ func updateProject(ctx context.Context, q querier, id string, c project.Change) 
 	if err != nil {
 		return err
 	}
-	err = execOne(ctx, q, `UPDATE projects SET brief=?, improvement=?,product_review=?,base_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
+	err = execOne(ctx, q, `UPDATE projects SET brief=?, improvement=?,product_review=?,base_sha = ?, accepted_build = ?, accepted_sha = ?, phase = ?, run_state = ?, error = ?, guidance = ?, attempt = ?,
 			current_revision = ?, design_commit = ?, pr_url = ?, pr_title = ?, pr_body = ?, state_version = ?, updated_at = max(updated_at, ?), finished_at = ?
 		WHERE id = ? AND state_version = ?`,
-		p.Brief, string(data), reviewValue{p.ProductReview}, p.BaseSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
+		p.Brief, string(data), reviewValue{p.ProductReview}, p.BaseSHA, p.AcceptedBuild, p.AcceptedSHA, p.Phase, p.State, p.Error, p.Guidance, p.Attempt,
 		p.CurrentRevision, p.DesignCommit, p.PRURL, p.PRTitle, p.PRBody, p.Version, ts(p.UpdatedAt), ts(p.FinishedAt),
 		id, c.BaseVersion)
 	if !errors.Is(err, store.ErrNotFound) {

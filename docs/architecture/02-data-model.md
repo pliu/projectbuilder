@@ -83,6 +83,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `delivery_kind` | `none`, `local_branch`, `dry_run` or `pull_request`; decided at creation |
 | `pr_url`, `pr_title`, `pr_body` | Title and body are also filled in by a dry run |
 | `state_version` | Increases with every workflow change; see below |
+| `accepted_build`, `accepted_sha` | The result the next build starts from. Build 0 is the imported repository. A sync changes only the commit |
 | `created_by`, `created_at`, `updated_at`, `finished_at` | |
 | `product_review` | Latest standard build verdict, commit and evidence, or JSON `null` |
 | `improvement` | Session state and latest batch, or JSON `null` |
@@ -91,7 +92,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 
 The latest batch keeps ranked `proposals` and ordered `items`. Each item carries the numbers of its first and last task and its status. Archiving and starting a fresh assessment are atomic.
 
-Each row holds an earlier batch in full, including its comparison. The project ID and ordinal identify the row. Separate build and decision columns let the project list find the accepted build without reading past logs and diffs.
+Each row holds an earlier batch in full, including its comparison. The project ID and ordinal identify the row.
 
 ### question_rounds and questions
 
@@ -204,4 +205,4 @@ A crash before step 3 leaves the old state, and repeating the action overwrites 
 
 ## Database initialization
 
-The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with schema version 1 and refuses all other existing schemas. SQLite uses WAL mode and enforces foreign keys.
+The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with the current schema version and refuses all others. SQLite uses WAL mode and enforces foreign keys.

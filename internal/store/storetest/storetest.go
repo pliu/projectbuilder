@@ -53,7 +53,7 @@ func at(minutes int) time.Time { return base.Add(time.Duration(minutes) * time.M
 func full(id string) project.Project {
 	return project.Project{
 		ID: id, Slug: "s", DirName: "dir-" + id, Details: project.Details{Name: "n", Notes: "no"}, Brief: "b",
-		Source: project.SourceGit, RepoURL: "u", BaseBranch: "bb", BaseSHA: "sha", WorkBranch: "w",
+		Source: project.SourceGit, RepoURL: "u", BaseBranch: "bb", BaseSHA: "sha", WorkBranch: "w", AcceptedBuild: 1, AcceptedSHA: "good",
 		Agents: project.Agents{Planner: "p", Implementer: "i", Reviewer: "r"},
 		Phase:  project.PhaseImplementation, State: project.StateActive, Error: "e", Guidance: "g", Attempt: 1, CurrentRevision: 2,
 		DesignCommit: "d", Delivery: project.DeliveryPullRequest, PRURL: "pu", PRTitle: "pt", PRBody: "pb",
@@ -155,7 +155,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	fixture.ProductReview = &project.ProductReview{Commit: "abc", Verdict: project.VerdictPass, Summary: "Tested", Evidence: []string{"Saved item"}}
 	fixture.Improvement = &project.Improvement{
 		Stage: project.ImprovementFinished, Batches: []project.Batch{}, StopReason: "done", Unpublished: []int{1},
-		SyncTarget: "target", SyncedBuild: 1, SyncedSHA: "synced",
+		SyncTarget: "target",
 	}
 	p := create(t, s, fixture)
 	complete(t, p)

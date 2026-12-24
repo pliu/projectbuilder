@@ -191,7 +191,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 	case ImprovementResult:
 		return b.advanceImprovement(s, r)
 	case RepoPrepared:
-		p.BaseSHA, p.Phase = r.BaseSHA, PhasePlanning
+		p.BaseSHA, p.AcceptedSHA, p.Phase = r.BaseSHA, r.BaseSHA, PhasePlanning
 		b.event(EventRepoReady, "Repository ready")
 		if i := p.Improvement; i != nil && i.Stage == ImprovementSetup {
 			p.Phase = PhaseCompleted
@@ -232,7 +232,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		if err := p.recordDelivery(r); err != nil {
 			return err
 		}
-		b.finish(PhaseCompleted)
+		b.complete(s)
 		b.event(EventCompleted, "%s", completions[p.Delivery])
 	case TaskStarted, Implemented, Reviewed, TaskFinalized:
 		t, _ := s.CurrentTask() // it exists, since Next took the action from it

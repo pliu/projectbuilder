@@ -95,13 +95,13 @@ var (
 	conversations = table{"conversations", "project_id, role, task_id", "project_id", "project_id, role, task_id, agent, session_id, resume_state"}
 )
 
-const projectColumns = `id, slug, dir_name, name, notes, brief, source_kind, repo_url, base_branch, base_sha, work_branch,
+const projectColumns = `id, slug, dir_name, name, notes, brief, source_kind, repo_url, base_branch, base_sha, work_branch, accepted_build, accepted_sha,
 	planner_agent, implementer_agent, reviewer_agent, phase, run_state, error, guidance, attempt, current_revision,
 	design_commit, delivery_kind, pr_url, pr_title, pr_body, state_version, created_by, created_at, updated_at, finished_at, improvement, product_review`
 
 func scanProject(r scanner) (p project.Project, err error) {
 	var improvement, review string
-	err = r.Scan(&p.ID, &p.Slug, &p.DirName, &p.Name, &p.Notes, &p.Brief, &p.Source, &p.RepoURL, &p.BaseBranch, &p.BaseSHA, &p.WorkBranch,
+	err = r.Scan(&p.ID, &p.Slug, &p.DirName, &p.Name, &p.Notes, &p.Brief, &p.Source, &p.RepoURL, &p.BaseBranch, &p.BaseSHA, &p.WorkBranch, &p.AcceptedBuild, &p.AcceptedSHA,
 		&p.Agents.Planner, &p.Agents.Implementer, &p.Agents.Reviewer, &p.Phase, &p.State, &p.Error, &p.Guidance, &p.Attempt, &p.CurrentRevision,
 		&p.DesignCommit, &p.Delivery, &p.PRURL, &p.PRTitle, &p.PRBody, &p.Version, &p.CreatedBy, timeInto{&p.CreatedAt}, timeInto{&p.UpdatedAt}, timeInto{&p.FinishedAt}, &improvement, &review)
 	if err == nil && improvement != "null" {

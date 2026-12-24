@@ -98,14 +98,14 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 	p := in.Snapshot.Project
 	p.Notes = "" // private even when an agent supplies its own prefix
 	previous := in.Snapshot.Previous()
-	acceptedPrevious := in.Snapshot.AcceptedPrevious()
-	previous.Brief = acceptedPrevious.Brief
+	accepted := in.Snapshot.Accepted()
+	previous.Brief = accepted.Brief
 	d := Context{
 		Kind: in.Action.RunKind(), Attempt: 1, ResumingQuota: in.ResumingQuota, Retained: in.Retained,
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile, TaskDir: in.TaskDir,
 	}
-	d.Imported = p.Source == project.SourceGit && acceptedPrevious.Number == 0
+	d.Imported = p.Source == project.SourceGit && accepted.Number == 0
 	if p.Source == project.SourceGit && p.DesignCommit != "" && in.Snapshot.Revision != nil &&
 		in.Action.Kind != project.InspectProduct {
 		d.ApprovedDocs = in.Snapshot.Revision.Documents

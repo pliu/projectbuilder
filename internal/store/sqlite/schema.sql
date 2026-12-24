@@ -10,6 +10,8 @@ CREATE TABLE projects (
     base_branch       TEXT NOT NULL,
     base_sha          TEXT NOT NULL,
     work_branch       TEXT NOT NULL,
+    accepted_build    INTEGER NOT NULL,
+    accepted_sha      TEXT NOT NULL,
     planner_agent     TEXT NOT NULL,
     implementer_agent TEXT NOT NULL,
     reviewer_agent    TEXT NOT NULL,
@@ -51,17 +53,13 @@ CREATE TABLE previous_builds (
     PRIMARY KEY (project_id, number)
 );
 
--- Only the last batch can change. Keep older evidence out of the project
--- row and index abandoned attempts for progress summaries.
+-- Only the last batch can change. Keep older evidence out of the project row.
 CREATE TABLE improvement_history (
     project_id TEXT NOT NULL REFERENCES projects(id),
     ordinal INTEGER NOT NULL,
-    build INTEGER NOT NULL,
-    decision TEXT NOT NULL,
     batch TEXT NOT NULL,
     PRIMARY KEY(project_id, ordinal)
 );
-CREATE INDEX improvement_builds ON improvement_history(project_id, ordinal, build, decision);
 
 CREATE TABLE question_rounds (
     id          TEXT PRIMARY KEY,

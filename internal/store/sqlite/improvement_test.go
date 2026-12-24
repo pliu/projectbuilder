@@ -23,7 +23,7 @@ func TestDiscardedPlannerCannotResumeAfterContinue(t *testing.T) {
 	p, ev, err := project.New(project.Draft{Details: project.Details{Name: "x"}, Source: project.SourceGit, RepoURL: "/repo", Brief: "first candidate", Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"}}, "owner", time.Now())
 	must(err)
 	p.Phase = project.PhasePlanning
-	p.BaseSHA = "original"
+	p.BaseSHA, p.AcceptedSHA = "original", "original"
 	p.Improvement = &project.Improvement{Stage: "build", Batches: []project.Batch{{Number: 1, Session: "first", Base: "original", Build: 1}}}
 	must(s.CreateProject(ctx, p, ev))
 	snap := func() project.Snapshot { ss, err := s.Snapshot(ctx, p.ID); must(err); return ss }

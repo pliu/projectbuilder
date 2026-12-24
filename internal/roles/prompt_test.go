@@ -293,7 +293,7 @@ func TestPromptErrors(t *testing.T) {
 func TestContinuationPrompt(t *testing.T) {
 	in := afterFeedback()
 	in.Snapshot.Project.Source = project.SourceNew
-	in.Snapshot.Project.Brief = "Add reminders"
+	in.Snapshot.Project.Brief, in.Snapshot.Project.AcceptedBuild = "Add reminders", 1
 	in.Snapshot.PreviousBuilds = []project.Build{{Number: 1, Revision: 2, LastRound: 2, LastTask: 3, Brief: "Make a todo list"}}
 	text, h := prompt(t, in)
 	for _, part := range []string{"Add reminders", "Make a todo list", "docs/architecture/todo-app", "Existing code"} {
