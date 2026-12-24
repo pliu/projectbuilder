@@ -201,7 +201,9 @@ func (g *GitHub) findPR(ctx context.Context, r Repo, branch, base string) (*gith
 func (p PullRequest) updatedBody(old string) string {
 	// A description edited on the website comes back with CRLF line endings.
 	lf := strings.NewReplacer("\r\n", "\n").Replace
-	old, p.Body, p.PreviousBody = lf(old), lf(p.Body), lf(p.PreviousBody)
+	// A note can start on the line after the summary.
+	end := func(body string) string { return strings.TrimRight(lf(body), "\n") }
+	old, p.Body, p.PreviousBody = end(old), end(p.Body), end(p.PreviousBody)
 	if old == "" || old == p.PreviousBody {
 		return p.Body
 	}
