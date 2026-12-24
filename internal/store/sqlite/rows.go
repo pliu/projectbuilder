@@ -156,11 +156,10 @@ func scanDocument(r scanner) (d project.Document, err error) {
 	return d, err
 }
 
-const commentColumns = "id, document_path, body, author, created_at, response_action, response_note, response_revision"
+const commentColumns = "id, document_path, body, response_action, response_note, response_revision"
 
 func scanComment(r scanner) (c project.Comment, err error) {
-	err = r.Scan(&c.ID, &c.Document, &c.Body, &c.Author, timeInto{&c.CreatedAt},
-		&c.ResponseAction, &c.ResponseNote, &c.ResponseRevision)
+	err = r.Scan(&c.ID, &c.Document, &c.Body, &c.ResponseAction, &c.ResponseNote, &c.ResponseRevision)
 	return c, err
 }
 

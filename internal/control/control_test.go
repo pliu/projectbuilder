@@ -628,7 +628,7 @@ func TestQueries(t *testing.T) {
 	if len(p.Rounds) != 0 || len(p.Revisions) != 1 || len(p.Tasks) != 2 || p.CurrentRun != nil || !slices.Equal(p.AllowedActions, []project.ActionName{project.ActionPause, project.ActionCancel}) {
 		t.Errorf("got %+v", p)
 	}
-	if p.Usage.Total.Turns != 4 || p.Usage.Total.CostUSD != 2 || p.Tasks[0].Usage.Turns != 2 || p.Tasks[0].OpenDefects != 1 || p.Tasks[0].OpenCleanups != 0 || p.Tasks[1].Usage.Turns != 0 {
+	if p.Usage.Total.Turns != 4 || p.Usage.Total.CostUSD != 2 || p.Tasks[0].Usage.Turns != 2 || len(p.Tasks[0].Defects) != 1 || p.Tasks[0].OpenCleanups != 0 || p.Tasks[1].Usage.Turns != 0 {
 		t.Errorf("usage %+v, tasks %+v", p.Usage, p.Tasks)
 	}
 	if !strings.HasSuffix(p.Folder, "projects/"+p.DirName) {
@@ -636,7 +636,7 @@ func TestQueries(t *testing.T) {
 	}
 
 	task, err := b.Service.Task(ctx, id, 1)
-	if err != nil || task.Document != "# One" || len(task.Iterations) != 1 || len(task.Iterations[0].Findings) != 1 || task.OpenDefects != 1 || task.Usage.Turns != 2 {
+	if err != nil || task.Document != "# One" || len(task.Iterations) != 1 || len(task.Iterations[0].Findings) != 1 || len(task.Defects) != 1 || task.Usage.Turns != 2 {
 		t.Errorf("task %+v, %v", task, err)
 	}
 	if err := os.Remove(b.Workspace.TaskFile(p.Project, 1, "001.md")); err != nil {
@@ -677,8 +677,8 @@ func TestQueries(t *testing.T) {
 	if _, err := b.Workspace.NewRun(p.Project, run.Run, "the prompt"); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := b.Service.Run(ctx, run.ID); err != nil || r.Prompt != "the prompt" || r.ID != run.ID {
-		t.Errorf("run %+v, %v", r, err)
+	if prompt, err := b.Service.Prompt(ctx, run.ID); err != nil || prompt != "the prompt" {
+		t.Errorf("prompt %q, %v", prompt, err)
 	}
 
 	for name, err := range map[string]error{
@@ -693,7 +693,7 @@ func TestQueries(t *testing.T) {
 		"history":  second(b.History(ctx, "x")),
 		"runs":     second(b.Runs(ctx, "x")),
 		"events":   second(b.Events(ctx, "x", 0, 1)),
-		"run":      second(b.Service.Run(ctx, "x")),
+		"prompt":   second(b.Service.Prompt(ctx, "x")),
 	} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("missing %s: %v", name, err)
@@ -897,7 +897,7 @@ func TestCheckoutRecoveryNotice(t *testing.T) {
 		t.Fatal("worker still stopping")
 	}
 	b.Busy = nil
-	if err := b.Workspace.MarkReset(p.Project, p.BaseSHA); err != nil {
+	if err := b.Workspace.MarkReset(p.Project); err != nil {
 		t.Fatal(err)
 	}
 	if !b.get(id).RecoveryPending {

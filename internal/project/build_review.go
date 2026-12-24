@@ -102,7 +102,7 @@ func (b *builder) startBuildReview(s Snapshot, last Task) {
 		Status: TaskReviewing, Stage: StageCorrectness, Iteration: 1,
 		BaseSHA: last.CommitSHA, CheckpointSHA: last.CommitSHA, StartedAt: b.now,
 	}
-	b.BuildReview = &r
+	b.Tasks = append(b.Tasks, r)
 	b.task = 0
 	b.event(EventTaskStarted, "Started full review of %s", r.Label())
 }

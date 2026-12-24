@@ -249,19 +249,18 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		if err := b.advanceTask(s, &t, r); err != nil {
 			return err
 		}
+		b.Tasks = []Task{t}
 		if t.IsBuildReview() {
-			b.BuildReview = &t
-		} else {
-			b.Tasks = []Task{t}
-			if p.Candidate() {
-				b.trackItem(s, t)
-			}
-			if t.Finished() && t.Number == s.Tasks[len(s.Tasks)-1].Number {
-				if p.Candidate() && !p.Improvement.Current().changed() {
-					b.finishBatch(BatchNoChange, "No product changes to apply", false)
-				} else {
-					b.startBuildReview(s, t)
-				}
+			break
+		}
+		if p.Candidate() {
+			b.trackItem(s, t)
+		}
+		if t.Finished() && t.Number == s.Tasks[len(s.Tasks)-1].Number {
+			if p.Candidate() && !p.Improvement.Current().changed() {
+				b.finishBatch(BatchNoChange, "No product changes to apply", false)
+			} else {
+				b.startBuildReview(s, t)
 			}
 		}
 	}

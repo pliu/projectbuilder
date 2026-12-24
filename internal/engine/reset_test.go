@@ -59,7 +59,7 @@ func TestDesignIsRestoredAfterACrash(t *testing.T) {
 	if !ok || task.CheckpointSHA == "" {
 		t.Fatalf("task %+v", task)
 	}
-	err := b.engine.whole(t.Context(), s.Project, task.CheckpointSHA, func(context.Context, string) error {
+	err := b.engine.whole(t.Context(), s.Project, func(context.Context, string) error {
 		b.git(id, "rm", "-r", "-q", "--cached", s.Project.DocsDir())
 		return os.ErrClosed
 	})
@@ -82,7 +82,7 @@ func TestPublishingIsUndoneAfterACrash(t *testing.T) {
 	s := b.untilDesign(id)
 	p := s.Project
 	b.stop()
-	err := b.engine.whole(t.Context(), p, p.BaseSHA, func(ctx context.Context, dir string) error {
+	err := b.engine.whole(t.Context(), p, func(ctx context.Context, dir string) error {
 		return cmp.Or(b.workspace.PublishDesign(p, *s.Revision), gitops.Stage(ctx, dir, p.DocsDir()), os.ErrClosed)
 	})
 	if !errors.Is(err, os.ErrClosed) {
@@ -307,10 +307,10 @@ func TestPlantedResetFile(t *testing.T) {
 		b.start() // does not wait for the pipe
 		b.stop()
 		b.expectCleanRepo(id)
-		if err := b.workspace.MarkReset(b.snapshot(id).Project, "sha"); err != nil {
+		if err := b.workspace.MarkReset(b.snapshot(id).Project); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if got, err := os.ReadFile(file); err != nil || string(got) != "sha" {
+		if got, err := os.ReadFile(file); err != nil || len(got) != 0 {
 			t.Errorf("%s: %q, %v", name, got, err)
 		}
 		if got, err := os.ReadFile(outside); err != nil || string(got) != "mine" {

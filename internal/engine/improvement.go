@@ -38,7 +38,6 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	if err := a.requireClean(ctx, p.DesignBase()); err != nil {
 		return nil, err
 	}
-	checked.Review = a.reviewContext()
 	checked.Hashes = rev.Hashes
 	return checked, a.Workspace.SaveApproval(p, rev)
 }

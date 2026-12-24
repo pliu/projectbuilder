@@ -154,7 +154,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	fixture := full("p")
 	fixture.ProductReview = &project.ProductReview{Commit: "abc", Verdict: project.VerdictPass, Summary: "Tested", Evidence: []string{"Saved item"}}
 	fixture.Improvement = &project.Improvement{
-		Stage: project.ImprovementFinished, Batches: []project.Batch{}, StopReason: "done", Unpublished: []int{1},
+		Stage: project.ImprovementFinished, Batches: []project.Batch{}, Unpublished: []int{1},
 		Operation: project.SyncUpstream, SyncTarget: "target",
 	}
 	p := create(t, s, fixture)
@@ -172,8 +172,8 @@ func testRoundTrip(t *testing.T, s store.Store) {
 		ProjectID: "p", Number: 1, Summary: "s", CreatedAt: at(1), Decision: project.DecisionChangesRequested, DecidedBy: "me", DecidedAt: at(2),
 		Hashes: []string{"b", "a"}, Documents: []project.Document{{Path: "b.md", Title: "B"}, {Path: "a.md", Title: "A"}},
 		Comments: []project.Comment{
-			{ID: "c2", Document: "a.md", Body: "x", Author: "me", CreatedAt: at(2), ResponseAction: project.ResponseChanged, ResponseNote: "n", ResponseRevision: 2},
-			{ID: "c1", Document: "b.md", Body: "y", Author: "me", CreatedAt: at(2), ResponseAction: project.ResponseNotChanged, ResponseNote: "m", ResponseRevision: 2},
+			{ID: "c2", Document: "a.md", Body: "x", ResponseAction: project.ResponseChanged, ResponseNote: "n", ResponseRevision: 2},
+			{ID: "c1", Document: "b.md", Body: "y", ResponseAction: project.ResponseNotChanged, ResponseNote: "m", ResponseRevision: 2},
 		},
 	}
 	tasks := []project.Task{fullTask("t2", "p", 1), fullTask("t1", "p", 2)}
@@ -190,7 +190,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 
 	c := change(p)
 	c.Round, c.Revisions, c.Tasks, c.Findings = &round, []project.DesignRevision{revision}, tasks, findings
-	c.BuildReview = &review
+	c.Tasks = append(c.Tasks, review)
 	ok(t, s.Commit(ctx, "p", c))
 	equal(t, "snapshot", get[project.Snapshot](t)(s.Snapshot(ctx, "p")), project.Snapshot{
 		Project: c.Project, Round: &round, Revision: &revision, Tasks: tasks, BuildReviews: []project.Task{review}, Findings: findings,
@@ -232,7 +232,7 @@ func testReplacesExisting(t *testing.T, s store.Store) {
 	c.Project.Phase, c.Project.State = project.PhaseCancelled, project.StateFinished
 	answered := round
 	answered.AnsweredAt, answered.AnsweredBy, answered.Questions = at(5), "me", []project.Question{{ID: "q", Text: "?", Answer: "!"}}
-	revision.Decision, revision.Comments = project.DecisionChangesRequested, []project.Comment{{ID: "c", Body: "x", CreatedAt: at(2)}}
+	revision.Decision, revision.Comments = project.DecisionChangesRequested, []project.Comment{{ID: "c", Body: "x"}}
 	task.Status, task.Iteration = project.TaskDone, 3
 	finding.ResponseAction, finding.ResponseNote = project.ResponseFixed, "done"
 	c.Round, c.Revisions, c.Tasks, c.Findings = &answered, []project.DesignRevision{revision}, []project.Task{task}, []project.Finding{finding}
@@ -265,7 +265,7 @@ func testCommitOtherProject(t *testing.T, s store.Store) {
 	setup := change(b)
 	setup.Tasks = []project.Task{fullTask("tb", "b", 1)}
 	setup.Round = &project.QuestionRound{ID: "qb", ProjectID: "b", Number: 1, CreatedAt: at(1), Questions: []project.Question{{ID: "q", Text: "?"}}}
-	setup.Revisions = []project.DesignRevision{{ProjectID: "b", Number: 1, CreatedAt: at(1), Decision: project.DecisionPending, Comments: []project.Comment{{ID: "c", CreatedAt: at(1)}}}}
+	setup.Revisions = []project.DesignRevision{{ProjectID: "b", Number: 1, CreatedAt: at(1), Decision: project.DecisionPending, Comments: []project.Comment{{ID: "c"}}}}
 	setup.Findings = []project.Finding{fullFinding("fb", "tb", project.StageCleanup, 1)}
 	ok(t, s.Commit(ctx, "b", setup))
 	ok(t, s.CreateRun(ctx, run("rb", "b"), event("b", project.EventRunChanged, 1)))
@@ -296,7 +296,7 @@ func testCommitOtherProject(t *testing.T, s store.Store) {
 			c.Round = &project.QuestionRound{ID: "qa", ProjectID: "a", Number: 1, CreatedAt: at(1), Questions: []project.Question{{ID: "q"}}}
 		},
 		"stolen comment": func(c *project.Change) {
-			c.Revisions = []project.DesignRevision{{ProjectID: "a", Number: 1, CreatedAt: at(1), Decision: project.DecisionPending, Comments: []project.Comment{{ID: "c", CreatedAt: at(1)}}}}
+			c.Revisions = []project.DesignRevision{{ProjectID: "a", Number: 1, CreatedAt: at(1), Decision: project.DecisionPending, Comments: []project.Comment{{ID: "c"}}}}
 		},
 		"stolen finding": func(c *project.Change) {
 			c.Tasks = []project.Task{fullTask("ta", "a", 1)}
@@ -671,7 +671,7 @@ func testList(t *testing.T, s store.Store) {
 	c.Tasks[0].Status, c.Tasks[1].Status = project.TaskDone, project.TaskDone
 	review := fullTask("review", "old", 0)
 	review.AfterTask, review.Status = 2, project.TaskDoneWithIssues
-	c.BuildReview = &review
+	c.Tasks = append(c.Tasks, review)
 	ok(t, s.Commit(ctx, "old", c))
 	for i, cost := range []*float64{new(1.0), nil} {
 		r := run(fmt.Sprint("run", i), "old")
@@ -686,7 +686,7 @@ func testList(t *testing.T, s store.Store) {
 
 	equal(t, "list", get[[]project.Summary](t)(s.ListProjects(ctx)), []project.Summary{
 		{Project: recent},
-		{Project: c.Project, Progress: project.Progress{TasksTotal: 3, TasksFinished: 2, HasIssues: true}, CurrentTask: 2, CurrentRun: &current,
+		{Project: c.Project, Progress: project.Progress{TasksTotal: 3, TasksFinished: 2, HasIssues: true}, CurrentRun: &current,
 			Usage: project.UsageTotals{Turns: 2, Duration: 2 * time.Second, CostUSD: 1, UnknownCost: 1, Simulated: true}},
 	})
 }
@@ -703,13 +703,13 @@ func testListBuildProgress(t *testing.T, s store.Store) {
 	// whose batch has moved into archived history.
 	review := fullTask("review", p.ID, 0)
 	review.AfterTask, review.Status = 1, project.TaskDone
-	c.BuildReview = &review
+	c.Tasks = append(c.Tasks, review)
 	c.Archive = &project.Build{Number: 1, LastTask: 1, Revision: 1, FinishedAt: at(2)}
 	ok(t, s.Commit(ctx, p.ID, c))
 	c = change(c.Project)
 	rejected := fullTask("rejected", p.ID, 0)
 	rejected.AfterTask, rejected.Status = 2, project.TaskDoneWithIssues
-	c.BuildReview = &rejected
+	c.Tasks = append(c.Tasks, rejected)
 	c.Archive = &project.Build{Number: 2, LastTask: 2, Revision: 2, FinishedAt: at(3)}
 	c.Project.Phase, c.Project.State = project.PhaseCompleted, project.StateFinished
 	c.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Batches: []project.Batch{
@@ -780,7 +780,7 @@ func testHistory(t *testing.T, s store.Store) {
 	round := project.QuestionRound{ID: "r", ProjectID: "p", Number: 1, CreatedAt: at(1), AnsweredAt: at(40), Questions: []project.Question{{ID: "q", Text: "?", Answer: "!"}}}
 	revision := project.DesignRevision{
 		ProjectID: "p", Number: 1, CreatedAt: at(2), Decision: project.DecisionChangesRequested,
-		Comments: []project.Comment{{ID: "c", Body: "x", CreatedAt: at(3), ResponseAction: project.ResponseChanged, ResponseNote: "ok", ResponseRevision: 2}},
+		Comments: []project.Comment{{ID: "c", Body: "x", ResponseAction: project.ResponseChanged, ResponseNote: "ok", ResponseRevision: 2}},
 	}
 	task := fullTask("t", "p", 1)
 	defect, dup := fullFinding("f1", "t", project.StageCorrectness, 1), fullFinding("f2", "t", project.StageCleanup, 1)
@@ -821,13 +821,13 @@ func testHistory(t *testing.T, s store.Store) {
 		{At: at(1), Round: &round},
 		{At: at(2), Revision: &revision},
 		{At: at(10), Iteration: &project.TaskIteration{ReviewComplete: true, Task: task, Stage: project.StageCorrectness, Iteration: 1,
-			Implementer: new(runs["impl"]), Reviewer: new(runs["review"]), Findings: []project.Finding{defect}}},
+			Implementer: new(runs["impl"]), Reviewers: []project.Run{runs["review"]}, Findings: []project.Finding{defect}}},
 		{At: at(12), Event: &failed},
 		{At: at(13), Event: &retried},
 		{At: at(14), Iteration: &project.TaskIteration{ReviewComplete: true, Task: task, Stage: project.StageCorrectness, Iteration: 2,
-			Implementer: new(runs["impl2"]), Reviewer: new(runs["review2"]), Findings: []project.Finding{defect2}}},
+			Implementer: new(runs["impl2"]), Reviewers: []project.Run{runs["review2"]}, Findings: []project.Finding{defect2}}},
 		{At: at(16), Iteration: &project.TaskIteration{ReviewComplete: true, Task: task, Stage: project.StageCleanup, Iteration: 1,
-			Reviewer: new(runs["clean"]), Findings: []project.Finding{dup}}},
+			Reviewers: []project.Run{runs["clean"]}, Findings: []project.Finding{dup}}},
 	})
 	equal(t, "findings", get[project.Records](t)(s.Records(ctx, "p")).Findings, []project.Finding{defect, defect2, dup})
 }

@@ -304,7 +304,7 @@ func TestLinkedProjectFolder(t *testing.T) {
 	if _, err := f.NewRun(p, attempt("r"), ""); err == nil {
 		t.Error("created a run through a link")
 	}
-	if err := f.MarkReset(p, "sha"); err == nil {
+	if err := f.MarkReset(p); err == nil {
 		t.Error("noted a reset through a link")
 	}
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {

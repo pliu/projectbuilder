@@ -62,17 +62,14 @@ func (w *world) commit(c Change) {
 		}
 	}
 	for _, t := range c.Tasks {
-		if i := slices.IndexFunc(w.s.Tasks, func(o Task) bool { return o.ID == t.ID }); i >= 0 {
-			w.s.Tasks[i] = t
-		} else {
-			w.s.Tasks = append(w.s.Tasks, t)
+		list := &w.s.Tasks
+		if t.IsBuildReview() {
+			list = &w.s.BuildReviews
 		}
-	}
-	if r := c.BuildReview; r != nil {
-		if i := slices.IndexFunc(w.s.BuildReviews, func(o Task) bool { return o.ID == r.ID }); i >= 0 {
-			w.s.BuildReviews[i] = *r
+		if i := slices.IndexFunc(*list, func(o Task) bool { return o.ID == t.ID }); i >= 0 {
+			(*list)[i] = t
 		} else {
-			w.s.BuildReviews = append(w.s.BuildReviews, *r)
+			*list = append(*list, t)
 		}
 	}
 	for _, f := range c.Findings {
@@ -432,6 +429,11 @@ func TestBuildReviewRounds(t *testing.T) {
 				f := defect
 				if stage == StageCleanup && round == 1 {
 					f = cleanup
+				}
+				if stage == StageCleanup && round == 1 {
+					if _, err := Advance(w.s, Next(w.s), Outcome{Now: w.now, Result: Reviewed{Findings: []Finding{defect}}}); err == nil {
+						t.Fatal("accepted a regression before any cleanup")
+					}
 				}
 				w.advance(Reviewed{Findings: []Finding{f}})
 				r = w.s.ReviewAfter(1)

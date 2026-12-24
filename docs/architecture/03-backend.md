@@ -48,7 +48,7 @@ func Apply(s Snapshot, c Command) (Change, error)
 func Advance(s Snapshot, a Action, o Outcome) (Change, error)
 ```
 
-`Snapshot` holds the project, its current question round, its current design revision with comments, and its tasks with their open findings.
+`Snapshot` holds the project, its current question round, its current design revision with comments, and its tasks with all their findings.
 
 | State | Action from `Next` |
 |---|---|

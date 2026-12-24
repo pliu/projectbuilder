@@ -106,7 +106,7 @@ test("from an idea to finished work", async ({ page, app }) => {
       ...findings.flatMap((f) => [f.title, f.body, response(f)]),
       revision?.summary,
       iteration?.implementer?.summary,
-      iteration?.reviewer?.summary,
+      ...(iteration?.reviewers ?? []).map((r) => r.summary),
     ];
     for (const text of texts) if (text) await expect(row).toContainText(text);
   }

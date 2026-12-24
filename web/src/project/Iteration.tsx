@@ -37,12 +37,12 @@ export function IterationView({ projectId, iteration: it, all }: Props) {
   return (
     <div className="iteration">
       {!build && implementation}
-      {it.reviewer && (
+      {it.reviewers.length > 0 && (
         <section>
           <h4>{it.review_complete
             ? "Reviewer: " + (it.findings.length === 0 ? "nothing found" : count(it.findings.length, "finding"))
-            : "Review incomplete · " + count(1 + it.additional_reviewers.length, "report") + " received"}</h4>
-          {[it.reviewer, ...it.additional_reviewers].map((r) => (
+            : "Review incomplete · " + count(it.reviewers.length, "report") + " received"}</h4>
+          {it.reviewers.map((r) => (
             <div key={r.id}>
               <TurnLink projectId={projectId} run={r} />
               <Markdown text={r.summary} />

@@ -237,9 +237,8 @@ type Conversation struct {
 type Summary struct {
 	Project Project
 	Progress
-	CurrentRun  *Run
-	CurrentTask int // task number of CurrentRun, zero for a planner
-	Usage       UsageTotals
+	CurrentRun *Run // queued or running
+	Usage      UsageTotals
 }
 
 // Progress counts tasks in one build.
@@ -262,14 +261,13 @@ type HistoryEntry struct {
 // review with the implementation responding to it. Clean build rounds have
 // no implementer.
 type TaskIteration struct {
-	ReviewComplete      bool
-	Task                Task
-	Stage               Stage
-	Iteration           int
-	Implementer         *Run
-	Reviewer            *Run
-	AdditionalReviewers []Run
-	Findings            []Finding
+	ReviewComplete bool
+	Task           Task
+	Stage          Stage
+	Iteration      int
+	Implementer    *Run
+	Reviewers      []Run
+	Findings       []Finding
 }
 
 func (r Run) Independent() bool {

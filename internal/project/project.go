@@ -189,8 +189,6 @@ type Comment struct {
 	ID               string
 	Document         string // path; empty means the whole design
 	Body             string
-	Author           string
-	CreatedAt        time.Time
 	ResponseAction   ResponseAction
 	ResponseNote     string
 	ResponseRevision int
@@ -413,8 +411,7 @@ type Change struct {
 	Project     Project // new state; its Details are not written
 	Round       *QuestionRound
 	Revisions   []DesignRevision // with their documents and comments
-	Tasks       []Task
-	BuildReview *Task
+	Tasks       []Task           // and build reviews
 	Findings    []Finding
 	Run         *Run // the finished turn
 	Events      []Event

@@ -75,10 +75,11 @@ func (s *simulation) apply(c project.Change, err error) {
 		s.snapshot.Revision = &r
 	}
 	for _, t := range c.Tasks {
-		upsert(&s.snapshot.Tasks, t, func(o project.Task) bool { return o.ID == t.ID })
-	}
-	if r := c.BuildReview; r != nil {
-		upsert(&s.snapshot.BuildReviews, *r, func(o project.Task) bool { return o.ID == r.ID })
+		list := &s.snapshot.Tasks
+		if t.IsBuildReview() {
+			list = &s.snapshot.BuildReviews
+		}
+		upsert(list, t, func(o project.Task) bool { return o.ID == t.ID })
 	}
 	for _, f := range c.Findings {
 		upsert(&s.snapshot.Findings, f, func(o project.Finding) bool { return o.ID == f.ID })

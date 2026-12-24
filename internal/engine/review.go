@@ -112,7 +112,7 @@ func (a *action) reviewTurn(ctx context.Context) (report reviewReport) {
 		switch v := result.(type) {
 		case project.Reviewed:
 			report.review = v
-		case project.Failed, project.ImprovementResult:
+		case project.Failed:
 			report.failure = v
 		default:
 			report.err = errors.New("reviewer returned no verdict")

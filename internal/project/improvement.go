@@ -94,8 +94,6 @@ func (b *builder) startImprovement(v ImprovementSettings, base string) {
 	if p.Improvement == nil || p.Improvement.Stage == ImprovementSetup {
 		p.Improvement = &Improvement{}
 	}
-	i := p.Improvement
-	i.StopReason = ""
 	b.startBatch(Batch{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: base, Settings: v})
 }
 

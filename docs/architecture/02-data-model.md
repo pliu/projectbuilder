@@ -111,7 +111,7 @@ The transaction that accepts a follow-up brief archives the previous build, clea
 
 - `design_revisions`: `project_id`, `number`, `summary`, `created_at`, `decision` (`pending`, `approved` or `changes_requested`), `decided_by`, `decided_at`, `approved_hashes`
 - `design_documents`: `project_id`, `revision`, `position`, `path`, `title`
-- `design_comments`: `id`, `project_id`, `revision`, `position`, `document_path` (empty means the whole design), `body`, `author`, `created_at`, `response_action` (`changed`, `not_changed` or empty), `response_note`, `response_revision`
+- `design_comments`: `id`, `project_id`, `revision`, `position`, `document_path` (empty means the whole design), `body`, `response_action` (`changed`, `not_changed` or empty), `response_note`, `response_revision`
 
 `approved_hashes` holds an ordered JSON array of SHA-256 digests. Each hash covers the document path, a zero byte and the file contents. The workspace verifies the frozen copy before publication and when displaying an approved document.
 

@@ -143,7 +143,7 @@ func TestAssessmentStopsBeforeBuilding(t *testing.T) {
 	}
 	s := start("Inspect [sim:no-op]")
 	i := s.Project.Improvement
-	if s.Project.State != project.StateFinished || i.StopReason != "No useful change remains." || len(i.Current().Items) != 0 || s.BuildNumber() != 1 || b.git(id, "rev-parse", "HEAD") != baseline.Build().EndSHA {
+	if s.Project.State != project.StateFinished || i.Current().Reason != "No useful change remains." || len(i.Current().Items) != 0 || s.BuildNumber() != 1 || b.git(id, "rev-parse", "HEAD") != baseline.Build().EndSHA {
 		t.Fatalf("unexpected stop: %+v", i)
 	}
 	if !slices.Contains(start("Simplify").AllowedImprovements(), project.SelectBatch) {

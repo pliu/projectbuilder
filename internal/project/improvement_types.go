@@ -132,6 +132,5 @@ type Improvement struct {
 	Stage   ImprovementStage `json:"stage"`
 	Batches []Batch          `json:"batches"`
 
-	StopReason  string `json:"stop_reason"`
-	Unpublished []int  `json:"unpublished"`
+	Unpublished []int `json:"unpublished"`
 }

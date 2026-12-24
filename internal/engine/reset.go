@@ -14,12 +14,12 @@ import (
 // project has stopped, before the human works in the repo, or else at the next start.
 
 // whole makes a change to the repo that would do damage if only a part were done. A
-// human can't interrupt it. If it fails, the repo is to be reset to the commit.
-func (e *Engine) whole(ctx context.Context, p project.Project, sha string, change func(ctx context.Context, dir string) error) error {
+// human can't interrupt it. If it fails, the repo is to be reset.
+func (e *Engine) whole(ctx context.Context, p project.Project, change func(ctx context.Context, dir string) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := e.Workspace.MarkReset(p, sha); err != nil {
+	if err := e.Workspace.MarkReset(p); err != nil {
 		return err
 	}
 	// The caller clears the marker only after accepting this change.
@@ -28,7 +28,7 @@ func (e *Engine) whole(ctx context.Context, p project.Project, sha string, chang
 
 // reset returns the repo to a commit, with the approved design exactly as it is there.
 func (e *Engine) reset(ctx context.Context, p project.Project, sha string) error {
-	err := e.whole(ctx, p, sha, func(ctx context.Context, dir string) error {
+	err := e.whole(ctx, p, func(ctx context.Context, dir string) error {
 		// ResetTo keeps ignored files, also those that an agent added to the design. It
 		// comes last, because some disks take a folder of the user's for the design's if
 		// only upper and lower case differ.
@@ -58,8 +58,7 @@ func (e *Engine) tryReset(ctx context.Context, p project.Project) {
 	}
 }
 
-// finishReset resets the repo if that is still to be done. The commit comes from the
-// stored state, because an agent could have changed the note.
+// finishReset resets the repo if that is still to be done.
 func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
 	if p.Phase == project.PhaseCompleted {
 		return nil // nothing was left to undo, and the repo may have the human's work

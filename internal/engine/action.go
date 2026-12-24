@@ -244,7 +244,7 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	var done project.DesignPublished
-	err := a.whole(ctx, p, p.DesignBase(), func(ctx context.Context, dir string) (err error) {
+	err := a.whole(ctx, p, func(ctx context.Context, dir string) (err error) {
 		if err := a.Workspace.PublishDesign(p, *a.snapshot.Revision); err != nil {
 			return fmt.Errorf("the approved design can't be used: %w", err)
 		}

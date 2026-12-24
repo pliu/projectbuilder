@@ -6,7 +6,7 @@ export function OpenDefects({ review }: { review: Task }) {
   return (
     <section>
       <h3>Open issues</h3>
-      Build {review.build}: {count(review.open_defects, "open defect")}
+      Build {review.build}: {count(review.defects.length, "open defect")}
       <ul aria-label={`Build ${review.build}`}>
         {review.defects.map((f) => (
           <li key={f.id}>

@@ -32,7 +32,7 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 		return result, err
 	}
 	p := a.snapshot.Project
-	err = a.whole(ctx, p, t.CheckpointSHA, func(ctx context.Context, dir string) error {
+	err = a.whole(ctx, p, func(ctx context.Context, dir string) error {
 		err := gitops.CheckIgnored(ctx, dir)
 		if ignored, ok := errors.AsType[*gitops.IgnoredError](err); ok {
 			return &roles.OutputError{Problems: []string{fmt.Sprintf(
@@ -76,7 +76,7 @@ func (a *action) prepareRepoTurn(ctx context.Context) error {
 	if err := gitops.RememberIgnored(ctx, a.repo()); err != nil {
 		return err
 	}
-	return a.Workspace.MarkReset(p, sha)
+	return a.Workspace.MarkReset(p)
 }
 
 func (a *action) finalizeTask(ctx context.Context) (project.Result, error) {
@@ -85,7 +85,7 @@ func (a *action) finalizeTask(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	var done project.TaskFinalized
-	err := a.whole(ctx, p, t.CheckpointSHA, func(ctx context.Context, dir string) (err error) {
+	err := a.whole(ctx, p, func(ctx context.Context, dir string) (err error) {
 		message := fmt.Sprintf("Task %d: %s", t.Number, t.Title)
 		if t.IsBuildReview() {
 			message = "Address review findings for " + t.Label()

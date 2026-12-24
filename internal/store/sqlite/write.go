@@ -81,11 +81,6 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 				return fmt.Errorf("save task: %w", err)
 			}
 		}
-		if r := c.BuildReview; r != nil {
-			if err := tasks.save(ctx, q, taskArgs(*r)...); err != nil {
-				return fmt.Errorf("save build review: %w", err)
-			}
-		}
 		if err := saveFindings(ctx, q, id, c.Findings); err != nil {
 			return fmt.Errorf("save findings: %w", err)
 		}
@@ -166,7 +161,7 @@ func saveRevision(ctx context.Context, q querier, r project.DesignRevision) erro
 	}
 	for i, c := range r.Comments {
 		err := comments.save(ctx, q,
-			r.ProjectID, r.Number, i, c.ID, c.Document, c.Body, c.Author, ts(c.CreatedAt), c.ResponseAction, c.ResponseNote, c.ResponseRevision)
+			r.ProjectID, r.Number, i, c.ID, c.Document, c.Body, c.ResponseAction, c.ResponseNote, c.ResponseRevision)
 		if err != nil {
 			return err
 		}

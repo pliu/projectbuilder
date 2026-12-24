@@ -27,7 +27,7 @@ export function Improvements({ project: p, actions }: Props) {
   </button>;
   if (can("start")) return (
     <section className="panel improvement">
-      {i?.stop_reason && <p><strong>{i.stop_reason}</strong> · {p.accepted ? "Accepted build " + p.accepted : "Imported baseline"}</p>}
+      {batch?.reason && <p><strong>{batch.reason}</strong> · {p.accepted ? "Accepted build " + p.accepted : "Imported baseline"}</p>}
       <div className="buttons">
         {publish}
         {can("sync") && <ConfirmButton label="Sync with upstream" disabled={actions.pending}

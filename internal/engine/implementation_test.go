@@ -648,7 +648,7 @@ func TestRecovery(t *testing.T) {
 			r := b.lastRun(id)
 			if r.Kind == project.RunImplement || r.Kind == project.RunReview {
 				state := b.snapshot(id)
-				if err := b.workspace.MarkReset(state.Project, state.SavedCommit()); err != nil {
+				if err := b.workspace.MarkReset(state.Project); err != nil {
 					t.Fatal(err)
 				}
 				edit(b.workspace.RepoDir(state.Project))

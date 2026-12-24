@@ -125,7 +125,7 @@ test("completed in a local repo", () => {
 
 test("completed with a pull request and open issues", async () => {
   const review = task({
-    number: 0, after_task: 2, title: "build 1", status: "done_with_issues", open_defects: 2,
+    number: 0, after_task: 2, title: "build 1", status: "done_with_issues",
     defects: [finding({ title: "Finds nothing", file: "search.go", line: 7 }), finding({ title: "Broke sorting" })],
   });
   const url = "https://github.com/me/todo/pull/1";

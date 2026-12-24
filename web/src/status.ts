@@ -7,15 +7,17 @@ export interface Status {
   text: string;
 }
 
+type Holdable = Pick<Run, "agent" | "status" | "not_before">;
+
 interface State {
   phase: Phase;
   run_state: RunState;
-  current_run: Run | null;
+  current_run: Holdable | null;
   has_issues: boolean;
 }
 
 /** A turn that waits for a usage limit to reset. */
-export function isHeld(run: Run | null): run is Run & { not_before: string } {
+export function isHeld<R extends Holdable>(run: R | null): run is R & { not_before: string } {
   return run?.status === "queued" && run.not_before !== null;
 }
 
@@ -75,7 +77,7 @@ export function taskStatus(t: Task): string {
     case "done":
       return `Done: ${where}${t.open_cleanups > 0 ? `, ${count(t.open_cleanups, "optional suggestion")} open` : ""}`;
     case "done_with_issues":
-      return `Done with ${count(t.open_defects, "open defect")}: ${where}`;
+      return `Done with ${count(t.defects.length, "open defect")}: ${where}`;
   }
 }
 

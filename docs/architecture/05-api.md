@@ -90,7 +90,7 @@ Repeating an action gets a 409 if it is no longer allowed, or if its round or re
 | `GET /api/projects/{id}/history` | Questions and answers, design comments and responses, review findings and responses, and failures and retries, oldest first |
 | `GET /api/projects/{id}/runs` | Runs, newest first |
 | `GET /api/projects/{id}/events?before=` | Timeline page, newest first. Each event has the number of the `task` being worked on, or 0 |
-| `GET /api/runs/{id}` | One run with its prompt |
+| `GET /api/runs/{id}` | The prompt of a run |
 | `GET /api/runs/{id}/log?offset=` | Log text from an offset, plus the next offset |
 
 ## Creating a project
@@ -185,7 +185,7 @@ An excerpt; `web/src/api/types.ts` has every field:
   "rounds": [],
   "revisions": [{ "number": 1, "decision": "approved", "...": "..." }],
   "build_reviews": [],
-  "tasks": [{ "build": 1, "after_task": 0, "defects": [], "number": 1, "title": "Storage module", "status": "done", "stage": "correctness", "iteration": 1, "open_defects": 0, "open_cleanups": 0, "usage": { "...": "same shape as below" } }, { "number": 2, "...": "..." }],
+  "tasks": [{ "build": 1, "after_task": 0, "defects": [], "number": 1, "title": "Storage module", "status": "done", "stage": "correctness", "iteration": 1, "open_cleanups": 0, "usage": { "...": "same shape as below" } }, { "number": 2, "...": "..." }],
   "usage": { "turns": 9, "duration_ms": 412000, "cost_usd": 1.84, "unknown_duration": 0, "unknown_cost": 1, "simulated": true, "estimated": false },
   "usage_by_role": { "planner": { "...": "same shape" } },
   "usage_by_agent": { "simulated": { "...": "same shape" } },
@@ -195,9 +195,9 @@ An excerpt; `web/src/api/types.ts` has every field:
 
 `build_reviews` contains the full review after each completed set of tasks, including any owner-requested repairs. It has the same status, usage and findings fields as a task, with `number` zero and `after_task` identifying the last task covered. Build review runs have `task` zero and a review stage. History uses the same `after_task` identifier to group their iterations. Only numbered tasks count toward task progress.
 
-`current_runs` lists all queued and running turns in creation order. `current_run` prefers the first running turn, then a queued turn without a hold, then a held turn. It is null when there are no open turns. For parallel build reviews, `review_complete` becomes true when the combined findings have committed. Until then, an empty findings list is provisional. The iteration’s `reviewer` and `additional_reviewers` contain all successful turns with their individual summaries. Each finding includes its reviewer’s name in the body.
+`current_runs` lists all queued and running turns in creation order. `current_run` prefers the first running turn, then a queued turn without a hold, then a held turn. It is null when there are no open turns. For parallel build reviews, `review_complete` becomes true when the combined findings have committed. Until then, an empty findings list is provisional. The iteration’s `reviewers` list contains all successful turns with their individual summaries. Each finding includes its reviewer’s name in the body.
 
-`usage` totals every turn, including failed and interrupted ones. `unknown_duration` and `unknown_cost` count the turns missing from each sum, `simulated` is true if any cost is simulated, and `estimated` if any is calculated from tokens. The project list includes the same totals. Each run has its own `started_at`, `finished_at`, `duration_ms`, `model`, token counts, `cost_usd` and `cost_source`.
+`usage` totals every turn, including failed and interrupted ones. `unknown_duration` and `unknown_cost` count the turns missing from each sum, `simulated` is true if any cost is simulated, and `estimated` if any is calculated from tokens. The project list includes the same totals. Its `current_run` has only the `agent`, `status` and `not_before` of the current turn. Each run has its own `started_at`, `finished_at`, `duration_ms`, `model`, token counts, `cost_usd` and `cost_source`.
 
 `allowed_actions` comes from the same rules that check commands, so the UI never reimplements the workflow.
 

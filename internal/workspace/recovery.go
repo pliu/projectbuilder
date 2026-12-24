@@ -71,7 +71,7 @@ func checkoutFor(p project.Project) checkout {
 }
 
 // MarkReset writes the note.
-func (d Disk) MarkReset(p project.Project, sha string) error {
+func (d Disk) MarkReset(p project.Project) error {
 	name := checkoutFor(p).reset
 	root, err := safefile.OpenDir(d.ProjectDir(p))
 	if err != nil {
@@ -83,7 +83,7 @@ func (d Disk) MarkReset(p project.Project, sha string) error {
 	}
 	// A new file, since an agent could have put a link where a fixed name points.
 	tmp := name + "-" + project.NewID()
-	if err = safefile.Create(root, tmp, []byte(sha)); err == nil {
+	if err = safefile.Create(root, tmp, nil); err == nil {
 		err = root.Rename(tmp, name)
 	}
 	if err != nil {

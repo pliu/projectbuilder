@@ -45,24 +45,9 @@ func newRun(r project.Run, tasks []project.Task) Run {
 	return out
 }
 
-// Summary is a project as shown in the list.
-type Summary struct {
-	project.Summary
-	CurrentRun *Run // queued or running
-}
-
 // Projects returns all projects, most recently updated first.
-func (s *Service) Projects(ctx context.Context) ([]Summary, error) {
-	all, err := s.Store.ListProjects(ctx)
-	var out []Summary
-	for _, p := range all {
-		summary := Summary{Summary: p}
-		if r := p.CurrentRun; r != nil {
-			summary.CurrentRun = &Run{Run: *r, TaskNumber: p.CurrentTask}
-		}
-		out = append(out, summary)
-	}
-	return out, err
+func (s *Service) Projects(ctx context.Context) ([]project.Summary, error) {
+	return s.Store.ListProjects(ctx)
 }
 
 // Project is everything about a project except its documents and history.
@@ -90,10 +75,10 @@ type Project struct {
 // Task is a task with what can be derived about it.
 type Task struct {
 	project.Task
-	Build                     int
-	Defects                   []project.Finding
-	OpenDefects, OpenCleanups int
-	Usage                     project.UsageTotals
+	Build        int
+	Defects      []project.Finding // open
+	OpenCleanups int
+	Usage        project.UsageTotals
 }
 
 // Project returns a project.
@@ -160,7 +145,6 @@ func newTask(s project.Snapshot, t project.Task, u project.UsageReport) Task {
 	for _, f := range s.OpenFindings(t) {
 		if f.Kind == project.KindDefect {
 			out.Defects = append(out.Defects, f)
-			out.OpenDefects++
 		} else {
 			out.OpenCleanups++
 		}
@@ -271,29 +255,14 @@ func (s *Service) LastEventID(ctx context.Context) (int64, error) {
 	return s.Store.LastEventID(ctx)
 }
 
-// RunDetails is a run with the prompt that the agent got.
-type RunDetails struct {
-	Run
-	Prompt string
-}
-
-// Run returns a run by id.
-func (s *Service) Run(ctx context.Context, id string) (RunDetails, error) {
-	run, snapshot, err := s.run(ctx, id)
+// Prompt returns the prompt that a run's agent got.
+func (s *Service) Prompt(ctx context.Context, id string) (string, error) {
+	folder, err := s.Store.RunFolder(ctx, id)
 	if err != nil {
-		return RunDetails{}, err
+		return "", err
 	}
-	prompt, err := s.Workspace.RunDir(snapshot.Project, id).Prompt()
-	return RunDetails{Run: newRun(run, snapshot.Tasks), Prompt: string(prompt)}, missing(err)
-}
-
-func (s *Service) run(ctx context.Context, id string) (project.Run, project.Snapshot, error) {
-	run, err := s.Store.Run(ctx, id)
-	if err != nil {
-		return run, project.Snapshot{}, err
-	}
-	snapshot, err := s.Store.Snapshot(ctx, run.ProjectID)
-	return run, snapshot, err
+	prompt, err := s.Workspace.RunDir(project.Project{DirName: folder}, id).Prompt()
+	return string(prompt), missing(err)
 }
 
 // maxLogPart is how much of a log is returned at once.

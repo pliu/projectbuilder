@@ -39,7 +39,6 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 		b.startBatch(Batch{Session: c.Session, Number: c.Number + 1, Base: base, Settings: c.Settings})
 		return
 	}
-	i.StopReason = reason
 	i.Stage = ImprovementFinished
 }
 

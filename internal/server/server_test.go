@@ -337,7 +337,7 @@ func TestWholeProject(t *testing.T) {
 		t.Fatalf("revisions %+v", p.Revisions)
 	}
 	for _, c := range p.Revisions[0].Comments {
-		if c.ResponseAction == "" || c.ResponseNote == "" || c.ResponseRevision != 2 || c.Author != "local" {
+		if c.ResponseAction == "" || c.ResponseNote == "" || c.ResponseRevision != 2 {
 			t.Errorf("comment %+v", c)
 		}
 	}
@@ -373,7 +373,7 @@ func TestWholeProject(t *testing.T) {
 	if task.Number != 2 || task.Document == "" || task.Commit == "" || len(task.Iterations) != 2 || task.Usage.Turns == 0 {
 		t.Errorf("task %+v", task)
 	}
-	if i := task.Iterations[0]; i.Stage != project.StageCorrectness || i.Implementer == nil || i.Reviewer == nil || len(i.Findings) == 0 || i.Findings[0].ResponseAction == "" {
+	if i := task.Iterations[0]; i.Stage != project.StageCorrectness || i.Implementer == nil || len(i.Reviewers) != 1 || len(i.Findings) == 0 || i.Findings[0].ResponseAction == "" {
 		t.Errorf("iteration %+v", i)
 	}
 	history := get[[]HistoryEntry](b, base+"/history")

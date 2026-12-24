@@ -224,7 +224,7 @@ func TestParallelBuildReviews(t *testing.T) {
 		t.Fatal(iterations)
 	}
 	for _, it := range iterations {
-		if it.Reviewer == nil || len(it.AdditionalReviewers) != 2 {
+		if len(it.Reviewers) != 3 {
 			t.Error("missing reviewer history")
 		}
 		if it.Iteration == 1 && len(it.Findings) != 3 {
@@ -370,7 +370,7 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 			}
 			rid := records.Snapshot().ReviewAfter(3).ID
 			its := records.TaskIterations(rid)
-			if len(its) != 1 || its[0].ReviewComplete || len(its[0].AdditionalReviewers) != 1 {
+			if len(its) != 1 || its[0].ReviewComplete || len(its[0].Reviewers) != 2 {
 				t.Fatal("wrong partial history", its)
 			}
 			if mode == "restart" {
@@ -394,7 +394,7 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 				t.Fatal(err)
 			}
 			its = records.TaskIterations(rid)
-			if len(its) < 1 || !its[0].ReviewComplete || len(its[0].AdditionalReviewers) != 2 {
+			if len(its) < 1 || !its[0].ReviewComplete || len(its[0].Reviewers) != 3 {
 				t.Fatal("wrong final history", its)
 			}
 			for _, r := range records.Runs {

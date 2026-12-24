@@ -61,10 +61,10 @@ test("a cancel confirmation expires when a later build appears", async () => {
 test("the response to the last task review is shown as the final fixes", () => {
   const review: Iteration = {
     task: 1, after_task: 0, task_title: "Storage", stage: "correctness", iteration: 3,
-    implementer: null, review_complete: true, additional_reviewers: [], reviewer: run({ kind: "review", status: "succeeded" }),
+    implementer: null, review_complete: true, reviewers: [run({ kind: "review", status: "succeeded" })],
     findings: [finding({ title: "Lost write", response_action: "fixed" })],
   };
-  const fix: Iteration = { ...review, iteration: 4, reviewer: null, findings: [], implementer: run({ kind: "implement", status: "succeeded" }) };
+  const fix: Iteration = { ...review, iteration: 4, reviewers: [], findings: [], implementer: run({ kind: "implement", status: "succeeded" }) };
   render(
     <MemoryRouter>
       <IterationView projectId="p1" iteration={review} all={[review, fix]} />

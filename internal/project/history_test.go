@@ -24,11 +24,3 @@ func TestPlannerLinksFollowCommitOrder(t *testing.T) {
 		}
 	}
 }
-
-func TestFirstCleanupReviewCannotReportARegression(t *testing.T) {
-	task := Task{Stage: StageCleanup, Iteration: 1}
-	var b builder
-	if err := b.review(&task, Reviewed{Findings: []Finding{{Kind: KindDefect}}}); err == nil {
-		t.Fatal("accepted a defect before cleanup")
-	}
-}

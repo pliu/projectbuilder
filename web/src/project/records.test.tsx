@@ -25,8 +25,7 @@ const iteration = (change: Partial<Iteration> = {}): Iteration => ({
   iteration: 1,
   implementer: run({ id: "i1", kind: "implement", summary: "Wrote it", cost_usd: 0.5, cost_source: "reported", ...ended }),
   review_complete: true,
-  additional_reviewers: [],
-  reviewer: run({ id: "r1", kind: "review", summary: "Two problems", agent: "codex", ...ended }),
+  reviewers: [run({ id: "r1", kind: "review", summary: "Two problems", agent: "codex", ...ended })],
   findings: [
     finding({ title: "Loses data", body: "On a crash", file: "a.go", line: 12, response_action: "fixed", response_note: "Syncs now" }),
     finding({ title: "Slow", file: "b.go", response_action: "disputed", response_note: "It is fast" }),
@@ -115,7 +114,7 @@ test("a task shows its document, iterations, findings and responses", async () =
 
 test("a parallel build review shows each report and links to each turn", async () => {
   const second = run({ id: "r2", agent: "agy", kind: "review", summary: "Extra evidence", ...ended });
-  const review = { ...cleanup, additional_reviewers: [second] };
+  const review = { ...cleanup, reviewers: [...cleanup.reviewers, second] };
   await open("history", {}, { "GET /projects/p1/history": () => [entry(ended.finished_at, { iteration: review })] });
   expect(await screen.findByText("Two problems")).toBeInTheDocument();
   expect(screen.getByText("Extra evidence")).toBeInTheDocument();
@@ -374,7 +373,7 @@ test("a turn opens with its tokens, prompt, error and log", async () => {
   const failed = run({ id: "x", status: "failed", error: "It crashed", input_tokens: 15000, duration_ms: 1 });
   await open("turns", {}, {
     "GET /projects/p1/runs": () => [failed],
-    "GET /runs/x": () => ({ ...failed, prompt: "Do it" }),
+    "GET /runs/x": () => ({ prompt: "Do it" }),
     "GET /runs/x/log?offset=0": () => logChunk("one\n", 4),
     "GET /runs/x/log?offset=4": () => logChunk("two\n", 8),
     "GET /runs/x/log?offset=8": () => logChunk("", 8),

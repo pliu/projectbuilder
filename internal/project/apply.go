@@ -198,7 +198,7 @@ func Apply(s Snapshot, c Command) (Change, error) {
 		if err != nil {
 			return Change{}, err
 		}
-		if rev.Comments, err = comments(rev, r.Comments, c); err != nil {
+		if rev.Comments, err = comments(rev, r.Comments); err != nil {
 			return Change{}, err
 		}
 		b.Revisions = []DesignRevision{rev}
@@ -271,7 +271,7 @@ func decide(s Snapshot, number int, d Decision, c Command) (DesignRevision, erro
 	return rev, nil
 }
 
-func comments(rev DesignRevision, in []NewComment, c Command) ([]Comment, error) {
+func comments(rev DesignRevision, in []NewComment) ([]Comment, error) {
 	var v InvalidError
 	if len(in) == 0 {
 		v.add("comments", "at least one is required")
@@ -288,7 +288,7 @@ func comments(rev DesignRevision, in []NewComment, c Command) ([]Comment, error)
 			v.add(field+"document", "is not part of this revision")
 		}
 		out = append(out, Comment{
-			ID: derivedID(rev.ProjectID, "comment", rev.Number, i), Document: n.Document, Body: strings.TrimSpace(n.Body), Author: c.Actor, CreatedAt: c.Now,
+			ID: derivedID(rev.ProjectID, "comment", rev.Number, i), Document: n.Document, Body: strings.TrimSpace(n.Body),
 		})
 	}
 	return out, v.orNil()

@@ -112,8 +112,6 @@ CREATE TABLE design_comments (
     position          INTEGER NOT NULL,
     document_path     TEXT NOT NULL, -- empty means the whole design
     body              TEXT NOT NULL,
-    author            TEXT NOT NULL,
-    created_at        TEXT NOT NULL,
     response_action   TEXT NOT NULL CHECK (response_action IN ('', 'changed', 'not_changed')),
     response_note     TEXT NOT NULL,
     response_revision INTEGER NOT NULL,

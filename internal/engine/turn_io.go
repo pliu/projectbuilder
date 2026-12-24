@@ -126,7 +126,7 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 // agentTurn returns what the agent is given besides the prompt and the log.
 func (a *action) agentTurn(in roles.Input, conversation project.Conversation) agent.Turn {
 	turn := agent.Turn{
-		WorkDir: a.repo(), OutputDir: in.OutputDir,
+		OutputDir: in.OutputDir,
 		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
 		Effort: routing.Effort(*a.run, a.task().IsBuildReview()),
 	}

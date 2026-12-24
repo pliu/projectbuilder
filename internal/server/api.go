@@ -110,11 +110,11 @@ func (a *api) routes(mux *http.ServeMux) {
 		return respondEach(w, newEvent)(a.Control.Events(r.Context(), r.PathValue("id"), before, eventsPage))
 	})
 	handle("GET /api/runs/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		run, err := a.Control.Run(r.Context(), r.PathValue("id"))
+		prompt, err := a.Control.Prompt(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return err
 		}
-		return respond(w, http.StatusOK, RunDetails{Run: newRun(run.Run), Prompt: run.Prompt})
+		return respond(w, http.StatusOK, RunDetails{Prompt: prompt})
 	})
 	handle("GET /api/runs/{id}/log", a.runLog)
 	handle("/api/", func(http.ResponseWriter, *http.Request) error { return control.ErrNotFound })

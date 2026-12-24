@@ -52,9 +52,16 @@ type ProjectSummary struct {
 	TasksTotal    int              `json:"tasks_total"`
 	TasksFinished int              `json:"tasks_finished"`
 	HasIssues     bool             `json:"has_issues"`
-	CurrentRun    *Run             `json:"current_run"`
+	CurrentRun    *CurrentRun      `json:"current_run"`
 	Usage         Usage            `json:"usage"`
 	UpdatedAt     time.Time        `json:"updated_at"`
+}
+
+// CurrentRun says who is working on a project in the list, or what it waits for.
+type CurrentRun struct {
+	Agent     string            `json:"agent"`
+	Status    project.RunStatus `json:"status"`
+	NotBefore *time.Time        `json:"not_before"`
 }
 
 // Project is everything the project page needs except document text.
@@ -180,8 +187,6 @@ type Comment struct {
 	ID               string                 `json:"id"`
 	Document         string                 `json:"document"`
 	Body             string                 `json:"body"`
-	Author           string                 `json:"author"`
-	CreatedAt        time.Time              `json:"created_at"`
 	ResponseAction   project.ResponseAction `json:"response_action" tstype:"ResponseAction | ''"`
 	ResponseNote     string                 `json:"response_note"`
 	ResponseRevision int                    `json:"response_revision"`
@@ -197,7 +202,6 @@ type Task struct {
 	Status       project.TaskStatus `json:"status"`
 	Stage        project.Stage      `json:"stage"`
 	Iteration    int                `json:"iteration"`
-	OpenDefects  int                `json:"open_defects"`
 	OpenCleanups int                `json:"open_cleanups"`
 	Commit       string             `json:"commit"`
 	Usage        Usage              `json:"usage"`
@@ -220,16 +224,15 @@ type TaskDetails struct {
 
 // Iteration is one pass through a review loop, with every finding of its review.
 type Iteration struct {
-	ReviewComplete      bool          `json:"review_complete"`
-	AfterTask           int           `json:"after_task"`
-	Task                int           `json:"task"`
-	TaskTitle           string        `json:"task_title"`
-	Stage               project.Stage `json:"stage"`
-	Iteration           int           `json:"iteration"`
-	Implementer         *Run          `json:"implementer"`
-	Reviewer            *Run          `json:"reviewer"`
-	AdditionalReviewers []Run         `json:"additional_reviewers"`
-	Findings            []Finding     `json:"findings"`
+	ReviewComplete bool          `json:"review_complete"`
+	AfterTask      int           `json:"after_task"`
+	Task           int           `json:"task"`
+	TaskTitle      string        `json:"task_title"`
+	Stage          project.Stage `json:"stage"`
+	Iteration      int           `json:"iteration"`
+	Implementer    *Run          `json:"implementer"`
+	Reviewers      []Run         `json:"reviewers"`
+	Findings       []Finding     `json:"findings"`
 }
 
 type Finding struct {
@@ -272,7 +275,6 @@ type Run struct {
 
 // RunDetails is the answer to GET /api/runs/{id}.
 type RunDetails struct {
-	Run    `tstype:",extends"`
 	Prompt string `json:"prompt"`
 }
 
@@ -379,6 +381,5 @@ type Improvement struct {
 	Stage     project.ImprovementStage     `json:"stage"`
 	Batches   []Batch                      `json:"batches"`
 
-	StopReason  string `json:"stop_reason"`
-	Unpublished []int  `json:"unpublished"`
+	Unpublished []int `json:"unpublished"`
 }

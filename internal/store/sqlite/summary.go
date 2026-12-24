@@ -64,9 +64,6 @@ func loadProgress(ctx context.Context, q querier, index map[string]*project.Summ
 		return err
 	}
 	for _, t := range tasks {
-		if sum := index[t.ProjectID]; sum.CurrentRun != nil && sum.CurrentRun.TaskID == t.ID {
-			sum.CurrentTask = t.Number
-		}
 		s := snapshots[t.ProjectID]
 		if t.IsBuildReview() {
 			s.BuildReviews = append(s.BuildReviews, t)

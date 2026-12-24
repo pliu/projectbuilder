@@ -34,9 +34,6 @@ func CheckChange(id string, c project.Change) error {
 	for _, t := range c.Tasks {
 		owners = append(owners, t.ProjectID)
 	}
-	if c.BuildReview != nil {
-		owners = append(owners, c.BuildReview.ProjectID)
-	}
 	if c.Run != nil {
 		owners = append(owners, c.Run.ProjectID)
 	}

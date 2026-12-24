@@ -40,11 +40,13 @@ func newMeta(m control.Meta) Meta {
 	}
 }
 
-func newSummary(p control.Summary) ProjectSummary {
+func newSummary(p project.Summary) ProjectSummary {
 	return ProjectSummary{
 		ID: p.Project.ID, Name: p.Project.Name, Phase: p.Project.Phase, RunState: p.Project.State,
 		TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
-		CurrentRun: maybe(p.CurrentRun, newRun), Usage: newUsage(p.Usage), UpdatedAt: p.Project.UpdatedAt,
+		CurrentRun: maybe(p.CurrentRun, func(r project.Run) CurrentRun {
+			return CurrentRun{Agent: r.Agent, Status: r.Status, NotBefore: optional(r.NotBefore)}
+		}), Usage: newUsage(p.Usage), UpdatedAt: p.Project.UpdatedAt,
 	}
 }
 
@@ -104,7 +106,7 @@ func newTask(t control.Task) Task {
 	return Task{
 		Build: t.Build, Defects: each(t.Defects, func(f project.Finding) Defect { return Defect{ID: f.ID, Title: f.Title, File: f.File, Line: f.Line} }),
 		AfterTask: t.AfterTask, Number: t.Number, Title: t.Title, Status: t.Status, Stage: t.Stage, Iteration: t.Iteration,
-		OpenDefects: t.OpenDefects, OpenCleanups: t.OpenCleanups, Commit: t.CommitSHA, Usage: newUsage(t.Usage),
+		OpenCleanups: t.OpenCleanups, Commit: t.CommitSHA, Usage: newUsage(t.Usage),
 	}
 }
 
@@ -117,8 +119,8 @@ func newIteration(i project.TaskIteration) Iteration {
 	return Iteration{
 		ReviewComplete: i.ReviewComplete,
 		AfterTask:      i.Task.AfterTask, Task: i.Task.Number, TaskTitle: i.Task.Title, Stage: i.Stage, Iteration: i.Iteration,
-		Implementer: maybe(i.Implementer, run), Reviewer: maybe(i.Reviewer, run),
-		AdditionalReviewers: each(i.AdditionalReviewers, run), Findings: each(i.Findings, newFinding),
+		Implementer: maybe(i.Implementer, run), Reviewers: each(i.Reviewers, run),
+		Findings: each(i.Findings, newFinding),
 	}
 }
 
@@ -159,7 +161,7 @@ func newEvent(e project.Event) Event {
 
 func newImprovement(i project.Improvement) Improvement {
 	return Improvement{
-		Operation: i.Operation, Stage: i.Stage, StopReason: i.StopReason, Unpublished: append([]int{}, i.Unpublished...),
+		Operation: i.Operation, Stage: i.Stage, Unpublished: append([]int{}, i.Unpublished...),
 		Batches: each(i.Batches, func(c project.Batch) Batch {
 			return Batch{
 				Session: c.Session, Number: c.Number, Settings: ImprovementSettings(c.Settings), Base: c.Base, Build: c.Build,
