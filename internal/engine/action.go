@@ -236,17 +236,21 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 			return fmt.Errorf("the approved design can't be used: %w", err)
 		}
 		files := paths(a.snapshot.Revision.Documents)
-		if p.Source == project.SourceGit {
-			imported := p.BaseSHA
-			if len(a.snapshot.PreviousBuilds) > 0 {
-				imported = a.snapshot.PreviousBuilds[0].StartSHA
-			}
-			kept, err := gitops.RestoreImportedFiles(ctx, dir, imported, p.DocsDir(), files)
-			if err != nil {
-				return err
-			}
-			files = append(files, kept...)
+		imported := p.BaseSHA
+		if len(a.snapshot.PreviousBuilds) > 0 {
+			imported = a.snapshot.PreviousBuilds[0].StartSHA
 		}
+		var earlier []string
+		for _, r := range a.revisions {
+			if r.Decision == project.DecisionApproved {
+				earlier = append(earlier, paths(r.Documents)...)
+			}
+		}
+		kept, err := gitops.RestoreOtherFiles(ctx, dir, imported, p.DocsDir(), files, earlier)
+		if err != nil {
+			return err
+		}
+		files = append(files, kept...)
 		if err := gitops.Stage(ctx, dir, p.DocsDir()); err != nil {
 			return err
 		}

@@ -195,28 +195,44 @@ func commitWorkingTree(ctx context.Context, dir, message string, allowEmpty bool
 	return r.commit(ctx, tree, head, message)
 }
 
-// RestoreImportedFiles puts back the files the repository supplied alongside
-// the design. The original import determines which paths to keep, but the
-// index still contains their latest accepted contents. Never overwrite a
-// published file, even on a disk where two spellings name the same file.
-func RestoreImportedFiles(ctx context.Context, dir, imported, prefix string, approved []string) ([]string, error) {
+// RestoreOtherFiles puts back the files in the design's folder that the approved
+// documents did not replace, and returns their names. The index still has their
+// latest accepted contents, including what came from upstream. Only documents of
+// earlier designs are retired, unless they were already there at the import.
+// It never overwrites a published file, even on a disk where two spellings name
+// the same file.
+func RestoreOtherFiles(ctx context.Context, dir, imported, prefix string, approved, earlier []string) ([]string, error) {
 	r := repo{dir: dir}
-	out, err := r.git(ctx, "ls-tree", "-rz", imported, "--", prefix)
-	if err != nil || out == "" {
+	// Without files or a folder, both commands succeed and print nothing.
+	original, err := r.git(ctx, "ls-tree", "-rz", "--name-only", imported, "--", prefix)
+	if err != nil {
 		return nil, err
 	}
-	updates := make(map[string]bool, len(approved))
+	current, err := r.git(ctx, "ls-files", "--stage", "-z", "--", prefix)
+	if err != nil || current == "" {
+		return nil, err
+	}
+	updates, retired := map[string]bool{}, map[string]bool{}
 	for _, file := range approved {
 		updates[prefix+"/"+file] = true
 	}
+	for _, file := range earlier {
+		retired[prefix+"/"+file] = true
+	}
+	for name := range strings.SplitSeq(original, "\x00") {
+		delete(retired, name)
+	}
 	var keep []string
 	var input strings.Builder
-	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+	for entry := range strings.SplitSeq(strings.TrimSuffix(current, "\x00"), "\x00") {
 		meta, name, _ := strings.Cut(entry, "\t")
 		if updates[name] {
 			if !strings.HasPrefix(meta, "100") {
 				return nil, fmt.Errorf("cannot replace a link or submodule at %s with a design document", name)
 			}
+			continue
+		}
+		if retired[name] {
 			continue
 		}
 		keep = append(keep, strings.TrimPrefix(name, prefix+"/"))

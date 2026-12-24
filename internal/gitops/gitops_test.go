@@ -1057,24 +1057,27 @@ func TestMissingSavedCommit(t *testing.T) {
 	}
 }
 
-func TestRestoreImportedFiles(t *testing.T) {
+func TestRestoreOtherFiles(t *testing.T) {
 	r, _ := clone(t)
 	const name = "notes/a\tb\nc.md"
 	write(t, r.Dir, map[string]string{"docs/" + name: "initial", "docs/overview.md": "old"})
 	ok(t, os.Symlink("overview.md", filepath.Join(r.Dir, "docs/link.md")))
+	write(t, r.Dir, map[string]string{"docs/gone.md": "deleted upstream later"})
 	imported := checkpoint(t, r)
-	write(t, r.Dir, map[string]string{"docs/" + name: "accepted", "docs/obsolete.md": "added later"})
+	write(t, r.Dir, map[string]string{"docs/" + name: "accepted", "docs/obsolete.md": "from an earlier design", "docs/upstream.md": "from a sync"})
+	ok(t, os.Remove(filepath.Join(r.Dir, "docs/gone.md")))
 	checkpoint(t, r)
+	earlier := []string{"overview.md", "obsolete.md", name}
 
 	// Publication has swapped in the approved files, leaving the index alone.
 	ok(t, os.Rename(filepath.Join(r.Dir, "docs"), filepath.Join(t.TempDir(), "old")))
 	write(t, r.Dir, map[string]string{"docs/overview.md": "new"})
-	if _, err := RestoreImportedFiles(t.Context(), r.Dir, imported, "docs", []string{"overview.md", "link.md"}); err == nil {
+	if _, err := RestoreOtherFiles(t.Context(), r.Dir, imported, "docs", []string{"overview.md", "link.md"}, earlier); err == nil {
 		t.Fatal("allowed a document to replace a symlink")
 	}
-	kept, err := RestoreImportedFiles(t.Context(), r.Dir, imported, "docs", []string{"overview.md"})
+	kept, err := RestoreOtherFiles(t.Context(), r.Dir, imported, "docs", []string{"overview.md"}, earlier)
 	ok(t, err)
-	if !slices.Equal(kept, []string{"link.md", name}) {
+	if !slices.Equal(kept, []string{"link.md", name, "upstream.md"}) {
 		t.Fatalf("preserved %q", kept)
 	}
 	if target, err := os.Readlink(filepath.Join(r.Dir, "docs/link.md")); err != nil || target != "overview.md" {

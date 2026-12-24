@@ -1092,6 +1092,7 @@ func TestImportWithExistingDesign(t *testing.T) {
 	addFile(t, d, overview, "existing overview")
 	addFile(t, d, docs+"/adr/one.md", "existing decision")
 	addFile(t, d, docs+"/data flow.png", "binary\x00diagram")
+	addFile(t, d, docs+"/obsolete.md", "deleted later")
 	// Model a planner that extends the checkout's overview in its draft.
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		result, err := run(ctx, turn)
@@ -1121,12 +1122,23 @@ func TestImportWithExistingDesign(t *testing.T) {
 	b.stopAndRestart()
 	b.command(id, project.Approve{Revision: 1})
 	b.expect(id, project.PhaseCompleted, project.StateFinished)
+	// Upstream adds a file to the same folder and deletes another.
+	addFile(t, d, docs+"/adr/two.md", "upstream decision")
+	work := t.TempDir()
+	runGit(t, work, "clone", "-q", d.RepoURL, ".")
+	runGit(t, work, "rm", "-q", docs+"/obsolete.md")
+	runGit(t, work, "-c", "user.name=x", "-c", "user.email=x", "commit", "-q", "-m", "Remove a file")
+	runGit(t, work, "push", "-q")
+	b.improve(id, project.SyncUpstream)
 	b.command(id, project.Continue{Brief: "second change", Revision: 1})
 	b.untilDesign(id)
 	b.command(id, project.Approve{Revision: 2})
 	b.expect(id, project.PhaseCompleted, project.StateFinished)
-	if diff := b.git(id, "diff", "--name-only", p.BaseSHA, "HEAD", "--", docs+"/adr", docs+"/data flow.png"); diff != "" {
+	if diff := b.git(id, "diff", "--name-only", p.BaseSHA, "HEAD", "--", docs+"/adr/one.md", docs+"/data flow.png"); diff != "" {
 		t.Errorf("changed supporting files: %s", diff)
+	}
+	if files := b.git(id, "ls-files", docs); !strings.Contains(files, docs+"/adr/two.md") || strings.Contains(files, "obsolete.md") {
+		t.Errorf("lost upstream's changes: %s", files)
 	}
 	got := b.git(id, "show", "HEAD:"+overview)
 	for _, want := range []string{"existing overview", "first change", "second change"} {
