@@ -248,7 +248,7 @@ type Task struct {
 	Document
 	Status                TaskStatus
 	Stage                 Stage
-	Iteration             int // within the stage
+	Iteration             int // within the stage; one past the limit while a numbered task answers its last review
 	FinalCorrectnessRound int // set when a build enters cleanup
 	BaseSHA               string
 	CheckpointSHA         string
@@ -392,6 +392,11 @@ func (t Task) findingOpen(f Finding) bool {
 		return false
 	}
 	if t.Status == TaskFinalizing || t.Finished() {
+		if !t.IsBuildReview() {
+			// The last response settles a numbered task, disputes included. Tasks
+			// from before that turn existed can still have unanswered findings.
+			return f.Iteration == t.Iteration && f.ResponseAction == ""
+		}
 		return f.Iteration == t.Iteration && f.ResponseAction != ResponseFixed
 	}
 	if t.IsBuildReview() && t.Status == TaskImplementing {

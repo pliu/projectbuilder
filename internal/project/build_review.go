@@ -34,6 +34,16 @@ func (t Task) Incremental() bool {
 	return !t.IsBuildReview() && t.Iteration > 1
 }
 
+// FinalResponse reports whether the implementer's turn ends the stage, with no
+// review after it. A build round ends with its response. A numbered task starts
+// each round with one, so its last response comes after the last round.
+func (t Task) FinalResponse() bool {
+	if t.IsBuildReview() {
+		return t.Iteration >= t.Stage.MaxIterations()
+	}
+	return t.Iteration > t.Stage.MaxIterations()
+}
+
 func (s Snapshot) ReviewAfter(number int) Task {
 	for _, r := range s.BuildReviews {
 		if r.AfterTask == number {

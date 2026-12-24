@@ -21,7 +21,7 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
 4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing or cancelling restores the last saved checkpoint and discards unfinished edits from the interrupted turn. Wait for checkout recovery to finish before editing files. Save local edits elsewhere before resuming or retrying. ProjectBuilder checks the saved checkpoint before continuing. If the project stops on a problem, you can retry it with guidance.
-5. Each task gets up to three rounds of implementation followed by correctness review. The first review covers the task. Follow-ups check the latest changes, findings, disputes and any regressions. The server commits the task and continues.
+5. Each task gets up to three rounds of implementation followed by correctness review. The first review covers the task. Follow-ups check the latest changes, findings, disputes and any regressions. If the third review has findings, the implementer responds once more. The server commits the task and continues.
 6. After all tasks, reviewers audit the entire repository for correctness, then for architecture and cleanup, with up to three rounds each. Every round includes unchanged modules and pre-existing issues, even outside the build diff. Codex responds to every round with findings, including round three. A clean review ends the stage immediately. The server commits any resulting fixes together.
 7. The reviewer then evaluates the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
 
@@ -169,7 +169,7 @@ Add any of these directives to a test brief to exercise less common paths.
 |---|---|
 | `[sim:product-fail]` | Final product review fails until you request fixes |
 | `[sim:product-inconclusive]` | Final product review asks you to verify delivery or request fixes |
-| `[sim:never-pass]` | Task 2 and the full build both reach three correctness reviews with an unresolved defect |
+| `[sim:never-pass]` | Task 2 and the full build both reach three correctness reviews. The build keeps an unresolved defect |
 | `[sim:never-clean]` | The build keeps one cleanup suggestion after three reviews |
 | `[sim:cleanup-breaks]` | Build cleanup breaks the second task’s placeholder and leaves a defect |
 | `[sim:crash]` | The first implementer turn fails once |

@@ -159,6 +159,17 @@ func TestFinalBuildResponse(t *testing.T) {
 	}
 }
 
+func TestFinalTaskResponse(t *testing.T) {
+	const final = "final response for this task"
+	for iteration, want := range map[int]bool{project.MaxCorrectnessIterations: false, project.MaxCorrectnessIterations + 1: true} {
+		in := withFindings(onTask(project.DoImplement, project.StageCorrectness, iteration))
+		short, full, err := Prompts(in, nil, true)
+		if err != nil || strings.Contains(short, final) != want || strings.Contains(full, final) != want || !strings.Contains(short, "Body of f2.") {
+			t.Errorf("iteration %d: %v\n%s", iteration, err, short)
+		}
+	}
+}
+
 func TestSavedPrompts(t *testing.T) {
 	for name, in := range map[string]Input{
 		"plan-first":           planning(),

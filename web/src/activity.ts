@@ -1,5 +1,5 @@
 import type { ImprovementStage, Project, Run } from "./api/types";
-import { isHeld, reviewIteration } from "./status";
+import { isHeld, iterationName, reviewIteration } from "./status";
 
 /** A batch can start before it has a build. Manual builds have no batch. */
 export function turnContext(run: Run): string {
@@ -16,7 +16,7 @@ export function turnAction(run: Run, stage?: ImprovementStage): string {
     const action = run.kind === "implement" ? `Response to ${review.toLowerCase()}` : review;
     return `${action}, round ${run.iteration}`;
   }
-  const iteration = `, iteration ${run.iteration}`;
+  const iteration = run.stage ? `, ${iterationName(run.stage, run.iteration)}` : "";
   switch (run.kind) {
     case "inspect":
       return "Inspecting the product";

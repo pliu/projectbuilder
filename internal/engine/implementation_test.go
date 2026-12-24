@@ -166,7 +166,7 @@ func TestReviewLimits(t *testing.T) {
 		statuses []project.TaskStatus
 		reviews  [2]int
 	}{
-		"never-pass":     {[]project.TaskStatus{done, issues, done}, [2]int{3, 1}},
+		"never-pass":     {[]project.TaskStatus{done, done, done}, [2]int{3, 1}},
 		"never-clean":    {[]project.TaskStatus{done, done, done}, [2]int{1, 3}},
 		"cleanup-breaks": {[]project.TaskStatus{done, done, done}, [2]int{1, 3}},
 	} {
@@ -177,6 +177,15 @@ func TestReviewLimits(t *testing.T) {
 			review := s.ReviewAfter(3)
 			if directive == "never-pass" {
 				b.expectReviews(s.Tasks[1], 3, 0)
+				var fixes []int
+				for _, run := range b.runs(id) {
+					if run.TaskID == s.Tasks[1].ID && run.Kind == project.RunImplement {
+						fixes = append(fixes, run.Iteration)
+					}
+				}
+				if !slices.Equal(fixes, []int{1, 2, 3, 4}) {
+					t.Errorf("implementer turns of task 2: %v", fixes)
+				}
 			}
 			b.expectReviews(review, c.reviews[0], c.reviews[1])
 			var responses []int
@@ -343,7 +352,7 @@ func TestDelivery(t *testing.T) {
 		dir, d := remote(t)
 		d.GitHub, d.DryRun = true, true
 		_, s := b.build(d, "[sim:never-pass]")
-		b.completed(s, done, issues, done)
+		b.completed(s, done, done, done)
 		if got := branches(t, dir); got != untouched || len(b.hosting.open) > 0 {
 			t.Errorf("branches %s, pull requests %v", got, b.hosting.open)
 		}
@@ -358,7 +367,7 @@ func TestDelivery(t *testing.T) {
 	}{
 		{"x", false, []project.TaskStatus{done, done, done}},
 		{"[sim:never-clean]", false, []project.TaskStatus{done, done, done}},
-		{"[sim:never-pass]", true, []project.TaskStatus{done, issues, done}},
+		{"[sim:never-pass]", true, []project.TaskStatus{done, done, done}},
 		{"[sim:cleanup-breaks]", true, []project.TaskStatus{done, done, done}},
 	} {
 		t.Run("pull request "+c.brief, func(t *testing.T) {

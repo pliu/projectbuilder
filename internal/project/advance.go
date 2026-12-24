@@ -389,13 +389,17 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 		}
 		t.PreviousCheckpointSHA = t.CheckpointSHA
 		t.Status, t.CheckpointSHA, t.ImplementerSummary = TaskReviewing, r.CheckpointSHA, r.Summary
-		b.event(EventTaskImplemented, "Implemented changes for %s, %s iteration %d", t.Label(), t.Stage, t.Iteration)
-		if t.IsBuildReview() {
-			if t.Iteration >= t.Stage.MaxIterations() {
-				t.finishStage()
-			} else {
-				t.Iteration++
-			}
+		final := t.FinalResponse()
+		if final && !t.IsBuildReview() {
+			t.Iteration = t.Stage.MaxIterations() // the round whose findings it answered
+			b.event(EventTaskImplemented, "Responded to the last %s review of %s", t.Stage, t.Label())
+		} else {
+			b.event(EventTaskImplemented, "Implemented changes for %s, %s iteration %d", t.Label(), t.Stage, t.Iteration)
+		}
+		if final {
+			t.finishStage()
+		} else if t.IsBuildReview() {
+			t.Iteration++
 		}
 	case Reviewed:
 		return b.review(t, r)
@@ -446,11 +450,10 @@ func (b *builder) review(t *Task, r Reviewed) error {
 	case t.IsBuildReview():
 		// Build rounds start with review and end with the response.
 		t.Status = TaskImplementing
-	case t.Iteration < t.Stage.MaxIterations():
-		// Numbered tasks start the next round with implementation.
-		t.Status, t.Iteration = TaskImplementing, t.Iteration+1
 	default:
-		t.finishStage()
+		// Numbered tasks start the next round with implementation. After the
+		// last review, it only responds to the findings.
+		t.Status, t.Iteration = TaskImplementing, t.Iteration+1
 	}
 	return nil
 }

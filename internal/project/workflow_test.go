@@ -362,6 +362,12 @@ func invalid(t *testing.T, err error, fields ...string) {
 }
 
 func TestNeverPassingTask(t *testing.T) {
+	for _, action := range []ResponseAction{ResponseFixed, ResponseDisputed} {
+		t.Run(string(action), func(t *testing.T) { neverPassingTask(t, action) })
+	}
+}
+
+func neverPassingTask(t *testing.T, action ResponseAction) {
 	w := newWorld(t)
 	w.startFirstTask(2)
 	for i := 1; i <= MaxCorrectnessIterations; i++ {
@@ -372,18 +378,37 @@ func TestNeverPassingTask(t *testing.T) {
 		w.implement()
 		w.advance(Reviewed{Findings: []Finding{defect}})
 	}
-	if w.count(DoImplement) != 3 || w.count(DoReview) != 3 {
+	// The implementer still answers the last review.
+	cur, _ := w.s.CurrentTask()
+	findings := w.s.FindingsToAddress(cur)
+	if cur.Status != TaskImplementing || !cur.FinalResponse() || len(findings) != 1 || findings[0].Iteration != MaxCorrectnessIterations {
+		t.Fatalf("no final response: %+v, findings %+v", cur, findings)
+	}
+	w.advance(Implemented{CheckpointSHA: "final", Responses: []Response{{findings[0].ID, action, "Why"}}})
+	if w.count(DoImplement) != 4 || w.count(DoReview) != 3 {
 		t.Fatalf("%d implementer and %d reviewer turns", w.count(DoImplement), w.count(DoReview))
 	}
-	cur, _ := w.s.CurrentTask()
-	if cur.Status != TaskFinalizing || cur.Stage != StageCorrectness || len(w.s.OpenFindings(cur)) != 1 {
-		t.Fatalf("task should finish with its last defect: %+v", cur)
+	cur, _ = w.s.CurrentTask()
+	if cur.Status != TaskFinalizing || cur.Iteration != MaxCorrectnessIterations || cur.CheckpointSHA != "final" || len(w.s.OpenFindings(cur)) != 0 {
+		t.Fatalf("task should finish after its last response: %+v", cur)
 	}
 	w.advance(TaskFinalized{"f"})
-	if w.s.Tasks[0].Status != TaskDoneWithIssues || len(w.s.OpenFindings(w.s.Tasks[0])) != 1 {
+	if w.s.Tasks[0].Status != TaskDone || len(w.s.BuildDefects()) != 0 {
 		t.Errorf("task: %+v", w.s.Tasks[0])
 	}
 	w.expect(PhaseImplementation, StateActive, StartTask)
+}
+
+// Tasks used to finish right after the last review, without a response to it.
+func TestUnansweredTaskFindingsStayOpen(t *testing.T) {
+	task := Task{ID: "t", Number: 1, Stage: StageCorrectness, Iteration: MaxCorrectnessIterations}
+	s := Snapshot{Findings: []Finding{{ID: "f", TaskID: "t", Stage: StageCorrectness, Iteration: MaxCorrectnessIterations, Kind: KindDefect}}}
+	for _, status := range []TaskStatus{TaskFinalizing, TaskDoneWithIssues} {
+		task.Status = status
+		if len(s.OpenDefects(task)) != 1 {
+			t.Errorf("%s: the old defect is gone", status)
+		}
+	}
 }
 
 func TestPassingClosesEarlierFindings(t *testing.T) {
@@ -682,6 +707,8 @@ func TestBuildReviewReassessesTaskDefects(t *testing.T) {
 		w.implement()
 		w.advance(Reviewed{Findings: []Finding{defect}})
 	}
+	// A task from before the final response, which ended with an open defect.
+	w.s.Tasks[0].Status, w.s.Tasks[0].Iteration = TaskFinalizing, MaxCorrectnessIterations
 	w.advance(TaskFinalized{"task"})
 	if !w.s.Progress().HasIssues || w.s.Progress().TasksTotal != 1 {
 		t.Fatal(w.s.Progress())

@@ -49,7 +49,13 @@ export function byUrgency(projects: ProjectSummary[]): { project: ProjectSummary
     .sort((a, b) => order.indexOf(a.status.kind) - order.indexOf(b.status.kind));
 }
 
+/** A task's response to its last review comes after the last iteration. */
+export function iterationName(stage: Stage, iteration: number): string {
+  return iteration > maxIterations[stage] ? "final fixes" : `iteration ${iteration}`;
+}
+
 export function reviewIteration(stage: Stage, iteration: number, build = false): string {
+  if (!build && iteration > maxIterations[stage]) return iterationName(stage, iteration);
   return `${build ? "round" : "iteration"} ${iteration} of ${maxIterations[stage]}`;
 }
 

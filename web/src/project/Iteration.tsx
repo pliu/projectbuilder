@@ -1,8 +1,9 @@
 import { turnsPath } from "../routes";
 import { Link } from "react-router";
-import { maxIterations, type Finding, type Iteration, type Run } from "../api/types";
+import type { Finding, Iteration, Run } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { count, runCost, runTime } from "../format";
+import { iterationName } from "../status";
 import { ResponseNote } from "./ResponseNote";
 
 /** The time and cost of a turn, with a link to the rest. */
@@ -28,7 +29,6 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
   // Task responses start the next iteration. Build responses end this round.
   const build = it.after_task > 0;
   const next = build ? undefined : all.find((o) => o.task === it.task && o.iteration === it.iteration + 1);
-  const final = finished || (!build && it.iteration === maxIterations[it.stage]);
   const implementation = it.implementer && (
     <section>
       <h4>{build ? "Implementer response" : "Implementer"}</h4>
@@ -53,13 +53,13 @@ export function IterationView({ projectId, iteration: it, all, finished }: Props
           {it.findings.length > 0 && (
             <ul className="comments">
               {it.findings.map((f) => (
-                <FindingView key={f.id} finding={f} final={final} />
+                <FindingView key={f.id} finding={f} final={finished} />
               ))}
             </ul>
           )}
           {next?.implementer && it.findings.some((f) => f.response_action !== "") && (
             <p>
-              Responses in iteration {next.iteration}: <TurnLink projectId={projectId} run={next.implementer} />
+              Responses in {iterationName(next.stage, next.iteration)}: <TurnLink projectId={projectId} run={next.implementer} />
             </p>
           )}
         </section>
