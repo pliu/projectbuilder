@@ -17,7 +17,7 @@ func BenchmarkProjectSummaries(b *testing.B) {
 	defer db.Close()
 	now := time.Now()
 	p, ev, err := project.New(project.Draft{
-		Details: project.Details{Name: "Sample"}, Brief: "Benchmark", Source: project.SourceNew,
+		Details: project.Details{Name: "Sample"}, Brief: "Benchmark", Source: project.SourceNew, Delivery: project.DeliveryNone,
 		Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"},
 	}, "owner", now)
 	if err != nil {

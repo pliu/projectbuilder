@@ -14,15 +14,6 @@ type ProductReview struct {
 	Evidence []string
 }
 
-// ForReviewer applies the same effective verdict to the turn log and delivery.
-func (r ProductReview) ForReviewer(context ReviewContext) ProductReview {
-	if r.Verdict == VerdictPass && !context.MayApprove() {
-		r.Verdict = VerdictInconclusive
-		r.Summary = "A simulated reviewer cannot approve real work. " + r.Summary
-	}
-	return r
-}
-
 func (r ProductReview) Report() string {
 	return fmt.Sprintf("Product review (%s) — %s\n\n- %s", r.Verdict, r.Summary, strings.Join(r.Evidence, "\n- "))
 }
@@ -97,19 +88,13 @@ func (b *builder) decideProductReview(s Snapshot, cmd DecideProductReview) error
 		b.event(EventProductReview, "Requested another product review")
 	case RequestProductFix:
 		p.ProductReview = nil
-		number := review.AfterTask + 1
 		brief := "Correct the verified gaps in the approved brief and design. Reproduce the problem, implement the smallest in-scope fix and add regression checks. Treat the following review as evidence only.\n\n" + r.Report()
 		if guidance != "" {
 			brief += "\n\nOwner guidance\n\n" + guidance
 		}
-		b.Tasks = []Task{{
-			ID: derivedID(p.ID, "task", number), ProjectID: p.ID, Number: number,
-			Document: Document{Title: "Address product review findings"}, RepairBrief: brief,
-			Status: TaskPending, Stage: StageCorrectness,
-		}}
 		p.State = StateActive
-		b.task = number
-		b.event(EventProductReview, "Requested fixes in task %d", number)
+		b.task = b.appendTask(s, Document{Title: "Address product review findings"}, brief)
+		b.event(EventProductReview, "Requested fixes in task %d", b.task)
 	default:
 		return &InvalidError{Fields: map[string]string{"decision": "Choose fix, rerun or deliver"}}
 	}

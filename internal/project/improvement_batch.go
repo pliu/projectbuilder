@@ -55,7 +55,6 @@ type ImprovementResult struct {
 	Disposition      string
 	Removed          []int // numbers of all items that feedback has removed from the batch
 	Verify           string
-	Review           ReviewContext
 	Action           ActionKind
 	Summary          string
 	Checks           []BaselineCheck
@@ -126,7 +125,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		i.Stage = ImprovementBuild
 	case CheckScope:
 		i.Stage = ImprovementBuild
-		if r.Verdict != VerdictPass || !r.Review.MayApprove() || len(r.Hashes) == 0 {
+		if r.Verdict != VerdictPass || len(r.Hashes) == 0 {
 			p.State = StateWaiting
 			break
 		}

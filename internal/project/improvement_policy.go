@@ -2,17 +2,6 @@ package project
 
 import "strings"
 
-// ReviewContext describes which roles use test agents. Only a fully
-// simulated build can be approved by a simulated reviewer.
-type ReviewContext struct {
-	SimulatedReviewer bool
-	SimulatedAuthors  bool
-}
-
-func (r ReviewContext) MayApprove() bool {
-	return !r.SimulatedReviewer || r.SimulatedAuthors
-}
-
 func (i *Improvement) nextAction() ActionKind {
 	switch i.Stage {
 	case ImprovementFeedback:
@@ -55,7 +44,7 @@ func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 		c.Verdict = VerdictFail
 		c.Reason = "Unresolved defects"
 	}
-	if !c.Settings.Delegated && c.Verdict == VerdictPass && r.Review.MayApprove() {
+	if !c.Settings.Delegated && c.Verdict == VerdictPass {
 		i.Stage = ImprovementPromote
 	} else if c.Verdict == VerdictFail && c.Repairs < MaxRepairRounds && c.Diff != "" {
 		c.Repairs++

@@ -17,15 +17,10 @@ import (
 // checkTimeout limits how long creating a project waits for its repo.
 const checkTimeout = 30 * time.Second
 
-// NewProject is what a user enters to create a project.
+// NewProject is what a user enters to create a project. The service resolves the
+// draft's delivery.
 type NewProject struct {
-	Improvement *project.ImprovementSettings
-	project.Details
-	Brief            string
-	Source           project.SourceKind
-	RepoURL          string
-	BaseBranch       string // empty means the repo's default
-	Agents           project.Agents
+	project.Draft
 	PullRequest      bool                 // opt in to publishing on GitHub
 	ExpectedDelivery project.DeliveryKind // if the caller previewed delivery
 }
@@ -33,22 +28,30 @@ type NewProject struct {
 // Preview resolves delivery without probing the repository or contacting the host.
 func (s *Service) Preview(n NewProject) (project.DeliveryKind, string) {
 	d, repo := s.draft(n)
-	if d.GitHub {
-		return d.Delivery(), repo.String()
+	if repo == (hosting.Repo{}) {
+		return d.Delivery, ""
 	}
-	return d.Delivery(), ""
+	return d.Delivery, repo.String()
 }
 
-func (s *Service) draft(n NewProject) (project.Draft, hosting.Repo) {
-	var repo hosting.Repo
-	d := project.Draft{
-		Improvement: n.Improvement, Details: n.Details, Brief: n.Brief, Source: n.Source, Agents: n.Agents,
+// draft tidies the source and decides what will happen to the finished work.
+func (s *Service) draft(n NewProject) (d project.Draft, repo hosting.Repo) {
+	d = n.Draft
+	d.Delivery = project.DeliveryNone
+	if d.Source != project.SourceGit {
+		d.RepoURL, d.BaseBranch = "", ""
+		return d, repo
 	}
-	if n.Source == project.SourceGit {
-		d.RepoURL, d.BaseBranch = strings.TrimSpace(n.RepoURL), strings.TrimSpace(n.BaseBranch)
-		repo, d.GitHub = s.Hosting.Match(d.RepoURL)
-		d.LocalOnly = !n.PullRequest
-		d.DryRun = !s.AllowTestDelivery && (s.Agents.TestOnly(n.Agents.Planner) || s.Agents.TestOnly(n.Agents.Implementer) || s.Agents.TestOnly(n.Agents.Reviewer))
+	d.RepoURL, d.BaseBranch = strings.TrimSpace(d.RepoURL), strings.TrimSpace(d.BaseBranch)
+	repo, onGitHub := s.Hosting.Match(d.RepoURL)
+	simulated := s.Agents.TestOnly(d.Agents.Planner) || s.Agents.TestOnly(d.Agents.Implementer) || s.Agents.TestOnly(d.Agents.Reviewer)
+	switch {
+	case onGitHub && simulated && !s.AllowTestDelivery:
+		d.Delivery = project.DeliveryDryRun
+	case onGitHub && n.PullRequest:
+		d.Delivery = project.DeliveryPullRequest
+	default:
+		d.Delivery = project.DeliveryLocalBranch
 	}
 	return d, repo
 }
@@ -57,7 +60,7 @@ func (s *Service) draft(n NewProject) (project.Draft, hosting.Repo) {
 // problems are reported together, and then nothing is created.
 func (s *Service) Create(ctx context.Context, n NewProject) (id string, err error) {
 	d, repo := s.draft(n)
-	if n.ExpectedDelivery != "" && d.Delivery() != n.ExpectedDelivery {
+	if n.ExpectedDelivery != "" && d.Delivery != n.ExpectedDelivery {
 		return "", fmt.Errorf("%w: delivery changed. Review the updated result before creating the project", project.ErrConflict)
 	}
 	fields := map[string]string{}
@@ -121,7 +124,7 @@ func (s *Service) checkRepo(ctx context.Context, d *project.Draft, repo hosting.
 		fields[branch] = fmt.Sprintf("can't be %q, because new branches start with this name", d.BaseBranch)
 	}
 
-	if d.Delivery() != project.DeliveryPullRequest {
+	if d.Delivery != project.DeliveryPullRequest {
 		return
 	}
 	if fields[branch] == "" && slices.ContainsFunc(info.Branches, isFolder) {

@@ -52,25 +52,6 @@ func TestDraftValidation(t *testing.T) {
 	invalid(t, Draft{Details: Details{Name: "n"}, Brief: "b", Source: SourceGit, Agents: Agents{"a", "a", "a"}}.Validate(), "source.url")
 }
 
-func TestDelivery(t *testing.T) {
-	real := Agents{"claude", "claude", "codex"}
-	for _, tc := range []struct {
-		name string
-		d    Draft
-		want DeliveryKind
-	}{
-		{"new", Draft{Source: SourceNew, Agents: real}, DeliveryNone},
-		{"other git", Draft{Source: SourceGit, Agents: real}, DeliveryLocalBranch},
-		{"github", Draft{Source: SourceGit, GitHub: true, Agents: real}, DeliveryPullRequest},
-		{"preview", Draft{Source: SourceGit, GitHub: true, DryRun: true, Agents: real}, DeliveryDryRun},
-		{"local preview", Draft{Source: SourceGit, DryRun: true, Agents: real}, DeliveryLocalBranch},
-	} {
-		if got := tc.d.Delivery(); got != tc.want {
-			t.Errorf("%s: got %s, want %s", tc.name, got, tc.want)
-		}
-	}
-}
-
 func TestUsageReport(t *testing.T) {
 	run := func(k RunKind, st Stage, task, agent string, status RunStatus, d time.Duration, cost float64, src CostSource) Run {
 		r := Run{Kind: k, Stage: st, TaskID: task, Agent: agent, Status: status, StartedAt: t0}

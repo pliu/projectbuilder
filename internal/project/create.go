@@ -16,12 +16,7 @@ type Draft struct {
 	RepoURL    string
 	BaseBranch string
 	Agents     Agents
-	// GitHub is true if the repo is on GitHub, so a pull request is possible.
-	GitHub bool
-	// LocalOnly keeps real delivery on the project's own branch.
-	LocalOnly bool
-	// DryRun previews remote delivery without publishing anything.
-	DryRun bool
+	Delivery   DeliveryKind // what will happen to the finished work
 }
 
 // Validate checks everything that needs no access to the repo. It returns an
@@ -49,22 +44,6 @@ func (d Draft) Validate() error {
 	return v.orNil()
 }
 
-// Delivery returns what will happen to the finished work.
-func (d Draft) Delivery() DeliveryKind {
-	switch {
-	case d.Source == SourceNew:
-		return DeliveryNone
-	case !d.GitHub:
-		return DeliveryLocalBranch
-	case d.DryRun:
-		return DeliveryDryRun
-	case d.LocalOnly:
-		return DeliveryLocalBranch
-	default:
-		return DeliveryPullRequest
-	}
-}
-
 // New returns a project that is ready to start, and its first event.
 func New(d Draft, actor string, now time.Time) (Project, Event, error) {
 	if err := d.Validate(); err != nil {
@@ -75,7 +54,7 @@ func New(d Draft, actor string, now time.Time) (Project, Event, error) {
 	p := Project{
 		ID: id, Slug: slug, DirName: slug + "-" + id[len(id)-8:],
 		Details: Details{Name: strings.TrimSpace(d.Name), Notes: d.Notes}, Brief: d.Brief,
-		Source: d.Source, WorkBranch: "main", Agents: d.Agents, Delivery: d.Delivery(),
+		Source: d.Source, WorkBranch: "main", Agents: d.Agents, Delivery: d.Delivery,
 		Phase: PhaseSetup, State: StateActive, Version: 1,
 		CreatedBy: actor, CreatedAt: now, UpdatedAt: now,
 	}

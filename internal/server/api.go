@@ -137,11 +137,10 @@ func action[T any](a *api, do func(ctx context.Context, id string, body T) error
 }
 
 func (b CreateProjectRequest) newProject() control.NewProject {
-	return control.NewProject{
-		Improvement: (*project.ImprovementSettings)(b.Improvement), ExpectedDelivery: b.ExpectedDelivery, PullRequest: b.PullRequest,
-		Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
+	return control.NewProject{ExpectedDelivery: b.ExpectedDelivery, PullRequest: b.PullRequest, Draft: project.Draft{
+		Improvement: (*project.ImprovementSettings)(b.Improvement), Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
 		Source: b.Source.Kind, RepoURL: b.Source.URL, BaseBranch: b.Source.BaseBranch, Agents: project.Agents(b.Agents),
-	}
+	}}
 }
 
 func (a *api) create(w http.ResponseWriter, r *http.Request) error {

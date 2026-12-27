@@ -194,7 +194,7 @@ func TestParallelBuildReviews(t *testing.T) {
 		t.Fatal(err)
 	}
 	makeRepo(t, source)
-	id, s := b.build(project.Draft{Source: project.SourceGit, RepoURL: source, BaseBranch: "trunk"}, "Three reviewers")
+	id, s := b.build(project.Draft{Source: project.SourceGit, Delivery: project.DeliveryLocalBranch, RepoURL: source, BaseBranch: "trunk"}, "Three reviewers")
 	b.completed(s, done, done, done)
 	r := s.ReviewAfter(3)
 	if _, err := os.Stat(filepath.Join(b.repo(id), "review-only")); !os.IsNotExist(err) {

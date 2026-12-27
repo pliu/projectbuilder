@@ -98,10 +98,10 @@ func (b *bench) call(name, id string) {
 }
 
 func valid() NewProject {
-	return NewProject{
+	return NewProject{Draft: project.Draft{
 		Details: project.Details{Name: "Todo app", Notes: "mine"}, Brief: "A todo list", Source: project.SourceNew,
 		Agents: project.Agents{Planner: "real", Implementer: "real", Reviewer: "real"},
-	}
+	}}
 }
 
 func (b *bench) create() string {
@@ -227,6 +227,8 @@ func TestCreate(t *testing.T) {
 			n.RepoURL, n.Agents.Reviewer, n.PullRequest = "https://github.com/o/r", simulated.Name, true
 		},
 			project.DeliveryPullRequest, "https://github.com/o/r", "main", nil, true},
+		"other URL, simulated": {func(n *NewProject) { n.RepoURL, n.Agents.Reviewer = "https://example.com/o/r", simulated.Name },
+			project.DeliveryLocalBranch, "https://example.com/o/r", "main", hosting.ErrNoToken, false},
 		"other URL":   {func(n *NewProject) { n.RepoURL = "https://example.com/o/r" }, project.DeliveryLocalBranch, "https://example.com/o/r", "main", hosting.ErrNoToken, false},
 		"path":        {func(n *NewProject) { n.RepoURL = path }, project.DeliveryLocalBranch, path, "trunk", hosting.ErrNoToken, false},
 		"path, other": {func(n *NewProject) { n.RepoURL, n.BaseBranch = path, "other" }, project.DeliveryLocalBranch, path, "other", hosting.ErrNoToken, false},

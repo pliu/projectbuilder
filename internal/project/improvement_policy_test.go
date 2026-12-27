@@ -17,25 +17,6 @@ func TestSessionCostIncludesInterruptedAndUnpricedTurns(t *testing.T) {
 	}
 }
 
-func TestReviewAuthority(t *testing.T) {
-	for _, tc := range []struct {
-		review  ReviewContext
-		approve bool
-	}{
-		{ReviewContext{}, true},
-		{ReviewContext{SimulatedReviewer: true}, false},
-		{ReviewContext{SimulatedReviewer: true, SimulatedAuthors: true}, true},
-	} {
-		if tc.review.MayApprove() != tc.approve {
-			t.Error(tc)
-		}
-		r := ProductReview{Verdict: VerdictPass}.ForReviewer(tc.review)
-		if (r.Verdict == VerdictPass) != tc.approve {
-			t.Error(r)
-		}
-	}
-}
-
 func TestUnclearScopeNeedsOwner(t *testing.T) {
 	w := newSession(t)
 	i := w.s.Project.Improvement

@@ -41,7 +41,7 @@ func TestCancelImplement(t *testing.T) {
 // detects this before pushing, as covered by hosting.TestTargetPreflightAndRetarget.
 func TestTargetConflict(t *testing.T) {
 	dir, d := remote(t)
-	d.GitHub = true
+	d.Delivery = project.DeliveryPullRequest
 	b := newSerialBench(t)
 	b.hosting.targetErr = hosting.ErrRejected
 	b.start()
@@ -60,7 +60,7 @@ func TestTargetConflict(t *testing.T) {
 func TestFollowupPublication(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
-	d.GitHub = true
+	d.Delivery = project.DeliveryPullRequest
 	id, first := b.build(d, "first")
 	b.completed(first, done, done, done)
 	b.command(id, project.Continue{Revision: 1, Brief: "follow-up [sim:never-pass]"})

@@ -162,7 +162,7 @@ func (b *bench) stopAndRestart() {
 
 func (b *bench) create(brief string) string {
 	b.Helper()
-	return b.createFrom(project.Draft{Source: project.SourceNew}, brief)
+	return b.createFrom(scratch, brief)
 }
 
 func (b *bench) createFrom(d project.Draft, brief string) string {
@@ -408,10 +408,10 @@ func TestExistingRepo(t *testing.T) {
 	src := t.TempDir()
 	makeRepo(t, src)
 	b.start()
-	id := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: src, BaseBranch: "trunk"}, "Improve it")
+	id := b.createFrom(project.Draft{Source: project.SourceGit, Delivery: project.DeliveryLocalBranch, RepoURL: src, BaseBranch: "trunk"}, "Improve it")
 	s := b.untilDesign(id)
 	b.expectCommitSubjects(id, s.Project.WorkBranch, "Theirs")
-	gone := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: filepath.Join(src, "gone"), BaseBranch: "trunk"}, "Improve it")
+	gone := b.createFrom(project.Draft{Source: project.SourceGit, Delivery: project.DeliveryLocalBranch, RepoURL: filepath.Join(src, "gone"), BaseBranch: "trunk"}, "Improve it")
 	s = b.expect(gone, project.PhaseSetup, project.StateFailed)
 	if s.Project.Attempt != 1 {
 		t.Errorf("a missing repo was tried %d times", s.Project.Attempt)
@@ -1252,7 +1252,7 @@ func TestSubmoduleInPlaceOfDesign(t *testing.T) {
 			runGit(t, src, "update-index", "--add", "--cacheinfo", "160000,"+head+","+dir)
 			runGit(t, src, "commit", "-qm", "submodule")
 			b.start()
-			id := b.createFrom(project.Draft{Source: project.SourceGit, RepoURL: src, BaseBranch: "trunk"}, "x")
+			id := b.createFrom(project.Draft{Source: project.SourceGit, Delivery: project.DeliveryLocalBranch, RepoURL: src, BaseBranch: "trunk"}, "x")
 			if s := b.expect(id, project.PhaseSetup, project.StateFailed); !strings.Contains(s.Project.Error, dir+" in the repository is a submodule") {
 				t.Errorf("%s: %s", dir, s.Project.Error)
 			}

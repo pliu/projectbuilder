@@ -72,7 +72,7 @@ func (b *bench) build(d project.Draft, brief string) (string, project.Snapshot) 
 	return id, b.settle(id)
 }
 
-var scratch = project.Draft{Source: project.SourceNew}
+var scratch = project.Draft{Source: project.SourceNew, Delivery: project.DeliveryNone}
 
 func (b *bench) completed(s project.Snapshot, statuses ...project.TaskStatus) {
 	b.Helper()
@@ -281,7 +281,7 @@ func remote(t *testing.T) (dir string, d project.Draft) {
 	work := t.TempDir()
 	makeRepo(t, work)
 	runGit(t, work, "clone", "-q", "--bare", work, dir)
-	return dir, project.Draft{Source: project.SourceGit, RepoURL: dir, BaseBranch: "trunk"}
+	return dir, project.Draft{Source: project.SourceGit, Delivery: project.DeliveryLocalBranch, RepoURL: dir, BaseBranch: "trunk"}
 }
 
 func branches(t *testing.T, dir string) string {
@@ -303,7 +303,7 @@ func TestDelivery(t *testing.T) {
 	t.Run("dry run", func(t *testing.T) {
 		b := newBench(t)
 		dir, d := remote(t)
-		d.GitHub, d.DryRun = true, true
+		d.Delivery = project.DeliveryDryRun
 		_, s := b.build(d, "[sim:never-pass]")
 		b.completed(s, done, done, done)
 		if got := branches(t, dir); got != untouched || len(b.hosting.open) > 0 {
@@ -328,7 +328,7 @@ func TestDelivery(t *testing.T) {
 			b := newBench(t)
 			b.hosting.nextErr = errors.New("connection reset")
 			dir, d := remote(t)
-			d.GitHub = true
+			d.Delivery = project.DeliveryPullRequest
 			id, s := b.build(d, c.brief)
 			b.completed(s, done, done, done)
 			p := s.Project
@@ -379,7 +379,7 @@ func TestDelivery(t *testing.T) {
 		b := newBench(t)
 		b.hosting.nextErr = fmt.Errorf("wrapped: %w", hosting.ErrBadToken)
 		_, d := remote(t)
-		d.GitHub = true
+		d.Delivery = project.DeliveryPullRequest
 		id, s := b.build(d, "x")
 		if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery || s.Project.Attempt != 1 {
 			t.Fatalf("%s in %s after %d attempts", s.Project.State, s.Project.Phase, s.Project.Attempt)
@@ -580,7 +580,7 @@ func TestOldReviewIsNotUndone(t *testing.T) {
 
 func TestRecovery(t *testing.T) {
 	dir, d := remote(t)
-	d.GitHub = true
+	d.Delivery = project.DeliveryPullRequest
 
 	t.Parallel()
 	plain := newSerialBench(t)

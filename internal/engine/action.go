@@ -77,7 +77,7 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.prepareRepo(ctx)
 	case project.PublishDesign:
 		result, err = a.publishDesign(ctx)
-	case project.ReviewFeedback, project.RunPlanner, project.DoBreakdown, project.InspectProduct, project.EvaluateCandidate:
+	case project.ReviewFeedback, project.RunPlanner, project.DoBreakdown, project.InspectProduct:
 		result, err = a.turn(ctx)
 	case project.StartTask:
 		result, err = a.startTask(ctx)
@@ -87,11 +87,8 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.review(ctx)
 	case project.FinalizeTask:
 		result, err = a.finalizeTask(ctx)
-	case project.EvaluateProduct:
-		result, err = a.turn(ctx)
-		if r, ok := result.(project.ProductReview); ok {
-			result = r.ForReviewer(a.reviewContext())
-		}
+	case project.EvaluateProduct, project.EvaluateCandidate:
+		result, err = a.evaluate(ctx)
 	case project.Deliver:
 		result, err = a.deliver(ctx)
 	}
@@ -131,12 +128,7 @@ func failureKind(err error) project.FailureKind {
 // save writes the outcome of the action. When the context ends, it finishes a
 // write but does not start one.
 func (a *action) save(ctx context.Context, result project.Result) error {
-	outcome := project.Outcome{Now: time.Now(), Run: a.run, Result: result}
-	if r, ok := result.(project.ImprovementResult); ok {
-		r.Review = a.reviewContext()
-		outcome.Result = r
-	}
-	change, err := project.Advance(a.snapshot, a.Action, outcome)
+	change, err := project.Advance(a.snapshot, a.Action, project.Outcome{Now: time.Now(), Run: a.run, Result: result})
 	if err != nil {
 		return err
 	}

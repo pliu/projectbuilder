@@ -75,7 +75,7 @@ func TestAssistedImprovement(t *testing.T) {
 func TestImprovementPublication(t *testing.T) {
 	b := newBench(t)
 	remoteDir, d := remote(t)
-	d.GitHub = true
+	d.Delivery = project.DeliveryPullRequest
 	id, s := b.build(d, "Todo")
 	head := func() string { return runGit(t, remoteDir, "rev-parse", s.Project.WorkBranch) }
 	original := head()
@@ -263,7 +263,7 @@ func TestImproveImportedRepository(t *testing.T) {
 	origin, d := remote(t)
 	const decision = "docs/architecture/todo-app/adr/storage.md"
 	addFile(t, d, decision, "Keep existing storage")
-	d.GitHub = true
+	d.Delivery = project.DeliveryPullRequest
 	d.Improvement = &project.ImprovementSettings{Delegated: true, Mission: "Improve usability [sim:backlog]", Scope: "Input only", Check: "git rev-parse HEAD"}
 	b.start()
 	id := b.createFrom(d, "")

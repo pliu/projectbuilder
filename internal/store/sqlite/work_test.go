@@ -17,7 +17,7 @@ func historyFixture(t *testing.T, n int) (*Store, string, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	p, ev, err := project.New(project.Draft{Details: project.Details{Name: "Example"}, Source: project.SourceNew, Brief: "First", Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"}}, "owner", time.Now())
+	p, ev, err := project.New(project.Draft{Details: project.Details{Name: "Example"}, Source: project.SourceNew, Delivery: project.DeliveryNone, Brief: "First", Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"}}, "owner", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

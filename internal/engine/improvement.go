@@ -10,12 +10,32 @@ import (
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
-func (a *action) reviewContext() project.ReviewContext {
+func (a *action) evaluate(ctx context.Context) (project.Result, error) {
+	result, err := a.turn(ctx)
+	return a.withAuthority(result), err
+}
+
+// withAuthority keeps a simulated evaluator from approving anything but simulated
+// work.
+func (a *action) withAuthority(result project.Result) project.Result {
 	agents := a.snapshot.Project.Agents
-	return project.ReviewContext{
-		SimulatedReviewer: a.Agents.TestOnly(agents.Reviewer),
-		SimulatedAuthors:  a.Agents.TestOnly(agents.Planner) && a.Agents.TestOnly(agents.Implementer),
+	if !a.Agents.TestOnly(agents.Reviewer) || a.Agents.TestOnly(agents.Planner) && a.Agents.TestOnly(agents.Implementer) {
+		return result
 	}
+	const note = "A simulated reviewer cannot approve real work. "
+	switch r := result.(type) {
+	case project.ProductReview:
+		if r.Verdict == project.VerdictPass {
+			r.Verdict, r.Summary = project.VerdictInconclusive, note+r.Summary
+		}
+		return r
+	case project.ImprovementResult:
+		if r.Verdict == project.VerdictPass {
+			r.Verdict, r.Summary = project.VerdictInconclusive, note+r.Summary
+		}
+		return r
+	}
+	return result
 }
 
 // checkScope freezes the design the evaluator saw only if it approved it.
@@ -30,9 +50,9 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 		}
 		rev.Hashes = append(rev.Hashes, workspace.DocumentHash(d.Path, data))
 	}
-	result, err := a.turn(ctx)
+	result, err := a.evaluate(ctx)
 	checked, ok := result.(project.ImprovementResult)
-	if !ok || err != nil || checked.Verdict != project.VerdictPass || !a.reviewContext().MayApprove() {
+	if !ok || err != nil || checked.Verdict != project.VerdictPass {
 		return result, err
 	}
 	if err := a.requireClean(ctx, p.DesignBase()); err != nil {

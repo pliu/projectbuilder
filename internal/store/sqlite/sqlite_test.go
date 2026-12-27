@@ -38,7 +38,7 @@ func TestReopen(t *testing.T) {
 	s := open(t, path)
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	p, ev, err := project.New(project.Draft{
-		Details: project.Details{Name: "n"}, Brief: "b", Source: project.SourceNew, Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"},
+		Details: project.Details{Name: "n"}, Brief: "b", Source: project.SourceNew, Delivery: project.DeliveryNone, Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"},
 	}, "me", now)
 	if err != nil {
 		t.Fatal(err)

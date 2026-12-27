@@ -75,7 +75,7 @@ func TestProductReviewResumesQuotaSessionAfterRestart(t *testing.T) {
 func TestProductReviewBeforePush(t *testing.T) {
 	b := newBench(t)
 	dir, d := remote(t)
-	d.GitHub = true
+	d.Delivery = project.DeliveryPullRequest
 	var copies []string
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind == "product" {
@@ -135,5 +135,32 @@ func TestProductReviewContinuedBuild(t *testing.T) {
 	b.expect(id, project.PhaseCompleted, project.StateFinished)
 	if len(b.statuses(id, project.RunProduct)) != 2 {
 		t.Fatal("unexpected number of evaluations")
+	}
+}
+
+func TestSimulatedEvaluatorCannotApproveRealWork(t *testing.T) {
+	agents, err := agent.NewRegistry(nil, simulated.New(0), reviewAgent{testAgent: &testAgent{Agent: simulated.New(0)}, name: "real"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const real, fake = "real", simulated.Name
+	for _, c := range []struct {
+		agents  project.Agents
+		verdict project.Verdict
+	}{
+		{project.Agents{Planner: real, Implementer: real, Reviewer: real}, project.VerdictPass},
+		{project.Agents{Planner: fake, Implementer: fake, Reviewer: fake}, project.VerdictPass},
+		{project.Agents{Planner: fake, Implementer: real, Reviewer: fake}, project.VerdictInconclusive},
+	} {
+		a := action{Engine: &Engine{Deps: Deps{Agents: agents}}, snapshot: project.Snapshot{Project: project.Project{Agents: c.agents}}}
+		product := a.withAuthority(project.ProductReview{Verdict: project.VerdictPass, Summary: "Good"}).(project.ProductReview)
+		candidate := a.withAuthority(project.ImprovementResult{Verdict: project.VerdictPass, Summary: "Good"}).(project.ImprovementResult)
+		noted := c.verdict != project.VerdictPass
+		if product.Verdict != c.verdict || candidate.Verdict != c.verdict || (product.Summary != "Good") != noted || (candidate.Summary != "Good") != noted {
+			t.Errorf("%+v: %+v, %+v", c.agents, product, candidate)
+		}
+		if got := a.withAuthority(project.ProductReview{Verdict: project.VerdictFail}).(project.ProductReview); got.Verdict != project.VerdictFail {
+			t.Errorf("%+v changed a failure to %s", c.agents, got.Verdict)
+		}
 	}
 }

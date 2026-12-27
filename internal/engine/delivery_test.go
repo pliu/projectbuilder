@@ -13,7 +13,7 @@ func TestDeliveryRetryUsesReviewedCommit(t *testing.T) {
 	b := newSerialBench(t)
 	b.hosting.nextErr = hosting.ErrBadToken
 	dir, d := remote(t)
-	d.GitHub = true
+	d.Delivery = project.DeliveryPullRequest
 	id, s := b.build(d, "x")
 	if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery {
 		t.Fatal(s.Project)
