@@ -228,7 +228,8 @@ func (b *bench) snapshot(id string) project.Snapshot {
 
 func (b *bench) runs(id string) []project.Run {
 	b.Helper()
-	runs, err := b.store.Runs(b.Context(), id)
+	records, err := b.store.Records(b.Context(), id)
+	runs := records.Runs
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -583,13 +584,11 @@ func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
 	}
 	for i := 0; i < len(runs); i += 2 {
 		first, next := runs[i], runs[i+1]
-		before, err := b.store.RunConversation(t.Context(), first.ID)
-		if err != nil || before.SessionID == "" || before.Quota.Action == "" || first.Status != limited || next.OutputRunID != first.ID {
-			t.Fatalf("missing quota session for %s: %v", first.Kind, err)
+		if first.Conversation.SessionID == "" || !first.MetLimit() || first.Status != limited || next.OutputRunID != first.ID {
+			t.Fatalf("missing quota session for %s: %+v", first.Kind, first)
 		}
-		after, err := b.store.RunConversation(t.Context(), next.ID)
-		if err != nil || after.SessionID != before.SessionID || after.Quota.Action != "" || next.Status != succeeded {
-			t.Fatalf("missing completed session for %s: %v", next.Kind, err)
+		if next.Conversation.SessionID != first.Conversation.SessionID || next.MetLimit() || next.Status != succeeded {
+			t.Fatalf("missing completed session for %s: %+v", next.Kind, next)
 		}
 	}
 }

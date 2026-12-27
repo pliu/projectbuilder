@@ -74,7 +74,7 @@ type Store interface {
     ListProjects(ctx context.Context) ([]project.Summary, error)
     Recovery(ctx context.Context) ([]project.Project, map[string]time.Time, error)
     Snapshot(ctx context.Context, id string) (project.Snapshot, error)
-    Records(ctx context.Context, id string) (project.Records, error) // snapshot inputs and runs together
+    Records(ctx context.Context, id string) (project.Records, error) // everything but the events
     ActiveProjectIDs(ctx context.Context) ([]string, error)
 
     // Commit applies a workflow change and its events in one transaction.
@@ -89,7 +89,6 @@ type Store interface {
     CreateRun(ctx context.Context, r project.Run, ev project.Event) error
     UpdateRun(ctx context.Context, r project.Run, ev project.Event) error
     RecordSession(ctx context.Context, runID string, c project.Conversation) error
-    RunConversation(ctx context.Context, runID string) (project.Conversation, error)
     // RecordUsage saves a turn's time, tokens, cost and conversation, and until
     // when the agent is held if the turn met a usage limit. It does not depend
     // on state_version, so a discarded result is still accounted for.
@@ -97,11 +96,7 @@ type Store interface {
     InterruptOpenRuns(ctx context.Context) error // called once at startup
 
     // Read-only queries for the UI.
-    Run(ctx context.Context, id string) (project.Run, error)
-    Runs(ctx context.Context, projectID string) ([]project.Run, error)
-    Revisions(ctx context.Context, projectID string) ([]project.DesignRevision, error) // with comments
-    History(ctx context.Context, projectID string) ([]project.HistoryEntry, error)     // oldest first
-    Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
+    History(ctx context.Context, projectID string) ([]project.HistoryEntry, error) // oldest first
     LastEventID(ctx context.Context) (int64, error)
     RunFolder(ctx context.Context, runID string) (string, error)
     EventsAfter(ctx context.Context, afterID int64, limit int) ([]project.Event, error)

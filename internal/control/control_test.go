@@ -863,7 +863,8 @@ func TestLiveReadCounts(t *testing.T) {
 	ctx := t.Context()
 	for range 4 {
 		id := b.reviewing()
-		runs, err := b.Store.Runs(ctx, id)
+		records, err := b.Store.Records(ctx, id)
+		runs := records.Runs
 		if err != nil || len(runs) == 0 {
 			t.Fatalf("runs: %v, %v", runs, err)
 		}

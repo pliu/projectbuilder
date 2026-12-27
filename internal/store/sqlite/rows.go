@@ -186,7 +186,7 @@ func scanFinding(r scanner) (f project.Finding, err error) {
 // written only by RecordUsage, so that nothing else can overwrite them.
 const (
 	runColumns   = "id, project_id, task_id, stage, iteration, kind, agent, status, not_before, summary, error, created_at, started_at, finished_at, session, batch, build, output_run_id"
-	usageColumns = "duration_ms, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, cost_source"
+	usageColumns = "duration_ms, model, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, cost_usd, cost_source, session_id, resume_state"
 
 	allRunColumns = runColumns + ", " + usageColumns
 )
@@ -202,7 +202,7 @@ func scanRun(s scanner) (r project.Run, err error) {
 	var ms, input, cached, written, output *int64
 	err = s.Scan(&r.ID, &r.ProjectID, &taskID, &stage, &iteration, &r.Kind, &r.Agent, &r.Status, timeInto{&r.NotBefore},
 		&r.Summary, &r.Error, timeInto{&r.CreatedAt}, timeInto{&r.StartedAt}, timeInto{&r.FinishedAt}, &r.Session, &r.Batch, &r.Build, &r.OutputRunID,
-		&ms, &r.Model, &input, &cached, &written, &output, &r.CostUSD, &r.CostSource)
+		&ms, &r.Model, &input, &cached, &written, &output, &r.CostUSD, &r.CostSource, &r.Conversation.SessionID, &r.Conversation.ResumeState)
 	if err != nil {
 		return r, err
 	}

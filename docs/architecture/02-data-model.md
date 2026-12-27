@@ -55,7 +55,7 @@ project 1--* question_round 1--* question
         1--* design_revision 1--* design_document
                              1--* design_comment
         1--* task 1--* finding
-        1--* run 1--0..1 run_session
+        1--* run
         1--* previous_build
         1--* improvement_history (one per earlier batch)
         1--* event
@@ -162,12 +162,11 @@ One row per agent attempt.
 | `input_tokens`, `cached_input_tokens`, `cache_write_tokens`, `output_tokens` | No token is counted in two columns; empty if not reported |
 | `cost_usd` | Empty if unknown, which is different from zero |
 | `cost_source` | `reported`, `calculated`, `simulated` or `unknown` |
+| `session_id`, `resume_state` | Agent session and its usage accounting state; empty if there is none to continue |
 
 Costs are fixed when the turn ends, so later price changes don't alter history. Task and project totals are summed from runs when read and are not stored. A total also says how many turns have an unknown time or cost, and whether it includes calculated or simulated costs.
 
-### run_sessions
-
-Each row is keyed by run ID and holds the agent session ID, role, independence flag and usage accounting state. The engine writes the ID as soon as it is available and saves the final values with usage. A quota interruption also records the action, checkout commit and revision. The engine checks these values and the run’s project, agent, build, batch, task, stage and iteration before resuming.
+The engine writes the session ID as soon as it is available and saves the final values with usage. Before resuming a turn after a usage limit, it checks the run’s agent, build, batch, kind, task, stage and iteration, and the commit of the checkout.
 
 A role that shares context across turns continues the session of its latest turn that returned, including failed attempts, in the same build and task. Independent turns are never continued. Some agents report running totals for a conversation, and `resume_state` holds the last total seen. Skipping it after a failure would count that turn twice.
 

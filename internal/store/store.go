@@ -78,27 +78,15 @@ type Store interface {
 	RecordSession(ctx context.Context, runID string, c project.Conversation) error
 	// RecordUsage saves what a turn took, including the end of a usage limit it
 	// met, together with its conversation. It does not depend on the project's
-	// version, so a discarded result is still accounted for. A conversation
-	// without a session id makes the one from RecordSession lose its own, since it
-	// can't be resumed. Any other must be the one that the run is part of.
+	// version, so a discarded result is still accounted for.
 	RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error
 	// InterruptOpenRuns marks every queued or running run as interrupted, and
 	// records an event for each. It is called once at startup, when none of them
 	// can still be going on.
 	InterruptOpenRuns(ctx context.Context) error
 
-	Run(ctx context.Context, id string) (project.Run, error)
-	// Runs returns a project's runs in the order they were created.
-	Runs(ctx context.Context, projectID string) ([]project.Run, error)
-	// Revisions includes each revision's documents and comments.
-	Revisions(ctx context.Context, projectID string) ([]project.DesignRevision, error)
 	// History returns the project's exchanges, oldest first.
 	History(ctx context.Context, projectID string) ([]project.HistoryEntry, error)
-	// RunConversation returns the session of this exact attempt, or ErrNotFound.
-	RunConversation(ctx context.Context, runID string) (project.Conversation, error)
-	// Conversation returns the session of the latest turn of a role that returned,
-	// or ErrNotFound. Independent turns are left out.
-	Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
 	// LastEventID returns zero for an empty timeline.
 	LastEventID(ctx context.Context) (int64, error)
 	// RunFolder returns the project folder name for an existing run.

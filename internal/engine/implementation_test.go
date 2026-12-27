@@ -665,25 +665,15 @@ func TestRecovery(t *testing.T) {
 	if n < 100 || len(all.recorded) < 20 {
 		t.Errorf("only %d crashes, %d of them after saving the usage", n, len(all.recorded))
 	}
+	after := b.runs(id)
 	for _, want := range all.recorded {
-		r, err := b.store.Run(t.Context(), want.runID)
-		if err != nil {
-			t.Fatalf("run %s: %v", want.runID, err)
-		}
+		r := after[slices.IndexFunc(after, func(r project.Run) bool { return r.ID == want.runID })]
 		if r.Status != interrupted || r.Duration == nil || r.Tokens == nil || *r.Tokens != *want.usage.Tokens ||
 			r.CostUSD == nil || *r.CostUSD != *want.usage.CostUSD {
 			t.Errorf("after a crash, run %+v lost its usage", r)
 		}
-		v := want.conversation
-		got, err := b.store.Conversation(t.Context(), v.ConversationKey)
-		if v.Independent || r.Independent() {
-			if !errors.Is(err, store.ErrNotFound) {
-				t.Errorf("independent evaluation left a conversation: %+v, %v", got, err)
-			}
-			continue
-		}
-		if err != nil || got.SessionID != v.SessionID {
-			t.Errorf("after a crash, the conversation is %+v instead of %+v, %v", got, v, err)
+		if r.Conversation != want.conversation {
+			t.Errorf("after a crash, the conversation is %+v instead of %+v", r.Conversation, want.conversation)
 		}
 	}
 
@@ -974,5 +964,69 @@ func TestLimitBeforeReplacementSession(t *testing.T) {
 	b.completed(s, done, done, done)
 	if calls != 3 {
 		t.Errorf("got %d calls", calls)
+	}
+}
+
+func TestConversationLookup(t *testing.T) {
+	const review, plan = project.RunReview, project.RunPlan
+	at := func(n int) time.Time { return time.Unix(int64(n), 0) }
+	attempt := func(kind project.RunKind, status project.RunStatus, session string) project.Run {
+		r := project.Run{Kind: kind, TaskID: "t", Agent: "a", Build: 1, Iteration: 2, Status: status, StartedAt: at(1), Conversation: project.Conversation{SessionID: session}}
+		r.Duration = new(time.Second)
+		if status == project.RunLimited {
+			r.NotBefore = at(2)
+		}
+		return r
+	}
+	with := func(r project.Run, change func(*project.Run)) project.Run { change(&r); return r }
+	unreturned := func(r *project.Run) { r.Duration = nil }
+	queued := func(r *project.Run) { r.Duration, r.StartedAt = nil, time.Time{} }
+	before := func(r *project.Run) { r.Iteration = 1 }
+	limit := attempt(review, project.RunLimited, "s")
+	for name, c := range map[string]struct {
+		runs        []project.Run // those without an output folder continue the first one's
+		pause       int           // before which run
+		session     string
+		suspended   bool
+		retained    bool
+		independent bool
+	}{
+		"first turn":           {},
+		"earlier round":        {runs: []project.Run{with(attempt(review, project.RunSucceeded, "s"), before)}, session: "s"},
+		"other role":           {runs: []project.Run{attempt(project.RunImplement, project.RunSucceeded, "s")}},
+		"independent":          {runs: []project.Run{with(attempt(review, project.RunSucceeded, "s"), before)}, independent: true},
+		"failed":               {runs: []project.Run{attempt(review, project.RunFailed, "s")}, session: "s"},
+		"killed":               {runs: []project.Run{with(attempt(review, project.RunInterrupted, "s"), unreturned)}},
+		"limit":                {runs: []project.Run{limit}, session: "s", suspended: true, retained: true},
+		"independent limit":    {runs: []project.Run{limit}, session: "s", suspended: true, retained: true, independent: true},
+		"limit of a plan":      {runs: []project.Run{attempt(plan, project.RunLimited, "s")}},
+		"limit without id":     {runs: []project.Run{attempt(review, project.RunLimited, "")}},
+		"interrupted retry":    {runs: []project.Run{limit, attempt(review, project.RunInterrupted, "s")}, session: "s", suspended: true, retained: true},
+		"replaced session":     {runs: []project.Run{limit, attempt(review, project.RunInterrupted, "new")}, session: "new", suspended: true, retained: true},
+		"queued retry":         {runs: []project.Run{limit, with(attempt(review, project.RunInterrupted, ""), queued)}, session: "s", suspended: true, retained: true},
+		"rejected session":     {runs: []project.Run{limit, attempt(review, project.RunInterrupted, "")}},
+		"rejected, then limit": {runs: []project.Run{limit, attempt(review, project.RunLimited, "")}},
+		"failed after limit":   {runs: []project.Run{limit, attempt(review, project.RunFailed, "s")}, session: "s"},
+		"reset since":          {runs: []project.Run{limit, with(attempt(review, project.RunInterrupted, "s"), func(r *project.Run) { r.OutputRunID = "own" })}, session: "s", suspended: true},
+		"paused since":         {runs: []project.Run{limit, attempt(review, project.RunInterrupted, "s")}, pause: 1, session: "s", suspended: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := &action{Action: project.Action{Kind: project.DoReview}, lastPause: at(-1)}
+			for i, r := range c.runs {
+				r.CreatedAt, r.OutputRunID = at(10*i), cmp.Or(r.OutputRunID, "first")
+				a.runs = append(a.runs, r)
+			}
+			if c.pause > 0 {
+				a.lastPause = at(10*c.pause - 5)
+			}
+			if c.independent {
+				a.reviewer = "a"
+			}
+			run := attempt(review, project.RunQueued, "")
+			got, suspended := a.conversation(&run)
+			if got.SessionID != c.session || suspended != c.suspended || (run.OutputRunID != "") != c.retained {
+				t.Errorf("session %q, suspended %t, output %q", got.SessionID, suspended, run.OutputRunID)
+			}
+		})
 	}
 }

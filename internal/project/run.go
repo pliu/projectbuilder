@@ -49,6 +49,7 @@ type Run struct {
 	StartedAt   time.Time // when the agent started, not when it was queued
 	FinishedAt  time.Time
 	RunUsage
+	Conversation Conversation
 }
 
 // NewRun returns a new attempt at an action, which must be a turn.
@@ -88,11 +89,6 @@ func (r Run) Role() Role {
 	default:
 		return RolePlanner
 	}
-}
-
-// Conversation returns the conversation that the run is part of.
-func (r Run) Conversation() ConversationKey {
-	return ConversationKey{ProjectID: r.ProjectID, Build: r.Build, Role: r.Role(), TaskID: r.TaskID}
 }
 
 // PreferCurrent chooses the earliest running turn, then the earliest
@@ -211,31 +207,10 @@ func addTo[K comparable](m map[K]UsageTotals, k K, r Run) {
 	m[k] = u
 }
 
-// ConversationKey identifies an agent's conversation. TaskID is empty for the
-// planner, whose conversation lasts for one build.
-type ConversationKey struct {
-	ProjectID string
-	Build     int
-	Role      Role
-	TaskID    string
-}
-
-// QuotaScope says what an interrupted turn was working on. A later turn can only
-// continue it for the same action, commit and design.
-type QuotaScope struct {
-	Action     ActionKind
-	Checkpoint string
-	Revision   int
-}
-
+// Conversation is the agent's own record of a turn, which a later one can continue.
 type Conversation struct {
-	ConversationKey
-	Agent       string
-	SessionID   string
-	ResumeState string     // opaque to everything but the agent
-	Independent bool       // later turns of the role never continue it
-	Quota       QuotaScope // populated only when quota interrupted the turn
-	Paused      bool       // the owner has paused the project since the turn was created
+	SessionID   string // empty if the agent gave none
+	ResumeState string // opaque to everything but the agent
 }
 
 // Summary is a project as shown in the list.
@@ -288,3 +263,17 @@ func (s Snapshot) OwnsAttempt(r Run) bool {
 	}
 	return r.Session == "" && r.Build == s.BuildNumber()
 }
+
+// SameTurn reports whether both runs are attempts at the same turn.
+func (r Run) SameTurn(o Run) bool {
+	return r.Agent == o.Agent && r.Build == o.Build && r.Session == o.Session && r.Batch == o.Batch &&
+		r.Kind == o.Kind && r.TaskID == o.TaskID && r.Stage == o.Stage && r.Iteration == o.Iteration
+}
+
+// Returned reports whether the agent's work ended and was recorded. Otherwise the
+// totals of its session are unknown.
+func (r Run) Returned() bool { return r.Duration != nil }
+
+// MetLimit reports whether a usage limit ended the agent's work, even if the run was
+// interrupted before that was recorded as its status.
+func (r Run) MetLimit() bool { return !r.StartedAt.IsZero() && !r.NotBefore.IsZero() }

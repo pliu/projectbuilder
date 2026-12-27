@@ -223,7 +223,7 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 		return true
 	}
 
-	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs}
+	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs, lastPause: records.LastPause}
 	var result project.Result
 	if *checkCheckout && s.Project.Phase == project.PhaseImplementation {
 		// With a pending reset we still own the checkout. A task turn decides

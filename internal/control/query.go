@@ -189,19 +189,16 @@ type Document struct {
 
 // Design returns a document of a design revision.
 func (s *Service) Design(ctx context.Context, id string, revision int, path string) (Document, error) {
-	snapshot, err := s.Store.Snapshot(ctx, id)
+	records, err := s.Store.Records(ctx, id)
 	if err != nil {
 		return Document{}, err
 	}
-	revisions, err := s.Store.Revisions(ctx, id)
-	if err != nil {
-		return Document{}, err
-	}
+	revisions := records.Revisions
 	i := slices.IndexFunc(revisions, func(r project.DesignRevision) bool { return r.Number == revision })
 	if i < 0 || !slices.ContainsFunc(revisions[i].Documents, func(d project.Document) bool { return d.Path == path }) {
 		return Document{}, fmt.Errorf("document %q of revision %d: %w", path, revision, ErrNotFound)
 	}
-	b, err := s.Workspace.ReadDesign(snapshot.Project, revisions[i], path)
+	b, err := s.Workspace.ReadDesign(records.Project, revisions[i], path)
 	if err != nil {
 		return Document{}, missing(err)
 	}
@@ -210,23 +207,18 @@ func (s *Service) Design(ctx context.Context, id string, revision int, path stri
 
 // History returns a project's exchanges, oldest first.
 func (s *Service) History(ctx context.Context, id string) ([]project.HistoryEntry, error) {
-	return ofProject(ctx, s, id, func() ([]project.HistoryEntry, error) { return s.Store.History(ctx, id) })
+	return s.Store.History(ctx, id)
 }
 
 // Runs returns a project's runs, newest first.
 func (s *Service) Runs(ctx context.Context, id string) ([]Run, error) {
-	runs, err := s.Store.Runs(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	// A run's task was created before the run and its number never changes.
-	snapshot, err := s.Store.Snapshot(ctx, id)
+	records, err := s.Store.Records(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	var out []Run
-	for _, r := range slices.Backward(runs) {
-		out = append(out, newRun(r, snapshot.Tasks))
+	for _, r := range slices.Backward(records.Runs) {
+		out = append(out, newRun(r, records.Tasks))
 	}
 	return out, nil
 }
@@ -234,15 +226,7 @@ func (s *Service) Runs(ctx context.Context, id string) ([]Run, error) {
 // Events returns a project's timeline, newest first, starting before an event. A
 // beforeID of 0 starts at the newest.
 func (s *Service) Events(ctx context.Context, id string, beforeID int64, limit int) ([]project.Event, error) {
-	return ofProject(ctx, s, id, func() ([]project.Event, error) { return s.Store.ProjectEvents(ctx, id, beforeID, limit) })
-}
-
-// ofProject reads a list that is also empty for a project that does not exist.
-func ofProject[T any](ctx context.Context, s *Service, id string, read func() ([]T, error)) ([]T, error) {
-	if _, err := s.Store.Snapshot(ctx, id); err != nil {
-		return nil, err
-	}
-	return read()
+	return s.Store.ProjectEvents(ctx, id, beforeID, limit)
 }
 
 // EventsAfter returns events of all projects, oldest first.

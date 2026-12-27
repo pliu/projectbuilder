@@ -22,14 +22,7 @@ func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 	run := project.NewRun(a.snapshot, a.Action, time.Now())
 	run.Agent = cmp.Or(a.reviewer, run.Agent)
 	a.log = a.log.With("run", run.ID)
-	conversation, err := a.conversation(ctx, &run)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, err
-	}
-	if conversation.Agent != run.Agent {
-		conversation = project.Conversation{}
-	}
-	quota := conversation.SessionID != "" && conversation.Quota.Action != ""
+	conversation, quota := a.conversation(&run)
 	retained := quota && run.OutputRunID != "" && a.Workspace.RunDir(p, run.OutputRunID).HasOutput()
 	// A shutdown while queued or running must not discard a suspended turn.
 	// Explicit pauses and cancellations still return a clean repo to the owner.

@@ -14,15 +14,16 @@ import (
 // the outcome. After a usage limit, it also holds the gate.
 func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn agent.Turn) error {
 	saveCtx := context.WithoutCancel(ctx)
-	conversation := project.Conversation{
-		ConversationKey: a.run.Conversation(), Agent: a.run.Agent, Independent: a.independent(*a.run),
+	a.run.Conversation = project.Conversation{SessionID: turn.SessionID, ResumeState: turn.ResumeState}
+	conversation := func(id, state string) project.Conversation {
+		if id == turn.SessionID && state == "" {
+			state = turn.ResumeState
+		}
+		return project.Conversation{SessionID: id, ResumeState: state}
 	}
 	turn.OnSession = func(id string) error {
-		conversation.SessionID, conversation.ResumeState = id, ""
-		if id == turn.SessionID {
-			conversation.ResumeState = turn.ResumeState
-		}
-		return a.persist(saveCtx, func() error { return a.Store.RecordSession(saveCtx, a.run.ID, conversation) })
+		a.run.Conversation = conversation(id, "")
+		return a.persist(saveCtx, func() error { return a.Store.RecordSession(saveCtx, a.run.ID, a.run.Conversation) })
 	}
 	start := time.Now()
 	result, err := a.call(ctx, ag, turn)
@@ -35,7 +36,7 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	}
 
 	if result == nil {
-		result = &agent.Result{SessionID: conversation.SessionID}
+		result = &agent.Result{SessionID: a.run.Conversation.SessionID, ResumeState: a.run.Conversation.ResumeState}
 	}
 	if result.Message != "" {
 		fmt.Fprintf(turn.Log, "%s\n", result.Message)
@@ -43,21 +44,17 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	a.run.RunUsage = usage(result, duration)
 	if limited {
 		a.run.LimitedUntil = a.run.NotBefore
-		conversation.Quota = a.quotaScope()
 	}
 	// It has no ID if the CLI rejected the requested one and stopped before it
 	// assigned another.
-	conversation.SessionID, conversation.ResumeState = result.SessionID, result.ResumeState
-	if result.SessionID == turn.SessionID && result.ResumeState == "" {
-		conversation.ResumeState = turn.ResumeState
-	}
-	saveErr := a.persist(saveCtx, func() error { return a.Store.RecordUsage(saveCtx, a.run.ID, a.run.RunUsage, conversation) })
+	a.run.Conversation = conversation(result.SessionID, result.ResumeState)
+	saveErr := a.persist(saveCtx, func() error { return a.Store.RecordUsage(saveCtx, a.run.ID, a.run.RunUsage, a.run.Conversation) })
 	if saveErr != nil {
 		// Another turn would not know where the conversation or its totals are.
 		// This matters more than the turn's own error, which is only mentioned.
 		return fmt.Errorf("%w: %w (the turn itself returned: %v)", errNotSaved, saveErr, err)
 	}
-	a.suspended = limited && conversation.SessionID != ""
+	a.suspended = limited && a.run.Conversation.SessionID != ""
 	if err != nil && !limited && ctx.Err() == nil {
 		// The agent may have been logged out since the last check.
 		if a.Agents.Refresh(ctx); !a.Agents.Available(ag.Name()) {

@@ -27,7 +27,6 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		"UnknownUsage":         testUnknownUsage,
 		"Totals":               testTotals,
 		"ContinueBuild":        testContinueBuild,
-		"Conversations":        testConversations,
 		"InterruptOpenRuns":    testInterruptOpenRuns,
 		"Recovery":             testRecovery,
 		"List":                 testList,
@@ -105,6 +104,17 @@ func equal(t *testing.T, what string, got, want any) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s:\ngot  %+v\nwant %+v", what, got, want)
 	}
+}
+
+func stored(t *testing.T, s store.Store, projectID, id string) project.Run {
+	t.Helper()
+	for _, r := range get[project.Records](t)(s.Records(t.Context(), projectID)).Runs {
+		if r.ID == id {
+			return r
+		}
+	}
+	t.Fatalf("no run %q", id)
+	return project.Run{}
 }
 
 // complete fails if a field is zero, since a field that is not stored would
@@ -195,8 +205,9 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	equal(t, "snapshot", get[project.Snapshot](t)(s.Snapshot(ctx, "p")), project.Snapshot{
 		Project: c.Project, Round: &round, Revision: &revision, Tasks: tasks, BuildReviews: []project.Task{review}, Findings: findings,
 	})
-	equal(t, "rounds", get[project.Records](t)(s.Records(ctx, "p")).Rounds, []project.QuestionRound{round})
-	equal(t, "revisions", get[[]project.DesignRevision](t)(s.Revisions(ctx, "p")), []project.DesignRevision{revision})
+	records := get[project.Records](t)(s.Records(ctx, "p"))
+	equal(t, "rounds", records.Rounds, []project.QuestionRound{round})
+	equal(t, "revisions", records.Revisions, []project.DesignRevision{revision})
 
 	r := project.Run{Session: "session", Batch: 2, Build: 1, OutputRunID: "original",
 		ID: "run", ProjectID: "p", TaskID: "t1", Stage: project.StageCleanup, Iteration: 2, Kind: project.RunReview, Agent: "a",
@@ -207,13 +218,14 @@ func testRoundTrip(t *testing.T, s store.Store) {
 		},
 	}
 	r.LimitedUntil = r.NotBefore
+	r.Conversation = project.Conversation{SessionID: "session", ResumeState: "totals"}
 	complete(t, r)
 	ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
-	ok(t, s.RecordUsage(ctx, "run", r.RunUsage, project.Conversation{}))
+	ok(t, s.RecordUsage(ctx, "run", r.RunUsage, r.Conversation))
 	r.LimitedUntil = time.Time{} // only returned as NotBefore
-	equal(t, "run", get[project.Run](t)(s.Run(ctx, "run")), r)
+	equal(t, "run", stored(t, s, "p", "run"), r)
 	equal(t, "run folder", get[string](t)(s.RunFolder(ctx, "run")), p.DirName)
-	equal(t, "runs", get[[]project.Run](t)(s.Runs(ctx, "p")), []project.Run{r})
+	equal(t, "runs", get[project.Records](t)(s.Records(ctx, "p")).Runs, []project.Run{r})
 }
 
 func testReplacesExisting(t *testing.T, s store.Store) {
@@ -311,7 +323,7 @@ func testCommitOtherProject(t *testing.T, s store.Store) {
 	}
 	equal(t, "a", get[project.Snapshot](t)(s.Snapshot(ctx, "a")), before)
 	equal(t, "b", get[project.Snapshot](t)(s.Snapshot(ctx, "b")), other)
-	equal(t, "b's run", get[project.Run](t)(s.Run(ctx, "rb")), run("rb", "b"))
+	equal(t, "b's run", stored(t, s, "b", "rb"), run("rb", "b"))
 
 	events := len(get[[]project.Event](t)(s.EventsAfter(ctx, 0, 100)))
 	changed := run("rb", "b")
@@ -335,12 +347,12 @@ func testCommitOtherProject(t *testing.T, s store.Store) {
 	if _, err := s.Snapshot(ctx, "c"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a rejected call left a project: %v", err)
 	}
-	for _, id := range []string{"new", foreignTask.ID} {
-		if _, err := s.Run(ctx, id); !errors.Is(err, store.ErrNotFound) {
-			t.Errorf("a rejected call left run %q: %v", id, err)
+	for _, r := range get[project.Records](t)(s.Records(ctx, "a")).Runs {
+		if r.ID == "new" || r.ID == foreignTask.ID {
+			t.Errorf("a rejected call left run %q", r.ID)
 		}
 	}
-	equal(t, "b's run after rejected updates", get[project.Run](t)(s.Run(ctx, "rb")), run("rb", "b"))
+	equal(t, "b's run after rejected updates", stored(t, s, "b", "rb"), run("rb", "b"))
 }
 
 func testConcurrentCommits(t *testing.T, s store.Store) {
@@ -391,13 +403,13 @@ func testCommitIsAtomic(t *testing.T, s store.Store) {
 		t.Fatal("the commit should fail")
 	}
 	equal(t, "snapshot", get[project.Snapshot](t)(s.Snapshot(ctx, "p")), before)
-	equal(t, "run", get[project.Run](t)(s.Run(ctx, "run")), run("run", "p"))
+	equal(t, "run", stored(t, s, "p", "run"), run("run", "p"))
 	if n := len(get[[]project.Event](t)(s.EventsAfter(ctx, 0, 100))); n != 2 {
 		t.Errorf("%d events, want 2", n)
 	}
 	c.Events = c.Events[:1]
 	ok(t, s.Commit(ctx, "p", c))
-	equal(t, "finished run", get[project.Run](t)(s.Run(ctx, "run")), finished)
+	equal(t, "finished run", stored(t, s, "p", "run"), finished)
 }
 
 func testUpdateDetails(t *testing.T, s store.Store) {
@@ -444,7 +456,7 @@ func testUsage(t *testing.T, s store.Store) {
 	limited.LimitedUntil = at(5)
 	for _, u := range []project.RunUsage{limited, u} {
 		ok(t, s.RecordUsage(ctx, "run", u, project.Conversation{}))
-		if got := get[project.Run](t)(s.Run(ctx, "run")); !got.NotBefore.Equal(at(5)) {
+		if got := stored(t, s, "p", "run"); !got.NotBefore.Equal(at(5)) {
 			t.Errorf("held until %v", got.NotBefore)
 		}
 	}
@@ -456,7 +468,7 @@ func testUsage(t *testing.T, s store.Store) {
 	c.Run = &r
 	ok(t, s.Commit(ctx, "p", c))
 	r.RunUsage = u
-	equal(t, "run", get[project.Run](t)(s.Run(ctx, "run")), r)
+	equal(t, "run", stored(t, s, "p", "run"), r)
 }
 
 func testUnknownUsage(t *testing.T, s store.Store) {
@@ -469,8 +481,8 @@ func testUnknownUsage(t *testing.T, s store.Store) {
 		ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
 		ok(t, s.RecordUsage(ctx, id, u, project.Conversation{}))
 	}
-	equal(t, "zero", get[project.Run](t)(s.Run(ctx, "zero")).RunUsage, zero)
-	equal(t, "unknown", get[project.Run](t)(s.Run(ctx, "unknown")).RunUsage, project.RunUsage{CostSource: project.CostUnknown})
+	equal(t, "zero", stored(t, s, "p", "zero").RunUsage, zero)
+	equal(t, "unknown", stored(t, s, "p", "unknown").RunUsage, project.RunUsage{CostSource: project.CostUnknown})
 	u := get[[]project.Summary](t)(s.ListProjects(ctx))[0].Usage
 	equal(t, "totals", u, project.UsageTotals{Turns: 2, UnknownDuration: 1, UnknownCost: 1})
 }
@@ -507,7 +519,7 @@ func testTotals(t *testing.T, s store.Store) {
 	}
 	simulated, limited, estimated := one(0.25), one(0), one(1)
 	simulated.Simulated, limited.UnknownCost, estimated.Estimated = true, 1, true
-	equal(t, "report", project.NewUsageReport(get[[]project.Run](t)(s.Runs(ctx, "p"))), project.UsageReport{
+	equal(t, "report", project.NewUsageReport(get[project.Records](t)(s.Records(ctx, "p")).Runs), project.UsageReport{
 		Total: want,
 		ByRole: map[project.Role]project.UsageTotals{
 			project.RolePlanner: one(0.5), project.RoleImplementer: simulated, project.RoleReviewer: limited, project.RoleCleanupReviewer: estimated,
@@ -522,7 +534,7 @@ func testTotals(t *testing.T, s store.Store) {
 	for i := range 10 {
 		add(fmt.Sprintf("fraction%d", i), project.RunPlan, "", "a", project.RunSucceeded, new(0.1), project.CostReported)
 	}
-	report := project.NewUsageReport(get[[]project.Run](t)(s.Runs(ctx, "p")))
+	report := project.NewUsageReport(get[project.Records](t)(s.Records(ctx, "p")).Runs)
 	equal(t, "fractional totals", get[[]project.Summary](t)(s.ListProjects(ctx))[0].Usage, report.Total)
 }
 
@@ -531,7 +543,7 @@ func testContinueBuild(t *testing.T, s store.Store) {
 	p := create(t, s, full("p"))
 	r := run("plan", p.ID)
 	ok(t, s.CreateRun(ctx, r, event(p.ID, project.EventRunChanged, 1)))
-	planner := project.Conversation{ConversationKey: r.Conversation(), Agent: r.Agent, SessionID: "old", ResumeState: "totals"}
+	planner := project.Conversation{SessionID: "old", ResumeState: "totals"}
 	returned := project.RunUsage{Duration: new(time.Second)}
 	ok(t, s.RecordUsage(ctx, r.ID, returned, planner))
 
@@ -547,77 +559,13 @@ func testContinueBuild(t *testing.T, s store.Store) {
 		t.Fatal("accepted invalid event")
 	}
 	equal(t, "rolled back build", get[project.Snapshot](t)(s.Snapshot(ctx, p.ID)), project.Snapshot{Project: p})
-	equal(t, "rolled back planner", get[project.Conversation](t)(s.Conversation(ctx, r.Conversation())), planner)
+	equal(t, "conversation", stored(t, s, "p", r.ID).Conversation, planner)
 
 	c.Events[0] = event(p.ID, project.EventContinued, 3)
 	ok(t, s.Commit(ctx, p.ID, c))
 	equal(t, "continued", get[project.Snapshot](t)(s.Snapshot(ctx, p.ID)), project.Snapshot{Project: c.Project, PreviousBuilds: []project.Build{b}})
-	next := r.Conversation()
-	next.Build++
 	// A cancelled turn may still report its cost after the next brief has started.
 	ok(t, s.RecordUsage(ctx, r.ID, returned, planner))
-	if _, err := s.Conversation(ctx, next); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("planner session carried over: %v", err)
-	}
-}
-
-func testConversations(t *testing.T, s store.Store) {
-	ctx := t.Context()
-	p := create(t, s, full("p"))
-	create(t, s, full("other"))
-	c := change(p)
-	c.Tasks = []project.Task{fullTask("t", "p", 1)}
-	ok(t, s.Commit(ctx, "p", c))
-	ok(t, s.CreateRun(ctx, run("plan", "p"), event("p", project.EventRunChanged, 1)))
-	for _, agent := range []string{"a", "b"} {
-		r := run(agent, "p")
-		r.Kind, r.TaskID, r.Stage, r.Iteration, r.Agent = project.RunReview, "t", project.StageCorrectness, 1, agent
-		ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
-	}
-	key := project.ConversationKey{ProjectID: "p", Build: 1, Role: project.RoleReviewer, TaskID: "t"}
-	if _, err := s.Conversation(ctx, key); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("no conversation yet: %v", err)
-	}
-	planner := project.Conversation{ConversationKey: project.ConversationKey{ProjectID: "p", Build: 1, Role: project.RolePlanner}, Agent: "a", SessionID: "s0"}
-	first := project.Conversation{ConversationKey: key, Agent: "a", SessionID: "s1", ResumeState: "r1"}
-	second := project.Conversation{ConversationKey: key, Agent: "b", SessionID: "s2", ResumeState: "r2"}
-	lost := project.Conversation{ConversationKey: key, Agent: "b"} // the agent returned no session id
-	for _, v := range []struct {
-		run string
-		c   project.Conversation
-	}{{"plan", planner}, {"a", first}, {"b", second}, {"b", lost}} {
-		ok(t, s.RecordUsage(ctx, v.run, project.RunUsage{Duration: new(time.Second)}, v.c))
-	}
-	// Turns that never returned, or that must stay separate, are not continued.
-	for _, id := range []string{"killed", "independent"} {
-		r := run(id, "p")
-		r.Kind, r.TaskID, r.Stage, r.Iteration, r.Status = project.RunReview, "t", project.StageCorrectness, 1, project.RunRunning
-		ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
-		v := project.Conversation{ConversationKey: r.Conversation(), Agent: r.Agent, SessionID: id, Independent: id == "independent"}
-		ok(t, s.RecordSession(ctx, id, v))
-		if v.Independent {
-			ok(t, s.RecordUsage(ctx, id, project.RunUsage{Duration: new(time.Second)}, v))
-		}
-	}
-	foreign := planner
-	foreign.ProjectID, foreign.SessionID = "other", "x"
-	if err := s.RecordUsage(ctx, "plan", project.RunUsage{Model: "kept?"}, foreign); err == nil {
-		t.Error("a run wrote another project's conversation")
-	}
-	if m := get[project.Run](t)(s.Run(ctx, "plan")).Model; m != "" {
-		t.Errorf("the rejected call saved model %q", m)
-	}
-	second.SessionID, second.ResumeState = "", "" // the agent rejected it in the end
-	equal(t, "conversation", get[project.Conversation](t)(s.Conversation(ctx, key)), second)
-	if get[project.Conversation](t)(s.RunConversation(ctx, "b")).Paused {
-		t.Error("paused without a pause")
-	}
-	equal(t, "planner", get[project.Conversation](t)(s.Conversation(ctx, planner.ConversationKey)), planner)
-	other := key
-	other.Role = project.RoleCleanupReviewer
-	if _, err := s.Conversation(ctx, other); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("another role: %v", err)
-	}
 }
 
 func testInterruptOpenRuns(t *testing.T, s store.Store) {
@@ -637,7 +585,7 @@ func testInterruptOpenRuns(t *testing.T, s store.Store) {
 		if st == project.RunQueued || st == project.RunRunning {
 			want = project.RunInterrupted
 		}
-		if got := get[project.Run](t)(s.Run(ctx, string(st))).Status; got != want {
+		if got := stored(t, s, "p", string(st)).Status; got != want {
 			t.Errorf("%s became %s", st, got)
 		}
 	}
@@ -856,7 +804,8 @@ func testNotFound(t *testing.T, s store.Store) {
 	ctx := t.Context()
 	for name, f := range map[string]func() error{
 		"snapshot":   func() error { _, err := s.Snapshot(ctx, "x"); return err },
-		"run":        func() error { _, err := s.Run(ctx, "x"); return err },
+		"events":     func() error { _, err := s.ProjectEvents(ctx, "x", 0, 1); return err },
+		"history":    func() error { _, err := s.History(ctx, "x"); return err },
 		"update run": func() error { return s.UpdateRun(ctx, run("x", "p"), event("p", project.EventRunChanged, 1)) },
 		"usage":      func() error { return s.RecordUsage(ctx, "x", project.RunUsage{}, project.Conversation{}) },
 	} {
@@ -882,7 +831,7 @@ func testProjectsAreSeparate(t *testing.T, s store.Store) {
 	if snap.Round.ID != "ra" || len(snap.Tasks) != 1 || len(snap.Findings) != 1 || snap.Findings[0].ID != "fa" {
 		t.Errorf("snapshot has records of another project: %+v", snap)
 	}
-	runs := get[[]project.Run](t)(s.Runs(ctx, "a"))
+	runs := get[project.Records](t)(s.Records(ctx, "a")).Runs
 	if len(runs) != 1 || runs[0].ID != "runa" {
 		t.Errorf("runs: %+v", runs)
 	}

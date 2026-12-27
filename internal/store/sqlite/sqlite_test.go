@@ -94,15 +94,14 @@ func TestSessionHistorySurvivesReopening(t *testing.T) {
 	if err := s.CreateRun(ctx, r, project.Event{Type: project.EventRunChanged, ProjectID: id, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	c := project.Conversation{ConversationKey: r.Conversation(), Agent: r.Agent, Independent: true, SessionID: "early"}
+	c := project.Conversation{SessionID: "early"}
 	if err := s.RecordSession(ctx, r.ID, c); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.RunConversation(ctx, r.ID); err != nil || got != c {
+	if got, err := s.Records(ctx, id); err != nil || got.Runs[0].Conversation != c {
 		t.Fatalf("before return: %+v, %v", got, err)
 	}
 	c.SessionID, c.ResumeState = "replacement", "usage"
-	c.Quota = project.QuotaScope{Action: project.InspectProduct, Checkpoint: "base"}
 	if err := s.RecordUsage(ctx, r.ID, project.RunUsage{LimitedUntil: now.Add(time.Hour)}, c); err != nil {
 		t.Fatal(err)
 	}
@@ -113,10 +112,7 @@ func TestSessionHistorySurvivesReopening(t *testing.T) {
 	if err := s.InterruptOpenRuns(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.RunConversation(ctx, r.ID); err != nil || got != c {
+	if got, err := s.Records(ctx, id); err != nil || got.Runs[0].Conversation != c {
 		t.Fatalf("after restart: %+v, %v", got, err)
-	}
-	if _, err := s.Conversation(ctx, r.Conversation()); err != store.ErrNotFound {
-		t.Fatalf("inspection left a shared conversation: %v", err)
 	}
 }

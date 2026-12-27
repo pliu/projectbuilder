@@ -183,6 +183,8 @@ CREATE TABLE runs (
     output_tokens       INTEGER,
     cost_usd            REAL,
     cost_source         TEXT NOT NULL DEFAULT 'unknown' CHECK (cost_source IN ('reported', 'calculated', 'simulated', 'unknown')),
+    session_id          TEXT NOT NULL DEFAULT '', -- of the agent, to continue the turn
+    resume_state        TEXT NOT NULL DEFAULT '',
     session             TEXT NOT NULL,
     batch               INTEGER NOT NULL,
     build               INTEGER NOT NULL,
@@ -191,19 +193,6 @@ CREATE TABLE runs (
 );
 CREATE INDEX runs_by_project ON runs (project_id, seq);
 CREATE INDEX open_runs ON runs (status) WHERE status IN ('queued', 'running');
-
--- The session of each attempt. The quota columns are only set if a usage
--- limit interrupted it.
-CREATE TABLE run_sessions (
-    run_id       TEXT PRIMARY KEY REFERENCES runs (id),
-    role         TEXT NOT NULL,
-    independent  INTEGER NOT NULL,
-    quota_action TEXT NOT NULL,
-    checkpoint   TEXT NOT NULL,
-    revision     INTEGER NOT NULL,
-    session_id   TEXT NOT NULL,
-    resume_state TEXT NOT NULL
-);
 
 CREATE TABLE events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -18,7 +18,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 // Store keeps everything in one database file.
 type Store struct{ db *sql.DB }

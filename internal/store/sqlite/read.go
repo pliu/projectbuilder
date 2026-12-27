@@ -46,8 +46,10 @@ func (s *Store) Records(ctx context.Context, id string) (project.Records, error)
 		if err = workflow(ctx, q, id, &r); err != nil {
 			return err
 		}
-		r.Runs, err = runsOf(ctx, q, id)
-		return err
+		if r.Runs, err = runsOf(ctx, q, id); err != nil {
+			return err
+		}
+		return q.QueryRowContext(ctx, `SELECT max(created_at) FROM events WHERE project_id = ? AND type = 'paused'`, id).Scan(timeInto{&r.LastPause})
 	})
 	return r, err
 }
@@ -56,72 +58,22 @@ func (s *Store) ActiveProjectIDs(ctx context.Context) ([]string, error) {
 	return list(ctx, s.db, scanString, `SELECT id FROM projects WHERE run_state = 'active' ORDER BY created_at, id`)
 }
 
-func (s *Store) Run(ctx context.Context, id string) (project.Run, error) {
-	return getRun(ctx, s.db, id)
-}
-
-func getRun(ctx context.Context, q querier, id string) (project.Run, error) {
-	return one(ctx, q, scanRun, `SELECT `+allRunColumns+` FROM runs WHERE id = ?`, id)
-}
-
-func (s *Store) Runs(ctx context.Context, projectID string) ([]project.Run, error) {
-	return runsOf(ctx, s.db, projectID)
-}
-
-func (s *Store) Revisions(ctx context.Context, projectID string) (out []project.DesignRevision, err error) {
-	err = s.tx(ctx, func(q querier) error {
-		out, err = revisionsOf(ctx, q, projectID)
-		return err
-	})
-	return out, err
-}
-
-func (s *Store) History(ctx context.Context, projectID string) ([]project.HistoryEntry, error) {
+func (s *Store) History(ctx context.Context, id string) ([]project.HistoryEntry, error) {
 	var r project.Records
 	err := s.tx(ctx, func(q querier) (err error) {
-		if r.Rounds, err = roundsOf(ctx, q, projectID); err != nil {
+		if err = workflow(ctx, q, id, &r); err != nil {
 			return err
 		}
-		if r.Revisions, err = revisionsOf(ctx, q, projectID); err != nil {
+		if r.Runs, err = runsOf(ctx, q, id); err != nil {
 			return err
 		}
-		if err = loadTasks(ctx, q, projectID, &r); err != nil {
-			return err
-		}
-		if r.Findings, err = findingsOf(ctx, q, projectID); err != nil {
-			return err
-		}
-		if r.Runs, err = runsOf(ctx, q, projectID); err != nil {
-			return err
-		}
-		r.Events, err = list(ctx, q, scanEvent, `SELECT * FROM events WHERE project_id = ? ORDER BY id`, projectID)
+		r.Events, err = list(ctx, q, scanEvent, `SELECT * FROM events WHERE project_id = ? ORDER BY id`, id)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return r.History(), nil
-}
-
-func (s *Store) RunConversation(ctx context.Context, runID string) (project.Conversation, error) {
-	return one(ctx, s.db, scanConversation, selectConversation+"WHERE s.run_id = ?", runID)
-}
-
-func (s *Store) Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error) {
-	// A turn without a duration never returned, so its totals are unknown.
-	return one(ctx, s.db, scanConversation, selectConversation+`WHERE r.project_id = ? AND r.build = ? AND s.role = ? AND coalesce(r.task_id, '') = ?
-		AND NOT s.independent AND r.duration_ms IS NOT NULL ORDER BY r.seq DESC LIMIT 1`, k.ProjectID, k.Build, k.Role, k.TaskID)
-}
-
-const selectConversation = `SELECT r.project_id, r.build, s.role, coalesce(r.task_id, ''), r.agent, s.session_id, s.resume_state,
-	s.independent, s.quota_action, s.checkpoint, s.revision,
-	EXISTS (SELECT 1 FROM events e WHERE e.project_id = r.project_id AND e.type = 'paused' AND e.created_at >= r.created_at)
-	FROM run_sessions s JOIN runs r ON r.id = s.run_id `
-
-func scanConversation(r scanner) (c project.Conversation, err error) {
-	err = r.Scan(&c.ProjectID, &c.Build, &c.Role, &c.TaskID, &c.Agent, &c.SessionID, &c.ResumeState,
-		&c.Independent, &c.Quota.Action, &c.Quota.Checkpoint, &c.Quota.Revision, &c.Paused)
-	return c, err
 }
 
 func (s *Store) LastEventID(ctx context.Context) (int64, error) {
@@ -141,6 +93,10 @@ func (s *Store) EventsAfter(ctx context.Context, afterID int64, limit int) ([]pr
 func (s *Store) ProjectEvents(ctx context.Context, projectID string, beforeID int64, limit int) ([]project.Event, error) {
 	if beforeID == 0 {
 		beforeID = math.MaxInt64
+	}
+	// The list can also be empty for a project that exists.
+	if _, err := one(ctx, s.db, scanString, `SELECT id FROM projects WHERE id = ?`, projectID); err != nil {
+		return nil, err
 	}
 	return list(ctx, s.db, scanEvent, `SELECT * FROM events WHERE project_id = ? AND id < ? ORDER BY id DESC LIMIT ?`, projectID, beforeID, limit)
 }

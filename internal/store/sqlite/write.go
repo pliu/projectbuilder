@@ -221,28 +221,7 @@ func updateRun(ctx context.Context, q querier, r project.Run) error {
 }
 
 func (s *Store) RecordSession(ctx context.Context, runID string, c project.Conversation) error {
-	return s.tx(ctx, func(q querier) error {
-		r, err := getRun(ctx, q, runID)
-		if err != nil {
-			return err
-		}
-		if r.Status != project.RunRunning || c.Quota != (project.QuotaScope{}) {
-			return fmt.Errorf("cannot start session for run %s", runID)
-		}
-		return saveSession(ctx, q, r, c)
-	})
-}
-
-func saveSession(ctx context.Context, q querier, r project.Run, c project.Conversation) error {
-	if c.SessionID == "" || c.ConversationKey != r.Conversation() || c.Agent != r.Agent {
-		return fmt.Errorf("run %s is not part of the conversation %+v", r.ID, c.ConversationKey)
-	}
-	k := c.Quota
-	_, err := q.ExecContext(ctx, `INSERT OR REPLACE INTO run_sessions
-		(run_id, role, independent, quota_action, checkpoint, revision, session_id, resume_state)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, c.Role, c.Independent, k.Action, k.Checkpoint, k.Revision, c.SessionID, c.ResumeState)
-	return err
+	return execOne(ctx, s.db, `UPDATE runs SET session_id = ?, resume_state = ? WHERE id = ? AND status = 'running'`, c.SessionID, c.ResumeState, runID)
 }
 
 func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error {
@@ -253,25 +232,8 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 	if t := u.Tokens; t != nil {
 		input, cached, written, output = t.Input, t.CachedInput, t.CacheWrite, t.Output
 	}
-	return s.tx(ctx, func(q querier) error {
-		err := execOne(ctx, q, `UPDATE runs SET (`+usageColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?), not_before = coalesce(?, not_before) WHERE id = ?`,
-			ms, u.Model, input, cached, written, output, u.CostUSD, cmp.Or(u.CostSource, project.CostUnknown), ts(u.LimitedUntil), runID)
-		if err != nil {
-			return err
-		}
-		if c.SessionID == "" {
-			_, err := q.ExecContext(ctx, `UPDATE run_sessions SET session_id = '', resume_state = '' WHERE run_id = ?`, runID)
-			return err
-		}
-		r, err := getRun(ctx, q, runID)
-		if err != nil {
-			return err
-		}
-		if k := c.Quota; k.Action != "" && (u.LimitedUntil.IsZero() || (project.Action{Kind: k.Action}).RunKind() != r.Kind) {
-			return fmt.Errorf("invalid quota session for run %s", runID)
-		}
-		return saveSession(ctx, q, r, c)
-	})
+	return execOne(ctx, s.db, `UPDATE runs SET (`+usageColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), not_before = coalesce(?, not_before) WHERE id = ?`,
+		ms, u.Model, input, cached, written, output, u.CostUSD, cmp.Or(u.CostSource, project.CostUnknown), c.SessionID, c.ResumeState, ts(u.LimitedUntil), runID)
 }
 
 func (s *Store) InterruptOpenRuns(ctx context.Context) error {

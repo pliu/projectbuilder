@@ -1,6 +1,9 @@
 package project
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // Records is everything that a project's history is assembled from. Runs must
 // be in creation order and events in ID order.
@@ -14,6 +17,7 @@ type Records struct {
 	Findings       []Finding
 	Runs           []Run
 	Events         []Event
+	LastPause      time.Time
 }
 
 // Snapshot selects the current workflow state from a single read.

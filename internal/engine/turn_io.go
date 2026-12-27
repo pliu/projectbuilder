@@ -11,7 +11,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
-	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
@@ -59,24 +58,17 @@ func (a *action) promptInput(run project.Run) roles.Input {
 	return in
 }
 
-func (a *action) quotaScope() project.QuotaScope {
-	p := a.snapshot.Project
-	return project.QuotaScope{Action: a.Kind, Checkpoint: a.turnCommit(), Revision: p.CurrentRevision}
-}
-
-// A quota retry can itself be interrupted, including while still queued.
-// Walk back through interruptions to find the matching quota response. A
-// completed or failed attempt ends that chain.
-func (a *action) conversation(ctx context.Context, run *project.Run) (project.Conversation, error) {
+// conversation returns what the turn continues, and whether a usage limit suspended
+// it. A retry can itself be interrupted, including while still queued, so this walks
+// back through interruptions. A completed or failed attempt ends that chain.
+func (a *action) conversation(run *project.Run) (c project.Conversation, suspended bool) {
 	if a.Kind == project.CheckScope {
-		return project.Conversation{}, nil // the draft may have changed since
+		return c, false // the draft may have changed since
 	}
+	var newest *project.Run // the last to prepare the checkout, even if it never started
 	var latest project.Conversation
-	var newest *project.Run // last to prepare the checkout, even if it never started
 	for _, prior := range slices.Backward(a.runs) {
-		if prior.Agent != run.Agent || prior.ProjectID != run.ProjectID ||
-			prior.Build != run.Build || prior.Session != run.Session || prior.Batch != run.Batch ||
-			prior.Kind != run.Kind || prior.TaskID != run.TaskID || prior.Stage != run.Stage || prior.Iteration != run.Iteration {
+		if !prior.SameTurn(*run) {
 			continue
 		}
 		if prior.Status != project.RunLimited && prior.Status != project.RunInterrupted {
@@ -85,45 +77,38 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 		if newest == nil {
 			newest = &prior
 		}
-		if prior.StartedAt.IsZero() {
+		// Without a session, the limit came before the CLI supplied it, or the CLI has
+		// rejected the one that the turn asked for.
+		if (prior.Returned() || prior.MetLimit()) && prior.Conversation.SessionID == "" {
+			break
+		}
+		if !prior.MetLimit() {
+			if latest.SessionID == "" {
+				latest = prior.Conversation
+			}
 			continue
 		}
-		c, err := a.Store.RunConversation(ctx, prior.ID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return project.Conversation{}, err
+		c = prior.Conversation
+		// A retry can replace a missing CLI session before being interrupted.
+		if latest.SessionID != "" && (latest.SessionID != c.SessionID || latest.ResumeState != "") {
+			c = latest
 		}
-		if err == nil && c.SessionID == "" {
-			break // the CLI has rejected the session, so there is nothing to continue
+		// A later attempt with its own output folder has reset the checkout. A pause
+		// discards the work even if the owner has resumed at once.
+		if newest.OutputRunID == prior.OutputRunID && a.lastPause.Before(prior.CreatedAt) {
+			run.OutputRunID = prior.OutputRunID
 		}
-		// A shutdown can interrupt the run after the quota record is saved.
-		if c.Quota.Action != "" {
-			if c.Quota != a.quotaScope() {
-				break
-			}
-			// A retry can replace a missing CLI session before being interrupted.
-			if latest.SessionID != "" && (latest.SessionID != c.SessionID || latest.ResumeState != "") {
-				c.SessionID, c.ResumeState = latest.SessionID, latest.ResumeState
-			}
-			// A later attempt with its own output folder has reset the checkout. A
-			// pause discards the work even if the owner has resumed at once.
-			if newest.OutputRunID == prior.OutputRunID && !c.Paused {
-				run.OutputRunID = prior.OutputRunID
-			}
-			return c, nil
-		}
-		if prior.Status == project.RunLimited || !prior.NotBefore.IsZero() {
-			break // quota was reached before the CLI supplied a session ID
-		}
-		if latest.SessionID == "" {
-			latest = c
-		}
+		return c, true
 	}
 	if a.independent(*run) {
-		return project.Conversation{}, nil
+		return project.Conversation{}, false
 	}
-	c, err := a.Store.Conversation(ctx, run.Conversation())
-	c.Quota = project.QuotaScope{} // a limit that it met is not what stopped this turn
-	return c, err
+	for _, prior := range slices.Backward(a.runs) {
+		if prior.Build == run.Build && prior.Role() == run.Role() && prior.TaskID == run.TaskID && prior.Returned() {
+			return prior.Conversation, false
+		}
+	}
+	return project.Conversation{}, false
 }
 
 // agentTurn returns what the agent is given besides the prompt and the log.
