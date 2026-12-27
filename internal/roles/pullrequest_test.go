@@ -1,6 +1,7 @@
 package roles
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -161,6 +162,14 @@ func TestPullRequestWithLocalImprovements(t *testing.T) {
 	if pr := DescribePullRequest(manual); !pr.HasDefects || !strings.HasPrefix(pr.Body, "## Accepted improvements\n\n- Build 1 · ") ||
 		!strings.Contains(pr.Body, "\n\n## Unresolved defects\n") || !strings.Contains(pr.Body, "- Build 1: Loses data") {
 		t.Fatalf("published a build without its defects: %+v", pr)
+	}
+	// A later build has fixed them.
+	manual.Project.Improvement.Unpublished = []int{1, 2}
+	manual.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2, Brief: "First"}}
+	manual.Tasks = append(slices.Clone(s.Tasks), project.Task{ID: "c", Number: 3, Status: project.TaskDone})
+	manual.BuildReviews = append(slices.Clone(s.BuildReviews), project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
+	if pr := DescribePullRequest(manual); pr.HasDefects || strings.Contains(pr.Body, "Loses data") || !strings.Contains(pr.Body, "- Build 1 · First") || !strings.Contains(pr.Body, "- Build 2 · ") {
+		t.Fatalf("published defects that are fixed: %+v", pr)
 	}
 	s.Project.Improvement.Operation = ""
 	if pr := DescribePullRequest(s); !pr.HasDefects || !strings.HasPrefix(pr.Body, "> A CLI") || !strings.Contains(pr.Body, "Loses data") {

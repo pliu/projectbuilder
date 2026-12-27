@@ -44,7 +44,8 @@ func DescribePullRequest(s project.Snapshot) PullRequest {
 
 func acceptedChanges(s project.Snapshot, limit int) (body string, hasDefects bool) {
 	i := s.Project.Improvement
-	var out, defects strings.Builder
+	var out strings.Builder
+	var defects string
 	out.WriteString("## Accepted improvements\n\n")
 	batches := make(map[int]project.Batch)
 	for _, c := range i.Batches {
@@ -53,6 +54,8 @@ func acceptedChanges(s project.Snapshot, limit int) (body string, hasDefects boo
 		}
 	}
 	for _, number := range i.Unpublished {
+		// The last review covers the whole product, with what earlier builds left open.
+		defects = ""
 		if c, ok := batches[number]; ok {
 			for _, item := range c.Items {
 				if v := c.ItemProposal(item); v != nil && item.Status == "passed" && !item.Removed {
@@ -67,12 +70,12 @@ func acceptedChanges(s project.Snapshot, limit int) (body string, hasDefects boo
 			}
 			fmt.Fprintf(&out, "- Build %d · %s (%s)\n", number, markdown.Escape(markdown.Shorten(markdown.OneLine(build.Brief), 200)), build.EndSHA)
 			// Unlike a batch, it is accepted even with open defects.
-			defects.WriteString(openDefects(s, number, s.ReviewAfter(build.LastTask), limit))
+			defects = openDefects(s, number, s.ReviewAfter(build.LastTask), limit)
 		}
 	}
 	out.WriteString("\n")
-	out.WriteString(unresolved(defects.String()))
-	return out.String(), defects.Len() > 0
+	out.WriteString(unresolved(defects))
+	return out.String(), defects != ""
 }
 
 // minDetail is the shortest text that is worth including besides a title.
