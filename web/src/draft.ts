@@ -58,3 +58,19 @@ export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, ()
   const reload = useCallback(() => setState({ key, value: readDraft<T>(key) }), [key]);
   return [value ?? initial, set, clear, reload];
 }
+
+const none: Record<string, string> = {};
+
+/** A draft of separate texts. Tabs can fill in different ones at the same time. */
+export function useTextDrafts(key: string): [Record<string, string>, (id: string, text: string) => void, () => void] {
+  const [texts, setTexts, clear, reload] = useDraft(key, none);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === key) reload(); // by another tab
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [key, reload]);
+  const set = (id: string, text: string) => setTexts({ ...(readDraft<Record<string, string>>(key) ?? texts), [id]: text });
+  return [texts, set, clear];
+}

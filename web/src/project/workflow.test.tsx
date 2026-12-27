@@ -5,6 +5,7 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import { expect, test } from "vitest";
 import { fakeProject, finding, renderApp, revision, run } from "../testing";
 import { useComments } from "./comments";
+import { useTextDrafts } from "../draft";
 
 test("two editors can keep comments on different parts of the design", () => {
   const r = revision();
@@ -39,6 +40,22 @@ test("editing a second comment does not bring back a stale first comment", () =>
   act(() => first.result.current.replace("", pair("edited a", "b")));
   act(() => second.result.current.replace("", pair("a", "edited b")));
   expect(open().result.current.unsent.map((c) => c.body).sort()).toEqual(["edited a", "edited b"]);
+});
+
+test("answers to different questions in two tabs are all kept", () => {
+  const key = "draft:answers:tabs:1";
+  const open = () => renderHook(() => useTextDrafts(key)).result;
+  const first = open();
+  const second = open();
+  act(() => first.current[1]("a", "one"));
+  act(() => second.current[1]("b", "two"));
+  expect(open().current[0]).toEqual({ a: "one", b: "two" });
+  act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+  expect(first.current[0]).toEqual({ a: "one", b: "two" });
+  act(() => first.current[2]()); // sent
+  act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+  expect(second.current[0]).toEqual({});
+  expect(localStorage.getItem(key)).toBeNull();
 });
 
 test("a cancel confirmation expires when a later build appears", async () => {

@@ -2,7 +2,7 @@ import { useEffect, type SubmitEvent } from "react";
 import type { ProjectActions } from "../api/queries";
 import type { Project, Question, Round } from "../api/types";
 import { Field } from "../components/Field";
-import { dropDraft, useDraft } from "../draft";
+import { dropDraft, useTextDrafts } from "../draft";
 import { count } from "../format";
 
 interface Props {
@@ -22,7 +22,7 @@ export function useDropAnswered({ id, rounds }: Project) {
 }
 
 export function QuestionForm({ projectId, round, actions }: Props) {
-  const [answers, setAnswers, clear] = useDraft<Record<string, string>>(draftKey(projectId, round), {});
+  const [answers, setAnswer, clear] = useTextDrafts(draftKey(projectId, round));
   const blank = round.questions.filter((q) => !answers[q.id]?.trim()).length;
 
   const submit = async (event: SubmitEvent) => {
@@ -39,7 +39,7 @@ export function QuestionForm({ projectId, round, actions }: Props) {
             key={q.id}
             question={q}
             answer={answers[q.id] ?? ""}
-            onChange={(answer) => setAnswers({ ...answers, [q.id]: answer })}
+            onChange={(answer) => setAnswer(q.id, answer)}
           />
         ))}
         <div className="buttons">

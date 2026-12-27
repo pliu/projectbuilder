@@ -1,7 +1,7 @@
 import type { ImproveFields } from "../../api/queries";
 import type { Batch, ImprovementOperation, Project } from "../../api/types";
 import { ConfirmButton } from "../../components/Confirm";
-import { useDraft } from "../../draft";
+import { useDraft, useTextDrafts } from "../../draft";
 import { Evidence } from "./ImprovementHistory";
 
 /** Resolves to whether the server accepted it. */
@@ -12,7 +12,7 @@ type Props = { project: Project; batch: Batch; send: Send };
 const draftKey = (kind: string, p: Project, b: Batch) => `draft:${kind}:${p.id}:${b.session}:${b.number}`;
 
 export function Comparison({ project, batch, send }: Props) {
-  const [notes, setNotes, clear] = useDraft<Record<string,string>>(draftKey("batch-feedback", project, batch), {});
+  const [notes, setNote, clear] = useTextDrafts(draftKey("batch-feedback", project, batch));
   const feedback = batch.items.flatMap(({ proposal }) => {
     const text = notes[proposal]?.trim();
     return text ? [{ proposal, text }] : [];
@@ -23,7 +23,7 @@ export function Comparison({ project, batch, send }: Props) {
       <h3>Review batch</h3>
       <Evidence id={project.id} batch={batch} feedback={(id, title) =>
         <label>Feedback on {title}
-          <textarea rows={2} value={notes[id] ?? ""} onChange={e => setNotes({ ...notes, [id]: e.target.value })} />
+          <textarea rows={2} value={notes[id] ?? ""} onChange={e => setNote(id, e.target.value)} />
         </label>} />
       <p>Acceptance applies the entire batch locally. To adjust or remove an improvement, give feedback above and request changes.</p>
       {batch.verdict === "inconclusive" && <p>Verify the result yourself before accepting.</p>}
