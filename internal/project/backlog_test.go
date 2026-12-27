@@ -1,6 +1,7 @@
 package project
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -25,10 +26,10 @@ func TestFixedBatchSelection(t *testing.T) {
 		}
 		w.must(request(two, one))
 		c := w.s.Project.Improvement.Current()
-		if !strings.Contains(c.Brief, "Any part of the project") {
+		if !strings.Contains(c.brief(), "Any part of the project") {
 			t.Fatal("missing project-wide scope")
 		}
-		if c.Items[0].Proposal != two.Proposal || !strings.Contains(c.Brief, "Item 1. custom") || choices[0].Status != "open" {
+		if c.Items[0].Proposal != two.Proposal || !strings.Contains(c.brief(), "Item 1. custom") || choices[0].Status != "open" {
 			t.Fatal(c)
 		}
 		if w.apply(request(one)) == nil {
@@ -204,6 +205,35 @@ func TestBatchTaskCounts(t *testing.T) {
 		w := batchDesign(t)
 		if _, err := Advance(w.s, Next(w.s), Outcome{Now: t0, Result: TasksWritten{Tasks: make([]Document, 4), Counts: counts}}); err == nil {
 			t.Errorf("accepted counts %v for four items and tasks", counts)
+		}
+	}
+}
+
+func TestEvaluationIsStoredOnce(t *testing.T) {
+	const report = "The report"
+	for _, verdict := range []Verdict{VerdictPass, VerdictFail} {
+		w := plannedBatch(t, 1, 1, 1, 1)
+		w.s.Project.Phase = PhaseImplementation
+		i := w.s.Project.Improvement
+		i.Stage = ImprovementEvaluate
+		c := i.Current()
+		c.After, c.Diff, c.Candidate = &Measurement{Log: "ok"}, "product", "candidate"
+		for n := range c.Items {
+			c.ItemProposal(c.Items[n]).Status = "passed"
+		}
+		tasks := len(w.s.Tasks)
+		w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: verdict, Summary: report})
+		if verdict == VerdictFail {
+			if brief := w.s.Tasks[tasks].RepairBrief; strings.Count(brief, report) != 1 || !strings.HasSuffix(brief, "\nok") {
+				t.Errorf("repair brief: %s", brief)
+			}
+			continue
+		}
+		w.advance(ImprovementResult{Action: PromoteCandidate})
+		done := w.s.Project.Improvement.Batches[0]
+		data, err := json.Marshal(done)
+		if err != nil || strings.Count(string(data), report) != 1 || done.Decision != BatchAccepted || done.ItemProposal(done.Items[0]).Status != "accepted" {
+			t.Errorf("accepted batch: %s, %v", data, err)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package roles
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -16,13 +17,12 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	// The planning template quotes these separately. Keep them out of the
 	// candidate evaluator's input, including on a rerun.
 	c.Checks = nil
-	c.Brief = "" // the items, proposals, settings and feedback say the same
 	c.Settings.Scope = c.Settings.AllowedScope()
 	// Keep reruns independent of the previous evaluator's conclusion.
 	c.Verdict, c.Evidence, c.Reason, c.Evaluation, c.Verify = "", nil, "", "", ""
 	accepted := s.Accepted()
 	d.Imported = accepted.Number == 0
-	var history []project.Proposal
+	var history []earlierBatch
 	first := c.Inspection
 	c.Inspection = nil // only the second inspection uses it, separately
 	if d.Kind == project.RunInspect {
@@ -63,19 +63,26 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	return nil
 }
 
+type earlierBatch struct {
+	Decision    project.BatchDecision `json:"decision"`
+	Explanation string                `json:"explanation"`
+	Proposals   []project.Proposal    `json:"proposals"`
+}
+
 // Each batch records its own copy of the choices. Present only the most
 // recent disposition of each proposal to the next critic.
-func recentBacklog(batches []project.Batch) []project.Proposal {
-	var history []project.Proposal
+func recentBacklog(batches []project.Batch) []earlierBatch {
+	var history []earlierBatch
+	var seen []project.Proposal
 	for _, c := range slices.Backward(batches) {
+		b := earlierBatch{Decision: c.Decision, Explanation: cmp.Or(c.Reason, c.Evaluation)}
 		for _, p := range c.Proposals {
-			if slices.ContainsFunc(history, p.SameSuggestion) {
-				continue
+			if len(seen) < 20 && !slices.ContainsFunc(seen, p.SameSuggestion) {
+				seen, b.Proposals = append(seen, p), append(b.Proposals, p)
 			}
-			history = append(history, p)
-			if len(history) == 20 {
-				return history
-			}
+		}
+		if len(b.Proposals) > 0 {
+			history = append(history, b)
 		}
 	}
 	return history

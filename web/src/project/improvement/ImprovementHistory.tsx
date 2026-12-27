@@ -13,7 +13,7 @@ export function Evidence({ id, batch: b, feedback }: { id: string; batch: Batch;
   return <>
     {b.verdict && <strong>Integrated evaluation · {b.verdict}</strong>}
     {b.evaluation && <p className="text">{b.evaluation}</p>}
-    {b.reason && b.reason !== b.evaluation && <p>{b.reason}</p>}
+    {b.reason && <p>{b.reason}</p>}
     {b.verify && <><h3>How to verify</h3><p className="text">{b.verify}</p></>}
     {b.items.map((item, n) => {
       const v = b.proposals.find(p => p.id === item.proposal)!;

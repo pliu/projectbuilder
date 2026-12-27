@@ -118,11 +118,10 @@ type Batch struct {
 	Build     int                 `json:"build"`
 	Candidate string              `json:"candidate"`
 	Critique  string              `json:"critique"`
-	// Inspection is nil until the first of the two inspections is done.
+	// Inspection is only set between the two inspections.
 	Inspection *Inspection `json:"inspection,omitempty"`
 	Proposals  []Proposal  `json:"proposals"`
 
-	Brief      string       `json:"brief"`
 	Before     *Measurement `json:"before"`
 	After      *Measurement `json:"after"`
 	Diff       string       `json:"diff"`
@@ -131,7 +130,7 @@ type Batch struct {
 
 	Evidence []string      `json:"evidence"`
 	Decision BatchDecision `json:"decision"`
-	Reason   string        `json:"reason"`
+	Reason   string        `json:"reason"` // empty if the evaluation says it all
 }
 
 type Improvement struct {

@@ -1,5 +1,7 @@
 package project
 
+import "strings"
+
 // ReviewContext describes which roles use test agents. Only a fully
 // simulated build can be approved by a simulated reviewer.
 type ReviewContext struct {
@@ -40,7 +42,7 @@ func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 	c.Evaluation = r.Summary
 	c.Verdict = r.Verdict
 	c.Evidence = r.Evidence
-	c.Reason = r.Summary
+	c.Reason = "" // only set if it differs from the evaluation
 	if c.Diff == "" {
 		c.Verdict = VerdictFail
 		c.Reason = "No product changes"
@@ -57,7 +59,7 @@ func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 		i.Stage = ImprovementPromote
 	} else if c.Verdict == VerdictFail && c.Repairs < MaxRepairRounds && c.Diff != "" {
 		c.Repairs++
-		b.repairBatch(s, "Repair integrated batch", c.Reason+"\n"+c.Evaluation+"\n"+c.After.Log)
+		b.repairBatch(s, "Repair integrated batch", strings.TrimSpace(c.Reason+"\n"+c.Evaluation+"\n"+c.After.Log))
 	} else {
 		i.Stage = ImprovementDecision
 		p.State = StateWaiting

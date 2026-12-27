@@ -2,6 +2,7 @@ package roles
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -138,5 +139,21 @@ func TestBacklogContext(t *testing.T) {
 		if strings.Contains(text, a.Title) || strings.Count(text, b.Title) != 1 {
 			t.Fatalf("unrelated work in %s", kind)
 		}
+	}
+}
+
+func TestRecentBacklog(t *testing.T) {
+	idea := func(title, status string) project.Proposal { return project.Proposal{Title: title, Status: status} }
+	got := recentBacklog([]project.Batch{
+		{Decision: project.BatchAccepted, Evaluation: "Works", Proposals: []project.Proposal{idea("Save", "accepted"), idea("Load", "accepted"), idea("Sort", "open")}},
+		{Decision: project.BatchNoChange, Reason: "Nothing left"},
+		{Decision: project.BatchRejected, Evaluation: "Works too", Reason: "Too slow", Proposals: []project.Proposal{idea("Sort", "rejected")}},
+	})
+	want := []earlierBatch{
+		{Decision: project.BatchRejected, Explanation: "Too slow", Proposals: []project.Proposal{idea("Sort", "rejected")}},
+		{Decision: project.BatchAccepted, Explanation: "Works", Proposals: []project.Proposal{idea("Save", "accepted"), idea("Load", "accepted")}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

@@ -1,12 +1,15 @@
 package project
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) {
 	p := &b.Project
 	i := p.Improvement
 	c := i.Current()
-	c.Decision, c.Reason = decision, reason
+	c.Decision, c.Reason, c.Inspection = decision, reason, nil
 
 	for _, it := range c.Items {
 		if it.Removed {
@@ -19,7 +22,7 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 		// Without the batch, a change that satisfied one of its other items is gone.
 		undone := v.Status == "satisfied" && (decision == BatchDiscarded || decision == BatchRejected)
 		if v.Status == "selected" || v.Status == "passed" || undone {
-			v.Status, v.Reason = string(decision), reason
+			v.Status = string(decision)
 		}
 	}
 	p.clearAttempt()
@@ -36,7 +39,11 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 			i.Unpublished = append(i.Unpublished, c.Build)
 		}
 	}
-	b.event(EventImprovement, "Batch %d %s. %s", c.Number, decision, reason)
+	message := fmt.Sprintf("Batch %d %s", c.Number, decision)
+	if reason != "" {
+		message += ". " + reason
+	}
+	b.event(EventImprovement, "%s", message)
 	if !stop {
 		b.startBatch(Batch{Session: c.Session, Number: c.Number + 1, Base: base, Settings: c.Settings})
 		return
@@ -95,7 +102,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 			c.Inspection = &Inspection{Summary: r.Summary, Proposals: r.Proposals}
 			break
 		}
-		c.Critique = r.Summary
+		c.Critique, c.Inspection = r.Summary, nil // the summary covers both
 		for n, v := range r.Proposals {
 			v.Status = i.proposalStatus(v)
 			if v.Status == "" {
@@ -112,7 +119,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		}
 	case PrepareCandidate:
 		c.Before = r.Measurement
-		if err := b.continueBuild(s, c.Brief); err != nil {
+		if err := b.continueBuild(s, c.brief()); err != nil {
 			return err
 		}
 		c.Build = s.Build().Number + 1

@@ -45,7 +45,7 @@ func TestBothInspections(t *testing.T) {
 	w.advance(ImprovementResult{Action: InspectProduct, Summary: "Merged", Proposals: []Proposal{{Title: "Better"}}})
 	w.expect(PhaseCompleted, StateWaiting, Wait)
 	c := w.s.Project.Improvement.Current()
-	if c.Critique != "Merged" || len(c.Proposals) != 1 || c.Proposals[0].Title != "Better" || c.Inspection.Proposals[0].Title != first[0].Title {
+	if c.Critique != "Merged" || len(c.Proposals) != 1 || c.Proposals[0].Title != "Better" || c.Inspection != nil {
 		t.Fatalf("wrong merged result: %+v", c)
 	}
 	w.must(Improve{Operation: DiscardImprovement, Version: w.s.Project.Version})
