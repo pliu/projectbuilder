@@ -27,7 +27,6 @@ CREATE TABLE projects (
     pr_title          TEXT NOT NULL,
     pr_body           TEXT NOT NULL,
     state_version     INTEGER NOT NULL,
-    created_by        TEXT NOT NULL,
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL,
     finished_at       TEXT,
@@ -67,7 +66,6 @@ CREATE TABLE question_rounds (
     number      INTEGER NOT NULL,
     created_at  TEXT NOT NULL,
     answered_at TEXT,
-    answered_by TEXT NOT NULL,
     UNIQUE (project_id, number)
 );
 
@@ -133,8 +131,6 @@ CREATE TABLE tasks (
     checkpoint_sha      TEXT NOT NULL,
     commit_sha          TEXT NOT NULL,
     implementer_summary TEXT NOT NULL,
-    started_at          TEXT,
-    finished_at         TEXT,
     repair_brief        TEXT NOT NULL,
     previous_checkpoint_sha TEXT NOT NULL,
     final_correctness_round INTEGER NOT NULL,

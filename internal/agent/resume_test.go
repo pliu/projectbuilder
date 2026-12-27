@@ -28,7 +28,7 @@ func TestResumedUsage(t *testing.T) {
 {"type":"turn.completed","usage":{"input_tokens":9497,"cached_input_tokens":7296,"output_tokens":123}}`,
 			`{"type":"turn.completed","usage":{"input_tokens":20563,"cached_input_tokens":16790,"output_tokens":128}}`,
 			agent.Usage{InputTokens: 1572, CachedInputTokens: 9494, OutputTokens: 5}},
-		{agy.New(""),
+		{agy.New("gemini-4-neon-xhigh"),
 			`{"event":"result","result":{"status":"SUCCESS","conversation_id":"test","usage":{"input_tokens":12281,"output_tokens":668,"thinking_tokens":497,"cache_read_tokens":0}}}`,
 			`{"event":"result","result":{"status":"SUCCESS","conversation_id":"test","usage":{"input_tokens":15378,"output_tokens":694,"thinking_tokens":521,"cache_read_tokens":10066}}}`,
 			agent.Usage{InputTokens: 3097, CachedInputTokens: 10066, OutputTokens: 26}},

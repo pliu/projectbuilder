@@ -143,7 +143,7 @@ export const usage = (change: Partial<Usage> = {}): Usage => ({
 export const noUsage = usage({ turns: 0, duration_ms: 0, cost_usd: 0 });
 
 export const run = (change: Partial<Run> = {}): Run => ({
-  session: "", batch: 0, build: 1,
+  batch: 0, build: 1,
   id: "run",
   kind: "plan",
   agent: "claude",
@@ -250,7 +250,6 @@ export const project = (change: Partial<Project> = {}): Project => ({
   tasks_total: change.tasks?.length ?? 0,
   tasks_finished: change.tasks?.filter((t) => t.status.startsWith("done")).length ?? 0,
   has_issues: change.build_reviews?.some((t) => t.status === "done_with_issues") ?? false,
-  brief: "A todo list",
   notes: "",
   folder: "/home/me/projectbuilder/projects/todo-app-1",
   source: { kind: "new", url: "", base_branch: "", work_branch: "main" },

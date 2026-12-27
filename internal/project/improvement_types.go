@@ -42,8 +42,8 @@ type ImprovementSettings struct {
 }
 
 type Selection struct {
-	Proposal string `json:"proposal"`
-	Text     string `json:"text"`
+	Proposal string
+	Text     string
 }
 
 type BatchItem struct {
@@ -57,12 +57,12 @@ type BatchItem struct {
 }
 
 type Improve struct {
-	Items     []Selection          `json:"items,omitempty"`
-	Version   int                  `json:"version"`
-	Operation ImprovementOperation `json:"operation"`
-	Settings  ImprovementSettings  `json:"settings"`
-	Proposal  string               `json:"proposal"`
-	Text      string               `json:"text"`
+	Items     []Selection
+	Version   int
+	Operation ImprovementOperation
+	Settings  ImprovementSettings
+	Proposal  string
+	Text      string
 }
 
 type Proposal struct {

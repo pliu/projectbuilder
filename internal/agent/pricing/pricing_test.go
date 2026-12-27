@@ -35,7 +35,7 @@ func TestSetCost(t *testing.T) {
 		{"gemini-4-neon-xhigh", agent.Usage{OutputTokens: m}, 15},
 		{"gemini-4-hydrogen-low", agent.Usage{CachedInputTokens: m}, 0.075},
 		{"Gemini 4 Neon (High)", agent.Usage{InputTokens: m}, 3},
-		{DefaultAgyModel, agent.Usage{InputTokens: m}, 3},
+		{"gemini-4-neon-xhigh", agent.Usage{InputTokens: m}, 3},
 	} {
 		r := agent.Result{Model: c.model, Usage: &c.usage}
 		SetCost(&r)

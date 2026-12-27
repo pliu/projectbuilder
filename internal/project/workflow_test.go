@@ -180,7 +180,7 @@ func TestWholeProject(t *testing.T) {
 		}
 		first := w.s.Round.Questions[0].ID
 		w.must(SubmitAnswers{round, map[string]string{first: " me "}})
-		if q := w.s.Round.Questions; q[0].Answer != "me" || q[1].Answer != "" || w.s.Round.AnsweredBy != "local" {
+		if q := w.s.Round.Questions; q[0].Answer != "me" || q[1].Answer != "" {
 			t.Fatalf("answers: %+v", w.s.Round)
 		}
 		w.expect(PhasePlanning, StateActive, RunPlanner)
@@ -652,14 +652,6 @@ func TestTransitionsAreRepeatable(t *testing.T) {
 	}
 	if len(ids) != 3 || w.s.Tasks[0].ID == w.s.Tasks[1].ID {
 		t.Errorf("ids are not unique: %v", ids)
-	}
-}
-
-func TestMalformedRequests(t *testing.T) {
-	w := newWorld(t)
-	for _, r := range []Request{nil, &Pause{}, (*Pause)(nil)} {
-		_, err := Apply(w.s, Command{Request: r})
-		invalid(t, err, "request")
 	}
 }
 

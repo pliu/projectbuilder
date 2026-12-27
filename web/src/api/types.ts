@@ -96,7 +96,6 @@ export interface Project {
   builds: Build[];
   id: string;
   name: string;
-  brief: string;
   notes: string;
   folder: string;
   source: Source;
@@ -272,7 +271,6 @@ export interface Finding {
 export interface Run {
   build: number /* int */;
   batch: number /* int */;
-  session: string;
   id: string;
   kind: RunKind;
   agent: string;

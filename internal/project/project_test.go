@@ -33,7 +33,7 @@ func TestNewProject(t *testing.T) {
 			t.Fatalf("dir %q, branch %q", p.DirName, p.WorkBranch)
 		}
 		if p.Name != "Todo app" || p.RepoURL != "https://x/y" || p.Phase != PhaseSetup || p.State != StateActive ||
-			p.CreatedBy != "me" || ev.Actor != "me" || ev.ProjectID != p.ID || p.DocsDir() != "docs/architecture/todo-app" {
+			ev.Actor != "me" || ev.ProjectID != p.ID || p.DocsDir() != "docs/architecture/todo-app" {
 			t.Fatalf("%+v %+v", p, ev)
 		}
 		dirs[p.DirName] = true

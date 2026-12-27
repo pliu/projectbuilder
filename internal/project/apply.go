@@ -153,11 +153,6 @@ func Apply(s Snapshot, c Command) (Change, error) {
 	if r, ok := c.Request.(Improve); ok {
 		return s.improve(c, r)
 	}
-	switch c.Request.(type) {
-	case SubmitAnswers, Approve, RequestChanges, Pause, Resume, Retry, Cancel, Continue, DecideProductReview:
-	default: // nil, or a pointer to one of these types
-		return Change{}, &InvalidError{Fields: map[string]string{"request": "is missing or not supported"}}
-	}
 	i := slices.IndexFunc(rules, func(r rule) bool { return r.action == c.Request.name() })
 	if !rules[i].allowed(s.Project) || !allowedDuringImprovement(s.Project, c.Request.name()) {
 		return Change{}, fmt.Errorf("%w: cannot %s a project that is %s in %s",
@@ -246,7 +241,7 @@ func answer(current *QuestionRound, r SubmitAnswers, c Command) (*QuestionRound,
 			v.add("answers."+id, "is not a question in this round")
 		}
 	}
-	round.AnsweredAt, round.AnsweredBy = c.Now, c.Actor
+	round.AnsweredAt = c.Now
 	return &round, v.orNil()
 }
 

@@ -86,14 +86,7 @@ type earlierComment struct {
 	project.Comment
 }
 
-// Prompt returns the prompt for an agent's turn. It does not depend on the agent
-// remembering anything.
-func Prompt(in Input, prefixer Prefixer) (string, error) {
-	prompt, _, err := Prompts(in, prefixer, false)
-	return prompt, err
-}
-
-// Prompts builds the invocation and its optional full fallback from the same
+// Prompts builds the prompt for an agent's turn and its optional full fallback from the same
 // snapshot. Only the first string is sent when the CLI resumes successfully.
 func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, error) {
 	p := in.Snapshot.Project

@@ -56,7 +56,7 @@ func full(id string) project.Project {
 		Agents: project.Agents{Planner: "p", Implementer: "i", Reviewer: "r"},
 		Phase:  project.PhaseImplementation, State: project.StateActive, Error: "e", Guidance: "g", Attempt: 1, CurrentRevision: 2,
 		DesignCommit: "d", Delivery: project.DeliveryPullRequest, PRURL: "pu", PRTitle: "pt", PRBody: "pb",
-		Version: 7, CreatedBy: "me", CreatedAt: at(0), UpdatedAt: at(1), FinishedAt: at(2),
+		Version: 7, CreatedAt: at(0), UpdatedAt: at(1), FinishedAt: at(2),
 	}
 }
 
@@ -148,7 +148,6 @@ func fullTask(id, projectID string, number int) project.Task {
 	return project.Task{
 		ID: id, ProjectID: projectID, Number: number, Document: project.Document{Path: "p", Title: "t"}, Status: project.TaskReviewing,
 		Stage: project.StageCleanup, Iteration: 2, BaseSHA: "b", PreviousCheckpointSHA: "before", CheckpointSHA: "c", CommitSHA: "co", ImplementerSummary: "s", RepairBrief: "fix",
-		StartedAt: at(3), FinishedAt: at(4),
 	}
 }
 
@@ -172,7 +171,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	equal(t, "project", get[project.Snapshot](t)(s.Snapshot(ctx, "p")), project.Snapshot{Project: p})
 
 	round := project.QuestionRound{
-		ID: "r", ProjectID: "p", Number: 1, CreatedAt: at(1), AnsweredAt: at(2), AnsweredBy: "me",
+		ID: "r", ProjectID: "p", Number: 1, CreatedAt: at(1), AnsweredAt: at(2),
 		Questions: []project.Question{
 			{ID: "q2", Text: "t", Why: "w", Options: []string{"a", `b "c"`}, Answer: "a"},
 			{ID: "q1", Text: "t2", Why: "w2", Options: []string{"日本"}, Answer: "b"},
@@ -243,7 +242,7 @@ func testReplacesExisting(t *testing.T, s store.Store) {
 	c = change(c.Project)
 	c.Project.Phase, c.Project.State = project.PhaseCancelled, project.StateFinished
 	answered := round
-	answered.AnsweredAt, answered.AnsweredBy, answered.Questions = at(5), "me", []project.Question{{ID: "q", Text: "?", Answer: "!"}}
+	answered.AnsweredAt, answered.Questions = at(5), []project.Question{{ID: "q", Text: "?", Answer: "!"}}
 	revision.Decision, revision.Comments = project.DecisionChangesRequested, []project.Comment{{ID: "c", Body: "x"}}
 	task.Status, task.Iteration = project.TaskDone, 3
 	finding.ResponseAction, finding.ResponseNote = project.ResponseFixed, "done"

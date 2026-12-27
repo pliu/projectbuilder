@@ -125,7 +125,7 @@ func (s *simulation) turn(a project.Action) (*project.Run, project.Result) {
 	if err := os.MkdirAll(output, 0o755); err != nil {
 		s.t.Fatal(err)
 	}
-	prompt, err := roles.Prompt(roles.Input{Action: a, Snapshot: s.snapshot, Rounds: s.rounds, Revisions: s.revs, Runs: s.runs, OutputDir: output}, New(0))
+	prompt, _, err := roles.Prompts(roles.Input{Action: a, Snapshot: s.snapshot, Rounds: s.rounds, Revisions: s.revs, Runs: s.runs, OutputDir: output}, New(0), false)
 	if err != nil {
 		s.t.Fatal(err)
 	}

@@ -52,20 +52,8 @@ type Service struct {
 // New returns a service.
 func New(d Deps) *Service { return &Service{Deps: d, probe: gitops.Probe} }
 
-type actorKey struct{}
-
-// WithActor returns a context for requests by the given person.
-func WithActor(ctx context.Context, actor string) context.Context {
-	return context.WithValue(ctx, actorKey{}, actor)
-}
-
-// actor returns who makes the request. Without a login, that is always the same.
-func actor(ctx context.Context) string {
-	if a, ok := ctx.Value(actorKey{}).(string); ok {
-		return a
-	}
-	return "local"
-}
+// actor is who makes every request, since there is no login.
+const actor = "local"
 
 // Do applies a request to the project's current state. If the engine changes
 // the state at the same time, the request is checked again on the new one.
@@ -77,7 +65,7 @@ func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 		if err != nil {
 			return err
 		}
-		change, err := project.Apply(snapshot, project.Command{Actor: actor(ctx), Now: time.Now(), Request: r})
+		change, err := project.Apply(snapshot, project.Command{Actor: actor, Now: time.Now(), Request: r})
 		if err != nil {
 			return err
 		}
@@ -174,7 +162,7 @@ func (s *Service) UpdateDetails(ctx context.Context, id string, e Edit) error {
 		return nil
 	}
 	return s.Store.UpdateDetails(ctx, id, d, project.Event{
-		ProjectID: id, Type: project.EventDetailsChanged, Message: strings.Join(changes, ". "), Actor: actor(ctx), CreatedAt: time.Now(),
+		ProjectID: id, Type: project.EventDetailsChanged, Message: strings.Join(changes, ". "), Actor: actor, CreatedAt: time.Now(),
 	})
 }
 

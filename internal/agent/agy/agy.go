@@ -20,7 +20,7 @@ const Name = "agy"
 
 type Agent struct{ model string }
 
-func New(model string) *Agent { return &Agent{model: cmp.Or(model, pricing.DefaultAgyModel)} }
+func New(model string) *Agent { return &Agent{model: model} }
 
 func (*Agent) Name() string { return Name }
 

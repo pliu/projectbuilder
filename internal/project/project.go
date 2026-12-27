@@ -129,7 +129,6 @@ type Project struct {
 	PRBody   string
 
 	Version    int // increases with every workflow change
-	CreatedBy  string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	FinishedAt time.Time
@@ -143,7 +142,6 @@ type QuestionRound struct {
 	Questions  []Question
 	CreatedAt  time.Time
 	AnsweredAt time.Time
-	AnsweredBy string
 }
 
 type Question struct {
@@ -256,8 +254,6 @@ type Task struct {
 	CommitSHA             string
 	RepairBrief           string // owner-requested task recorded inline after product review
 	ImplementerSummary    string
-	StartedAt             time.Time
-	FinishedAt            time.Time
 }
 
 // Finished reports whether no work is left on the task.

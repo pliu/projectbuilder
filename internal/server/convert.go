@@ -57,7 +57,7 @@ func newProject(p control.Project) Project {
 			return Build{ProductReview: (*ProductReview)(b.ProductReview), Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
 				Revision: b.Revision, LastTask: b.LastTask, PRURL: b.PRURL, FinishedAt: optional(b.FinishedAt)}
 		}),
-		ID: p.ID, Name: p.Name, Brief: p.Brief, Notes: p.Notes, Folder: p.Folder,
+		ID: p.ID, Name: p.Name, Notes: p.Notes, Folder: p.Folder,
 		Source: Source{Kind: p.Source, URL: p.RepoURL, BaseBranch: p.BaseBranch, WorkBranch: p.WorkBranch},
 		Agents: Agents(p.Agents), Phase: p.Phase, RunState: p.State, Error: p.Error,
 		AllowedImprovements: append([]project.ImprovementOperation{}, p.AllowedImprovements...),
@@ -132,7 +132,7 @@ func newFinding(f project.Finding) Finding {
 }
 
 func newRun(r control.Run) Run {
-	out := Run{Build: r.Build, Batch: r.Batch, Session: r.Session,
+	out := Run{Build: r.Build, Batch: r.Batch,
 		ID: r.ID, Kind: r.Kind, Agent: r.Agent, Status: r.Status, Task: r.TaskNumber, Stage: r.Stage, Iteration: r.Iteration,
 		NotBefore: optional(r.NotBefore), Summary: r.Summary, Error: r.Error,
 		StartedAt: optional(r.StartedAt), FinishedAt: optional(r.FinishedAt),

@@ -825,7 +825,7 @@ func TestContinueBuild(t *testing.T) {
 			if _, err := os.Stat(stale); !os.IsNotExist(err) {
 				t.Fatalf("completed build's marker survived: %v", err)
 			}
-			if p.TasksTotal != 0 || p.TasksFinished != 0 || p.HasIssues || p.Brief != next.Brief || p.Phase != project.PhasePlanning || len(p.Builds) != 2 {
+			if p.TasksTotal != 0 || p.TasksFinished != 0 || p.HasIssues || p.Phase != project.PhasePlanning || len(p.Builds) != 2 || p.Builds[1].Brief != next.Brief {
 				t.Fatalf("continued: %s %s", p.Phase, p.Error)
 			}
 			b.fails("POST", base+"/continue", next, 409, "conflict")

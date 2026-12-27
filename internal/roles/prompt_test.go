@@ -123,7 +123,7 @@ func (c *capture) PromptPrefix(d Context) string {
 func prompt(t *testing.T, in Input) (string, Context) {
 	t.Helper()
 	var c capture
-	text, err := Prompt(in, &c)
+	text, err := promptOf(in, &c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func onBuild(kind project.ActionKind, stage project.Stage, iteration int) Input 
 func TestFinalBuildResponse(t *testing.T) {
 	for _, stage := range []project.Stage{project.StageCorrectness, project.StageCleanup} {
 		in := withFindings(onBuild(project.DoImplement, stage, stage.MaxIterations()))
-		got, err := Prompt(in, nil)
+		got, err := promptOf(in, nil)
 		if err != nil || !strings.Contains(got, "final response for this stage") || !strings.Contains(got, "Report from agy") {
 			t.Fatalf("missing final verification or reviewer reports for %s: %v", stage, err)
 		}
@@ -192,7 +192,7 @@ func TestSavedPrompts(t *testing.T) {
 		"cleanup-with-defects": withFindings(onBuild(project.DoReview, project.StageCleanup, 1)),
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := Prompt(in, nil)
+			got, err := promptOf(in, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -284,7 +284,7 @@ func TestPromptErrors(t *testing.T) {
 	for _, a := range []project.Action{{Kind: project.Wait}, {Kind: project.Deliver}, {Kind: project.DoImplement, TaskID: "t3"}, {Kind: project.DoReview}} {
 		in := onTask(project.DoImplement, project.StageCorrectness, 1)
 		in.Action = a
-		if text, err := Prompt(in, nil); err == nil {
+		if text, err := promptOf(in, nil); err == nil {
 			t.Errorf("%+v: got a prompt: %.50s", a, text)
 		}
 	}
@@ -336,7 +336,7 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 	s := project.Snapshot{Project: p}
 	render := func(k project.ActionKind) string {
 		t.Helper()
-		text, err := Prompt(Input{Action: project.Action{Kind: k}, Snapshot: s}, nil)
+		text, err := promptOf(Input{Action: project.Action{Kind: k}, Snapshot: s}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -405,7 +405,7 @@ func TestRetryHistoryAfterDiscard(t *testing.T) {
 		current.Build, current.Session, current.Batch = 3, "", 0
 		current.Error = outputErrorIntro + "current.md"
 		var got capture
-		prompt, err := Prompt(Input{Action: a, Snapshot: s, Runs: []project.Run{old, current}}, &got)
+		prompt, err := promptOf(Input{Action: a, Snapshot: s, Runs: []project.Run{old, current}}, &got)
 		if err != nil || got.Attempt != 2 || strings.Contains(prompt, "abandoned.md") || !strings.Contains(prompt, "current.md") {
 			t.Fatalf("%s failed to scope retries: %v %+v", kind, err, got)
 		}
@@ -527,4 +527,10 @@ func TestCandidateEvaluationWithoutCheck(t *testing.T) {
 			}
 		}
 	}
+}
+
+// promptOf returns the prompt of a turn without a session.
+func promptOf(in Input, prefixer Prefixer) (string, error) {
+	prompt, _, err := Prompts(in, prefixer, false)
+	return prompt, err
 }

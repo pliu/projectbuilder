@@ -29,7 +29,7 @@ func (s *Store) CreateProject(ctx context.Context, p project.Project, ev project
 		_, err = q.ExecContext(ctx, insertSQL("projects", projectColumns),
 			p.ID, p.Slug, p.DirName, p.Name, p.Notes, p.Brief, p.Source, p.RepoURL, p.BaseBranch, p.BaseSHA, p.WorkBranch, p.AcceptedBuild, p.AcceptedSHA,
 			p.Agents.Planner, p.Agents.Implementer, p.Agents.Reviewer, p.Phase, p.State, p.Error, p.Guidance, p.Attempt, p.CurrentRevision,
-			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt), string(data), reviewValue{p.ProductReview})
+			p.DesignCommit, p.Delivery, p.PRURL, p.PRTitle, p.PRBody, p.Version, ts(p.CreatedAt), ts(p.UpdatedAt), ts(p.FinishedAt), string(data), reviewValue{p.ProductReview})
 		if err != nil {
 			return fmt.Errorf("insert project: %w", err)
 		}
@@ -119,7 +119,7 @@ func updateProject(ctx context.Context, q querier, id string, c project.Change) 
 
 func saveRound(ctx context.Context, q querier, r project.QuestionRound) error {
 	err := rounds.save(ctx, q,
-		r.ID, r.ProjectID, r.Number, ts(r.CreatedAt), ts(r.AnsweredAt), r.AnsweredBy)
+		r.ID, r.ProjectID, r.Number, ts(r.CreatedAt), ts(r.AnsweredAt))
 	if err != nil {
 		return err
 	}

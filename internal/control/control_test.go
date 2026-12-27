@@ -241,16 +241,16 @@ func TestCreate(t *testing.T) {
 				n.Source = project.SourceGit
 			}
 			c.change(&n)
-			id, err := b.Create(WithActor(t.Context(), "ann"), n)
+			id, err := b.Create(t.Context(), n)
 			if err != nil {
 				t.Fatal(err)
 			}
 			p := b.get(id)
-			if p.Delivery != c.delivery || p.RepoURL != c.url || p.BaseBranch != c.base || p.CreatedBy != "ann" || p.Notes != "mine" {
+			if p.Delivery != c.delivery || p.RepoURL != c.url || p.BaseBranch != c.base || p.Notes != "mine" {
 				t.Errorf("got %+v", p.Project)
 			}
 			b.equalCalls("wake active")
-			if events, err := b.Events(t.Context(), id, 0, 10); err != nil || len(events) != 1 || events[0].Actor != "ann" {
+			if events, err := b.Events(t.Context(), id, 0, 10); err != nil || len(events) != 1 || events[0].Actor != actor {
 				t.Errorf("events %+v, %v", events, err)
 			}
 		})
@@ -378,7 +378,7 @@ func TestUnusableDefaultBranch(t *testing.T) {
 }
 
 func TestCommands(t *testing.T) {
-	ctx := WithActor(t.Context(), "ann")
+	ctx := t.Context()
 	answers := func(b *bench, id string) map[string]string {
 		p, err := b.Project(ctx, id)
 		if err != nil {
@@ -443,7 +443,7 @@ func TestCommands(t *testing.T) {
 			}
 			b.equalCalls(c.calls...)
 			events, err := b.Events(ctx, id, 0, 1)
-			if err != nil || events[0].Type != c.event || events[0].Actor != "ann" {
+			if err != nil || events[0].Type != c.event || events[0].Actor != actor {
 				t.Errorf("events %+v, %v", events, err)
 			}
 			// The same command no longer applies.
@@ -582,14 +582,14 @@ func TestUpdateDetails(t *testing.T) {
 		{Edit{Name: new("A "), Notes: new("B")}, "A", "B", ""},
 	} {
 		before, err := b.LastEventID(t.Context())
-		if err := cmp.Or(err, b.UpdateDetails(WithActor(t.Context(), "ann"), id, c.edit)); err != nil {
+		if err := cmp.Or(err, b.UpdateDetails(t.Context(), id, c.edit)); err != nil {
 			t.Fatal(err)
 		}
 		var got string
 		events, err := b.EventsAfter(t.Context(), before, 10)
 		for _, e := range events {
 			got += e.Message
-			if e.Type != project.EventDetailsChanged || e.Actor != "ann" {
+			if e.Type != project.EventDetailsChanged || e.Actor != actor {
 				t.Errorf("got %+v", e)
 			}
 		}

@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/pliu/projectbuilder/internal/agent/pricing"
 )
 
 // Config holds every setting, checked and with defaults applied.
@@ -48,7 +46,7 @@ func Load(getenv func(string) string) (Config, error) {
 		DefaultReviewer:        r.text("DEFAULT_REVIEWER", "codex"),
 		ClaudeModel:            r.text("CLAUDE_MODEL", "claude-opus-5-6"),
 		CodexModel:             r.text("CODEX_MODEL", "gpt-6.3-astra"),
-		AgyModel:               r.text("AGY_MODEL", pricing.DefaultAgyModel),
+		AgyModel:               r.text("AGY_MODEL", "gemini-4-neon-xhigh"),
 		AgentTimeout:           r.duration("AGENT_TIMEOUT", "60m", false),
 		MaxConcurrency:         r.positive("MAX_CONCURRENCY", "2"),
 		LimitCooldown:          r.duration("LIMIT_COOLDOWN", "1h", false),

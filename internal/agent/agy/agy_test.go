@@ -25,7 +25,7 @@ echo '{"event":"result","result":{"conversation_id":"test","status":"SUCCESS","r
 else
 echo '{"event":"result","result":{"conversation_id":"test","status":"SUCCESS","response":"Again.","usage":{"input_tokens":110,"cache_read_tokens":42,"output_tokens":25,"thinking_tokens":17}}}'
 fi`)
-	a := New("")
+	a := New("gemini-4-neon-xhigh")
 	in, log := clitest.Turn(t)
 	var started string
 	in.OnSession = func(id string) error {
@@ -103,7 +103,7 @@ exit 3`)
 	in, _ := clitest.Turn(t)
 	var saved []string
 	in.OnSession = func(id string) error { saved = append(saved, id); return nil }
-	r, err := New("").Run(t.Context(), in)
+	r, err := New("gemini-4-neon-xhigh").Run(t.Context(), in)
 	if _, limited := errors.AsType[*agent.LimitError](err); !limited || r.SessionID != "parent" || len(saved) != 1 || saved[0] != "parent" {
 		t.Fatalf("reported %v, returned %+v, %v", saved, r, err)
 	}
@@ -127,7 +127,7 @@ exit 3`, 0},
 			clitest.New(t, Name, tc.script)
 			in, _ := clitest.Turn(t)
 			before := time.Now()
-			_, err := New("").Run(t.Context(), in)
+			_, err := New("gemini-4-neon-xhigh").Run(t.Context(), in)
 			after := time.Now()
 			limit, ok := errors.AsType[*agent.LimitError](err)
 			if !ok || limit.Agent != Name {
@@ -147,14 +147,14 @@ exit 3`, 0},
 func TestMissingResult(t *testing.T) {
 	clitest.New(t, Name, `echo '{"event":"init","conversation_id":"open"}'`)
 	in, _ := clitest.Turn(t)
-	r, err := New("").Run(t.Context(), in)
+	r, err := New("gemini-4-neon-xhigh").Run(t.Context(), in)
 	if err == nil || r.SessionID != "open" || r.Usage != nil {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
 
 func TestAvailable(t *testing.T) {
-	clitest.Available(t, New(""), map[string]bool{
+	clitest.Available(t, New("gemini-4-neon-xhigh"), map[string]bool{
 		"echo gemini-4-neon-xhigh": true, "echo 'Run agy login' >&2; exit 1": false,
 		"echo 'not authenticated'": false, "echo 'network down'; exit 1": true,
 	})
@@ -164,7 +164,7 @@ func TestProseDoesNotHoldQuota(t *testing.T) {
 	clitest.New(t, Name, `echo '{"event":"result","result":{"status":"SUCCESS","response":"Checked rate limit middleware."}}'
  exit 1`)
 	in, _ := clitest.Turn(t)
-	_, err := New("").Run(t.Context(), in)
+	_, err := New("gemini-4-neon-xhigh").Run(t.Context(), in)
 	if _, held := errors.AsType[*agent.LimitError](err); err == nil || held {
 		t.Fatalf("expected ordinary process failure, got %v", err)
 	}

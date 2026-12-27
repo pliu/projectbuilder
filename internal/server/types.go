@@ -72,7 +72,6 @@ type Project struct {
 	Builds              []Build                        `json:"builds"`
 	ID                  string                         `json:"id"`
 	Name                string                         `json:"name"`
-	Brief               string                         `json:"brief"`
 	Notes               string                         `json:"notes"`
 	Folder              string                         `json:"folder"`
 	Source              Source                         `json:"source"`
@@ -243,7 +242,6 @@ type Finding struct {
 type Run struct {
 	Build             int                `json:"build"`
 	Batch             int                `json:"batch"`
-	Session           string             `json:"session"`
 	ID                string             `json:"id"`
 	Kind              project.RunKind    `json:"kind"`
 	Agent             string             `json:"agent"`

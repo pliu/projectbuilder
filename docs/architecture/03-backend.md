@@ -221,9 +221,9 @@ A wake that arrives while a worker is exiting must start it again, so worker reg
 
 Holds one `Do` method for all human actions and one method for each query. Commands follow one pattern: load the snapshot, call `project.Apply`, commit, then wake or interrupt the engine. It also performs the creation checks listed under [Setup](01-workflow.md#setup).
 
-The actor is taken from the request context. Nothing sets it yet, so it is always `local`. When login is added, `server` will put the user there, and nothing else has to change.
+The actor is always `local`, since there is no login.
 
-The registry identifies test agents by their optional `TestOnly` method. Creation and delivery preview use the same check across all three roles. The workflow receives a `DryRun` decision and stores the delivery mode with the project. Agent names on existing projects stay fixed. A worker that encounters a disabled role stops before running another action.
+The registry identifies test agents by their optional `TestOnly` method. Creation and delivery preview use the same check across all three roles. `control` chooses the delivery mode, which is stored with the project. Agent names on existing projects stay fixed. A worker that encounters a disabled role stops before running another action.
 
 ## Configuration
 

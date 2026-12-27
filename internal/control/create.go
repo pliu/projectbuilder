@@ -89,7 +89,7 @@ func (s *Service) Create(ctx context.Context, n NewProject) (id string, err erro
 		return "", &project.InvalidError{Fields: fields}
 	}
 
-	p, event, err := project.New(d, actor(ctx), time.Now())
+	p, event, err := project.New(d, actor, time.Now())
 	if err != nil {
 		return "", err
 	}

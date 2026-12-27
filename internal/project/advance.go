@@ -363,7 +363,7 @@ func (b *builder) design(s Snapshot, r DesignWritten) error {
 func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 	switch r := result.(type) {
 	case TaskStarted:
-		t.Status, t.Iteration, t.StartedAt = TaskImplementing, 1, b.now
+		t.Status, t.Iteration = TaskImplementing, 1
 		t.BaseSHA, t.CheckpointSHA = r.BaseSHA, r.BaseSHA
 		b.event(EventTaskStarted, "Started task %d: %s", t.Number, t.Title)
 	case Implemented:
@@ -400,7 +400,7 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 	case Reviewed:
 		return b.review(t, r)
 	case TaskFinalized:
-		t.Status, t.CommitSHA, t.FinishedAt = TaskDone, r.Commit, b.now
+		t.Status, t.CommitSHA = TaskDone, r.Commit
 		// The task is finished either way, so its open findings don't change.
 		for _, f := range s.OpenFindings(*t) {
 			if f.Kind == KindDefect {

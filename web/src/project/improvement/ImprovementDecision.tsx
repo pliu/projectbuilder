@@ -87,7 +87,7 @@ export function ProposalSelection({ project, batch, send }: Props) {
       })}
       <h3>Batch order · {selected.length} selected</h3>
       <p className="quiet">Selection and order lock when you start. The planner checks dependencies before implementation.</p>
-      <ol className="batch-order">
+      <ol>
         {selected.map((v,n) => <li key={v.id}>
           <strong>{v.title}</strong>
           <div className="buttons">

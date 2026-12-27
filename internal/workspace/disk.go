@@ -16,7 +16,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/safefile"
 )
 
-// Disk is a Workspace on the local disk.
+// Disk holds the project folders on the local disk.
 type Disk struct {
 	dir string // holds one folder per project
 }

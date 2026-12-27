@@ -16,7 +16,7 @@ func TestProductReviewPrompt(t *testing.T) {
 		{Number: 1, Questions: []project.Question{{Text: "Old question", Answer: "stale answer"}}},
 		{Number: 2, Questions: []project.Question{{Text: "Format", Answer: "CSV"}}},
 	}}
-	prompt, err := Prompt(in, nil)
+	prompt, err := promptOf(in, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestProductRepairPrompts(t *testing.T) {
 		in := onTask(kind, stage, 1)
 		in.Snapshot.Project.Brief = "Retain all saved items"
 		in.Snapshot.Tasks[1].RepairBrief = "Reproduce missing items on reload"
-		prompt, err := Prompt(in, nil)
+		prompt, err := promptOf(in, nil)
 		if err != nil || !strings.Contains(prompt, in.Snapshot.Project.Brief) || !strings.Contains(prompt, in.Snapshot.Tasks[1].RepairBrief) || strings.Contains(prompt, in.TaskFile) {
 			t.Errorf("%s/%s should use the inline repair task: %v", kind, stage, err)
 		}
@@ -73,7 +73,7 @@ func TestCandidateCombinesProductAndBaselineReview(t *testing.T) {
 		Batches: []project.Batch{{Base: "baseline-commit", Verdict: project.VerdictPass, Evaluation: "previous verdict"}},
 	}
 	in.Snapshot.Tasks = []project.Task{{Number: 1, RepairBrief: "Restore keyboard focus"}}
-	prompt, err := Prompt(in, nil)
+	prompt, err := promptOf(in, nil)
 	if err != nil || !strings.Contains(prompt, "Restore keyboard focus") || !strings.Contains(prompt, "end to end") || !strings.Contains(prompt, "baseline-commit") || !strings.Contains(prompt, "observation per selected item") || strings.Contains(prompt, "previous verdict") {
 		t.Fatalf("expected an independent comparison and whole-product review: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestReviewersReceiveOnlyCurrentAnswers(t *testing.T) {
 				in.Snapshot.Project.Improvement.Stage = project.ImprovementScope
 			}
 		}
-		prompt, err := Prompt(in, nil)
+		prompt, err := promptOf(in, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +122,7 @@ func TestRepairReviewContext(t *testing.T) {
 	}
 	check := func(want []string, excluded ...string) {
 		t.Helper()
-		prompt, err := Prompt(in, nil)
+		prompt, err := promptOf(in, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

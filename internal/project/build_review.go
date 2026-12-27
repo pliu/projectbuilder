@@ -106,7 +106,7 @@ func (b *builder) startBuildReview(s Snapshot, last Task) {
 		ID: derivedID(last.ID, "build-review", s.BuildNumber()), ProjectID: last.ProjectID,
 		AfterTask: last.Number, Document: Document{Title: fmt.Sprintf("build %d", s.BuildNumber())},
 		Status: TaskReviewing, Stage: StageCorrectness, Iteration: 1,
-		BaseSHA: last.CommitSHA, CheckpointSHA: last.CommitSHA, StartedAt: b.now,
+		BaseSHA: last.CommitSHA, CheckpointSHA: last.CommitSHA,
 	}
 	b.Tasks = append(b.Tasks, r)
 	b.task = 0

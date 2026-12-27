@@ -39,11 +39,11 @@ func TestOnlySimulatedTurnsHaveAHeader(t *testing.T) {
 		Snapshot: project.Snapshot{Project: project.Project{Details: project.Details{Name: "Todo app"}, Brief: strings.Repeat("é", 1000) + "[sim:limit]", CurrentRevision: 2},
 			Revision: &project.DesignRevision{Number: 2, Decision: project.DecisionChangesRequested, Comments: []project.Comment{{ID: "c1", Document: "overview.md", Body: "Simpler"}}}},
 		Rounds: []project.QuestionRound{{Number: 1}, {Number: 2}}}
-	plain, err := roles.Prompt(in, nil)
+	plain, _, err := roles.Prompts(in, nil, false)
 	if err != nil || strings.Contains(plain, headerStart) || !strings.HasPrefix(plain, "# ") {
 		t.Fatalf("ordinary prompt %q: %v", plain, err)
 	}
-	prompt, err := roles.Prompt(in, New(0))
+	prompt, _, err := roles.Prompts(in, New(0), false)
 	if err != nil || !strings.HasSuffix(prompt, plain) {
 		t.Fatalf("simulated prompt %q: %v", prompt, err)
 	}

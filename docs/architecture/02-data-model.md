@@ -85,7 +85,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `pr_url`, `pr_title`, `pr_body` | Title and body are also filled in by a dry run |
 | `state_version` | Increases with every workflow change; see below |
 | `accepted_build`, `accepted_sha` | The result the next build starts from. Build 0 is the imported repository. A sync changes only the commit |
-| `created_by`, `created_at`, `updated_at`, `finished_at` | |
+| `created_at`, `updated_at`, `finished_at` | |
 | `product_review` | Latest standard build verdict, commit and evidence, or JSON `null` |
 | `improvement` | Session state and latest batch, or JSON `null` |
 
@@ -97,7 +97,7 @@ Each row holds an earlier batch in full, including its comparison. The project I
 
 ### question_rounds and questions
 
-- `question_rounds`: `id`, `project_id`, `number`, `created_at`, `answered_at`, `answered_by`
+- `question_rounds`: `id`, `project_id`, `number`, `created_at`, `answered_at`
 - `questions`: `id`, `round_id`, `position`, `text`, `why`, `options` (JSON list, may be empty), `answer` (empty means "use your judgment")
 
 ### previous_builds
@@ -134,7 +134,6 @@ The table stores numbered tasks and build reviews. A build review has number 0 a
 | `checkpoint_sha` | Last saved commit; what the repo is reset to |
 | `commit_sha` | The squashed commit, once finished; `base_sha` if the task changed nothing |
 | `implementer_summary` | From the latest implementer turn, for the reviewer. Earlier ones are kept in `runs.summary` |
-| `started_at`, `finished_at` | |
 
 ### findings
 

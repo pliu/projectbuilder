@@ -1,8 +1,5 @@
 package pricing
 
-// DefaultAgyModel includes the reasoning effort in the CLI model ID.
-const DefaultAgyModel = "gemini-4-neon-xhigh"
-
 // price is in dollars per million tokens. CacheWrite defaults to Input.
 type price struct{ Input, CachedInput, CacheWrite, Output float64 }
 
