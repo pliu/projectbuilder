@@ -227,3 +227,15 @@ func TestPublicationReturnsToSelection(t *testing.T) {
 		t.Fatalf("after publishing: %+v", i)
 	}
 }
+
+func TestDecidedProposalsAreNotOfferedAgain(t *testing.T) {
+	v := Proposal{Title: "A", Evidence: "e"}
+	for status, want := range map[string]string{"accepted": "", "rejected": "", "dismissed": "", "satisfied": "", "deferred": "deferred", "open": "open"} {
+		old := v
+		old.Status = status
+		i := &Improvement{Batches: []Batch{{Proposals: []Proposal{old}}, {}}}
+		if got := i.proposalStatus(v); got != want {
+			t.Errorf("a repeat of a proposal that was %s is %q, want %q", status, got, want)
+		}
+	}
+}

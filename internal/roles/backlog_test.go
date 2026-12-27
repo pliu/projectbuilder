@@ -78,6 +78,8 @@ func TestMergedInspection(t *testing.T) {
 	for _, tc := range []struct{ raw, problem string }{
 		{result(proposal(`,"first_report":[1]`), ""), "proposal 2 of the first report"},
 		{result(proposal(`,"first_report":[1,2,3]`), ""), "no proposal 3"},
+		{result(proposal(`,"first_report":[1,2]`), `{"number":2,"reason":"x"}`), "either in first_report or in dropped"},
+		{result(proposal(`,"first_report":[1]`), `{"number":2,"reason":"x"},{"number":2,"reason":"x"}`), "dropped only once"},
 		{result(proposal(`,"first_report":[1]`), `{"number":2}`), "the reason for dropping"},
 	} {
 		_, problems := read(t, in, map[string]string{"result.json": tc.raw})

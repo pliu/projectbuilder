@@ -153,7 +153,9 @@ func (o *output) merged(p project.Project, proposals []proposalJSON, dropped []d
 	}
 	for _, v := range dropped {
 		reason := o.require(v.Reason, "the reason for dropping a proposal")
-		if cover(v.Number) {
+		if v.Number >= 1 && v.Number <= len(first) && covered[v.Number-1] {
+			o.problem("proposal %d of the first report must be either in first_report or in dropped, and dropped only once", v.Number)
+		} else if cover(v.Number) {
 			leftOut += "\n- " + first[v.Number-1].Title + ": " + reason
 		}
 	}

@@ -129,7 +129,7 @@ func (i *Improvement) proposalStatus(v Proposal) string {
 				return ""
 			}
 			switch old.Status {
-			case "dismissed", "rejected", "accepted":
+			case "dismissed", "rejected", "accepted", "satisfied":
 				return ""
 			case "deferred":
 				return "deferred"
