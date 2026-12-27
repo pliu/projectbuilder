@@ -69,8 +69,11 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	if strings.Contains(stderr, "no rollout found for thread") {
 		return result, errNoConversation
 	}
-	if strings.Contains(strings.ToLower(said), "hit your usage limit") {
-		return result, &agent.LimitError{Agent: Name, RetryAt: resetTime(said, time.Now()), Detail: cli.Shorten(said, 500)}
+	// The reported problem can be an earlier one that Codex has overcome.
+	for _, text := range []string{s.problem, stderr} {
+		if strings.Contains(strings.ToLower(text), "hit your usage limit") {
+			return result, &agent.LimitError{Agent: Name, RetryAt: resetTime(text, time.Now()), Detail: cli.Shorten(text, 500)}
+		}
 	}
 	if err == nil {
 		err = errors.New("the turn failed")
