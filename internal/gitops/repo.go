@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/pliu/projectbuilder/internal/githuburl"
+	"github.com/pliu/projectbuilder/internal/safefile"
 )
 
 // workRef is a symbolic ref to the work branch. It records the branch in the
@@ -128,8 +129,9 @@ func replace(dir string, build func(tmp string) error) error {
 	}
 	remove := true
 	defer func() {
-		if remove {
-			os.RemoveAll(tmp)
+		if root, err := os.OpenRoot(filepath.Dir(tmp)); remove && err == nil {
+			safefile.RemoveAll(root, filepath.Base(tmp))
+			root.Close()
 		}
 	}()
 	built, old := filepath.Join(tmp, "new"), filepath.Join(tmp, "old")
@@ -162,79 +164,6 @@ func replace(dir string, build func(tmp string) error) error {
 // away from are not included: the files on disk are its result.
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) {
 	return commitWorkingTree(ctx, dir, message, false)
-}
-
-// ignoredFile lists what was ignored when a turn began, inside .git so that it
-// lasts as long as the checkout does.
-const ignoredFile = "projectbuilder-ignored"
-
-// IgnoredError says that a commit would include files that were ignored before,
-// such as the owner's local settings.
-type IgnoredError struct{ Files []string }
-
-func (e *IgnoredError) Error() string {
-	return "files that were ignored before would be committed: " + strings.Join(e.Files, ", ")
-}
-
-// RememberIgnored notes which files the repo ignores now, for CheckIgnored.
-func RememberIgnored(ctx context.Context, dir string) error {
-	r, err := open(ctx, dir)
-	if err != nil {
-		return err
-	}
-	// This names a folder only if a rule matches the folder itself. New files may be
-	// added next to ignored ones in any other.
-	out, err := r.git(ctx, "status", "--porcelain", "--ignored=matching", "--untracked-files=all", "-z")
-	if err != nil {
-		return err
-	}
-	var files strings.Builder
-	for entry := range strings.SplitSeq(out, "\x00") {
-		if name, ok := strings.CutPrefix(entry, "!! "); ok {
-			files.WriteString(name + "\x00")
-		}
-	}
-	name := filepath.Join(r.dir, ".git", ignoredFile)
-	if err := os.RemoveAll(name); err != nil {
-		return err
-	}
-	return os.WriteFile(name, []byte(files.String()), 0o600)
-}
-
-// CheckIgnored returns an IgnoredError if a checkpoint would include files that
-// were ignored at the time of RememberIgnored.
-func CheckIgnored(ctx context.Context, dir string) error {
-	r, err := open(ctx, dir)
-	if err != nil {
-		return err
-	}
-	data, err := os.ReadFile(filepath.Join(r.dir, ".git", ignoredFile))
-	if err != nil {
-		return err
-	}
-	// Git doesn't list what is in a nested repo, but a checkpoint would include it.
-	if err := r.absorbNestedRepos(ctx); err != nil {
-		return err
-	}
-	ignored := map[string]bool{}
-	for name := range strings.SplitSeq(string(data), "\x00") {
-		ignored[name] = name != ""
-	}
-	files, err := r.git(ctx, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
-	if err != nil {
-		return err
-	}
-	var found []string
-	for name := range strings.SplitSeq(files, "\x00") {
-		// Git lists an ignored folder instead of what is in it.
-		if ignored[name] || slices.ContainsFunc(parents(name), func(dir string) bool { return ignored[dir+"/"] }) {
-			found = append(found, name)
-		}
-	}
-	if len(found) == 0 {
-		return nil
-	}
-	return &IgnoredError{Files: slices.Compact(found)}
 }
 
 // CommitDesign marks a build in the branch history even when a small change
@@ -379,7 +308,7 @@ func KeepExact(ctx context.Context, dir, path string) error {
 
 // ResetTo returns the working copy to a commit on the work branch. It removes
 // untracked files but keeps those that the commit ignores, such as installed
-// dependencies.
+// dependencies. Ignored files that were moved since RememberIgnored return too.
 func ResetTo(ctx context.Context, dir, sha string) error {
 	r, err := open(ctx, dir)
 	if err != nil {
@@ -394,10 +323,7 @@ func ResetTo(ctx context.Context, dir, sha string) error {
 		if _, err := r.git(ctx, "reset", "--quiet", "--hard", sha, "--"); err != nil {
 			return err
 		}
-		if err := r.removeUntrackedRules(ctx); err != nil {
-			return err
-		}
-		if _, err := r.git(ctx, "clean", "--quiet", "-d", "--force", "--force"); err != nil {
+		if err := r.removeUntracked(ctx); err != nil {
 			return err
 		}
 		return r.emptySubmodules(ctx)

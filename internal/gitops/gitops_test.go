@@ -1280,6 +1280,89 @@ func TestIgnoredFilesInNestedRepos(t *testing.T) {
 	})
 }
 
+func TestOwnersIgnoredRepo(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, r testRepo){
+		"rule removed":    func(t *testing.T, r testRepo) { write(t, r.Dir, map[string]string{".gitignore": ""}) },
+		"staged by force": func(t *testing.T, r testRepo) { git(t, r.Dir, "add", "-f", "vendor/lib") },
+		"folder renamed":  func(t *testing.T, r testRepo) { git(t, r.Dir, "mv", "vendor", "third_party") },
+		"renamed and init": func(t *testing.T, r testRepo) {
+			git(t, r.Dir, "mv", "vendor", "new")
+			git(t, filepath.Join(r.Dir, "new"), "init", "-q")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := clone(t)
+			write(t, r.Dir, map[string]string{".gitignore": "/vendor/lib/\n", "vendor/list.txt": "lib"})
+			base := checkpoint(t, r)
+			lib := filepath.Join(r.Dir, "vendor/lib")
+			write(t, lib, map[string]string{"a.go": "x"})
+			git(t, lib, "init", "-q")
+			git(t, lib, "add", "-A")
+			git(t, lib, "commit", "-qm", "mine")
+			head := git(t, lib, "rev-parse", "HEAD")
+			ok(t, RememberIgnored(t.Context(), r.Dir))
+			change(t, r)
+			if err := CheckIgnored(t.Context(), r.Dir); name != "renamed and init" {
+				if _, ok := errors.AsType[*IgnoredError](err); !ok {
+					t.Errorf("got %v", err)
+				}
+			}
+			ok(t, ResetTo(t.Context(), r.Dir, base))
+			if got := git(t, lib, "rev-parse", "HEAD"); got != head {
+				t.Errorf("the owner's repo is at %s, want %s", got, head)
+			}
+		})
+	}
+}
+
+func TestMovedIgnoredFiles(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{".gitignore": "/config/local.yml\n", "config/app.yml": "x"})
+	base := checkpoint(t, r)
+	write(t, r.Dir, map[string]string{"config/local.yml": "secret"})
+	ok(t, RememberIgnored(t.Context(), r.Dir))
+	git(t, r.Dir, "mv", "config", "settings")
+	err := CheckIgnored(t.Context(), r.Dir)
+	if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(e.Files, []string{"settings/local.yml (moved from config/local.yml)"}) {
+		t.Fatalf("got %v", err)
+	}
+	ok(t, ResetTo(t.Context(), r.Dir, base))
+	if got, _ := os.ReadFile(filepath.Join(r.Dir, "config/local.yml")); string(got) != "secret" || exists(filepath.Join(r.Dir, "settings")) {
+		t.Fatalf("after the reset, the file contains %q", got)
+	}
+
+	// It may move if it stays ignored, and then belongs there.
+	git(t, r.Dir, "mv", "config", "settings")
+	write(t, r.Dir, map[string]string{".gitignore": "/settings/local.yml\n"})
+	ok(t, CheckIgnored(t.Context(), r.Dir))
+	next := checkpoint(t, r)
+	if _, found := files(t, r.Dir, next)["settings/local.yml"]; found {
+		t.Error("committed an ignored file")
+	}
+	ok(t, ResetTo(t.Context(), r.Dir, next))
+	if !exists(filepath.Join(r.Dir, "settings/local.yml")) || exists(filepath.Join(r.Dir, "config")) {
+		t.Error("a reset undid an accepted move")
+	}
+}
+
+// A second name for the owner's file is not a move, and a rule can make room for a
+// new file in a folder that it ignored.
+func TestNewFilesNextToIgnoredOnes(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{".gitignore": "build/\n.env\n", "env.example": "x"})
+	ok(t, os.Link(filepath.Join(r.Dir, "env.example"), filepath.Join(r.Dir, ".env")))
+	checkpoint(t, r)
+	write(t, r.Dir, map[string]string{"build/out.o": "x"})
+	ok(t, RememberIgnored(t.Context(), r.Dir))
+	write(t, r.Dir, map[string]string{".gitignore": "build/*\n!build/config.js\n.env\n", "build/config.js": "x"})
+	ok(t, CheckIgnored(t.Context(), r.Dir))
+	write(t, r.Dir, map[string]string{".gitignore": ".env\n"})
+	err := CheckIgnored(t.Context(), r.Dir)
+	if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(e.Files, []string{"build/out.o"}) {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestBuildCommitWithUnchangedDesign(t *testing.T) {
 	r, base := clone(t)
 	sha, err := CommitDesign(t.Context(), r.Dir, "Build 2")

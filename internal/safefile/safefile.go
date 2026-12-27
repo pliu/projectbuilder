@@ -120,3 +120,18 @@ func NoLinks(root *os.Root, name string) error {
 	}
 	return nil
 }
+
+// RemoveAll removes a folder with everything in it. Some tools protect their folders
+// from changes, such as Go's module cache, so it makes those writable if needed.
+func RemoveAll(root *os.Root, name string) error {
+	if err := root.RemoveAll(name); err == nil {
+		return nil
+	}
+	fs.WalkDir(root.FS(), name, func(name string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			root.Chmod(name, 0o700)
+		}
+		return nil
+	})
+	return root.RemoveAll(name)
+}
