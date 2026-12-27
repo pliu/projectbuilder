@@ -26,14 +26,14 @@ func TestSetCost(t *testing.T) {
 		{"gpt-6.2-sol", agent.Usage{}, 0},
 		{"GPT-6.2-Sol", agent.Usage{InputTokens: m}, 2},
 		{"GPT-6.1 Terra", agent.Usage{InputTokens: m}, 1},
-		{"gpt-5.5-pro", agent.Usage{InputTokens: m}, 30},
-		{"gpt-5-20250807", agent.Usage{InputTokens: m}, 1.25},
-		{"gpt-5-mini-2025-08-07", agent.Usage{InputTokens: m}, 0.25},
-		{"gpt-5-latest", agent.Usage{InputTokens: m}, 1.25},
+		{"gpt-6-luna", agent.Usage{InputTokens: m}, 0.1},
+		{"gpt-6-sol-20260807", agent.Usage{InputTokens: m}, 2},
+		{"gpt-6-luna-2026-08-07", agent.Usage{InputTokens: m}, 0.1},
+		{"gpt-6-astra-latest", agent.Usage{InputTokens: m}, 10},
 		{"gpt-6.2-sol-20260901-high", agent.Usage{InputTokens: m}, 2},
 		{"gemini-4-neon", agent.Usage{InputTokens: m}, 3},
 		{"gemini-4-neon-xhigh", agent.Usage{OutputTokens: m}, 15},
-		{"gemini-3.8-flash-low", agent.Usage{CachedInputTokens: m}, 0.15},
+		{"gemini-4-hydrogen-low", agent.Usage{CachedInputTokens: m}, 0.075},
 		{"Gemini 4 Neon (High)", agent.Usage{InputTokens: m}, 3},
 		{DefaultAgyModel, agent.Usage{InputTokens: m}, 3},
 	} {
@@ -46,10 +46,10 @@ func TestSetCost(t *testing.T) {
 	stale := 1.0
 	for _, r := range []agent.Result{
 		{Model: "gpt-9", Usage: &agent.Usage{InputTokens: 1}},
-		{Model: "gpt-5.5-ultra", Usage: &agent.Usage{InputTokens: 1}},
+		{Model: "gpt-6.2-ultra", Usage: &agent.Usage{InputTokens: 1}},
 		{Model: "", Usage: &agent.Usage{InputTokens: 1}},
 		{Model: "gemini-pro-orchestrator-high", Usage: &agent.Usage{InputTokens: 1}, CostUSD: &stale, CostSource: agent.CostReported},
-		{Model: "gpt-5"},
+		{Model: "gpt-6-sol"},
 	} {
 		SetCost(&r)
 		if r.CostUSD != nil || r.CostSource != agent.CostUnknown {

@@ -78,7 +78,6 @@ type Store interface {
     ActiveProjectIDs(ctx context.Context) ([]string, error)
 
     // Commit applies a workflow change and its events in one transaction.
-    // Archiving a build also ends its planner conversation.
     // It returns ErrStale if the project's state_version is not c.BaseVersion.
     Commit(ctx context.Context, id string, c project.Change) error
 

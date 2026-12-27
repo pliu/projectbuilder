@@ -92,7 +92,7 @@ func (r Run) Role() Role {
 
 // Conversation returns the conversation that the run is part of.
 func (r Run) Conversation() ConversationKey {
-	return ConversationKey{ProjectID: r.ProjectID, Role: r.Role(), TaskID: r.TaskID}
+	return ConversationKey{ProjectID: r.ProjectID, Build: r.Build, Role: r.Role(), TaskID: r.TaskID}
 }
 
 // PreferCurrent chooses the earliest running turn, then the earliest
@@ -215,6 +215,7 @@ func addTo[K comparable](m map[K]UsageTotals, k K, r Run) {
 // planner, whose conversation lasts for one build.
 type ConversationKey struct {
 	ProjectID string
+	Build     int
 	Role      Role
 	TaskID    string
 }
@@ -232,7 +233,7 @@ type Conversation struct {
 	Agent       string
 	SessionID   string
 	ResumeState string     // opaque to everything but the agent
-	Independent bool       // save on this run only, never as the role's ongoing session
+	Independent bool       // later turns of the role never continue it
 	Quota       QuotaScope // populated only when quota interrupted the turn
 }
 

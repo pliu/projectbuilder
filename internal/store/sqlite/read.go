@@ -104,23 +104,22 @@ func (s *Store) History(ctx context.Context, projectID string) ([]project.Histor
 }
 
 func (s *Store) RunConversation(ctx context.Context, runID string) (project.Conversation, error) {
-	return one(ctx, s.db, func(row scanner) (c project.Conversation, err error) {
-		err = row.Scan(&c.ProjectID, &c.Role, &c.TaskID, &c.Agent, &c.SessionID, &c.ResumeState,
-			&c.Independent, &c.Quota.Action, &c.Quota.Checkpoint, &c.Quota.Revision)
-		return c, err
-	}, `SELECT r.project_id, s.role, coalesce(r.task_id,''), r.agent, s.session_id, s.resume_state,
-		s.independent, s.quota_action, s.checkpoint, s.revision
-		FROM run_sessions s JOIN runs r ON r.id=s.run_id WHERE s.run_id=?`, runID)
+	return one(ctx, s.db, scanConversation, selectConversation+"WHERE s.run_id = ?", runID)
 }
 
 func (s *Store) Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error) {
-	scan := func(r scanner) (project.Conversation, error) {
-		c := project.Conversation{ConversationKey: k}
-		err := r.Scan(&c.Agent, &c.SessionID, &c.ResumeState)
-		return c, err
-	}
-	return one(ctx, s.db, scan, `SELECT agent, session_id, resume_state FROM conversations WHERE project_id = ? AND role = ? AND task_id = ?`,
-		k.ProjectID, k.Role, k.TaskID)
+	// A turn without a duration never returned, so its totals are unknown.
+	return one(ctx, s.db, scanConversation, selectConversation+`WHERE r.project_id = ? AND r.build = ? AND s.role = ? AND coalesce(r.task_id, '') = ?
+		AND NOT s.independent AND r.duration_ms IS NOT NULL ORDER BY r.seq DESC LIMIT 1`, k.ProjectID, k.Build, k.Role, k.TaskID)
+}
+
+const selectConversation = `SELECT r.project_id, r.build, s.role, coalesce(r.task_id, ''), r.agent, s.session_id, s.resume_state,
+	s.independent, s.quota_action, s.checkpoint, s.revision FROM run_sessions s JOIN runs r ON r.id = s.run_id `
+
+func scanConversation(r scanner) (c project.Conversation, err error) {
+	err = r.Scan(&c.ProjectID, &c.Build, &c.Role, &c.TaskID, &c.Agent, &c.SessionID, &c.ResumeState,
+		&c.Independent, &c.Quota.Action, &c.Quota.Checkpoint, &c.Quota.Revision)
+	return c, err
 }
 
 func (s *Store) LastEventID(ctx context.Context) (int64, error) {
@@ -178,7 +177,7 @@ func revisionsOf(ctx context.Context, q querier, projectID string) ([]project.De
 }
 
 func loadTasks(ctx context.Context, q querier, projectID string, r *project.Records) error {
-	all, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks WHERE project_id = ? ORDER BY abs(number)`, projectID)
+	all, err := list(ctx, q, scanTask, `SELECT `+taskColumns+` FROM tasks WHERE project_id = ? ORDER BY number, after_task`, projectID)
 	if err != nil {
 		return err
 	}

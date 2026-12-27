@@ -66,7 +66,7 @@ export function ProposalSelection({ project, batch, send }: Props) {
           <div key={v.id} className="proposal">
             <label><input type="checkbox" checked={checked}
               onChange={() => setOrder(checked ? order.filter(id => id !== v.id) : [...order, v.id])} /> <strong>{v.title}</strong></label>
-            <p className="quiet">{v.priority} priority · {v.effort} effort{!!v.suggested_by.length && ` · suggested by ${v.suggested_by.join(" and ")}`}{v.status === "deferred" && " · deferred"}</p>
+            <p className="quiet">{v.priority} priority · {v.effort} effort · suggested by {v.suggested_by.join(" and ")}{v.status === "deferred" && " · deferred"}</p>
             <p>{v.benefit}</p>
             <p><strong>Why this priority</strong> · {v.rationale}</p>
             {!!v.dependencies.length && <p>Suggested prerequisites · {v.dependencies.join(", ")}</p>}

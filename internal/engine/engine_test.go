@@ -184,7 +184,7 @@ func (b *bench) createFrom(d project.Draft, brief string) string {
 func (b *bench) command(id string, r project.Request) {
 	b.Helper()
 	if approval, ok := r.(project.Approve); ok {
-		s := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+		s := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
 		p, err := s.Project(b.Context(), id)
 		if err != nil {
 			b.Fatal(err)

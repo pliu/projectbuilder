@@ -532,7 +532,8 @@ func testContinueBuild(t *testing.T, s store.Store) {
 	r := run("plan", p.ID)
 	ok(t, s.CreateRun(ctx, r, event(p.ID, project.EventRunChanged, 1)))
 	planner := project.Conversation{ConversationKey: r.Conversation(), Agent: r.Agent, SessionID: "old", ResumeState: "totals"}
-	ok(t, s.RecordUsage(ctx, r.ID, project.RunUsage{}, planner))
+	returned := project.RunUsage{Duration: new(time.Second)}
+	ok(t, s.RecordUsage(ctx, r.ID, returned, planner))
 
 	b := project.Build{Number: 1, Brief: p.Brief, StartSHA: p.BaseSHA, EndSHA: "done",
 		LastRound: 3, Revision: p.CurrentRevision, LastTask: 4, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody, FinishedAt: p.FinishedAt}
@@ -551,7 +552,11 @@ func testContinueBuild(t *testing.T, s store.Store) {
 	c.Events[0] = event(p.ID, project.EventContinued, 3)
 	ok(t, s.Commit(ctx, p.ID, c))
 	equal(t, "continued", get[project.Snapshot](t)(s.Snapshot(ctx, p.ID)), project.Snapshot{Project: c.Project, PreviousBuilds: []project.Build{b}})
-	if _, err := s.Conversation(ctx, r.Conversation()); !errors.Is(err, store.ErrNotFound) {
+	next := r.Conversation()
+	next.Build++
+	// A cancelled turn may still report its cost after the next brief has started.
+	ok(t, s.RecordUsage(ctx, r.ID, returned, planner))
+	if _, err := s.Conversation(ctx, next); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("planner session carried over: %v", err)
 	}
 }
@@ -569,11 +574,11 @@ func testConversations(t *testing.T, s store.Store) {
 		r.Kind, r.TaskID, r.Stage, r.Iteration, r.Agent = project.RunReview, "t", project.StageCorrectness, 1, agent
 		ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
 	}
-	key := project.ConversationKey{ProjectID: "p", Role: project.RoleReviewer, TaskID: "t"}
+	key := project.ConversationKey{ProjectID: "p", Build: 1, Role: project.RoleReviewer, TaskID: "t"}
 	if _, err := s.Conversation(ctx, key); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("no conversation yet: %v", err)
 	}
-	planner := project.Conversation{ConversationKey: project.ConversationKey{ProjectID: "p", Role: project.RolePlanner}, Agent: "a", SessionID: "s0"}
+	planner := project.Conversation{ConversationKey: project.ConversationKey{ProjectID: "p", Build: 1, Role: project.RolePlanner}, Agent: "a", SessionID: "s0"}
 	first := project.Conversation{ConversationKey: key, Agent: "a", SessionID: "s1", ResumeState: "r1"}
 	second := project.Conversation{ConversationKey: key, Agent: "b", SessionID: "s2", ResumeState: "r2"}
 	lost := project.Conversation{ConversationKey: key, Agent: "b"} // the agent returned no session id
@@ -581,7 +586,18 @@ func testConversations(t *testing.T, s store.Store) {
 		run string
 		c   project.Conversation
 	}{{"plan", planner}, {"a", first}, {"b", second}, {"b", lost}} {
-		ok(t, s.RecordUsage(ctx, v.run, project.RunUsage{}, v.c))
+		ok(t, s.RecordUsage(ctx, v.run, project.RunUsage{Duration: new(time.Second)}, v.c))
+	}
+	// Turns that never returned, or that must stay separate, are not continued.
+	for _, id := range []string{"killed", "independent"} {
+		r := run(id, "p")
+		r.Kind, r.TaskID, r.Stage, r.Iteration, r.Status = project.RunReview, "t", project.StageCorrectness, 1, project.RunRunning
+		ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
+		v := project.Conversation{ConversationKey: r.Conversation(), Agent: r.Agent, SessionID: id, Independent: id == "independent"}
+		ok(t, s.RecordSession(ctx, id, v))
+		if v.Independent {
+			ok(t, s.RecordUsage(ctx, id, project.RunUsage{Duration: new(time.Second)}, v))
+		}
 	}
 	foreign := planner
 	foreign.ProjectID, foreign.SessionID = "other", "x"

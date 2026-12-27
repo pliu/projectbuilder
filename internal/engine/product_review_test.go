@@ -94,7 +94,7 @@ func TestProductReviewBeforePush(t *testing.T) {
 		t.Fatalf("review did not block delivery: %+v", s.Project)
 	}
 	b.stopAndRestart()
-	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
 	decide := func(decision project.ProductDecision) error {
 		return service.Do(t.Context(), id, project.DecideProductReview{Version: s.Project.Version, Decision: decision, Guidance: "Test on reload"})
 	}

@@ -19,7 +19,7 @@ func RealBuildReviewers() []string {
 // BuildReviewers returns who checks the builds of a project with this reviewer.
 // A simulated reviewer also stands in for the real ones.
 func BuildReviewers(registry *agent.Registry, reviewer string) []string {
-	if registry != nil && registry.TestOnly(reviewer) {
+	if registry.TestOnly(reviewer) {
 		return []string{reviewer}
 	}
 	return RealBuildReviewers()

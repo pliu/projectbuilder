@@ -85,14 +85,13 @@ func (t table) save(ctx context.Context, q querier, args ...any) error {
 }
 
 var (
-	rounds        = table{"question_rounds", "id", "project_id", roundColumns}
-	questions     = table{"questions", "id", "round_id", "round_id, position, " + questionColumns}
-	revisions     = table{"design_revisions", "project_id, number", "project_id", revisionColumns}
-	documents     = table{"design_documents", "project_id, revision, position", "project_id", "project_id, revision, position, path, title"}
-	comments      = table{"design_comments", "id", "project_id, revision", "project_id, revision, position, " + commentColumns}
-	tasks         = table{"tasks", "id", "project_id", taskColumns}
-	findings      = table{"findings", "id", "task_id", "position, " + findingColumns}
-	conversations = table{"conversations", "project_id, role, task_id", "project_id", "project_id, role, task_id, agent, session_id, resume_state"}
+	rounds    = table{"question_rounds", "id", "project_id", roundColumns}
+	questions = table{"questions", "id", "round_id", "round_id, position, " + questionColumns}
+	revisions = table{"design_revisions", "project_id, number", "project_id", revisionColumns}
+	documents = table{"design_documents", "project_id, revision, position", "project_id", "project_id, revision, position, path, title"}
+	comments  = table{"design_comments", "id", "project_id, revision", "project_id, revision, position, " + commentColumns}
+	tasks     = table{"tasks", "id", "project_id", taskColumns}
+	findings  = table{"findings", "id", "task_id", "position, " + findingColumns}
 )
 
 const projectColumns = `id, slug, dir_name, name, notes, brief, source_kind, repo_url, base_branch, base_sha, work_branch, accepted_build, accepted_sha,
@@ -163,31 +162,17 @@ func scanComment(r scanner) (c project.Comment, err error) {
 	return c, err
 }
 
-const taskColumns = "id, project_id, number, title, path, status, stage, iteration, base_sha, checkpoint_sha, commit_sha, implementer_summary, started_at, finished_at, repair_brief, previous_checkpoint_sha, final_correctness_round"
+const taskColumns = "id, project_id, number, after_task, title, path, status, stage, iteration, base_sha, checkpoint_sha, commit_sha, implementer_summary, started_at, finished_at, repair_brief, previous_checkpoint_sha, final_correctness_round"
 
 func taskArgs(t project.Task) []any {
-	// Build reviews share the relationships to findings, turns and sessions.
-	// Reserve the negative of the last covered task number for their storage
-	// key, so adding a review never consumes a public task number.
-	number := t.Number
-	if t.IsBuildReview() {
-		number = -t.AfterTask
-	}
-	return []any{t.ID, t.ProjectID, number, t.Title, t.Path, t.Status, t.Stage, t.Iteration, t.BaseSHA, t.CheckpointSHA, t.CommitSHA,
+	return []any{t.ID, t.ProjectID, t.Number, t.AfterTask, t.Title, t.Path, t.Status, t.Stage, t.Iteration, t.BaseSHA, t.CheckpointSHA, t.CommitSHA,
 		t.ImplementerSummary, ts(t.StartedAt), ts(t.FinishedAt), t.RepairBrief, t.PreviousCheckpointSHA, t.FinalCorrectnessRound}
 }
 
 func scanTask(r scanner) (t project.Task, err error) {
-	err = r.Scan(&t.ID, &t.ProjectID, &t.Number, &t.Title, &t.Path, &t.Status, &t.Stage, &t.Iteration, &t.BaseSHA, &t.CheckpointSHA, &t.CommitSHA,
+	err = r.Scan(&t.ID, &t.ProjectID, &t.Number, &t.AfterTask, &t.Title, &t.Path, &t.Status, &t.Stage, &t.Iteration, &t.BaseSHA, &t.CheckpointSHA, &t.CommitSHA,
 		&t.ImplementerSummary, timeInto{&t.StartedAt}, timeInto{&t.FinishedAt}, &t.RepairBrief, &t.PreviousCheckpointSHA, &t.FinalCorrectnessRound)
-	return decodeTaskNumber(t), err
-}
-
-func decodeTaskNumber(t project.Task) project.Task {
-	if t.Number < 0 {
-		t.AfterTask, t.Number = -t.Number, 0
-	}
-	return t
+	return t, err
 }
 
 const findingColumns = "id, task_id, stage, iteration, kind, title, body, file, line, response_action, response_note"

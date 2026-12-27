@@ -58,7 +58,6 @@ project 1--* question_round 1--* question
         1--* run 1--0..1 run_session
         1--* previous_build
         1--* improvement_history (one per earlier batch)
-        1--* conversation
         1--* event
 ```
 
@@ -105,7 +104,7 @@ Each row holds an earlier batch in full, including its comparison. The project I
 
 Starting another build archives the completed build here. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields, product review and completion time. Build numbers start at 1. The current build uses the project’s brief and base SHA. Its end SHA is the final reviewed commit, including any build review fixes.
 
-The transaction that accepts a follow-up brief archives the previous build, clears the planner session, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. Manual builds use the accepted checkout. Each improvement attempt uses a separate candidate checkout until promotion.
+The transaction that accepts a follow-up brief archives the previous build, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. Manual builds use the accepted checkout. Each improvement attempt uses a separate candidate checkout until promotion.
 
 ### design_revisions, design_documents and design_comments
 
@@ -119,11 +118,12 @@ Comments belong to the revision they were written about. The response is filled 
 
 ### tasks
 
-The table stores numbered tasks and build reviews. A build review uses the negative of its last covered task number as a private storage key. This preserves the foreign keys for findings and runs without consuming a task number. The API exposes reviews separately with a positive `after_task`. A repair task gets a new number and a new review, preserving earlier results.
+The table stores numbered tasks and build reviews. A build review has number 0 and records its last covered task in `after_task`, so it does not consume a task number. The API exposes reviews separately. A repair task gets a new number and a new review, preserving earlier results.
 
 | Column | Notes |
 |---|---|
 | `id`, `project_id`, `number`, `title`, `path` | `number` sets the order |
+| `after_task` | Last task that a build review covers; 0 for numbered tasks |
 | `repair_brief` | Inline instructions for a repair task, which has an empty path |
 | `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done` or `done_with_issues` |
 | `stage` | `correctness` for numbered tasks. Build reviews progress from `correctness` to `cleanup` |
@@ -169,11 +169,7 @@ Costs are fixed when the turn ends, so later price changes don't alter history. 
 
 Each row is keyed by run ID and holds the agent session ID, role, independence flag and usage accounting state. The engine writes the ID as soon as it is available and saves the final values with usage. A quota interruption also records the action, checkout commit and revision. The engine checks these values and the run’s project, agent, build, batch, task, stage and iteration before resuming.
 
-### conversations
-
-`project_id`, `role` (`planner`, `implementer`, `reviewer` or `cleanup_reviewer`), `task_id` (empty for the planner), `agent`, `session_id`, `resume_state`
-
-This table tracks the latest session for roles that share context across turns, including failed attempts. Independent turns use only `run_sessions`. Some agents report running totals for a conversation, and `resume_state` holds the last total seen. Skipping it after a failure would count that turn twice.
+A role that shares context across turns continues the session of its latest turn that returned, including failed attempts, in the same build and task. Independent turns are never continued. Some agents report running totals for a conversation, and `resume_state` holds the last total seen. Skipping it after a failure would count that turn twice.
 
 ### events
 

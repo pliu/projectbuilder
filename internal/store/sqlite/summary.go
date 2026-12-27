@@ -59,7 +59,7 @@ func loadProgress(ctx context.Context, q querier, index map[string]*project.Summ
 		s := snapshots[v.id]
 		s.PreviousBuilds = append(s.PreviousBuilds, v.b)
 	}
-	tasks, err := list(ctx, q, scanTaskSummary, `SELECT id, project_id, number, status FROM tasks ORDER BY project_id, number`)
+	tasks, err := list(ctx, q, scanTaskSummary, `SELECT id, project_id, number, after_task, status FROM tasks ORDER BY project_id, number, after_task`)
 	if err != nil {
 		return err
 	}
@@ -78,8 +78,8 @@ func loadProgress(ctx context.Context, q querier, index map[string]*project.Summ
 }
 
 func scanTaskSummary(r scanner) (t project.Task, err error) {
-	err = r.Scan(&t.ID, &t.ProjectID, &t.Number, &t.Status)
-	return decodeTaskNumber(t), err
+	err = r.Scan(&t.ID, &t.ProjectID, &t.Number, &t.AfterTask, &t.Status)
+	return t, err
 }
 
 // Use the same order and arithmetic as NewUsageReport. SQLite's sum can

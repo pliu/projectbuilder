@@ -64,8 +64,7 @@ type Store interface {
 
 	// Commit applies a workflow change and its events in one transaction. It
 	// returns ErrStale if the project's version is not c.BaseVersion. It does
-	// not write the project's details or the usage of c.Run. Archiving a
-	// build also ends its planner conversation in this same transaction.
+	// not write the project's details or the usage of c.Run.
 	Commit(ctx context.Context, id string, c project.Change) error
 	// UpdateDetails changes the name and notes, and when the project was updated,
 	// without affecting the workflow. It also records the event.
@@ -75,8 +74,7 @@ type Store interface {
 	// change. They do not write the run's usage.
 	CreateRun(ctx context.Context, r project.Run, ev project.Event) error
 	UpdateRun(ctx context.Context, r project.Run, ev project.Event) error
-	// RecordSession stores an early session ID without changing the role's
-	// conversation or marking this run as quota-limited.
+	// RecordSession stores the session ID of a turn that is still running.
 	RecordSession(ctx context.Context, runID string, c project.Conversation) error
 	// RecordUsage saves what a turn took, including the end of a usage limit it
 	// met, together with its conversation. It does not depend on the project's
@@ -98,7 +96,8 @@ type Store interface {
 	History(ctx context.Context, projectID string) ([]project.HistoryEntry, error)
 	// RunConversation returns the session of this exact attempt, or ErrNotFound.
 	RunConversation(ctx context.Context, runID string) (project.Conversation, error)
-	// Conversation returns the continuing role session, or ErrNotFound.
+	// Conversation returns the session of the latest turn of a role that returned,
+	// or ErrNotFound. Independent turns are left out.
 	Conversation(ctx context.Context, k project.ConversationKey) (project.Conversation, error)
 	// LastEventID returns zero for an empty timeline.
 	LastEventID(ctx context.Context) (int64, error)

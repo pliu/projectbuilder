@@ -360,7 +360,7 @@ func TestPromotionRecovery(t *testing.T) {
 				t.Fatal("failed promotion must offer retry and discard")
 			}
 			b.stopAndRestart()
-			svc := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+			svc := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
 			p := failed.Project
 			c := p.Improvement.Current()
 			if moved {
@@ -465,7 +465,7 @@ func TestDesignOnlyCandidateCannotPass(t *testing.T) {
 	if evaluations != 0 {
 		t.Fatalf("expected no evaluation without product changes, got %d", evaluations)
 	}
-	svc := control.New(control.Deps{Store: b.store, Workspace: b.workspace})
+	svc := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents})
 	detail, err := svc.Project(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)

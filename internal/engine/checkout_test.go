@@ -113,7 +113,7 @@ func TestProtectOwnerEditsOnResumeAndRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
 	write := func(file string, data []byte) {
 		t.Helper()
 		if err := os.WriteFile(file, data, 0600); err != nil {

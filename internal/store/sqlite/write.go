@@ -60,11 +60,6 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 			if _, err := q.ExecContext(ctx, insertSQL("previous_builds", "project_id, "+buildColumns), id, b.Number, b.Brief, b.StartSHA, b.EndSHA, b.LastRound, b.Revision, b.LastTask, b.PRURL, b.PRTitle, b.PRBody, ts(b.FinishedAt), reviewValue{b.ProductReview}); err != nil {
 				return fmt.Errorf("archive build: %w", err)
 			}
-			// Task conversations have unique IDs. The planner is shared across
-			// tasks, so a new brief must explicitly start a fresh session.
-			if _, err := q.ExecContext(ctx, "DELETE FROM conversations WHERE project_id=? AND role=?", id, project.RolePlanner); err != nil {
-				return err
-			}
 		}
 		if c.Round != nil {
 			if err := saveRound(ctx, q, *c.Round); err != nil {
@@ -271,22 +266,7 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 		if k := c.Quota; k.Action != "" && (u.LimitedUntil.IsZero() || (project.Action{Kind: k.Action}).RunKind() != r.Kind) {
 			return fmt.Errorf("invalid quota session for run %s", runID)
 		}
-		if err := saveSession(ctx, q, r, c); err != nil || c.Independent {
-			return err
-		}
-		// Archive clears the planner conversation. A cancelled turn may
-		// still report its cost after the next brief has started.
-		if c.Role == project.RolePlanner {
-			var current int
-			if err := q.QueryRowContext(ctx, "SELECT coalesce(max(number),0)+1 FROM previous_builds WHERE project_id=?", r.ProjectID).Scan(&current); err != nil {
-				return err
-			}
-			if current != r.Build {
-				return nil
-			}
-		}
-		return conversations.save(ctx, q,
-			c.ProjectID, c.Role, c.TaskID, c.Agent, c.SessionID, c.ResumeState)
+		return saveSession(ctx, q, r, c)
 	})
 }
 

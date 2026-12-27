@@ -122,7 +122,8 @@ CREATE TABLE design_comments (
 CREATE TABLE tasks (
     id                  TEXT PRIMARY KEY,
     project_id          TEXT NOT NULL REFERENCES projects (id),
-    number              INTEGER NOT NULL,
+    number              INTEGER NOT NULL, -- 0 for a build review
+    after_task          INTEGER NOT NULL, -- last task that a build review covers, or 0
     title               TEXT NOT NULL,
     path                TEXT NOT NULL,
     status              TEXT NOT NULL CHECK (status IN ('pending', 'implementing', 'reviewing', 'finalizing', 'done', 'done_with_issues')),
@@ -137,7 +138,7 @@ CREATE TABLE tasks (
     repair_brief        TEXT NOT NULL,
     previous_checkpoint_sha TEXT NOT NULL,
     final_correctness_round INTEGER NOT NULL,
-    UNIQUE (project_id, number),
+    UNIQUE (project_id, number, after_task),
     UNIQUE (project_id, id) -- for the foreign key in runs
 );
 
@@ -202,16 +203,6 @@ CREATE TABLE run_sessions (
     revision     INTEGER NOT NULL,
     session_id   TEXT NOT NULL,
     resume_state TEXT NOT NULL
-);
-
-CREATE TABLE conversations (
-    project_id   TEXT NOT NULL REFERENCES projects (id),
-    role         TEXT NOT NULL CHECK (role IN ('planner', 'implementer', 'reviewer', 'cleanup_reviewer')),
-    task_id      TEXT NOT NULL, -- empty for the planner
-    agent        TEXT NOT NULL,
-    session_id   TEXT NOT NULL,
-    resume_state TEXT NOT NULL,
-    PRIMARY KEY (project_id, role, task_id)
 );
 
 CREATE TABLE events (

@@ -370,8 +370,6 @@ export interface BatchItem {
   proposal: string;
   brief: string;
   status: string;
-  first_task: number /* int */;
-  last_task: number /* int */;
   removed: boolean;
 }
 export interface Batch {
