@@ -1,7 +1,7 @@
 import type { ImproveFields } from "../../api/queries";
 import type { Batch, ImprovementOperation, Project } from "../../api/types";
 import { ConfirmButton } from "../../components/Confirm";
-import { useDraft, useTextDrafts } from "../../draft";
+import { useSharedDraft } from "../../draft";
 import { Evidence } from "./ImprovementHistory";
 
 /** Resolves to whether the server accepted it. */
@@ -12,7 +12,7 @@ type Props = { project: Project; batch: Batch; send: Send };
 const draftKey = (kind: string, p: Project, b: Batch) => `draft:${kind}:${p.id}:${b.session}:${b.number}`;
 
 export function Comparison({ project, batch, send }: Props) {
-  const [notes, setNote, clear] = useTextDrafts(draftKey("batch-feedback", project, batch));
+  const [notes, change, clear] = useSharedDraft<Record<string,string>>(draftKey("batch-feedback", project, batch), {});
   const feedback = batch.items.flatMap(({ proposal }) => {
     const text = notes[proposal]?.trim();
     return text ? [{ proposal, text }] : [];
@@ -23,7 +23,7 @@ export function Comparison({ project, batch, send }: Props) {
       <h3>Review batch</h3>
       <Evidence id={project.id} batch={batch} feedback={(id, title) =>
         <label>Feedback on {title}
-          <textarea rows={2} value={notes[id] ?? ""} onChange={e => setNote(id, e.target.value)} />
+          <textarea rows={2} value={notes[id] ?? ""} onChange={e => change(now => ({ ...now, [id]: e.target.value }))} />
         </label>} />
       <p>Acceptance applies the entire batch locally. To adjust or remove an improvement, give feedback above and request changes.</p>
       {batch.verdict === "inconclusive" && <p>Verify the result yourself before accepting.</p>}
@@ -45,16 +45,20 @@ interface Selection {
 }
 
 export function ProposalSelection({ project, batch, send }: Props) {
-  const [draft, setDraft, clear] = useDraft<Selection>(draftKey("selection", project, batch), { order: [], briefs: {} });
+  const [draft, change, clear] = useSharedDraft<Selection>(draftKey("selection", project, batch), { order: [], briefs: {} });
   const { order, briefs } = draft;
-  const setOrder = (order: string[]) => setDraft({ ...draft, order });
-  const selected = order.flatMap(id => batch.proposals.filter(v => v.id === id && v.status !== "dismissed"));
-  const move = (index: number, offset: number) => {
-    const ids = selected.map(v => v.id);
-    const [id] = ids.splice(index, 1);
-    ids.splice(index + offset, 0, id!);
-    setOrder(ids);
-  };
+  const setOrder = (reorder: (ids: string[]) => string[]) => change(now => ({ ...now, order: reorder(now.order) }));
+  const remove = (id: string) => setOrder(ids => ids.filter(other => other !== id));
+  const available = (ids: string[]) => ids.flatMap(id => batch.proposals.filter(v => v.id === id && v.status !== "dismissed"));
+  const selected = available(order);
+  const move = (id: string, offset: number) => setOrder(now => {
+    const ids = available(now).map(v => v.id);
+    const index = ids.indexOf(id);
+    if (index < 0) return ids; // removed in another tab
+    ids.splice(index, 1);
+    ids.splice(Math.max(0, index + offset), 0, id);
+    return ids;
+  });
   return (
     <div>
       <h3>Choose improvements</h3>
@@ -65,7 +69,7 @@ export function ProposalSelection({ project, batch, send }: Props) {
         return (
           <div key={v.id} className="proposal">
             <label><input type="checkbox" checked={checked}
-              onChange={() => setOrder(checked ? order.filter(id => id !== v.id) : [...order, v.id])} /> <strong>{v.title}</strong></label>
+              onChange={() => checked ? remove(v.id) : setOrder(ids => [...ids.filter(id => id !== v.id), v.id])} /> <strong>{v.title}</strong></label>
             <p className="quiet">{v.priority} priority · {v.effort} effort · suggested by {v.suggested_by.join(" and ")}{v.status === "deferred" && " · deferred"}</p>
             <p>{v.benefit}</p>
             <p><strong>Why this priority</strong> · {v.rationale}</p>
@@ -87,12 +91,12 @@ export function ProposalSelection({ project, batch, send }: Props) {
         {selected.map((v,n) => <li key={v.id}>
           <strong>{v.title}</strong>
           <div className="buttons">
-            <button className="button" aria-label={`Move ${v.title} up`} disabled={!n} onClick={() => move(n,-1)}>Move up</button>
-            <button className="button" aria-label={`Move ${v.title} down`} disabled={n === selected.length-1} onClick={() => move(n,1)}>Move down</button>
-            <button className="link" aria-label={`Remove ${v.title}`} onClick={() => setOrder(order.filter(id => id !== v.id))}>Remove</button>
+            <button className="button" aria-label={`Move ${v.title} up`} disabled={!n} onClick={() => move(v.id,-1)}>Move up</button>
+            <button className="button" aria-label={`Move ${v.title} down`} disabled={n === selected.length-1} onClick={() => move(v.id,1)}>Move down</button>
+            <button className="link" aria-label={`Remove ${v.title}`} onClick={() => remove(v.id)}>Remove</button>
           </div>
           <label>Brief for {v.title}<textarea rows={3} value={briefs[v.id] ?? v.title+"\n"+v.benefit}
-            onChange={e => setDraft({ ...draft, briefs: { ...briefs, [v.id]: e.target.value } })} /></label>
+            onChange={e => change(now => ({ ...now, briefs: { ...now.briefs, [v.id]: e.target.value } }))} /></label>
         </li>)}
       </ol>
       <button className="button button-primary" disabled={!selected.length || selected.some(v => briefs[v.id]?.trim() === "")}

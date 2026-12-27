@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { Failure, fakeProject, project, renderApp } from "../../testing";
 import type { Project } from "../../api/types";
@@ -63,6 +63,22 @@ test("settings for a new session survive a reload", async () => {
   first.after("improve", {});
   fireEvent.click(screen.getByRole("button", { name: "Assess project" }));
   await waitFor(() => expect(localStorage).toHaveLength(0));
+});
+
+test("selections in two tabs are merged", () => {
+  const actions = { pending:false,error:null,dismiss:vi.fn(),run: vi.fn().mockResolvedValue(true) };
+  const p = selection();
+  const open = () => within(render(<Improvements project={p} actions={actions} />, { container: document.body.appendChild(document.createElement("div")) }).container);
+  const first = open();
+  const second = open();
+  fireEvent.click(first.getByLabelText("One"));
+  fireEvent.change(first.getByLabelText("Brief for One"), { target: { value: "First" } });
+  fireEvent.click(second.getByLabelText("Two"));
+  fireEvent.change(second.getByLabelText("Brief for Two"), { target: { value: "Second" } });
+  fireEvent.click(second.getByText("Start batch"));
+  expect(actions.run).toHaveBeenCalledWith("improve", { version: 41, operation: "select", items: [
+    { proposal: "One", text: "First" }, { proposal: "Two", text: "Second" },
+  ] });
 });
 
 test("selection submits the edited briefs in owner order and resets for another batch", () => {

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
+// Drafts that could not be stored last as long as the page.
+const unstored = new Map<string, unknown>();
+
 /** Returns a draft as it is now, which another tab may have changed. */
 export function readDraft<T>(key: string): T | undefined {
+  if (unstored.has(key)) return unstored.get(key) as T;
   try {
     const text = localStorage.getItem(key);
     return text === null ? undefined : (JSON.parse(text) as T);
@@ -14,8 +18,10 @@ function write(key: string, value: unknown) {
   try {
     if (value === undefined) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(value));
+    unstored.delete(key);
   } catch {
-    // Without storage, the draft lasts as long as the page.
+    if (value === undefined) unstored.delete(key);
+    else unstored.set(key, value);
   }
 }
 
@@ -59,11 +65,9 @@ export function useDraft<T>(key: string, initial: T): [T, (value: T) => void, ()
   return [value ?? initial, set, clear, reload];
 }
 
-const none: Record<string, string> = {};
-
-/** A draft of separate texts. Tabs can fill in different ones at the same time. */
-export function useTextDrafts(key: string): [Record<string, string>, (id: string, text: string) => void, () => void] {
-  const [texts, setTexts, clear, reload] = useDraft(key, none);
+/** A draft that several tabs can edit. Each change applies to the latest version. */
+export function useSharedDraft<T>(key: string, initial: T): [T, (change: (now: T) => T) => void, () => void] {
+  const [value, setValue, clear, reload] = useDraft(key, initial);
   useEffect(() => {
     const changed = (event: StorageEvent) => {
       if (event.key === key) reload(); // by another tab
@@ -71,6 +75,5 @@ export function useTextDrafts(key: string): [Record<string, string>, (id: string
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
   }, [key, reload]);
-  const set = (id: string, text: string) => setTexts({ ...(readDraft<Record<string, string>>(key) ?? texts), [id]: text });
-  return [texts, set, clear];
+  return [value, (change) => setValue(change(readDraft<T>(key) ?? value)), clear];
 }

@@ -2,10 +2,10 @@ import { MemoryRouter } from "react-router";
 import type { Iteration } from "../api/types";
 import { IterationView } from "./Iteration";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { fakeProject, finding, renderApp, revision, run } from "../testing";
 import { useComments } from "./comments";
-import { useTextDrafts } from "../draft";
+import { useSharedDraft } from "../draft";
 
 test("two editors can keep comments on different parts of the design", () => {
   const r = revision();
@@ -44,17 +44,33 @@ test("editing a second comment does not bring back a stale first comment", () =>
 
 test("answers to different questions in two tabs are all kept", () => {
   const key = "draft:answers:tabs:1";
-  const open = () => renderHook(() => useTextDrafts(key)).result;
+  const open = () => renderHook(() => useSharedDraft<Record<string, string>>(key, {})).result;
   const first = open();
   const second = open();
-  act(() => first.current[1]("a", "one"));
-  act(() => second.current[1]("b", "two"));
+  act(() => first.current[1]((now) => ({ ...now, a: "one" })));
+  act(() => second.current[1]((now) => ({ ...now, b: "two" })));
   expect(open().current[0]).toEqual({ a: "one", b: "two" });
   act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
   expect(first.current[0]).toEqual({ a: "one", b: "two" });
   act(() => first.current[2]()); // sent
   act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
   expect(second.current[0]).toEqual({});
+  expect(localStorage.getItem(key)).toBeNull();
+});
+
+test("a full browser storage does not bring back older answers", () => {
+  const key = "draft:answers:full:1";
+  const { result } = renderHook(() => useSharedDraft<Record<string, string>>(key, {}));
+  const type = (id: string, text: string) => act(() => result.current[1]((now) => ({ ...now, [id]: text })));
+  type("a", "short");
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota exceeded"); });
+  type("a", "a longer answer");
+  type("b", "two");
+  expect(result.current[0]).toEqual({ a: "a longer answer", b: "two" });
+  full.mockRestore();
+  type("b", "three");
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ a: "a longer answer", b: "three" });
+  act(() => result.current[2]());
   expect(localStorage.getItem(key)).toBeNull();
 });
 
