@@ -221,8 +221,8 @@ func (r repo) removeFiles(ctx context.Context, path string) error {
 
 // removeUntrackedRules removes the .gitignore files that are not in the commit, so that
 // only the commit decides what is ignored. Those inside an ignored folder, such as
-// node_modules, belong to its content and stay. It also removes untracked nested repos,
-// since git doesn't look into them.
+// node_modules, belong to its content and stay. It also turns untracked nested repos into
+// ordinary folders, since git doesn't look into them and they can hold ignored files.
 func (r repo) removeUntrackedRules(ctx context.Context) error {
 	out, err := r.git(ctx, "ls-files", "-z", "--others")
 	if err != nil {
@@ -257,18 +257,27 @@ func (r repo) removeUntrackedRules(ctx context.Context) error {
 		return err
 	}
 	defer root.Close()
+	revealed := false
 	for _, level := range levels {
 		ignored, err := r.ignored(ctx, slices.Collect(maps.Keys(level)))
 		if err != nil {
 			return err
 		}
 		for folder, name := range level {
-			if !ignored[folder] {
-				if err := root.RemoveAll(name); err != nil {
-					return err
-				}
+			if ignored[folder] {
+				continue
+			}
+			if name == folder {
+				name = filepath.Join(folder, ".git")
+				revealed = true
+			}
+			if err := root.RemoveAll(name); err != nil {
+				return err
 			}
 		}
+	}
+	if revealed {
+		return r.removeUntrackedRules(ctx) // what was in the nested repos
 	}
 	return nil
 }

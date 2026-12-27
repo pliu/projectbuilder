@@ -182,15 +182,23 @@ func RememberIgnored(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	files, err := r.git(ctx, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+	// This names a folder only if a rule matches the folder itself. New files may be
+	// added next to ignored ones in any other.
+	out, err := r.git(ctx, "status", "--porcelain", "--ignored=matching", "--untracked-files=all", "-z")
 	if err != nil {
 		return err
+	}
+	var files strings.Builder
+	for entry := range strings.SplitSeq(out, "\x00") {
+		if name, ok := strings.CutPrefix(entry, "!! "); ok {
+			files.WriteString(name + "\x00")
+		}
 	}
 	name := filepath.Join(r.dir, ".git", ignoredFile)
 	if err := os.RemoveAll(name); err != nil {
 		return err
 	}
-	return os.WriteFile(name, []byte(files), 0o600)
+	return os.WriteFile(name, []byte(files.String()), 0o600)
 }
 
 // CheckIgnored returns an IgnoredError if a checkpoint would include files that
@@ -202,6 +210,10 @@ func CheckIgnored(ctx context.Context, dir string) error {
 	}
 	data, err := os.ReadFile(filepath.Join(r.dir, ".git", ignoredFile))
 	if err != nil {
+		return err
+	}
+	// Git doesn't list what is in a nested repo, but a checkpoint would include it.
+	if err := r.absorbNestedRepos(ctx); err != nil {
 		return err
 	}
 	ignored := map[string]bool{}

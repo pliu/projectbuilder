@@ -1221,6 +1221,65 @@ func TestIgnoredFilesStayOut(t *testing.T) {
 	}
 }
 
+// Git neither looks into a nested repo nor names each file in a folder with only
+// ignored files.
+func TestIgnoredFilesInNestedRepos(t *testing.T) {
+	setup := func(t *testing.T) (testRepo, string) {
+		r, _ := clone(t)
+		write(t, r.Dir, map[string]string{".gitignore": ".env\nnode_modules/\n"})
+		base := checkpoint(t, r)
+		write(t, r.Dir, map[string]string{"app/.env": "secret", "app/node_modules/x/x.js": "x"})
+		ok(t, RememberIgnored(t.Context(), r.Dir))
+		return r, base
+	}
+	kept := func(t *testing.T, r testRepo) {
+		t.Helper()
+		for _, name := range []string{"app/.env", "app/node_modules/x/x.js"} {
+			if !exists(filepath.Join(r.Dir, name)) {
+				t.Errorf("%s is gone", name)
+			}
+		}
+	}
+	t.Run("new file beside ignored ones", func(t *testing.T) {
+		r, _ := setup(t)
+		write(t, r.Dir, map[string]string{"app/main.js": "x"})
+		ok(t, CheckIgnored(t.Context(), r.Dir))
+		if got := files(t, r.Dir, checkpoint(t, r)); got["app/main.js"] != "x" || got["app/.env"] != "" {
+			t.Errorf("committed %v", got)
+		}
+	})
+	t.Run("reset", func(t *testing.T) {
+		r, base := setup(t)
+		app := filepath.Join(r.Dir, "app")
+		git(t, app, "init", "-q")
+		write(t, app, map[string]string{"main.js": "x", ".gitignore": "*.log\n", "a.log": "x", "inner/b.js": "x"})
+		git(t, filepath.Join(app, "inner"), "init", "-q")
+		ok(t, ResetTo(t.Context(), r.Dir, base))
+		kept(t, r)
+		for _, name := range []string{"app/.git", "app/main.js", "app/.gitignore", "app/a.log", "app/inner"} {
+			if exists(filepath.Join(r.Dir, name)) {
+				t.Errorf("%s is still there", name)
+			}
+		}
+	})
+	t.Run("staged repo", func(t *testing.T) {
+		r, base := setup(t)
+		app := filepath.Join(r.Dir, "app")
+		git(t, app, "init", "-q")
+		write(t, app, map[string]string{"main.js": "x"})
+		git(t, app, "add", "main.js")
+		git(t, app, "commit", "-qm", "x")
+		write(t, r.Dir, map[string]string{".gitignore": "node_modules/\n"})
+		git(t, r.Dir, "add", "app")
+		err := CheckIgnored(t.Context(), r.Dir)
+		if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(e.Files, []string{"app/.env"}) {
+			t.Fatalf("got %v", err)
+		}
+		ok(t, ResetTo(t.Context(), r.Dir, base))
+		kept(t, r)
+	})
+}
+
 func TestBuildCommitWithUnchangedDesign(t *testing.T) {
 	r, base := clone(t)
 	sha, err := CommitDesign(t.Context(), r.Dir, "Build 2")
