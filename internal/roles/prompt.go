@@ -147,11 +147,7 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 			d.repairs(in.Snapshot)
 			d.ownerAnswers(in)
 			if in.Action.Kind == project.DoImplement {
-				for _, r := range in.Runs {
-					if r.TaskID == t.ID && r.Kind == project.RunReview && r.Stage == t.Stage && r.Iteration == t.Iteration && r.Status == project.RunSucceeded {
-						d.Reports = append(d.Reports, r)
-					}
-				}
+				d.Reports = t.CurrentReviews(in.Runs)
 			}
 			if in.Action.Kind == project.DoReview && !d.Cleanup && t.Iteration == 1 {
 				d.OpenDefects = in.Snapshot.BuildDefects()

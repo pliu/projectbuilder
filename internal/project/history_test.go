@@ -1,6 +1,9 @@
 package project
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestPlannerLinksFollowCommitOrder(t *testing.T) {
 	// Every clock reading is identical, with a failed retry and a new brief.
@@ -22,5 +25,39 @@ func TestPlannerLinksFollowCommitOrder(t *testing.T) {
 		if e.Planner == nil || e.Planner.ID != want {
 			t.Fatalf("entry %d linked to %+v, want %s", i, e.Planner, want)
 		}
+	}
+}
+
+func TestRepeatedReviewReplacesReport(t *testing.T) {
+	task := Task{ID: "t", Stage: StageCleanup, Iteration: 2}
+	review := func(id, agent string, change func(*Run)) Run {
+		r := Run{ID: id, Kind: RunReview, TaskID: "t", Agent: agent, Stage: StageCleanup, Iteration: 2, Status: RunSucceeded}
+		if change != nil {
+			change(&r)
+		}
+		return r
+	}
+	runs := []Run{
+		review("earlier round", "a", func(r *Run) { r.Iteration = 1 }),
+		review("other stage", "a", func(r *Run) { r.Stage = StageCorrectness }),
+		review("lost", "a", nil),
+		review("b", "b", nil),
+		review("a", "a", nil),
+		review("failed", "b", func(r *Run) { r.Status = RunFailed }),
+		review("fix", "a", func(r *Run) { r.Kind = RunImplement }),
+	}
+	ids := func(runs []Run) (out []string) {
+		for _, r := range runs {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	want := []string{"a", "b"}
+	if got := ids(task.CurrentReviews(runs)); !slices.Equal(got, want) {
+		t.Errorf("reports %v, want %v", got, want)
+	}
+	all := Records{BuildReviews: []Task{task}, Runs: runs}.TaskIterations("t")
+	if got := ids(all[len(all)-1].Reviewers); !slices.Equal(got, want) {
+		t.Errorf("history shows %v, want %v", got, want)
 	}
 }

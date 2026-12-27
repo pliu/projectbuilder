@@ -19,8 +19,8 @@ type reviewReport struct {
 // A failed or quota-limited reviewer must not cause another paid review of
 // the same checkpoint. A new checkpoint advances the iteration or stage.
 func (a *action) completedReview(t project.Task, name string) (project.Reviewed, bool) {
-	for _, r := range a.runs {
-		if r.Kind != project.RunReview || r.TaskID != t.ID || r.Stage != t.Stage || r.Iteration != t.Iteration || r.Agent != name || r.Status != project.RunSucceeded {
+	for _, r := range t.CurrentReviews(a.runs) {
+		if r.Agent != name {
 			continue
 		}
 		out, err := a.readOutput(a.Workspace.RunDir(a.snapshot.Project, r.OutputRunID))

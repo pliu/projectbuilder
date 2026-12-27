@@ -77,6 +77,28 @@ func (r Records) History() []HistoryEntry {
 	return out
 }
 
+// addReview keeps one report per agent. An agent reviews a round again if the
+// output of its first report was lost, and then only the newest one counts.
+func addReview(reports []Run, r Run) []Run {
+	if i := slices.IndexFunc(reports, func(old Run) bool { return old.Agent == r.Agent }); i >= 0 {
+		reports[i] = r
+		return reports
+	}
+	return append(reports, r)
+}
+
+// CurrentReviews returns the reports that count for the task's current round, out
+// of runs in creation order.
+func (t Task) CurrentReviews(runs []Run) []Run {
+	var out []Run
+	for _, r := range runs {
+		if r.TaskID == t.ID && r.Kind == RunReview && r.Stage == t.Stage && r.Iteration == t.Iteration && r.Status == RunSucceeded {
+			out = addReview(out, r)
+		}
+	}
+	return out
+}
+
 type iterationKey struct {
 	task      string
 	stage     Stage
@@ -122,7 +144,7 @@ func (r Records) iterations(taskID string) []HistoryEntry {
 			// A completed peer can be visible before the group commits its findings.
 			t := it.Task
 			it.ReviewComplete = !(t.IsBuildReview() && t.Status == TaskReviewing && t.Stage == k.stage && t.Iteration == k.iteration)
-			it.Reviewers = append(it.Reviewers, *run)
+			it.Reviewers = addReview(it.Reviewers, *run)
 		}
 	}
 	for _, f := range r.Findings {
