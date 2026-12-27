@@ -228,6 +228,35 @@ func TestPublicationReturnsToSelection(t *testing.T) {
 	}
 }
 
+func TestUndoneBatchOffersItsSatisfiedProposals(t *testing.T) {
+	for decision, want := range map[BatchDecision]string{BatchAccepted: "satisfied", BatchNoChange: "satisfied", BatchDiscarded: "discarded", BatchRejected: "rejected"} {
+		b := &builder{}
+		b.Project.Improvement = &Improvement{Batches: []Batch{{Proposals: []Proposal{{Status: "passed"}, {Status: "satisfied"}}}}}
+		b.finishBatch(decision, "", true)
+		if got := b.Project.Improvement.Current().Proposals[1].Status; got != want {
+			t.Errorf("after %s, the proposal is %s, want %s", decision, got, want)
+		}
+	}
+}
+
+func TestBuildStartsWithDefectsOfAcceptedOne(t *testing.T) {
+	s := Snapshot{
+		Project:        Project{AcceptedBuild: 1, AcceptedSHA: "a"},
+		PreviousBuilds: []Build{{Number: 1, LastTask: 1}, {Number: 2, LastTask: 2}}, // the second was rejected
+		Tasks:          []Task{{ID: "a", Number: 1}, {ID: "b", Number: 2}, {ID: "c", Number: 3}},
+		BuildReviews: []Task{{ID: "r1", AfterTask: 1, Stage: StageCleanup, Iteration: 1, FinalCorrectnessRound: 3, Status: TaskDoneWithIssues},
+			{ID: "r2", AfterTask: 2, Stage: StageCleanup, Iteration: 1, FinalCorrectnessRound: 3, Status: TaskDoneWithIssues}, {ID: "r3", AfterTask: 3, Stage: StageCorrectness, Iteration: 1}},
+		Findings: []Finding{{TaskID: "r1", Title: "Open", Kind: KindDefect, Stage: StageCorrectness, Iteration: 3}, {TaskID: "r2", Title: "Rejected", Kind: KindDefect, Stage: StageCorrectness, Iteration: 3}},
+	}
+	if got := s.BuildDefects(); len(got) != 1 || got[0].Title != "Open" {
+		t.Errorf("got %+v", got)
+	}
+	s.BuildReviews[2].Status = TaskDone
+	if got := s.BuildDefects(); len(got) != 0 {
+		t.Errorf("after its own review: %+v", got)
+	}
+}
+
 func TestDecidedProposalsAreNotOfferedAgain(t *testing.T) {
 	v := Proposal{Title: "A", Evidence: "e"}
 	for status, want := range map[string]string{"accepted": "", "rejected": "", "dismissed": "", "satisfied": "", "deferred": "deferred", "open": "open"} {

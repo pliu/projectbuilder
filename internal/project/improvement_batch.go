@@ -16,7 +16,9 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 	}
 	for j := range c.Proposals {
 		v := &c.Proposals[j]
-		if v.Status == "selected" || v.Status == "passed" {
+		// Without the batch, a change that satisfied one of its other items is gone.
+		undone := v.Status == "satisfied" && (decision == BatchDiscarded || decision == BatchRejected)
+		if v.Status == "selected" || v.Status == "passed" || undone {
 			v.Status, v.Reason = string(decision), reason
 		}
 	}

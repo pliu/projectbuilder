@@ -70,8 +70,14 @@ func (s Snapshot) OpenDefects(t Task) []Finding {
 	return slices.DeleteFunc(s.OpenFindings(t), func(f Finding) bool { return f.Kind != KindDefect })
 }
 
+// BuildDefects returns what the last full review left open. Until a build has one,
+// that is the review of the accepted build that it started from.
 func (s Snapshot) BuildDefects() []Finding {
-	return s.OpenDefects(s.LastReview(s.BuildTasks()))
+	review := s.LastReview(s.BuildTasks())
+	if review.ID == "" {
+		review = s.ReviewAfter(s.Accepted().LastTask)
+	}
+	return s.OpenDefects(review)
 }
 
 func (s Snapshot) Progress() Progress {

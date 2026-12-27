@@ -54,7 +54,7 @@ func acceptedChanges(s project.Snapshot, limit int) (body string, hasDefects boo
 		}
 	}
 	for _, number := range i.Unpublished {
-		// The last review covers the whole product, with what earlier builds left open.
+		// The next build is reviewed with what this one left open.
 		defects = ""
 		if c, ok := batches[number]; ok {
 			for _, item := range c.Items {
