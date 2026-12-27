@@ -813,17 +813,21 @@ func TestQuotaRetryAfterPauseAndRestart(t *testing.T) {
 				if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
 					t.Errorf("the pause kept unfinished edits: %v", err)
 				}
-				if turn.SessionID != "author" || slices.Contains(outputs[:len(outputs)-1], turn.OutputDir) ||
+				want := "author"
+				if len(outputs) == 3 {
+					want = "replacement"
+				}
+				if turn.SessionID != want || slices.Contains(outputs[:len(outputs)-1], turn.OutputDir) ||
 					!strings.Contains(turn.Prompt, "checkout was reset") || !strings.Contains(turn.Prompt, turn.OutputDir) {
 					t.Errorf("call %d was not told about the reset and its new output folder", len(outputs))
 				}
 				if started && len(outputs) == 2 {
-					if err := turn.OnSession(turn.SessionID); err != nil {
+					if err := turn.OnSession("replacement"); err != nil {
 						return nil, err
 					}
 					close(running)
 					<-ctx.Done()
-					return &agent.Result{SessionID: turn.SessionID}, ctx.Err()
+					return &agent.Result{SessionID: "replacement"}, ctx.Err()
 				}
 				return run(ctx, turn)
 			}
@@ -859,5 +863,105 @@ func TestQuotaRetryAfterPauseAndRestart(t *testing.T) {
 			}
 			b.expectCleanRepo(id)
 		})
+	}
+}
+
+// A pause undoes the edits of a turn even if the owner resumes before it has ended.
+func TestQuickResumeDiscardsPausedWork(t *testing.T) {
+	b := newBench(t)
+	paused, release := make(chan struct{}), make(chan struct{})
+	calls := 0
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind != "implement" || h.Task != 1 {
+			return run(ctx, turn)
+		}
+		file := filepath.Join(turn.WorkDir, "partial.txt")
+		switch calls++; calls {
+		case 1:
+			return &agent.Result{SessionID: "author"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Millisecond)}
+		case 2:
+			if err := os.WriteFile(file, []byte("paused"), 0600); err != nil {
+				return nil, err
+			}
+			close(paused)
+			<-ctx.Done()
+			<-release
+			return &agent.Result{SessionID: "author"}, ctx.Err()
+		}
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) || turn.SessionID != "author" || !strings.Contains(turn.Prompt, "checkout was reset") {
+			t.Errorf("continued paused work in session %q: %v", turn.SessionID, err)
+		}
+		return run(ctx, turn)
+	}
+	id := b.approved(scratch, "Pause and resume at once")
+	<-paused
+	b.command(id, project.Pause{})
+	b.command(id, project.Resume{})
+	close(release)
+	b.completed(b.settle(id), done, done, done)
+	if calls != 3 {
+		t.Errorf("got %d calls", calls)
+	}
+	b.expectCleanRepo(id)
+}
+
+// Only the attempt that a limit stopped is continued. One that failed is repeated.
+func TestFailureAfterQuotaRetry(t *testing.T) {
+	b := newBench(t)
+	calls := 0
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind != "implement" || h.Task != 1 {
+			return run(ctx, turn)
+		}
+		switch calls++; calls {
+		case 1:
+			return &agent.Result{SessionID: "author"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Millisecond)}
+		case 2:
+			return nil, errors.New("crashed") // without saying in which session
+		}
+		if turn.SessionID != "author" || strings.Contains(turn.Prompt, "usage limit") || !strings.Contains(turn.Prompt, "An earlier attempt at this turn did not finish") {
+			t.Errorf("wrong reason for the retry in session %q:\n%s", turn.SessionID, turn.Prompt)
+		}
+		return run(ctx, turn)
+	}
+	_, s := b.build(scratch, "Fail after a limit")
+	b.completed(s, done, done, done)
+	if calls != 3 {
+		t.Errorf("got %d calls", calls)
+	}
+}
+
+// The CLI rejects the saved session, starts over and meets a limit before it has
+// assigned another. There is nothing to continue.
+func TestLimitBeforeReplacementSession(t *testing.T) {
+	b := newBench(t)
+	calls := 0
+	var output string
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind != "implement" || h.Task != 1 {
+			return run(ctx, turn)
+		}
+		limit := &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Millisecond)}
+		file := filepath.Join(turn.WorkDir, "partial.txt")
+		switch calls++; calls {
+		case 1:
+			output = turn.OutputDir
+			return &agent.Result{SessionID: "gone"}, limit
+		case 2:
+			if err := errors.Join(turn.OnSession(turn.SessionID), os.WriteFile(file, nil, 0600)); err != nil {
+				return nil, err
+			}
+			turn.StartFresh()
+			return &agent.Result{SessionID: turn.SessionID}, limit
+		}
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) || turn.OutputDir == output || strings.HasSuffix(turn.Prompt, "Continue.") {
+			t.Errorf("continued work without a session: %v", err)
+		}
+		return run(ctx, turn)
+	}
+	_, s := b.build(scratch, "Lose the session")
+	b.completed(s, done, done, done)
+	if calls != 3 {
+		t.Errorf("got %d calls", calls)
 	}
 }

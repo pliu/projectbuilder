@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
@@ -49,6 +50,17 @@ func restoreDesign(ctx context.Context, dir string, p project.Project, sha strin
 		return err
 	}
 	return gitops.RestorePath(ctx, dir, sha, p.DocsDir())
+}
+
+// undo discards all unfinished work of a project that the owner has stopped.
+func (e *Engine) undo(ctx context.Context, p project.Project) error {
+	return errors.Join(e.Workspace.DropTurnDirs(p), e.finishReset(ctx, p))
+}
+
+func (e *Engine) tryUndo(ctx context.Context, p project.Project) {
+	if err := e.undo(ctx, p); err != nil && ctx.Err() == nil {
+		e.Log.Error("cannot undo the stopped work", "project", p.ID, "error", err)
+	}
 }
 
 // tryReset finishes a reset. If that fails, a later turn or start tries again.

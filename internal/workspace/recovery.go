@@ -13,6 +13,7 @@ import (
 const (
 	repoName       = "repo"
 	plannerName    = "planner"
+	reviewPrefix   = "review-" // and the reviewer
 	candidateName  = "candidate"
 	candidateReset = "reset-candidate"
 	resetNote      = "reset-to"
@@ -22,7 +23,7 @@ const (
 func (d Disk) Checkouts(reviewers []string) (string, []string) {
 	names := []string{repoName, plannerName, candidateName}
 	for _, reviewer := range reviewers {
-		names = append(names, "review-"+reviewer)
+		names = append(names, reviewPrefix+reviewer)
 	}
 	return d.dir, names
 }
@@ -34,7 +35,7 @@ func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(keep boo
 		if !filepath.IsLocal(reviewer) || filepath.Base(reviewer) != reviewer || reviewer == "." {
 			return "", nil, fs.ErrInvalid
 		}
-		name = "review-" + reviewer
+		name = reviewPrefix + reviewer
 	}
 	root, err := open(d.ProjectDir(p))
 	if err != nil {
@@ -46,6 +47,25 @@ func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(keep boo
 			root.RemoveAll(name)
 		}
 	}, nil
+}
+
+// DropTurnDirs removes the disposable checkouts of suspended turns.
+func (d Disk) DropTurnDirs(p project.Project) error {
+	root, err := open(d.ProjectDir(p))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	for _, e := range entries {
+		if e.Name() == plannerName || strings.HasPrefix(e.Name(), reviewPrefix) {
+			err = errors.Join(err, root.RemoveAll(e.Name()))
+		}
+	}
+	return err
 }
 
 // AtCheckpoint verifies a disposable checkout's detached HEAD without

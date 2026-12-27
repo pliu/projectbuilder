@@ -72,7 +72,6 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 		return project.Conversation{}, nil // the draft may have changed since
 	}
 	var latest project.Conversation
-	var latestOutput string
 	var newest *project.Run // last to prepare the checkout, even if it never started
 	for _, prior := range slices.Backward(a.runs) {
 		if prior.Agent != run.Agent || prior.ProjectID != run.ProjectID ||
@@ -99,10 +98,8 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 				break
 			}
 			// A retry can replace a missing CLI session before being interrupted.
-			if latestOutput == prior.OutputRunID && latest.SessionID != "" && latest.SessionID != c.SessionID {
+			if latest.SessionID != "" && (latest.SessionID != c.SessionID || latest.ResumeState != "") {
 				c.SessionID, c.ResumeState = latest.SessionID, latest.ResumeState
-			} else if latest.SessionID == c.SessionID && latest.ResumeState != "" {
-				c.ResumeState = latest.ResumeState
 			}
 			// A later attempt with its own output folder has reset the checkout.
 			if newest.OutputRunID == prior.OutputRunID {
@@ -114,13 +111,15 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 			break // quota was reached before the CLI supplied a session ID
 		}
 		if latest.SessionID == "" {
-			latest, latestOutput = c, prior.OutputRunID
+			latest = c
 		}
 	}
 	if a.independent(*run) {
 		return project.Conversation{}, nil
 	}
-	return a.Store.Conversation(ctx, run.Conversation())
+	c, err := a.Store.Conversation(ctx, run.Conversation())
+	c.Quota = project.QuotaScope{} // a limit that it met is not what stopped this turn
+	return c, err
 }
 
 // agentTurn returns what the agent is given besides the prompt and the log.

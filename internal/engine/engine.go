@@ -56,6 +56,7 @@ type Engine struct {
 type worker struct {
 	wake      bool               // something changed since the worker last looked
 	interrupt context.CancelFunc // ends the current step
+	stopped   bool               // unfinished work must be undone, even if the owner has resumed
 }
 
 // storeAttempts is how often a write is tried.
@@ -94,6 +95,10 @@ func (e *Engine) Start(ctx context.Context) error {
 		// The worker must check for suspended work before undoing edits.
 		if p.State == project.StateActive && p.Phase == project.PhaseImplementation {
 			deferred[p.ID] = p
+			continue
+		}
+		if p.State == project.StatePaused {
+			e.tryUndo(ctx, p)
 			continue
 		}
 		e.tryReset(ctx, p)
@@ -141,12 +146,13 @@ func (e *Engine) Busy(id string) bool {
 }
 
 // Interrupt ends whatever the engine is doing for a project and makes it look
-// again. Call it after changing the state, or the same work starts over.
+// again. Unfinished work is undone, including that of a turn that waits for a usage
+// limit. Call it after changing the state, or the same work starts over.
 func (e *Engine) Interrupt(projectID string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if w := e.workers[projectID]; w != nil {
-		w.wake = true
+		w.wake, w.stopped = true, true
 		w.interrupt()
 	}
 }
@@ -172,16 +178,17 @@ func (e *Engine) Stop(ctx context.Context) error {
 
 // work performs a project's actions until there is nothing to do.
 func (e *Engine) work(id string, w *worker) {
-	checkCheckout := true
+	checkCheckout, stopped := true, false
 	for {
 		// An interrupt concerns the state before it. The context is therefore
 		// created before the state is read.
 		ctx, cancel := context.WithCancel(e.ctx)
 		e.mu.Lock()
 		checkCheckout = checkCheckout || w.wake
-		w.wake, w.interrupt = false, cancel
+		stopped = stopped || w.stopped
+		w.wake, w.stopped, w.interrupt = false, false, cancel
 		e.mu.Unlock()
-		more := e.step(ctx, id, &checkCheckout)
+		more := e.step(ctx, id, &checkCheckout, &stopped)
 		cancel()
 
 		e.mu.Lock()
@@ -196,7 +203,7 @@ func (e *Engine) work(id string, w *worker) {
 
 // step performs one action and saves what came of it. It returns whether there
 // may be more to do.
-func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more bool) {
+func (e *Engine) step(ctx context.Context, id string, checkCheckout, stopped *bool) (more bool) {
 	log := e.Log.With("project", id)
 	defer func() {
 		// A panic in an action is handled in perform. This one comes from the
@@ -216,7 +223,11 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 	s := records.Snapshot()
 	a := project.Next(s)
 	if a.Kind == project.Wait {
-		e.tryReset(ctx, s.Project) // a human may have stopped the project
+		if *stopped {
+			e.tryUndo(ctx, s.Project)
+		} else {
+			e.tryReset(ctx, s.Project)
+		}
 		return false
 	}
 	if n := s.Project.Attempt; n > 0 && !sleep(ctx, e.retryDelay<<(2*(n-1))) {
@@ -225,7 +236,15 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 
 	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs}
 	var result project.Result
-	if *checkCheckout && s.Project.Phase == project.PhaseImplementation {
+	if *stopped {
+		// Otherwise the next turn could take what is left for suspended work.
+		if err := e.undo(ctx, s.Project); err != nil {
+			result = project.Failed{Kind: failureKind(err), Message: "The stopped work could not be undone: " + err.Error()}
+		} else {
+			*stopped = false
+		}
+	}
+	if result == nil && *checkCheckout && s.Project.Phase == project.PhaseImplementation {
 		// With a pending reset we still own the checkout. A task turn decides
 		// whether to keep it after matching the saved session and checkpoint.
 		var pending bool

@@ -35,7 +35,7 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	}
 
 	if result == nil {
-		result = &agent.Result{}
+		result = &agent.Result{SessionID: conversation.SessionID}
 	}
 	if result.Message != "" {
 		fmt.Fprintf(turn.Log, "%s\n", result.Message)
@@ -45,11 +45,11 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 		a.run.LimitedUntil = a.run.NotBefore
 		conversation.Quota = a.quotaScope()
 	}
-	if result.SessionID != "" {
-		conversation.SessionID, conversation.ResumeState = result.SessionID, result.ResumeState
-		if result.SessionID == turn.SessionID && result.ResumeState == "" {
-			conversation.ResumeState = turn.ResumeState
-		}
+	// It has no ID if the CLI rejected the requested one and stopped before it
+	// assigned another.
+	conversation.SessionID, conversation.ResumeState = result.SessionID, result.ResumeState
+	if result.SessionID == turn.SessionID && result.ResumeState == "" {
+		conversation.ResumeState = turn.ResumeState
 	}
 	saveErr := a.persist(saveCtx, func() error { return a.Store.RecordUsage(saveCtx, a.run.ID, a.run.RunUsage, conversation) })
 	if saveErr != nil {

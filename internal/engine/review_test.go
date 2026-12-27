@@ -278,6 +278,59 @@ func TestParallelReviewPause(t *testing.T) {
 	}
 }
 
+// A pause also undoes the work of a reviewer that waits for its limit while the
+// others are still running.
+func TestPauseDiscardsSuspendedReview(t *testing.T) {
+	b, programs := reviewBench(t)
+	var resumed atomic.Bool
+	for name, program := range programs {
+		var first atomic.Bool
+		program.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+			if !h.BuildReview || h.Kind != "review" || h.Stage != "correctness" {
+				return run(ctx, turn)
+			}
+			file := filepath.Join(turn.WorkDir, "partial.txt")
+			if first.CompareAndSwap(false, true) {
+				if name != agy.Name {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				if err := os.WriteFile(file, nil, 0600); err != nil {
+					return nil, err
+				}
+				return &agent.Result{SessionID: "reviewer"}, &agent.LimitError{Agent: name, RetryAt: time.Now().Add(time.Millisecond)}
+			}
+			if name == agy.Name {
+				resumed.Store(true)
+				if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) || turn.SessionID != "reviewer" || !strings.Contains(turn.Prompt, "checkout was reset") {
+					t.Errorf("continued paused work in session %q: %v", turn.SessionID, err)
+				}
+			}
+			return run(ctx, turn)
+		}
+	}
+	id := b.approved(scratch, "Pause a suspended review")
+	b.eventually("one limited and two running reviewers", func() bool {
+		limited, running := 0, 0
+		for _, r := range b.runs(id) {
+			switch r.Status {
+			case project.RunLimited:
+				limited++
+			case project.RunRunning:
+				running++
+			}
+		}
+		return limited == 1 && running == 2
+	})
+	b.command(id, project.Pause{})
+	b.settle(id)
+	b.command(id, project.Resume{})
+	b.completed(b.settle(id), done, done, done)
+	if !resumed.Load() {
+		t.Error("the limited reviewer did not run again")
+	}
+}
+
 func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {
 	b, programs := reviewBench(t)
 	b.engine.LimitCooldown = 50 * time.Millisecond

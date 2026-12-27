@@ -17,8 +17,8 @@ type Agent interface {
 	// status command doesn't make it unusable. It must return when the context ends.
 	Available(ctx context.Context) bool
 	// Run performs one unattended turn. On failure it still returns a Result
-	// if the conversation id is known, with whatever usage was reported. If a
-	// usage limit was hit, the error is or wraps a *LimitError.
+	// with whatever usage was reported. Its conversation id is empty if there is
+	// none to resume. If a usage limit was hit, the error is or wraps a *LimitError.
 	Run(ctx context.Context, t Turn) (*Result, error)
 }
 
