@@ -92,6 +92,9 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return project.Conversation{}, err
 		}
+		if err == nil && c.SessionID == "" {
+			break // the CLI has rejected the session, so there is nothing to continue
+		}
 		// A shutdown can interrupt the run after the quota record is saved.
 		if c.Quota.Action != "" {
 			if c.Quota != a.quotaScope() {
@@ -101,8 +104,9 @@ func (a *action) conversation(ctx context.Context, run *project.Run) (project.Co
 			if latest.SessionID != "" && (latest.SessionID != c.SessionID || latest.ResumeState != "") {
 				c.SessionID, c.ResumeState = latest.SessionID, latest.ResumeState
 			}
-			// A later attempt with its own output folder has reset the checkout.
-			if newest.OutputRunID == prior.OutputRunID {
+			// A later attempt with its own output folder has reset the checkout. A
+			// pause discards the work even if the owner has resumed at once.
+			if newest.OutputRunID == prior.OutputRunID && !c.Paused {
 				run.OutputRunID = prior.OutputRunID
 			}
 			return c, nil

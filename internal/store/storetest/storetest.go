@@ -607,7 +607,11 @@ func testConversations(t *testing.T, s store.Store) {
 	if m := get[project.Run](t)(s.Run(ctx, "plan")).Model; m != "" {
 		t.Errorf("the rejected call saved model %q", m)
 	}
+	second.SessionID, second.ResumeState = "", "" // the agent rejected it in the end
 	equal(t, "conversation", get[project.Conversation](t)(s.Conversation(ctx, key)), second)
+	if get[project.Conversation](t)(s.RunConversation(ctx, "b")).Paused {
+		t.Error("paused without a pause")
+	}
 	equal(t, "planner", get[project.Conversation](t)(s.Conversation(ctx, planner.ConversationKey)), planner)
 	other := key
 	other.Role = project.RoleCleanupReviewer

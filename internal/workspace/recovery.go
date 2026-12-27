@@ -44,7 +44,7 @@ func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(keep boo
 	return filepath.Join(root.Name(), name), func(keep bool) {
 		defer root.Close()
 		if !keep {
-			root.RemoveAll(name)
+			safefile.RemoveAll(root.Root, name)
 		}
 	}, nil
 }
@@ -62,7 +62,7 @@ func (d Disk) DropTurnDirs(p project.Project) error {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	for _, e := range entries {
 		if e.Name() == plannerName || strings.HasPrefix(e.Name(), reviewPrefix) {
-			err = errors.Join(err, root.RemoveAll(e.Name()))
+			err = errors.Join(err, safefile.RemoveAll(root.Root, e.Name()))
 		}
 	}
 	return err

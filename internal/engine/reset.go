@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
@@ -52,15 +51,15 @@ func restoreDesign(ctx context.Context, dir string, p project.Project, sha strin
 	return gitops.RestorePath(ctx, dir, sha, p.DocsDir())
 }
 
-// undo discards all unfinished work of a project that the owner has stopped.
-func (e *Engine) undo(ctx context.Context, p project.Project) error {
-	return errors.Join(e.Workspace.DropTurnDirs(p), e.finishReset(ctx, p))
-}
-
-func (e *Engine) tryUndo(ctx context.Context, p project.Project) {
-	if err := e.undo(ctx, p); err != nil && ctx.Err() == nil {
-		e.Log.Error("cannot undo the stopped work", "project", p.ID, "error", err)
+// tidy removes what the turns of a project that has stopped left unfinished. After a
+// failure, a reviewer that waits for a usage limit can still go on.
+func (e *Engine) tidy(ctx context.Context, p project.Project) {
+	if p.State != project.StateFailed {
+		if err := e.Workspace.DropTurnDirs(p); err != nil {
+			e.Log.Error("cannot remove the checkouts of stopped turns", "project", p.ID, "error", err)
+		}
 	}
+	e.tryReset(ctx, p)
 }
 
 // tryReset finishes a reset. If that fails, a later turn or start tries again.

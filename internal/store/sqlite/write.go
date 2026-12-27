@@ -256,7 +256,11 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 	return s.tx(ctx, func(q querier) error {
 		err := execOne(ctx, q, `UPDATE runs SET (`+usageColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?), not_before = coalesce(?, not_before) WHERE id = ?`,
 			ms, u.Model, input, cached, written, output, u.CostUSD, cmp.Or(u.CostSource, project.CostUnknown), ts(u.LimitedUntil), runID)
-		if err != nil || c.SessionID == "" {
+		if err != nil {
+			return err
+		}
+		if c.SessionID == "" {
+			_, err := q.ExecContext(ctx, `UPDATE run_sessions SET session_id = '', resume_state = '' WHERE run_id = ?`, runID)
 			return err
 		}
 		r, err := getRun(ctx, q, runID)

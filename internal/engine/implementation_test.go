@@ -868,6 +868,12 @@ func TestQuotaRetryAfterPauseAndRestart(t *testing.T) {
 
 // A pause undoes the edits of a turn even if the owner resumes before it has ended.
 func TestQuickResumeDiscardsPausedWork(t *testing.T) {
+	for _, shutdown := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shutdown=%t", shutdown), func(t *testing.T) { quickResume(t, shutdown) })
+	}
+}
+
+func quickResume(t *testing.T, shutdown bool) {
 	b := newBench(t)
 	paused, release := make(chan struct{}), make(chan struct{})
 	calls := 0
@@ -897,7 +903,12 @@ func TestQuickResumeDiscardsPausedWork(t *testing.T) {
 	<-paused
 	b.command(id, project.Pause{})
 	b.command(id, project.Resume{})
-	close(release)
+	if shutdown {
+		time.AfterFunc(100*time.Millisecond, func() { close(release) })
+		b.stopAndRestart()
+	} else {
+		close(release)
+	}
 	b.completed(b.settle(id), done, done, done)
 	if calls != 3 {
 		t.Errorf("got %d calls", calls)
@@ -954,8 +965,8 @@ func TestLimitBeforeReplacementSession(t *testing.T) {
 			turn.StartFresh()
 			return &agent.Result{SessionID: turn.SessionID}, limit
 		}
-		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) || turn.OutputDir == output || strings.HasSuffix(turn.Prompt, "Continue.") {
-			t.Errorf("continued work without a session: %v", err)
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) || turn.SessionID != "" || turn.OutputDir == output || strings.HasSuffix(turn.Prompt, "Continue.") {
+			t.Errorf("continued work without a session, or in %q: %v", turn.SessionID, err)
 		}
 		return run(ctx, turn)
 	}

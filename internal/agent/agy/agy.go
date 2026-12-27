@@ -37,7 +37,7 @@ var missing = errors.New("conversation not found")
 
 func (a *Agent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	r, err := a.run(ctx, t)
-	if errors.Is(err, missing) && ctx.Err() == nil {
+	if errors.Is(err, missing) {
 		t.StartFresh()
 		return a.run(ctx, t)
 	}

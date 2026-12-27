@@ -114,11 +114,13 @@ func (s *Store) Conversation(ctx context.Context, k project.ConversationKey) (pr
 }
 
 const selectConversation = `SELECT r.project_id, r.build, s.role, coalesce(r.task_id, ''), r.agent, s.session_id, s.resume_state,
-	s.independent, s.quota_action, s.checkpoint, s.revision FROM run_sessions s JOIN runs r ON r.id = s.run_id `
+	s.independent, s.quota_action, s.checkpoint, s.revision,
+	EXISTS (SELECT 1 FROM events e WHERE e.project_id = r.project_id AND e.type = 'paused' AND e.created_at >= r.created_at)
+	FROM run_sessions s JOIN runs r ON r.id = s.run_id `
 
 func scanConversation(r scanner) (c project.Conversation, err error) {
 	err = r.Scan(&c.ProjectID, &c.Build, &c.Role, &c.TaskID, &c.Agent, &c.SessionID, &c.ResumeState,
-		&c.Independent, &c.Quota.Action, &c.Quota.Checkpoint, &c.Quota.Revision)
+		&c.Independent, &c.Quota.Action, &c.Quota.Checkpoint, &c.Quota.Revision, &c.Paused)
 	return c, err
 }
 

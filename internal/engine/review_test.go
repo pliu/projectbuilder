@@ -14,6 +14,7 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/agy"
+	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/project"
@@ -282,6 +283,7 @@ func TestParallelReviewPause(t *testing.T) {
 // others are still running.
 func TestPauseDiscardsSuspendedReview(t *testing.T) {
 	b, programs := reviewBench(t)
+	b.engine.LimitCooldown = time.Millisecond
 	var resumed atomic.Bool
 	for name, program := range programs {
 		var first atomic.Bool
@@ -298,7 +300,7 @@ func TestPauseDiscardsSuspendedReview(t *testing.T) {
 				if err := os.WriteFile(file, nil, 0600); err != nil {
 					return nil, err
 				}
-				return &agent.Result{SessionID: "reviewer"}, &agent.LimitError{Agent: name, RetryAt: time.Now().Add(time.Millisecond)}
+				return &agent.Result{SessionID: "reviewer"}, &agent.LimitError{Agent: name}
 			}
 			if name == agy.Name {
 				resumed.Store(true)
@@ -329,6 +331,40 @@ func TestPauseDiscardsSuspendedReview(t *testing.T) {
 	if !resumed.Load() {
 		t.Error("the limited reviewer did not run again")
 	}
+}
+
+// The project can fail while a reviewer waits for its limit.
+func TestCancelRemovesSuspendedReview(t *testing.T) {
+	b, programs := reviewBench(t)
+	programs[agy.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if !h.BuildReview {
+			return run(ctx, turn)
+		}
+		// Even a protected folder must go.
+		if err := errors.Join(os.MkdirAll(filepath.Join(turn.WorkDir, "cache/x"), 0700), os.Chmod(filepath.Join(turn.WorkDir, "cache"), 0500)); err != nil {
+			return nil, err
+		}
+		return &agent.Result{SessionID: "reviewer"}, &agent.LimitError{Agent: agy.Name}
+	}
+	programs[codex.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.BuildReview && h.Kind == "review" {
+			return nil, errUnavailable
+		}
+		return run(ctx, turn)
+	}
+	id, s := b.build(scratch, "Fail beside a limit")
+	if s.Project.State != project.StateFailed {
+		t.Fatalf("the project is %s", s.Project.State)
+	}
+	dir := filepath.Join(b.engine.Workspace.ProjectDir(s.Project), "review-"+agy.Name)
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("a retry could not continue the review: %v", err)
+	}
+	b.command(id, project.Cancel{Build: 1})
+	b.eventually("the checkout is removed", func() bool {
+		_, err := os.Stat(dir)
+		return errors.Is(err, os.ErrNotExist)
+	})
 }
 
 func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {

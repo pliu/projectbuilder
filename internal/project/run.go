@@ -235,6 +235,7 @@ type Conversation struct {
 	ResumeState string     // opaque to everything but the agent
 	Independent bool       // later turns of the role never continue it
 	Quota       QuotaScope // populated only when quota interrupted the turn
+	Paused      bool       // the owner has paused the project since the turn was created
 }
 
 // Summary is a project as shown in the list.
