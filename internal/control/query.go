@@ -18,7 +18,7 @@ import (
 
 // Meta describes the server.
 type Meta struct {
-	Reviews        routing.Reviews
+	BuildReviewers []string // for projects with real agents
 	Agents         []agent.Status
 	Defaults       project.Agents
 	HasGitHubToken bool
@@ -26,7 +26,7 @@ type Meta struct {
 
 // Meta returns what the form for new projects needs to know.
 func (s *Service) Meta() Meta {
-	return Meta{Reviews: routing.Real(), Agents: s.Agents.List(), Defaults: s.Defaults, HasGitHubToken: s.GitHubToken != ""}
+	return Meta{BuildReviewers: routing.RealBuildReviewers(), Agents: s.Agents.List(), Defaults: s.Defaults, HasGitHubToken: s.GitHubToken != ""}
 }
 
 // Run is a run with its task's number, which is 0 for planner turns.
@@ -52,10 +52,10 @@ func (s *Service) Projects(ctx context.Context) ([]project.Summary, error) {
 
 // Project is everything about a project except its documents and history.
 type Project struct {
-	Reviews  routing.Reviews
-	Spent    float64
-	Unknown  bool
-	Accepted int
+	BuildReviewers []string
+	Spent          float64
+	Unknown        bool
+	Accepted       int
 	project.Project
 	project.Progress
 	RecoveryPending     bool
@@ -88,7 +88,7 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 		return Project{}, err
 	}
 	snapshot := records.Snapshot()
-	p := Project{Reviews: routing.Resolve(s.Agents, snapshot.Project.Agents),
+	p := Project{BuildReviewers: routing.BuildReviewers(s.Agents, snapshot.Project.Agents.Reviewer),
 		Project: snapshot.Project, Builds: snapshot.PreviousBuilds, Folder: s.Workspace.ProjectDir(snapshot.Project),
 		AllowedActions: project.AllowedActions(snapshot), AllowedImprovements: snapshot.AllowedImprovements(),
 	}

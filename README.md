@@ -2,7 +2,7 @@
 
 projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents split the design into tasks, implement each one and check its correctness. Once all tasks are complete, reviewers check the whole build for correctness and cleanup.
 
-It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Codex for planning and task implementation and Claude Code for critique, scope and final evaluation. These choices are configurable when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
+It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Claude Code for planning and implementation and Codex for critique, task review, scope and final evaluation. These choices are configurable when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
 
 ## Running it
 
@@ -22,10 +22,10 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
 4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing or cancelling restores the last saved checkpoint and discards unfinished edits from the interrupted turn. Wait for checkout recovery to finish before editing files. Save local edits elsewhere before resuming or retrying. ProjectBuilder checks the saved checkpoint before continuing. If the project stops on a problem, you can retry it with guidance.
 5. Each task gets up to three rounds of implementation followed by correctness review. The first review covers the task. Follow-ups check the latest changes, findings, disputes and any regressions. If the third review has findings, the implementer responds once more. The server commits the task and continues.
-6. After all tasks, reviewers audit the entire repository for correctness, then for architecture and cleanup, with up to three rounds each. Every round includes unchanged modules and pre-existing issues, even outside the build diff. Codex responds to every round with findings, including round three. A clean review ends the stage immediately. The server commits any resulting fixes together.
+6. After all tasks, reviewers audit the entire repository for correctness, then for architecture and cleanup, with up to three rounds each. Every round includes unchanged modules and pre-existing issues, even outside the build diff. The implementer responds to every round with findings, including round three. A clean review ends the stage immediately. The server commits any resulting fixes together.
 7. The reviewer then evaluates the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
 
-**Who reviews the work?** Claude reviews each task alone. [Full build reviews](docs/architecture/01-workflow.md#parallel-build-reviews) run Claude, Codex and agy in parallel on every correctness and cleanup round. All three need access to the repository and available quota, including on existing projects. Codex consolidates the reports in its separate implementer session, makes justified fixes anywhere in the repository within your explicit restrictions, and explains disputes. Each round requires three reports. Completed reports can be reused when one reviewer needs a retry. With the simulated reviewer selected, the simulator does all of these reviews.
+**Who reviews the work?** The project's reviewer checks each task alone. [Full build reviews](docs/architecture/01-workflow.md#parallel-build-reviews) run Claude, Codex and agy in parallel on every correctness and cleanup round. All three need access to the repository and available quota, including on existing projects. The implementer consolidates the reports in a separate session, makes justified fixes anywhere in the repository within your explicit restrictions, and explains disputes. Each round requires three reports. Completed reports can be reused when one reviewer needs a retry. With the simulated reviewer selected, the simulator does all of these reviews.
 
 The other tabs keep everything that was said and done:
 
@@ -192,9 +192,9 @@ Set these as environment variables:
 | `PORT` | `8090` | Where the server listens, always on `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | The database and the project folders |
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones. Required to push and open pull requests. A fine-grained token needs write access to contents and pull requests |
-| `DEFAULT_PLANNER` | `codex` | Planner for design and task breakdown |
-| `DEFAULT_IMPLEMENTER` | `codex` | Implementer |
-| `DEFAULT_REVIEWER` | `claude` | Critic (inspects and ranks proposals), scope reviewer and final evaluator |
+| `DEFAULT_PLANNER` | `claude` | Planner for design and task breakdown |
+| `DEFAULT_IMPLEMENTER` | `claude` | Implementer of tasks and of fixes after full build reviews |
+| `DEFAULT_REVIEWER` | `codex` | Critic (inspects and ranks proposals), task reviewer, scope reviewer and final evaluator |
 | `CLAUDE_MODEL` | `claude-opus-5-6` | Claude Opus 5.6. Set `opus` to follow Claude Code's Opus alias. |
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
 | `AGY_MODEL` | `gemini-4-neon-xhigh` | Antigravity model ID including effort |
@@ -209,7 +209,7 @@ When an agent reports a usage limit with a reset time, ProjectBuilder waits one 
 
 After a usage limit, ProjectBuilder keeps the unfinished checkout and output folder for the saved agent session, including across server restarts. Each parallel reviewer resumes separately. Leave these files alone during a hold. Pause the project first if you need to edit the checkout. Pausing discards unfinished edits. A missing session ID triggers a clean retry. If the CLI has forgotten a saved session, it gets the full instructions and can inspect the partial work.
 
-ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `high` effort for task implementation. Codex uses `xhigh` for build-wide consolidation and fixes. Claude also uses `high` for scope review and final evaluation. Other Codex and Claude roles use `xhigh`, including the critic, correctness reviewer and cleanup reviewer. For agy, the model ID sets the effort for every role.
+ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `xhigh` effort for design and task breakdown and `high` for everything else. For agy, the model ID sets the effort for every role.
 
 ## Where things are
 

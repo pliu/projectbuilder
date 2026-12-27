@@ -31,7 +31,7 @@ export const maxIterations: Record<Stage, number> = { correctness: 3, cleanup: 3
  * Meta is the answer to GET /api/meta.
  */
 export interface Meta {
-  reviews: Reviews;
+  build_reviewers: string[]; // for projects with real agents
   agents: AgentStatus[];
   defaults: Agents;
   has_github_token: boolean;
@@ -40,14 +40,6 @@ export interface AgentStatus {
   name: string;
   available: boolean;
   test_only: boolean;
-}
-/**
- * Reviews gives the real review policy in Meta and resolved roles in Project.
- */
-export interface Reviews {
-  task_reviewer: string;
-  build_reviewers: string[];
-  build_implementer: string;
 }
 /**
  * Agents names the agent for each role.
@@ -91,7 +83,7 @@ export interface CurrentRun {
  * Project is everything the project page needs except document text.
  */
 export interface Project {
-  reviews: Reviews;
+  build_reviewers: string[];
   version: number /* int */;
   improvement: Improvement | null;
   spent: number /* float64 */;

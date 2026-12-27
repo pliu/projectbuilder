@@ -62,7 +62,7 @@ func (a *action) review(ctx context.Context) (_ project.Result, err error) {
 			return nil, err
 		}
 		defer func() { err = errors.Join(err, a.reset(context.WithoutCancel(ctx), p, sha)) }()
-		return a.buildReview(ctx, routing.Resolve(a.Agents, p.Agents).BuildReviewers)
+		return a.buildReview(ctx, routing.BuildReviewers(a.Agents, p.Agents.Reviewer))
 	}
 	return a.turn(ctx)
 }

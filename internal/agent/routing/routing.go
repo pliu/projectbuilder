@@ -1,4 +1,5 @@
-// Package routing resolves project roles into the agents used for a turn.
+// Package routing holds the policy on agents that goes beyond a project's
+// choice for each role.
 package routing
 
 import (
@@ -9,47 +10,26 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-// Reviews also determines the stable order of reports and findings.
-type Reviews struct {
-	TaskReviewer     string
-	BuildReviewers   []string
-	BuildImplementer string
+// RealBuildReviewers lists the agents that check a whole build together, in the
+// order of their reports and findings.
+func RealBuildReviewers() []string {
+	return []string{claude.Name, codex.Name, agy.Name}
 }
 
-func Real() Reviews {
-	return Reviews{TaskReviewer: claude.Name, BuildReviewers: []string{claude.Name, codex.Name, agy.Name}, BuildImplementer: codex.Name}
+// BuildReviewers returns who checks the builds of a project with this reviewer.
+// A simulated reviewer also stands in for the real ones.
+func BuildReviewers(registry *agent.Registry, reviewer string) []string {
+	if registry != nil && registry.TestOnly(reviewer) {
+		return []string{reviewer}
+	}
+	return RealBuildReviewers()
 }
 
-// Resolve keeps simulated review and implementation choices independent.
-func Resolve(registry *agent.Registry, selected project.Agents) Reviews {
-	roles := Real()
-	if registry != nil && registry.TestOnly(selected.Reviewer) {
-		roles.TaskReviewer = selected.Reviewer
-		roles.BuildReviewers = []string{selected.Reviewer}
+// Effort returns the reasoning effort for a kind of turn. Later work depends on
+// the design and its tasks, so they get the most. Agy's model sets its own.
+func Effort(kind project.RunKind) string {
+	if kind == project.RunPlan || kind == project.RunBreakdown {
+		return "xhigh"
 	}
-	if registry != nil && registry.TestOnly(selected.Implementer) {
-		roles.BuildImplementer = selected.Implementer
-	}
-	return roles
-}
-
-// Agent returns the configured choice except for roles with a fixed assignment.
-func (r Reviews) Agent(run project.Run, build bool, peer string) string {
-	switch {
-	case peer != "":
-		return peer
-	case run.Kind == project.RunReview:
-		return r.TaskReviewer
-	case run.Kind == project.RunImplement && build:
-		return r.BuildImplementer
-	default:
-		return run.Agent
-	}
-}
-
-func Effort(run project.Run, build bool) string {
-	if (run.Role() == project.RoleImplementer && !build) || (run.Agent == claude.Name && run.Role() == project.RoleEvaluator) {
-		return "high"
-	}
-	return "xhigh"
+	return "high"
 }

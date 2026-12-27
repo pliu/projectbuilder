@@ -76,7 +76,7 @@ func run(ctx context.Context) error {
 	}
 	defer lock.Close()
 	disk := workspace.NewDisk(cfg.DataDir)
-	subprocess.StopLeftovers(disk.Checkouts(routing.Real().BuildReviewers))
+	subprocess.StopLeftovers(disk.Checkouts(routing.RealBuildReviewers()))
 
 	db, err := sqlite.Open(ctx, filepath.Join(cfg.DataDir, "projectbuilder.db"))
 	if err != nil {

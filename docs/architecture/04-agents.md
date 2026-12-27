@@ -260,7 +260,7 @@ It is told to run the verification commands, keep `.gitignore` correct, stay wit
 }
 ```
 
-An empty `findings` list approves the change for that reviewer. Claude is the sole task reviewer. See [parallel build reviews](01-workflow.md#parallel-build-reviews) for how Codex, Claude and agy check the integrated build. `file` and `line` are optional.
+An empty `findings` list approves the change for that reviewer. The project's reviewer is the sole task reviewer. See [parallel build reviews](01-workflow.md#parallel-build-reviews) for how Codex, Claude and agy check the integrated build. `file` and `line` are optional.
 
 Task follow-ups receive the latest delta and previous findings for focused verification. Every full build round receives the entire repository at the checkpoint, the integrated diff, brief, owner answers, task directory and approved design. Each reviewer inspects all modules independently, including pre-existing code outside the diff, and judges disputes on their merits. The summary names areas covered, checks run and any coverage gaps.
 
@@ -341,7 +341,7 @@ The agy adapter keeps the requested ID on resume. On a new turn it saves the fir
 
 For quota errors, agy can report a countdown such as `Resets in 57m20s.` or an RFC 3339 timestamp. The adapter checks both the result error and standard error. For all real agents the engine adds one minute to the reported reset before saving the retry time. A repeated reset that has already passed its margin triggers another minute of waiting. A usage limit does not count as a failed attempt. If no reset time is available, it uses `LIMIT_COOLDOWN`.
 
-For Claude Code and Codex the engine requests `high` effort for task implementation and task fixes. Codex consolidates the three build reports and addresses the findings at `xhigh` in a separate implementer conversation. Claude also receives `high` for scope review, feedback review and evaluation of a candidate or finished product. All other turns use `xhigh`. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
+For Claude Code and Codex the engine requests `xhigh` effort for design and task breakdown and `high` for all other turns. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
 
 ## Adding a real agent
 

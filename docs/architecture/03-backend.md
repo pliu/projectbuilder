@@ -22,7 +22,7 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/agent/cli` | Run an agent CLI and collect its output | `agent`, `subprocess` |
 | `internal/agent/claude`, `internal/agent/codex`, `internal/agent/agy` | Adapters for each CLI | `agent`, `agent/cli`, `agent/pricing` |
 | `internal/agent/pricing` | Calculate costs from tokens | `agent` |
-| `internal/agent/routing` | Choose the reviewers and implementer of each stage | `agent`, its adapters, `project` |
+| `internal/agent/routing` | Choose the reviewers of a whole build and the effort of each turn | `agent`, its adapters, `project` |
 | `internal/agent/simulated` | Generate the simulator header, interpret test directives and write placeholder output | `agent`, `roles`, `project`, `safefile`, `markdown` |
 | `internal/roles` | Role prompts and output checks | `project`, `safefile`, `markdown` |
 | `internal/engine` | Carry out the next action for every active project | `agent`, `agent/routing`, `project`, `store`, `workspace`, `gitops`, `hosting`, `roles`, `markdown`, `subprocess` |
@@ -238,7 +238,7 @@ The registry identifies test agents by their optional `TestOnly` method. Creatio
 | `PORT` | `8090` | Always bound to `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | Database and project folders |
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones, required for pull request delivery |
-| `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `codex`, `codex`, `claude` | Preselected in the form |
+| `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `claude`, `claude`, `codex` | Preselected in the form |
 | `CLAUDE_MODEL`, `CODEX_MODEL`, `AGY_MODEL` | `claude-opus-5-6`, `gpt-6.3-astra`, `gemini-4-neon-xhigh` | Model for each CLI |
 | `AGENT_TIMEOUT` | `60m` | Limit for one turn |
 | `MAX_CONCURRENCY` | `2` | Simultaneous turns per agent |

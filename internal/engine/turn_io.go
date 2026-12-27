@@ -128,7 +128,7 @@ func (a *action) agentTurn(in roles.Input, conversation project.Conversation) ag
 	turn := agent.Turn{
 		OutputDir: in.OutputDir,
 		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
-		Effort: routing.Effort(*a.run, a.task().IsBuildReview()),
+		Effort: routing.Effort(a.run.Kind),
 	}
 	if in.DesignDir != "" {
 		turn.ReadDirs = append(turn.ReadDirs, in.DesignDir)

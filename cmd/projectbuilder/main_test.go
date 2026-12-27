@@ -11,7 +11,7 @@ import (
 )
 
 func TestEnabledAgents(t *testing.T) {
-	defaults := project.Agents{Planner: "claude", Implementer: "codex", Reviewer: "claude"}
+	defaults := project.Agents{Planner: "claude", Implementer: "claude", Reviewer: "codex"}
 	for _, enabled := range []bool{false, true} {
 		registry, err := newRegistry(config.Config{EnableSimulatedAgent: enabled}, defaults)
 		if err != nil {

@@ -34,7 +34,7 @@ func optional(t time.Time) *time.Time {
 }
 
 func newMeta(m control.Meta) Meta {
-	return Meta{Reviews: Reviews(m.Reviews),
+	return Meta{BuildReviewers: m.BuildReviewers,
 		Agents:   each(m.Agents, func(a agent.Status) AgentStatus { return AgentStatus(a) }),
 		Defaults: Agents(m.Defaults), HasGitHubToken: m.HasGitHubToken,
 	}
@@ -51,7 +51,7 @@ func newSummary(p project.Summary) ProjectSummary {
 }
 
 func newProject(p control.Project) Project {
-	out := Project{Reviews: Reviews(p.Reviews), Version: p.Version, Improvement: maybe(p.Improvement, newImprovement), Spent: p.Spent, Unknown: p.Unknown, Accepted: p.Accepted,
+	out := Project{BuildReviewers: p.BuildReviewers, Version: p.Version, Improvement: maybe(p.Improvement, newImprovement), Spent: p.Spent, Unknown: p.Unknown, Accepted: p.Accepted,
 		RecoveryPending: p.RecoveryPending, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
 		Builds: each(p.Builds, func(b project.Build) Build {
 			return Build{ProductReview: (*ProductReview)(b.ProductReview), Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,

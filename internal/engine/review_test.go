@@ -105,6 +105,7 @@ func reviewBench(t *testing.T) (*bench, map[string]*testAgent) {
 	}
 	registry.Refresh(t.Context())
 	b.engine.Agents = registry
+	b.agents = project.Agents{Planner: "claude", Implementer: "claude", Reviewer: "codex"}
 	return b, programs
 }
 
@@ -116,25 +117,29 @@ func TestParallelBuildReviews(t *testing.T) {
 	for name, program := range programs {
 		program.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 			if !h.BuildReview {
-				if h.Kind != "review" || name != "claude" || h.Stage != "correctness" {
-					t.Errorf("unexpected task turn: %s %+v", name, h)
+				want := "claude"
+				if h.Kind == "review" || h.Kind == "product" {
+					want = "codex"
+				}
+				if name != want || h.Kind == "review" && h.Stage != "correctness" {
+					t.Errorf("unexpected turn outside the build review: %s %+v", name, h)
 				}
 				return run(ctx, turn)
 			}
 			if data, err := os.ReadFile(filepath.Join(turn.WorkDir, "legacy.go")); err != nil || string(data) != "package legacy\n" {
 				t.Errorf("%s %s round %d cannot inspect unchanged code: %v", name, h.Stage, h.Iteration, err)
 			}
-			if turn.Effort != "xhigh" {
+			if turn.Effort != "high" {
 				t.Errorf("%s %s effort %s", name, h.Kind, turn.Effort)
 			}
 			if h.Kind == "implement" {
-				if name != "codex" || len(h.Findings) != 3 {
+				if name != "claude" || len(h.Findings) != 3 {
 					t.Errorf("wrong implementer or lost findings: %s %+v", name, h)
 				}
-				if strings.Count(turn.Prompt, "legacy.go") != len(routing.Real().BuildReviewers) {
+				if strings.Count(turn.Prompt, "legacy.go") != len(routing.RealBuildReviewers()) {
 					t.Error("lost findings on unchanged code during consolidation")
 				}
-				for _, source := range routing.Real().BuildReviewers {
+				for _, source := range routing.RealBuildReviewers() {
 					if !strings.Contains(turn.Prompt, "["+source+"]") || !strings.Contains(turn.Prompt, "Verdict of "+source) {
 						t.Errorf("lost %s evidence", source)
 					}
@@ -182,7 +187,7 @@ func TestParallelBuildReviews(t *testing.T) {
 		}
 	}
 	// A pre-existing module is absent from every build diff. All three
-	// reviewers must see it and Codex must receive findings against it.
+	// reviewers must see it and the implementer must receive findings against it.
 	source := t.TempDir()
 	if err := os.WriteFile(filepath.Join(source, "legacy.go"), []byte("package legacy\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -204,7 +209,7 @@ func TestParallelBuildReviews(t *testing.T) {
 			continue
 		}
 		if turn.TaskID != r.ID {
-			if turn.Agent != "claude" {
+			if turn.Agent != "codex" {
 				t.Errorf("task reviewer %s", turn.Agent)
 			}
 			continue
@@ -214,7 +219,7 @@ func TestParallelBuildReviews(t *testing.T) {
 		}
 		counts[turn.Agent]++
 	}
-	for _, name := range routing.Real().BuildReviewers {
+	for _, name := range routing.RealBuildReviewers() {
 		if counts[name] != 4 {
 			t.Errorf("review counts %v", counts)
 		}
@@ -230,8 +235,8 @@ func TestParallelBuildReviews(t *testing.T) {
 		if it.Iteration == 1 && len(it.Findings) != 3 {
 			t.Error("missing finding")
 		}
-		if it.Iteration == 1 && (it.Implementer == nil || it.Implementer.Agent != "codex") {
-			t.Error("missing codex turn")
+		if it.Iteration == 1 && (it.Implementer == nil || it.Implementer.Agent != "claude") {
+			t.Error("missing implementer turn")
 		}
 	}
 }
@@ -377,7 +382,7 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 				b.stop()
 				b.restart(func(e *Engine) {
 					e.Agents = registry
-					for _, name := range routing.Real().BuildReviewers {
+					for _, name := range routing.RealBuildReviewers() {
 						e.gates[name] = newGate(1)
 					}
 				})

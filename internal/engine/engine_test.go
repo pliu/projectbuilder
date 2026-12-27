@@ -37,28 +37,22 @@ func TestTurnEffort(t *testing.T) {
 	b := newBench(t)
 	a := action{Engine: b.engine, snapshot: b.snapshot(b.create("test effort"))}
 	for _, tc := range []struct {
-		kind   project.RunKind
-		stage  project.Stage
-		claude string
-		codex  string
+		kind project.RunKind
+		want string
 	}{
-		{project.RunInspect, "", "xhigh", "xhigh"},
-		{project.RunPlan, "", "xhigh", "xhigh"},
-		{project.RunScope, "", "high", "xhigh"},
-		{project.RunBreakdown, "", "xhigh", "xhigh"},
-		{project.RunImplement, project.StageCorrectness, "high", "high"},
-		{project.RunReview, project.StageCorrectness, "xhigh", "xhigh"},
-		{project.RunReview, project.StageCleanup, "xhigh", "xhigh"},
-		{project.RunFeedback, "", "high", "xhigh"},
-		{project.RunEvaluate, "", "high", "xhigh"},
-		{project.RunProduct, "", "high", "xhigh"},
+		{project.RunInspect, "high"},
+		{project.RunPlan, "xhigh"},
+		{project.RunScope, "high"},
+		{project.RunBreakdown, "xhigh"},
+		{project.RunImplement, "high"},
+		{project.RunReview, "high"},
+		{project.RunFeedback, "high"},
+		{project.RunEvaluate, "high"},
+		{project.RunProduct, "high"},
 	} {
-		for name, want := range map[string]string{"claude": tc.claude, "codex": tc.codex} {
-			a.run = &project.Run{ProjectID: a.snapshot.Project.ID, Agent: name, Kind: tc.kind, Stage: tc.stage}
-			turn := a.agentTurn(roles.Input{}, project.Conversation{})
-			if turn.Effort != want {
-				t.Errorf("%s %s %s: effort %q, want %q", name, tc.kind, tc.stage, turn.Effort, want)
-			}
+		a.run = &project.Run{ProjectID: a.snapshot.Project.ID, Kind: tc.kind}
+		if turn := a.agentTurn(roles.Input{}, project.Conversation{}); turn.Effort != tc.want {
+			t.Errorf("%s: effort %q, want %q", tc.kind, turn.Effort, tc.want)
 		}
 	}
 }
@@ -97,6 +91,7 @@ type bench struct {
 	hosting   *fakeHosting
 	engine    *Engine
 	slots     int // of the agent
+	agents    project.Agents
 }
 
 func newBench(t *testing.T, change ...func(*Engine)) *bench {
@@ -113,7 +108,8 @@ func newSerialBench(t *testing.T, change ...func(*Engine)) *bench {
 		t.Fatal(err)
 	}
 	disk := workspace.NewDisk(dir)
-	b := &bench{T: t, store: db, workspace: disk, agent: &testAgent{Agent: simulated.New(0)}, hosting: &fakeHosting{}, slots: 2}
+	b := &bench{T: t, store: db, workspace: disk, agent: &testAgent{Agent: simulated.New(0)}, hosting: &fakeHosting{}, slots: 2,
+		agents: project.Agents{Planner: simulated.Name, Implementer: simulated.Name, Reviewer: simulated.Name}}
 	b.restart(change...)
 	t.Cleanup(func() {
 		b.stop()
@@ -172,7 +168,7 @@ func (b *bench) create(brief string) string {
 func (b *bench) createFrom(d project.Draft, brief string) string {
 	b.Helper()
 	d.Details, d.Brief = project.Details{Name: "Todo app"}, brief
-	d.Agents = project.Agents{Planner: simulated.Name, Implementer: simulated.Name, Reviewer: simulated.Name}
+	d.Agents = b.agents
 	p, ev, err := project.New(d, "local", time.Now())
 	if err == nil {
 		err = b.store.CreateProject(b.Context(), p, ev)

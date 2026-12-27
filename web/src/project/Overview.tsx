@@ -77,14 +77,10 @@ export function ProjectInfo({ project: p }: { project: Project }) {
           <dd>{p.agents.planner}</dd>
           <dt>Implementer</dt>
           <dd>{p.agents.implementer}</dd>
-          <dt>Critique, scope and evaluation</dt>
+          <dt>Reviewer</dt>
           <dd>{p.agents.reviewer}</dd>
-          <dt>Task review</dt>
-          <dd>{p.reviews.task_reviewer}</dd>
           <dt>Build reviews</dt>
-          <dd>{p.reviews.build_reviewers.join(", ")}</dd>
-          <dt>Build fixes</dt>
-          <dd>{p.reviews.build_implementer}</dd>
+          <dd>{p.build_reviewers.join(", ")}</dd>
         </dl>
       </details>
       <Details project={p} />

@@ -1,13 +1,13 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
-	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
@@ -20,7 +20,7 @@ import (
 func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 	p := a.snapshot.Project
 	run := project.NewRun(a.snapshot, a.Action, time.Now())
-	run.Agent = routing.Resolve(a.Agents, p.Agents).Agent(run, a.task().IsBuildReview(), a.reviewer)
+	run.Agent = cmp.Or(a.reviewer, run.Agent)
 	a.log = a.log.With("run", run.ID)
 	conversation, err := a.conversation(ctx, &run)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
