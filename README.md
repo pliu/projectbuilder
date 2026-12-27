@@ -2,7 +2,7 @@
 
 projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents split the design into tasks, implement each one and check its correctness. Once all tasks are complete, reviewers check the whole build for correctness and cleanup.
 
-It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Claude Code for planning and implementation and Codex for critique, task review, scope and final evaluation. These choices are configurable when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
+It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Claude Code for planning and implementation and Codex for task review, scope and final evaluation. Both inspect a product for improvements. These choices are configurable when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
 
 ## Running it
 
@@ -103,7 +103,7 @@ Choose **Improve this project**. Describe your priorities in **Improvement direc
 | Assisted | Answer questions and approve one integrated design | Passing work is accepted locally |
 | Delegated | AI records routine assumptions and asks about consequential decisions. An independent reviewer checks the design | Review the whole batch and decide whether to accept it |
 
-Choose **Assess project**. In one turn, the critic inspects the accepted checkout, ranks up to ten proposals and explains each priority. In both modes, you select the proposals you want, put them in order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
+Choose **Assess project**. The planner inspects the accepted checkout and proposes improvements. The reviewer then does its own inspection, checks the planner's proposals and merges both into one ranked list of up to ten. Each proposal explains its priority and names the agents that suggested it. The assessment lists what was left out and why. In both modes, you select the proposals you want, put them in order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
 
 **Start batch** locks the selection and order. Planning checks suggested dependencies and raises conflicts with you. After task breakdown, the implementer starts the first task directly. If earlier work already meets a task’s requirements, the implementer verifies it without making changes. If an agent is blocked or a turn keeps failing, the batch stops, shows the reason and waits for you. **Retry** with guidance to continue from the same task, or discard the batch.
 
@@ -192,9 +192,9 @@ Set these as environment variables:
 | `PORT` | `8090` | Where the server listens, always on `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | The database and the project folders |
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones. Required to push and open pull requests. A fine-grained token needs write access to contents and pull requests |
-| `DEFAULT_PLANNER` | `claude` | Planner for design and task breakdown |
+| `DEFAULT_PLANNER` | `claude` | Planner for design and task breakdown, and the first inspection for improvements |
 | `DEFAULT_IMPLEMENTER` | `claude` | Implementer of tasks and of fixes after full build reviews |
-| `DEFAULT_REVIEWER` | `codex` | Critic (inspects and ranks proposals), task reviewer, scope reviewer and final evaluator |
+| `DEFAULT_REVIEWER` | `codex` | Second inspection for improvements (merges and ranks proposals), task reviewer, scope reviewer and final evaluator |
 | `CLAUDE_MODEL` | `claude-opus-5-6` | Claude Opus 5.6. Set `opus` to follow Claude Code's Opus alias. |
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
 | `AGY_MODEL` | `gemini-4-neon-xhigh` | Antigravity model ID including effort |
@@ -209,7 +209,7 @@ When an agent reports a usage limit with a reset time, ProjectBuilder waits one 
 
 After a usage limit, ProjectBuilder keeps the unfinished checkout and output folder for the saved agent session, including across server restarts. Each parallel reviewer resumes separately. Leave these files alone during a hold. Pause the project first if you need to edit the checkout. Pausing discards unfinished edits. A missing session ID triggers a clean retry. If the CLI has forgotten a saved session, it gets the full instructions and can inspect the partial work.
 
-ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `xhigh` effort for design and task breakdown and `high` for everything else. For agy, the model ID sets the effort for every role.
+ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `xhigh` effort for inspections, design and task breakdown and `high` for everything else. For agy, the model ID sets the effort for every role.
 
 ## Where things are
 

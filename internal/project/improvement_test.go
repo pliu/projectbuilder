@@ -20,6 +20,41 @@ func newSession(t *testing.T) *world {
 	return w
 }
 
+// inspect finishes the planner's inspection and then the reviewer's with this result.
+func (w *world) inspect(r ImprovementResult) {
+	w.t.Helper()
+	w.advance(ImprovementResult{Action: InspectProduct, Summary: "First look"})
+	w.advance(r)
+}
+
+func TestBothInspections(t *testing.T) {
+	w := newSession(t)
+	agent := func() string { return NewRun(w.s, Next(w.s), t0).Agent }
+	if got := agent(); got != w.s.Project.Agents.Planner {
+		t.Fatalf("first inspection by %s", got)
+	}
+	first := []Proposal{{Title: "From the planner"}}
+	w.advance(ImprovementResult{Action: InspectProduct, Summary: "First", Proposals: first})
+	w.expect(PhaseCompleted, StateActive, InspectProduct)
+	if c := w.s.Project.Improvement.Current(); len(c.Proposals) != 0 || c.Critique != "" || c.Inspection.Summary != "First" {
+		t.Fatalf("the first inspection was offered to the owner: %+v", c)
+	}
+	if got := agent(); got != w.s.Project.Agents.Reviewer || got == w.s.Project.Agents.Planner {
+		t.Fatalf("second inspection by %s", got)
+	}
+	w.advance(ImprovementResult{Action: InspectProduct, Summary: "Merged", Proposals: []Proposal{{Title: "Better"}}})
+	w.expect(PhaseCompleted, StateWaiting, Wait)
+	c := w.s.Project.Improvement.Current()
+	if c.Critique != "Merged" || len(c.Proposals) != 1 || c.Proposals[0].Title != "Better" || c.Inspection.Proposals[0].Title != first[0].Title {
+		t.Fatalf("wrong merged result: %+v", c)
+	}
+	w.must(Improve{Operation: DiscardImprovement, Version: w.s.Project.Version})
+	w.must(Improve{Operation: StartImprovement, Version: w.s.Project.Version, Settings: c.Settings})
+	if got := agent(); got != w.s.Project.Agents.Planner {
+		t.Fatalf("the next assessment started with %s", got)
+	}
+}
+
 func TestImprovementOwnershipAndStaleCommands(t *testing.T) {
 	w := newSession(t)
 	before := w.s.Project
@@ -93,7 +128,7 @@ func TestImportNeedsGitAndOneMode(t *testing.T) {
 
 func TestImprovementNoOp(t *testing.T) {
 	w := newSession(t)
-	w.advance(ImprovementResult{Action: InspectProduct, Summary: "No issue"})
+	w.inspect(ImprovementResult{Action: InspectProduct, Summary: "No issue"})
 	w.expect(PhaseCompleted, StateFinished, Wait)
 	if w.s.BuildNumber() != 1 || w.s.Accepted().EndSHA != "good" {
 		t.Fatal("unexpected no-op state")
@@ -104,7 +139,7 @@ func TestBaselineChecksFollowOneBatch(t *testing.T) {
 	w := newSession(t)
 	failed := BaselineCheck{Command: "lint", Toolchain: "Go 1.26", Status: "fail", Detail: "incompatible linter"}
 	pinned := BaselineCheck{Command: "lint", Toolchain: "Go 1.23.8", Status: "pass", Detail: "clean"}
-	w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "Simplify"}}, Checks: []BaselineCheck{failed, pinned}})
+	w.inspect(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "Simplify"}}, Checks: []BaselineCheck{failed, pinned}})
 	first := w.s.Project.Improvement.Current()
 	updated := failed
 	updated.Detail = "version mismatch confirmed"
@@ -175,7 +210,7 @@ func TestFailedPublicationCanBeAbandonedAndRetried(t *testing.T) {
 func TestPublicationReturnsToSelection(t *testing.T) {
 	w := newSession(t)
 	w.s.Project.Improvement.Unpublished = []int{1}
-	w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "Simplify"}}})
+	w.inspect(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "Simplify"}}})
 	w.expect(PhaseCompleted, StateWaiting, Wait)
 	w.must(Improve{Version: w.s.Project.Version, Operation: PublishImprovements})
 	w.advance(Failed{Kind: FailureFatal, Message: "bad token"})

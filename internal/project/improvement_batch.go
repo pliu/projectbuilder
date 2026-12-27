@@ -89,6 +89,10 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 			b.repairBatch(s, "Apply owner feedback", feedback)
 		}
 	case InspectProduct:
+		if c.Inspection == nil {
+			c.Inspection = &Inspection{Summary: r.Summary, Proposals: r.Proposals}
+			break
+		}
 		c.Critique = r.Summary
 		for n, v := range r.Proposals {
 			v.Status = i.proposalStatus(v)

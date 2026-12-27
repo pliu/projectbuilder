@@ -65,6 +65,9 @@ func NewRun(s Snapshot, a Action, now time.Time) Run {
 		r.Stage, r.Iteration = t.Stage, t.Iteration
 	}
 	r.Agent = s.Project.Agents.For(r.Role())
+	if a.Kind == InspectProduct && s.Project.Improvement.Current().Inspection == nil {
+		r.Agent = s.Project.Agents.Planner // the reviewer inspects second and merges
+	}
 	return r
 }
 

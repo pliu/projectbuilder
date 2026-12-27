@@ -34,7 +34,7 @@ func (b *bench) improve(id string, op project.ImprovementOperation) project.Snap
 	return result
 }
 
-// Each assessment, including reassessment after a decision, has one turn
+// Each assessment, including reassessment after a decision, has two inspections
 // before the owner selects work and a build number is assigned.
 func (b *bench) checkInspections(id string, count int) {
 	b.Helper()
@@ -43,13 +43,13 @@ func (b *bench) checkInspections(id string, count int) {
 		if r.Batch == 0 || r.Build != 0 {
 			continue
 		}
-		if r.Kind != project.RunInspect || r.Status != project.RunSucceeded || r.Batch != len(batches)+1 {
+		if r.Kind != project.RunInspect || r.Status != project.RunSucceeded || r.Batch != len(batches)/2+1 {
 			b.Fatalf("unexpected assessment turn: %+v", r)
 		}
 		batches = append(batches, r.Batch)
 	}
-	if len(batches) != count {
-		b.Fatalf("expected %d inspections, got batches %v", count, batches)
+	if len(batches) != 2*count {
+		b.Fatalf("expected two inspections for each of %d batches, got batches %v", count, batches)
 	}
 }
 
@@ -205,8 +205,56 @@ func TestBaselineChecksAcrossPlanningTurns(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(seen, stages) {
+	if !slices.Equal(slices.Compact(seen), stages) {
 		t.Fatalf("planning stages: %v", seen)
+	}
+}
+
+// A usage limit on the second inspection must not repeat the first one.
+func TestInspectionsByBothAgents(t *testing.T) {
+	b, programs := reviewBench(t)
+	b.engine.LimitCooldown = time.Millisecond
+	for name, program := range programs {
+		program.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+			if h.Kind != "inspect" {
+				return run(ctx, turn)
+			}
+			if turn.Effort != "xhigh" {
+				t.Errorf("%s inspects with %s effort", name, turn.Effort)
+			}
+			if name == "claude" {
+				if h.FirstReport != 0 || turn.SessionID != "" {
+					t.Error("the first inspection isn't independent")
+				}
+				return run(ctx, turn)
+			}
+			if h.FirstReport != 2 {
+				t.Errorf("%s got %d proposals to merge", name, h.FirstReport)
+			}
+			if turn.SessionID == "" {
+				return &agent.Result{SessionID: "merge", ResumeState: "usage"}, &agent.LimitError{Agent: name}
+			}
+			if turn.SessionID != "merge" || turn.ResumeState != "usage" {
+				t.Errorf("%s did not resume its inspection", name)
+			}
+			return run(ctx, turn)
+		}
+	}
+	_, d := remote(t)
+	d.Improvement = &project.ImprovementSettings{Mission: "Simplify [sim:backlog]", Scope: "Input"}
+	b.start()
+	id := b.createFrom(d, "")
+	s := b.expect(id, project.PhaseCompleted, project.StateWaiting)
+	var turns []string
+	for _, r := range b.runs(id) {
+		turns = append(turns, r.Agent+" "+string(r.Status))
+	}
+	if want := []string{"claude succeeded", "codex limited", "codex succeeded"}; !slices.Equal(turns, want) {
+		t.Fatalf("turns %v, want %v", turns, want)
+	}
+	proposals := s.Project.Improvement.Current().Proposals
+	if len(proposals) != 2 || !slices.Equal(proposals[0].SuggestedBy, []string{"claude", "codex"}) || !slices.Equal(proposals[1].SuggestedBy, []string{"claude"}) {
+		t.Fatalf("wrong origins: %+v", proposals)
 	}
 }
 
@@ -224,7 +272,7 @@ func TestImproveImportedRepository(t *testing.T) {
 	if !s.Project.ImportOnly() || s.Accepted().EndSHA != base || s.Accepted().Number != 0 || s.Project.Improvement.Stage != "select" || len(s.Tasks) != 0 || s.Revision != nil {
 		t.Fatalf("not an imported baseline: %+v", s)
 	}
-	if runs := b.runs(id); len(runs) != 1 || runs[0].Kind != project.RunInspect {
+	if runs := b.runs(id); len(runs) != 2 || runs[0].Kind != project.RunInspect || runs[1].Kind != project.RunInspect {
 		t.Fatal("unexpected assessment", runs)
 	}
 	if proposals := s.Project.Improvement.Current().Proposals; len(proposals) != 2 || proposals[0].Priority != "high" || proposals[1].Priority != "medium" || proposals[0].Rationale == "" || proposals[1].Rationale == "" {

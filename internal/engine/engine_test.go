@@ -40,7 +40,7 @@ func TestTurnEffort(t *testing.T) {
 		kind project.RunKind
 		want string
 	}{
-		{project.RunInspect, "high"},
+		{project.RunInspect, "xhigh"},
 		{project.RunPlan, "xhigh"},
 		{project.RunScope, "high"},
 		{project.RunBreakdown, "xhigh"},

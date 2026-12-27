@@ -60,7 +60,7 @@ func ReadOutput(a project.Action, s project.Snapshot, read func(string) ([]byte,
 	case project.EvaluateProduct:
 		result = o.productReview()
 	case project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
-		result = o.improvement(a.Kind, s.Project.Improvement.Current())
+		result = o.improvement(a.Kind, s.Project)
 	case project.RunPlanner:
 		result = o.plan(s)
 	case project.DoBreakdown:
@@ -222,8 +222,16 @@ func (o *output) checkTypes(v any, t reflect.Type, where string) {
 		if !ok {
 			want = "an object"
 		}
+		for f := range t.Fields() {
+			if f.Anonymous && ok {
+				o.checkTypes(v, f.Type, where) // its fields are part of the same object
+			}
+		}
 		for _, key := range slices.Sorted(maps.Keys(object)) {
 			for f := range t.Fields() {
+				if f.Anonymous {
+					continue
+				}
 				name := cmp.Or(f.Tag.Get("json"), f.Name)
 				if strings.EqualFold(name, key) {
 					o.checkTypes(object[key], f.Type, strings.TrimPrefix(where+"."+key, "."))

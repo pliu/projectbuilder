@@ -66,6 +66,7 @@ type Improve struct {
 }
 
 type Proposal struct {
+	SuggestedBy  []string `json:"suggested_by"` // the agents whose inspection found it
 	Dependencies []string `json:"dependencies"`
 	Priority     string   `json:"priority"`
 	Rationale    string   `json:"rationale"`
@@ -95,6 +96,13 @@ type BaselineCheck struct {
 	Detail    string `json:"detail"`
 }
 
+// Inspection is the planner's inspection of the product, which the reviewer's own
+// inspection then checks and merges.
+type Inspection struct {
+	Summary   string     `json:"summary"`
+	Proposals []Proposal `json:"proposals"`
+}
+
 type Batch struct {
 	Items        []BatchItem `json:"items"`
 	Repairs      int         `json:"repairs"`
@@ -110,7 +118,9 @@ type Batch struct {
 	Build     int                 `json:"build"`
 	Candidate string              `json:"candidate"`
 	Critique  string              `json:"critique"`
-	Proposals []Proposal          `json:"proposals"`
+	// Inspection is nil until the first of the two inspections is done.
+	Inspection *Inspection `json:"inspection,omitempty"`
+	Proposals  []Proposal  `json:"proposals"`
 
 	Brief      string       `json:"brief"`
 	Before     *Measurement `json:"before"`

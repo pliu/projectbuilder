@@ -11,7 +11,7 @@ func TestFixedBatchSelection(t *testing.T) {
 		w := newSession(t)
 		w.s.Project.Improvement.Current().Settings.Delegated = delegated
 		w.s.Project.Improvement.Current().Settings.Scope = ""
-		w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "First", Priority: "low"}, {Title: "Second"}}})
+		w.inspect(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "First", Priority: "low"}, {Title: "Second"}}})
 		w.expect(PhaseCompleted, StateWaiting, Wait)
 		choices := w.s.Project.Improvement.Current().Proposals
 		one, two := Selection{Proposal: choices[0].ID}, Selection{Proposal: choices[1].ID, Text: "custom"}
@@ -44,7 +44,7 @@ func TestReassessmentRespectsEarlierDecisions(t *testing.T) {
 		{ID: "old", Title: "Save", Status: "deferred"},
 		{Title: "Load", Status: "dismissed"},
 	}}}, i.Batches...)
-	w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{
+	w.inspect(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{
 		{Title: "save "}, {Title: "Save"}, {Title: "Load"}, {Title: "Load", Evidence: "New finding"},
 	}})
 	got := w.s.Project.Improvement.Current().Proposals
@@ -124,7 +124,7 @@ func plannedBatch(t *testing.T, counts ...int) *world {
 
 func batchDesign(t *testing.T) *world {
 	w := newSession(t)
-	w.advance(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "A"}, {Title: "B"}, {Title: "C"}, {Title: "D"}}})
+	w.inspect(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "A"}, {Title: "B"}, {Title: "C"}, {Title: "D"}}})
 	var choices []Selection
 	for _, v := range w.s.Project.Improvement.Current().Proposals {
 		choices = append(choices, Selection{Proposal: v.ID})

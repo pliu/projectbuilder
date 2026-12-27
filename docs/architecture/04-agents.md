@@ -136,12 +136,21 @@ Owner verification, task review and candidate evaluation remain independent.
 
 ### Improvement assessment
 
-The critic inspects the accepted checkout and returns a single result with a
+Two turns inspect the accepted checkout, first by the planner and then by the
+reviewer. Each starts a fresh conversation and returns a single result with a
 `summary` and a `proposals` array in descending priority order. Each proposal
 includes a title, priority, rationale for that priority, evidence, benefit,
-effort, suggested dependencies and one to eight criteria. An empty array
+effort, suggested dependencies and one to eight criteria. An empty final list
 ends the assessment. Otherwise the owner selects and orders the work before
 planning starts in either review mode.
+
+The second turn also receives the summary and proposals of the first. It
+inspects the product itself, checks those proposals and returns one merged list.
+Each of its proposals has `first_report`, the numbers of the first proposals it
+covers, and `own_finding`, which says whether its own inspection found it too.
+`dropped` gives the `number` and `reason` of each one left out. Every proposal of
+the first turn must appear in one of the two. The server records the agents that
+suggested each proposal and adds the dropped ones to the summary.
 
 ### Batch results
 
@@ -341,7 +350,7 @@ The agy adapter keeps the requested ID on resume. On a new turn it saves the fir
 
 For quota errors, agy can report a countdown such as `Resets in 57m20s.` or an RFC 3339 timestamp. The adapter checks both the result error and standard error. For all real agents the engine adds one minute to the reported reset before saving the retry time. A repeated reset that has already passed its margin triggers another minute of waiting. A usage limit does not count as a failed attempt. If no reset time is available, it uses `LIMIT_COOLDOWN`.
 
-For Claude Code and Codex the engine requests `xhigh` effort for design and task breakdown and `high` for all other turns. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
+For Claude Code and Codex the engine requests `xhigh` effort for inspections, design and task breakdown and `high` for all other turns. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
 
 ## Adding a real agent
 

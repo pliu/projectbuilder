@@ -347,6 +347,7 @@ export interface ImprovementSettings {
   check: string;
 }
 export interface Proposal {
+  suggested_by: string[];
   dependencies: string[];
   priority: string;
   rationale: string;

@@ -53,6 +53,7 @@ type Context struct {
 	Discovery       string
 	Baseline        *project.Batch
 	Improvement     string
+	FirstReport     string // the inspection to merge, for the second one
 	Kind            project.RunKind
 	Attempt         int
 	Limited         bool

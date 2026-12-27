@@ -171,6 +171,7 @@ func newImprovement(i project.Improvement) Improvement {
 				Verify: c.Verify, Feedback: append([]string{}, c.Feedback...),
 				Items: each(c.Items, func(it project.BatchItem) BatchItem { return BatchItem(it) }),
 				Proposals: each(c.Proposals, func(v project.Proposal) Proposal {
+					v.SuggestedBy = append([]string{}, v.SuggestedBy...)
 					v.Dependencies = append([]string{}, v.Dependencies...)
 					v.Criteria = append([]string{}, v.Criteria...)
 					return Proposal(v)

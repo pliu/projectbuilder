@@ -23,6 +23,9 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 	if i := d.Project.Improvement; i.Live() {
 		h.Batch = i.Current().Number
 		h.Items = len(i.Current().Items)
+		if first := i.Current().Inspection; first != nil && d.Kind == project.RunInspect {
+			h.FirstReport = len(first.Proposals)
+		}
 		h.Directives = Directives(i.Current().Settings.Mission)
 	}
 	if d.Revision != nil {
@@ -41,6 +44,7 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 // Header is the first line of a simulated turn's prompt.
 type Header struct {
 	Items            int             `json:"items,omitempty"`
+	FirstReport      int             `json:"first_report,omitempty"` // proposals to merge
 	BuildReview      bool            `json:"build_review,omitempty"`
 	Repaired         bool            `json:"repaired,omitempty"`
 	Batch            int             `json:"batch,omitempty"`

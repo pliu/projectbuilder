@@ -280,6 +280,9 @@ func assessment(h Header) written {
 		if directed(h, "backlog") {
 			proposals = append(proposals, object{"title": "Improve keyboard navigation", "priority": "medium", "rationale": "This improves an optional navigation path with little effort.", "evidence": "Navigation needs a mouse.", "benefit": "Faster navigation", "effort": "small", "criteria": []string{"Navigate with the keyboard"}})
 		}
+		for n := range min(h.FirstReport, len(proposals)) {
+			proposals[n]["first_report"], proposals[n]["own_finding"] = []int{n + 1}, n == 0
+		}
 		v["proposals"] = proposals
 		if directed(h, "no-op") {
 			v["proposals"] = []object{}

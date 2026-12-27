@@ -19,8 +19,15 @@ Recheck open and deferred ideas in recent_backlog against the current product. P
 Use high for significant user problems or mission blockers, medium for material improvements and low for minor polish. Briefly explain each priority using concrete evidence and the owner's goals. List suggested prerequisite titles in dependencies, using [] for independent proposals.
 Do not fill a quota. If nothing merits a change, return an empty proposals array and explain why in the summary.
 {{template "objective" .}}
-Return {"summary":"observations and evidence","proposals":[{"title":"Specific change","priority":"medium","rationale":"Why this priority fits the owner's goals","evidence":"Observed behavior","benefit":"User benefit","effort":"small","dependencies":[],"criteria":["Measurable target","Regression check"]}]}.
-Limit summary to 16000 bytes. Use one to eight criteria per proposal.
+{{- if .FirstReport}}
+## Merge the first inspection
+Another agent has already inspected this product. Finish your own inspection before you consider its report below. Then check each of its proposals against the product. Merge those that ask for the same change, keep what you can confirm and drop the rest. Rank everything as one list, by evidence and not by who found it.
+Later turns see only your summary, so include what matters from both inspections.
+{{quote .FirstReport}}
+The proposals of the first report are numbered from 1 in the order listed. In each of yours, list the numbers it covers in first_report, or [], and set own_finding to true only if your own inspection found it too. List every other number in dropped with a short reason.
+{{end}}
+Return {"summary":"observations and evidence","proposals":[{"title":"Specific change","priority":"medium","rationale":"Why this priority fits the owner's goals","evidence":"Observed behavior","benefit":"User benefit","effort":"small","dependencies":[],"criteria":["Measurable target","Regression check"]{{if .FirstReport}},"first_report":[1],"own_finding":true{{end}}}]{{if .FirstReport}},"dropped":[{"number":2,"reason":"Why it was left out"}]{{end}}}.
+Limit summary to {{if .FirstReport}}12000{{else}}16000{{end}} bytes. Use one to eight criteria per proposal.
 {{end}}
 
 {{- define "scope"}}# Review the proposed design for delegated approval

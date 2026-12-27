@@ -23,7 +23,16 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	accepted := s.Accepted()
 	d.Imported = accepted.Number == 0
 	var history []project.Proposal
+	first := c.Inspection
+	c.Inspection = nil // only the second inspection uses it, separately
 	if d.Kind == project.RunInspect {
+		if first != nil {
+			data, err := json.Marshal(first)
+			if err != nil {
+				return err
+			}
+			d.FirstReport = string(data)
+		}
 		history = recentBacklog(i.Batches[:len(i.Batches)-1])
 	} else {
 		c.Proposals = nil
@@ -102,11 +111,67 @@ func (o *output) verdict(value string) project.Verdict {
 	return v
 }
 
-func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.ImprovementResult {
+// proposalJSON is a proposal with its origin, which only the second inspection
+// gives.
+type proposalJSON struct {
+	project.Proposal
+	FirstReport []int `json:"first_report"` // the proposals of the first inspection that it covers
+	OwnFinding  bool  `json:"own_finding"`
+}
+
+type droppedJSON struct {
+	Number int
+	Reason string
+}
+
+// merged checks that the second inspection accounts for every proposal of the
+// first. It records who suggested each result and returns what was left out.
+func (o *output) merged(p project.Project, proposals []proposalJSON, dropped []droppedJSON) (leftOut string) {
+	first := p.Improvement.Current().Inspection.Proposals
+	covered := make([]bool, len(first))
+	cover := func(n int) bool {
+		if n < 1 || n > len(first) {
+			o.problem("the first report has no proposal %d", n)
+			return false
+		}
+		covered[n-1] = true
+		return true
+	}
+	for i := range proposals {
+		v := &proposals[i]
+		for _, n := range v.FirstReport {
+			cover(n)
+		}
+		v.SuggestedBy = nil
+		if len(v.FirstReport) > 0 {
+			v.SuggestedBy = append(v.SuggestedBy, p.Agents.Planner)
+		}
+		if v.OwnFinding || len(v.FirstReport) == 0 {
+			v.SuggestedBy = append(v.SuggestedBy, p.Agents.Reviewer)
+		}
+		v.SuggestedBy = slices.Compact(v.SuggestedBy)
+	}
+	for _, v := range dropped {
+		reason := o.require(v.Reason, "the reason for dropping a proposal")
+		if cover(v.Number) {
+			leftOut += "\n- " + first[v.Number-1].Title + ": " + reason
+		}
+	}
+	for i, ok := range covered {
+		if !ok {
+			o.problem("proposal %d of the first report must be in first_report of a proposal or in dropped", i+1)
+		}
+	}
+	return leftOut
+}
+
+func (o *output) improvement(kind project.ActionKind, p project.Project) project.ImprovementResult {
+	c := p.Improvement.Current()
 	var v struct {
 		Summary, Verdict, Disposition, Verify string
 		Checks                                []project.BaselineCheck
-		Proposals                             []project.Proposal
+		Proposals                             []proposalJSON
+		Dropped                               []droppedJSON
 		Evidence                              []string
 		Removed                               []int
 	}
@@ -117,9 +182,6 @@ func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.
 	r.Summary = o.require(v.Summary, "summary")
 	if kind == project.InspectProduct || kind == project.CheckScope {
 		r.Checks = baselineChecks(v.Checks)
-	}
-	if len(v.Summary) > 16000 {
-		o.problem("summary exceeds 16000 bytes")
 	}
 	switch kind {
 	case project.InspectProduct:
@@ -142,7 +204,14 @@ func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.
 				o.require(x, "criterion")
 			}
 		}
-		r.Proposals = v.Proposals
+		if c.Inspection != nil {
+			if leftOut := o.merged(p, v.Proposals, v.Dropped); leftOut != "" {
+				r.Summary += "\n\nLeft out from the first inspection:" + leftOut
+			}
+		}
+		for _, x := range v.Proposals {
+			r.Proposals = append(r.Proposals, x.Proposal)
+		}
 	case project.ReviewFeedback:
 		if v.Disposition != "revise" && v.Disposition != "replan" {
 			o.problem("use revise or replan")
@@ -165,6 +234,9 @@ func (o *output) improvement(kind project.ActionKind, c *project.Batch) project.
 			}
 			r.Evidence = v.Evidence
 		}
+	}
+	if len(r.Summary) > 16000 {
+		o.problem("summary exceeds 16000 bytes, including reasons for dropped proposals")
 	}
 	return r
 }

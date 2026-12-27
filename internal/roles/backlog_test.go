@@ -41,6 +41,54 @@ func TestInspectionRequiresProposalsAndRationale(t *testing.T) {
 	expect(t, "missing rationale", problems, "rationale")
 }
 
+func TestMergedInspection(t *testing.T) {
+	in := planning()
+	p := &in.Snapshot.Project
+	p.Agents = project.Agents{Planner: "claude", Implementer: "claude", Reviewer: "codex"}
+	in.Action.Kind = project.InspectProduct
+	p.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{{Base: "abc"}}}
+	if text, _ := prompt(t, in); strings.Contains(text, "first_report") || strings.Contains(text, "Merge the first inspection") {
+		t.Fatal("the first inspection was told to merge")
+	}
+	c := p.Improvement.Current()
+	c.Inspection = &project.Inspection{Summary: "Tried the form", Proposals: []project.Proposal{{Title: "Fewer fields"}, {Title: "Dark mode"}}}
+	if text, _ := prompt(t, in); strings.Count(text, "Dark mode") != 1 || !strings.Contains(text, "Tried the form") || !strings.Contains(text, `"dropped":[`) {
+		t.Fatal("missing first inspection", text)
+	}
+	proposal := func(extra string) string {
+		return `{"title":"T","priority":"low","rationale":"r","evidence":"e","benefit":"b","effort":"small","criteria":["c"]` + extra + `}`
+	}
+	result := func(proposals, dropped string) string {
+		return `{"summary":"merged","proposals":[` + proposals + `],"dropped":[` + dropped + `]}`
+	}
+	raw := result(proposal(`,"first_report":[1],"own_finding":true`)+","+proposal(`,"first_report":[1]`)+","+proposal(""), `{"number":2,"reason":"Out of scope"}`)
+	r, problems := read(t, in, map[string]string{"result.json": raw})
+	if len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	got := r.(project.ImprovementResult)
+	for i, want := range []string{"claude codex", "claude", "codex"} {
+		if by := strings.Join(got.Proposals[i].SuggestedBy, " "); by != want {
+			t.Errorf("proposal %d suggested by %q, want %q", i+1, by, want)
+		}
+	}
+	if got.Summary != "merged\n\nLeft out from the first inspection:\n- Dark mode: Out of scope" {
+		t.Errorf("summary %q", got.Summary)
+	}
+	for _, tc := range []struct{ raw, problem string }{
+		{result(proposal(`,"first_report":[1]`), ""), "proposal 2 of the first report"},
+		{result(proposal(`,"first_report":[1,2,3]`), ""), "no proposal 3"},
+		{result(proposal(`,"first_report":[1]`), `{"number":2}`), "the reason for dropping"},
+	} {
+		_, problems := read(t, in, map[string]string{"result.json": tc.raw})
+		expect(t, tc.problem, problems, tc.problem)
+	}
+	raw = strings.Replace(result(proposal(`,"first_report":[1,2]`), ""), `"title":"T"`, `"title":5`, 1)
+	if _, problems := read(t, in, map[string]string{"result.json": raw}); len(problems) == 0 || !strings.Contains(problems[0], `"proposals[0].title" in result.json must be a string`) {
+		t.Errorf("wrong type in a proposal: %q", problems)
+	}
+}
+
 func TestInspectionPriorities(t *testing.T) {
 	in := planning()
 	in.Action.Kind = project.InspectProduct

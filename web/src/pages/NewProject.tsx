@@ -204,8 +204,9 @@ function Form({ meta }: { meta: Meta }) {
           </div>
           {liveReviews && (
             <p className="quiet">
-              The reviewer checks each task and handles critique, scope and evaluation.
+              The reviewer checks each task and handles scope and evaluation.
               {" "}Full build reviews run {meta.build_reviewers.join(", ")} in parallel. The implementer makes all fixes.
+              {improving && " The planner and the reviewer both inspect the product. The reviewer merges their proposals."}
             </p>
           )}
           {unavailable.length > 0 && (

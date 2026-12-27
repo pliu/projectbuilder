@@ -25,11 +25,14 @@ func BuildReviewers(registry *agent.Registry, reviewer string) []string {
 	return RealBuildReviewers()
 }
 
-// Effort returns the reasoning effort for a kind of turn. Later work depends on
-// the design and its tasks, so they get the most. Agy's model sets its own.
+// Effort returns the reasoning effort for a kind of turn. All later work depends
+// on the proposals, the design and its tasks, so they get the most. Agy's model
+// sets its own.
 func Effort(kind project.RunKind) string {
-	if kind == project.RunPlan || kind == project.RunBreakdown {
+	switch kind {
+	case project.RunInspect, project.RunPlan, project.RunBreakdown:
 		return "xhigh"
+	default:
+		return "high"
 	}
-	return "high"
 }

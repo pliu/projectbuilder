@@ -67,7 +67,7 @@ The [owner guide](../../README.md#improve-a-completed-project) describes selecti
 
 | Stage | Transition |
 |---|---|
-| Inspect | The critic inspects the baseline and returns ranked proposals with reasons in one turn. Empty results finish. Otherwise both modes wait for selection. |
+| Inspect | The planner inspects the baseline and returns ranked proposals with reasons. The reviewer then inspects it as well, checks those proposals and merges both into the list that the owner sees. The first result is saved, so a retry of the second turn does not repeat it. An empty merged list finishes. Otherwise both modes wait for selection. |
 | Select | Validate an ordered list of one to ten distinct open or deferred proposal IDs. Freeze briefs and criteria. |
 | Prepare | Measure the baseline and clone it into one candidate. Start one build. |
 | Plan | Produce one integrated design. The planner checks suggested prerequisites and asks the owner about conflicts with the selected order. The owner approves in assisted mode. Delegated scope review escalates ambiguity. |

@@ -29,7 +29,7 @@ function selection() {
     version: 41, allowed_improvements: ["select", "discard"], run_state: "waiting",
     improvement: { stage: "select", batches: [{
       session: "s", number: 1, items: [], base: "abc", settings: { delegated: true },
-      proposals: ["One","Two"].map(id => ({id, title: id, status: "open", rationale: "Reason for " + id, criteria: [], dependencies: []})),
+      proposals: ["One","Two"].map(id => ({id, title: id, status: "open", rationale: "Reason for " + id, criteria: [], dependencies: [], suggested_by: ["claude", "codex"]})),
     }] } as unknown as Project["improvement"],
   });
 }
@@ -38,6 +38,7 @@ test("a selection and its briefs survive a publication or a reload, and go once 
   const actions = { pending:false,error:null,dismiss:vi.fn(),run: vi.fn().mockResolvedValue(true) };
   const p = selection();
   const view = render(<Improvements project={p} actions={actions} />);
+  expect(screen.getAllByText(/suggested by claude and codex/)).toHaveLength(2);
   fireEvent.click(screen.getByLabelText("Two"));
   fireEvent.change(screen.getByLabelText("Brief for Two"), { target: { value: "Changed" } });
   const publishing = { ...p, allowed_improvements: [], improvement: { ...p.improvement!, operation: "publish" as const } };
