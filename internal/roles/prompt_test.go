@@ -176,19 +176,16 @@ func TestSavedPrompts(t *testing.T) {
 		"plan-feedback":        afterFeedback(),
 		"plan-retry":           retried(afterFeedback(), project.RunPlan),
 		"breakdown-first":      breakdown(),
-		"breakdown-retry":      retried(breakdown(), project.RunBreakdown),
 		"implement-first":      onTask(project.DoImplement, project.StageCorrectness, 1),
 		"implement-later":      withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)),
 		"implement-cleanup":    withFindings(onBuild(project.DoImplement, project.StageCleanup, 2)),
 		"implement-retry":      retried(withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), project.RunImplement),
 		"review-first":         onTask(project.DoReview, project.StageCorrectness, 1),
 		"review-later":         withFindings(onTask(project.DoReview, project.StageCorrectness, 2)),
-		"review-retry":         retried(withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), project.RunReview),
 		"build-correctness":    onBuild(project.DoReview, project.StageCorrectness, 1),
 		"build-consolidation":  withFindings(onBuild(project.DoImplement, project.StageCorrectness, 2)),
 		"cleanup-first":        onBuild(project.DoReview, project.StageCleanup, 1),
 		"cleanup-later":        withFindings(onBuild(project.DoReview, project.StageCleanup, 2)),
-		"cleanup-retry":        retried(withFindings(onBuild(project.DoReview, project.StageCleanup, 2)), project.RunReview),
 		"cleanup-with-defects": withFindings(onBuild(project.DoReview, project.StageCleanup, 1)),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -276,6 +273,33 @@ func TestConditionalParts(t *testing.T) {
 		}
 		if h.Attempt != c.attempt || (h.Guidance != "") != (name == "guidance") || h.Limited != (name == "limited") {
 			t.Errorf("%s: context %+v, want attempt %d", name, h, c.attempt)
+		}
+	}
+}
+
+// Every template puts what went wrong before the work and leaves the rest alone.
+func TestRetriedPrompts(t *testing.T) {
+	for name, c := range map[string]struct {
+		in    Input
+		kind  project.RunKind
+		reset bool
+	}{
+		"breakdown": {breakdown(), project.RunBreakdown, false},
+		"review":    {withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), project.RunReview, true},
+		"cleanup":   {withFindings(onBuild(project.DoReview, project.StageCleanup, 2)), project.RunReview, true},
+	} {
+		plain, _ := prompt(t, c.in)
+		got, _ := prompt(t, retried(c.in, c.kind))
+		start := strings.Index(got, "## Guidance from")
+		end := strings.Index(got, "Correct all of these.\n\n")
+		if start < 0 || end < start || got[:start]+got[end+len("Correct all of these.\n\n"):] != plain {
+			t.Errorf("%s: a retry changes more than the retry sections\n%s", name, got)
+			continue
+		}
+		for part, want := range map[string]bool{"Use the standard library.": true, "result.json is empty": true, "## This turn is being repeated": c.reset} {
+			if strings.Contains(got[start:end], part) != want {
+				t.Errorf("%s: %q present: %v", name, part, !want)
+			}
 		}
 	}
 }

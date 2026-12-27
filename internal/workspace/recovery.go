@@ -139,3 +139,20 @@ func clearNote(dir, name string) error {
 	}
 	return root.Remove(name)
 }
+
+// AcceptedDir is the permanent checkout, including while a candidate is active.
+func (w Disk) AcceptedDir(p project.Project) string {
+	return filepath.Join(w.ProjectDir(p), repoName)
+}
+
+func (w Disk) CandidateDir(p project.Project) string {
+	return filepath.Join(w.ProjectDir(p), candidateName)
+}
+
+func (w Disk) ClearCandidateReset(p project.Project) error {
+	err := clearNote(w.ProjectDir(p), candidateReset)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}

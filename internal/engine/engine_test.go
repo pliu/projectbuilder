@@ -34,8 +34,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestTurnEffort(t *testing.T) {
-	b := newBench(t)
-	a := action{Engine: b.engine, snapshot: b.snapshot(b.create("test effort"))}
+	var a action
 	for _, tc := range []struct {
 		kind project.RunKind
 		want string
@@ -50,7 +49,7 @@ func TestTurnEffort(t *testing.T) {
 		{project.RunEvaluate, "high"},
 		{project.RunProduct, "high"},
 	} {
-		a.run = &project.Run{ProjectID: a.snapshot.Project.ID, Kind: tc.kind}
+		a.run = &project.Run{Kind: tc.kind}
 		if turn := a.agentTurn(roles.Input{}, project.Conversation{}); turn.Effort != tc.want {
 			t.Errorf("%s: effort %q, want %q", tc.kind, turn.Effort, tc.want)
 		}

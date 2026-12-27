@@ -80,7 +80,7 @@ The [owner guide](../../README.md#improve-a-completed-project) describes selecti
 | Promote | Fast-forward the clean accepted branch. Reassess after acceptance, rejection or a batch with no successful changes. Always wait for selection. |
 | Publish or sync | Explicit commands publish pending accepted builds or merge upstream into the accepted branch. Sync records its target before promotion for restart recovery. Both run beside the session, which keeps its stage. A failed one can be stopped. |
 
-[Selection](../../internal/project/backlog.go), [item transitions](../../internal/project/batch_items.go) and [acceptance policy](../../internal/project/improvement_policy.go) live in the domain model. The engine runs one persisted action at a time. SQLite archives the earlier batch in the same transaction that starts the next assessment. Retry prompts use build numbers for manual work and session and batch numbers for improvements.
+[Owner commands](../../internal/project/improvement_commands.go) and [transitions, including acceptance](../../internal/project/improvement_advance.go) live in the domain model. The engine runs one persisted action at a time. SQLite archives the earlier batch in the same transaction that starts the next assessment. Retry prompts use build numbers for manual work and session and batch numbers for improvements.
 
 ## Planning
 

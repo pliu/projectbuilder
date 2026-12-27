@@ -480,3 +480,11 @@ func count(n int, noun string) string {
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
 }
+
+func (b *builder) appendTask(s Snapshot, doc Document, repair string) int {
+	number := len(s.Tasks) + len(b.Tasks) + 1
+	p := b.Project
+	b.Tasks = append(b.Tasks, Task{ID: derivedID(p.ID, "task", number), ProjectID: p.ID, Number: number,
+		Document: doc, RepairBrief: repair, Status: TaskPending, Stage: StageCorrectness})
+	return number
+}

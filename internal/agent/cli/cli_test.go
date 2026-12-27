@@ -247,6 +247,10 @@ func TestNextClock(t *testing.T) {
 	if got := NextClock("15:04", "01:30", again); !got.Equal(again.Add(5 * time.Minute)) {
 		t.Errorf("when the clock shows it twice: got %s", got)
 	}
+	first := time.Date(2026, 11, 1, 0, 0, 0, 0, zone).Add(85 * time.Minute) // and for the first time
+	if got := NextClock("15:04", "01:30", first); !got.Equal(first.Add(5 * time.Minute)) {
+		t.Errorf("before the clock shows it twice: got %s", got)
+	}
 }
 
 func TestOutputLimit(t *testing.T) {

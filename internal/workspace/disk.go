@@ -1,3 +1,6 @@
+// Package workspace owns the project folders. File names in them come from
+// agents and URLs, so every access is confined to the project's own folder and
+// refuses links.
 package workspace
 
 import (
@@ -15,6 +18,13 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/safefile"
 )
+
+// ErrInvalidFile means that a document's name or the file itself is not
+// acceptable. After an agent turn, the agent can correct it.
+var ErrInvalidFile = safefile.ErrInvalid
+
+// tasksDir holds the task documents, within the project folder.
+const tasksDir = "tasks"
 
 // Disk holds the project folders on the local disk.
 type Disk struct {
@@ -363,4 +373,19 @@ func (r RunDir) open(name string, flag int) (*os.File, error) {
 	}
 	defer f.Close()
 	return safefile.Open(f.Root, path.Join(dir, name), flag)
+}
+
+// Each build owns its task files and frozen design.
+func buildDir(dir string, build int) string {
+	return fmt.Sprintf("%s-%03d", dir, build)
+}
+
+// DesignDir is where agents find a design revision.
+func (d Disk) DesignDir(p project.Project, revision int) string {
+	return filepath.Join(d.ProjectDir(p), designDir(revision))
+}
+
+// TaskFile is where agents find a task's document.
+func (d Disk) TaskFile(p project.Project, build int, path string) string {
+	return filepath.Join(d.ProjectDir(p), buildDir(tasksDir, build), path)
 }

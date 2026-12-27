@@ -213,43 +213,6 @@ type Conversation struct {
 	ResumeState string // opaque to everything but the agent
 }
 
-// Summary is a project as shown in the list.
-type Summary struct {
-	Project Project
-	Progress
-	CurrentRun *Run // queued or running
-	Usage      UsageTotals
-}
-
-// Progress counts tasks in one build.
-type Progress struct {
-	TasksTotal, TasksFinished int
-	HasIssues                 bool
-}
-
-// HistoryEntry contains one exchange and, for planning, the turn that produced it.
-type HistoryEntry struct {
-	Planner   *Run
-	At        time.Time
-	Round     *QuestionRound
-	Revision  *DesignRevision
-	Iteration *TaskIteration
-	Event     *Event // a failure, or a retry with its guidance
-}
-
-// TaskIteration groups a task implementation with its review, or a build
-// review with the implementation responding to it. Clean build rounds have
-// no implementer.
-type TaskIteration struct {
-	ReviewComplete bool
-	Task           Task
-	Stage          Stage
-	Iteration      int
-	Implementer    *Run
-	Reviewers      []Run
-	Findings       []Finding
-}
-
 func (r Run) Independent() bool {
 	role := r.Role()
 	return role == RoleCritic || role == RoleEvaluator

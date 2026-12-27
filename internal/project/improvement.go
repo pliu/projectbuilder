@@ -1,14 +1,147 @@
 package project
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
 
+type ImprovementStage string
+
+const (
+	ImprovementFeedback ImprovementStage = "feedback"
+	ImprovementSetup    ImprovementStage = "setup"
+	ImprovementInspect  ImprovementStage = "inspect"
+	ImprovementSelect   ImprovementStage = "select"
+	ImprovementPrepare  ImprovementStage = "prepare"
+	ImprovementBuild    ImprovementStage = "build"
+	ImprovementScope    ImprovementStage = "scope"
+	ImprovementMeasure  ImprovementStage = "measure"
+	ImprovementEvaluate ImprovementStage = "evaluate"
+	ImprovementDecision ImprovementStage = "decision"
+	ImprovementPromote  ImprovementStage = "promote"
+	ImprovementFinished ImprovementStage = "finished"
+)
+
+type BatchDecision string
+
+const (
+	BatchAccepted  BatchDecision = "accepted"
+	BatchRejected  BatchDecision = "rejected"
+	BatchDiscarded BatchDecision = "discarded"
+	BatchNoChange  BatchDecision = "no_change"
+)
+
+type Verdict string
+
+const (
+	VerdictPass         Verdict = "pass"
+	VerdictFail         Verdict = "fail"
+	VerdictInconclusive Verdict = "inconclusive"
+)
+
+type ImprovementSettings struct {
+	Mission   string `json:"mission"`
+	Scope     string `json:"scope"`
+	Delegated bool   `json:"delegated"`
+	Check     string `json:"check"`
+}
+
+type BatchItem struct {
+	Proposal  string `json:"proposal"`
+	Brief     string `json:"brief"`
+	Status    string `json:"status"`
+	FirstTask int    `json:"first_task"`
+	LastTask  int    `json:"last_task"`
+	// Removed is set if the owner asked to drop the item after it was built.
+	Removed bool `json:"removed"`
+}
+
+type Proposal struct {
+	SuggestedBy  []string `json:"suggested_by"` // the agents whose inspection found it
+	Dependencies []string `json:"dependencies"`
+	Priority     string   `json:"priority"`
+	Rationale    string   `json:"rationale"`
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	Evidence     string   `json:"evidence"`
+	Benefit      string   `json:"benefit"`
+	Effort       string   `json:"effort"`
+	Criteria     []string `json:"criteria"`
+	Status       string   `json:"status"`
+	Reason       string   `json:"reason"`
+}
+
+type Measurement struct {
+	Exit         int    `json:"exit"`
+	Log          string `json:"log"`
+	Milliseconds int64  `json:"milliseconds"`
+	Screenshot   string `json:"screenshot"`
+}
+
+// BaselineCheck is an agent's observation about Batch.Base. Only planning
+// roles use these reports. Acceptance always uses fresh measurements.
+type BaselineCheck struct {
+	Command   string `json:"command"`
+	Toolchain string `json:"toolchain"`
+	Status    string `json:"status"`
+	Detail    string `json:"detail"`
+}
+
+// Inspection is the planner's inspection of the product, which the reviewer's own
+// inspection then checks and merges.
+type Inspection struct {
+	Summary   string     `json:"summary"`
+	Proposals []Proposal `json:"proposals"`
+}
+
+type Batch struct {
+	Items        []BatchItem `json:"items"`
+	Repairs      int         `json:"repairs"`
+	Feedback     []string    `json:"feedback"`
+	RevisionBase string      `json:"revision_base,omitempty"`
+	Verify       string      `json:"verify"`
+
+	Session   string              `json:"session"`
+	Number    int                 `json:"number"`
+	Settings  ImprovementSettings `json:"settings"`
+	Base      string              `json:"base"`
+	Checks    []BaselineCheck     `json:"checks,omitempty"`
+	Build     int                 `json:"build"`
+	Candidate string              `json:"candidate"`
+	Critique  string              `json:"critique"`
+	// Inspection is only set between the two inspections.
+	Inspection *Inspection `json:"inspection,omitempty"`
+	Proposals  []Proposal  `json:"proposals"`
+
+	Before     *Measurement `json:"before"`
+	After      *Measurement `json:"after"`
+	Diff       string       `json:"diff"`
+	Verdict    Verdict      `json:"verdict"`
+	Evaluation string       `json:"evaluation"`
+
+	Evidence []string      `json:"evidence"`
+	Decision BatchDecision `json:"decision"`
+	Reason   string        `json:"reason"` // empty if the evaluation says it all
+}
+
+type Improvement struct {
+	// Operation is a sync or publication in progress. The session keeps its stage.
+	Operation  ImprovementOperation `json:"operation"`
+	SyncTarget string               `json:"sync_target,omitempty"`
+
+	Stage   ImprovementStage `json:"stage"`
+	Batches []Batch          `json:"batches"`
+
+	Unpublished []int `json:"unpublished"`
+}
+
 func (i *Improvement) Live() bool {
 	return i != nil && i.Stage != ImprovementFinished && i.Stage != ImprovementSetup
 }
+
 func (i *Improvement) Current() *Batch { return &i.Batches[len(i.Batches)-1] }
+
 func (i *Improvement) clone() *Improvement {
 	if i == nil {
 		return nil
@@ -54,25 +187,6 @@ func (p Project) PlanningBaseline(kind ActionKind) *Batch {
 	return nil
 }
 
-const MaxBaselineChecks = 12
-
-func (p Project) recordChecks(kind ActionKind, checks []BaselineCheck) {
-	c := p.PlanningBaseline(kind)
-	if c == nil || len(checks) == 0 {
-		return
-	}
-	// Preserve earlier snapshots and keep the latest observation per command
-	// and toolchain, including failures and checks that could not run.
-	merged := slices.Clone(c.Checks)
-	for _, check := range checks {
-		merged = slices.DeleteFunc(merged, func(old BaselineCheck) bool {
-			return old.Command == check.Command && old.Toolchain == check.Toolchain
-		})
-		merged = append(merged, check)
-	}
-	c.Checks = merged[max(0, len(merged)-MaxBaselineChecks):]
-}
-
 func (v ImprovementSettings) AllowedScope() string {
 	if strings.TrimSpace(v.Scope) == "" {
 		return "Any part of the project needed for the selected improvements."
@@ -86,15 +200,6 @@ func (v ImprovementSettings) validate(errs *InvalidError) {
 	if len(v.Mission)+len(v.Scope)+len(v.Check) > 16000 {
 		errs.add("improvement", "Use at most 16000 bytes for the mission, scope and check together")
 	}
-}
-
-func (b *builder) startImprovement(v ImprovementSettings, base string) {
-	p := &b.Project
-	v.Mission, v.Scope, v.Check = strings.TrimSpace(v.Mission), strings.TrimSpace(v.Scope), strings.TrimSpace(v.Check)
-	if p.Improvement == nil || p.Improvement.Stage == ImprovementSetup {
-		p.Improvement = &Improvement{}
-	}
-	b.startBatch(Batch{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: base, Settings: v})
 }
 
 func (c *Batch) proposal(id string) *Proposal {
@@ -154,4 +259,47 @@ func (i *Improvement) Spend(runs []Run) (spent float64, unknown bool) {
 		}
 	}
 	return u.CostUSD, u.UnknownCost > 0
+}
+
+// brief asks for the selected items, in the owner's order.
+func (c *Batch) brief() string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "Mission: %s\nAllowed scope: %s\nPreserve unrelated behavior. Implement these improvements in order.\n", c.Settings.Mission, c.Settings.AllowedScope())
+	for n, it := range c.Items {
+		v := c.ItemProposal(it)
+		fmt.Fprintf(&out, "\nItem %d. %s\nEvidence: %s\nSuggested prerequisites: %s\nRequired outcomes:\n- %s\n", n+1, it.Brief, v.Evidence, strings.Join(v.Dependencies, ", "), strings.Join(v.Criteria, "\n- "))
+	}
+	return out.String()
+}
+
+func (c *Batch) ItemProposal(item BatchItem) *Proposal { return c.proposal(item.Proposal) }
+
+// changed reports whether any item needed changes to the product.
+func (c *Batch) changed() bool {
+	return slices.ContainsFunc(c.Items, func(it BatchItem) bool { return it.Status == "passed" })
+}
+
+func (c *Batch) clearEvaluation() {
+	c.Verdict, c.Evidence, c.Evaluation, c.Verify, c.Reason = "", nil, "", "", ""
+}
+
+func (i *Improvement) nextAction() ActionKind {
+	switch i.Stage {
+	case ImprovementFeedback:
+		return ReviewFeedback
+	case ImprovementInspect:
+		return InspectProduct
+	case ImprovementPrepare:
+		return PrepareCandidate
+	case ImprovementScope:
+		return CheckScope
+	case ImprovementMeasure:
+		return MeasureCandidate
+	case ImprovementEvaluate:
+		return EvaluateCandidate
+	case ImprovementPromote:
+		return PromoteCandidate
+	default:
+		return Wait
+	}
 }

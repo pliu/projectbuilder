@@ -70,7 +70,7 @@ The engine measures time, the same way for every agent. Cost comes from the adap
 | Codex | Tokens, as running totals for the conversation | `calculated` from the increase since the last turn |
 | agy | Conversation token totals and the model in the init event | `calculated` from the increase since the last turn |
 
-Two CLI invocations in one conversation verified these fields for Claude Code 2.1.358, Codex 0.180.0 and agy 1.6.3. Claude's `usage` covers the invocation. The adapter uses cumulative `modelUsage` and `total_cost_usd`. Codex emits cumulative `turn.completed.usage` and agy emits cumulative `result.usage`. The [regression tests](../../internal/agent/resume_test.go) replay the observed counters. Codex does not name its model, so the cost is calculated for `CODEX_MODEL`.
+Two CLI invocations in one conversation verified these fields for Claude Code 2.1.358, Codex 0.180.0 and agy 1.6.3. Claude's `usage` covers the invocation. The adapter uses cumulative `modelUsage` and `total_cost_usd`. Codex emits cumulative `turn.completed.usage` and agy emits cumulative `result.usage`. Codex does not name its model, so the cost is calculated for `CODEX_MODEL`.
 
 `agent/pricing` holds list prices per million tokens for each model and is the only place costs are calculated. It starts from codey's tables. Rules:
 

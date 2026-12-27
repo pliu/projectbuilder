@@ -20,6 +20,29 @@ type Records struct {
 	LastPause      time.Time
 }
 
+// HistoryEntry contains one exchange and, for planning, the turn that produced it.
+type HistoryEntry struct {
+	Planner   *Run
+	At        time.Time
+	Round     *QuestionRound
+	Revision  *DesignRevision
+	Iteration *TaskIteration
+	Event     *Event // a failure, or a retry with its guidance
+}
+
+// TaskIteration groups a task implementation with its review, or a build
+// review with the implementation responding to it. Clean build rounds have
+// no implementer.
+type TaskIteration struct {
+	ReviewComplete bool
+	Task           Task
+	Stage          Stage
+	Iteration      int
+	Implementer    *Run
+	Reviewers      []Run
+	Findings       []Finding
+}
+
 // Snapshot selects the current workflow state from a single read.
 func (r Records) Snapshot() Snapshot {
 	s := Snapshot{Project: r.Project, PreviousBuilds: r.PreviousBuilds, Tasks: r.Tasks, BuildReviews: r.BuildReviews, Findings: r.Findings}

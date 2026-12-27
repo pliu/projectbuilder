@@ -25,22 +25,9 @@ const reply = `cat <<EOF
 EOF
 `
 
-func TestAstra63Cost(t *testing.T) {
-	clitest.New(t, Name, reply)
-	in, _ := clitest.Turn(t)
-	got, err := New("gpt-6.3-astra").Run(t.Context(), in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The million input tokens include 100,000 cache hits and 10 writes.
-	if got.CostSource != agent.CostCalculated || got.CostUSD == nil || math.Abs(*got.CostUSD-7.28002) > 1e-9 {
-		t.Errorf("Astra 6.3 cost: %+v, usage %+v", got, got.Usage)
-	}
-}
-
 func TestTurns(t *testing.T) {
 	f := clitest.New(t, Name, reply)
-	a := New("gpt-6-astra")
+	a := New("gpt-6.3-astra")
 	first, log := clitest.Turn(t)
 	var started string
 	first.OnSession = func(id string) error {
@@ -59,14 +46,14 @@ func TestTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage := agent.Usage{InputTokens: 899_990, CachedInputTokens: 100_000, CacheWriteTokens: 10, OutputTokens: 1000}
-	if got.SessionID != "t1" || got.Message != "Done." || got.Model != "gpt-6-astra" || got.CostSource != agent.CostCalculated ||
-		math.Abs(*got.CostUSD-9.15) > 1e-9 || *got.Usage != usage {
+	if got.SessionID != "t1" || got.Message != "Done." || got.Model != "gpt-6.3-astra" || got.CostSource != agent.CostCalculated ||
+		math.Abs(*got.CostUSD-7.28002) > 1e-9 || *got.Usage != usage {
 		t.Errorf("got %+v, %+v", got, got.Usage)
 	}
 	if want := "> Problem\nReconnecting... 1/5\n\nI'll look.\n\n> ls\nmain.go\n\n> false\n(exit code 1)\n\n> Files: add a.go\n\n"; log.String() != want {
 		t.Errorf("log %q", log.String())
 	}
-	if want := `exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check --model gpt-6-astra -c model_reasoning_effort="xhigh" -`; f.Args("1") != want || f.Input() != "do it" {
+	if want := `exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check --model gpt-6.3-astra -c model_reasoning_effort="xhigh" -`; f.Args("1") != want || f.Input() != "do it" {
 		t.Errorf("%s; input %q", f.Args("1"), f.Input())
 	}
 
@@ -74,7 +61,7 @@ func TestTurns(t *testing.T) {
 	second, _ := clitest.Turn(t)
 	second.Effort = "high"
 	second.SessionID, second.ResumeState = got.SessionID, got.ResumeState
-	if again, err := a.Run(t.Context(), second); err != nil || *again.Usage != usage || math.Abs(*again.CostUSD-9.15) > 1e-9 {
+	if again, err := a.Run(t.Context(), second); err != nil || *again.Usage != usage || math.Abs(*again.CostUSD-7.28002) > 1e-9 {
 		t.Errorf("got %+v, %+v, %v", again, again.Usage, err)
 	}
 	if args := f.Args("2"); !strings.HasPrefix(args, "exec resume ") || !strings.HasSuffix(args, ` -c model_reasoning_effort="high" t1 -`) {

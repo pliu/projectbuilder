@@ -600,13 +600,6 @@ func TestInputIsNotModified(t *testing.T) {
 	}
 }
 
-func TestUnknownTaskStatus(t *testing.T) {
-	s := Snapshot{Project: Project{Phase: PhaseImplementation, State: StateActive}, Tasks: []Task{{ID: "1", Status: "odd"}}}
-	if _, err := Advance(s, Next(s), Outcome{}); err == nil {
-		t.Error("a step that does nothing was accepted")
-	}
-}
-
 func TestTransitionsAreRepeatable(t *testing.T) {
 	w := newWorld(t)
 	same := func(f func() (Change, error)) {

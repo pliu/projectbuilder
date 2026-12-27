@@ -341,6 +341,20 @@ type Snapshot struct {
 	Findings       []Finding       // at least the open ones of every task
 }
 
+// Summary is a project as shown in the list.
+type Summary struct {
+	Project Project
+	Progress
+	CurrentRun *Run // queued or running
+	Usage      UsageTotals
+}
+
+// Progress counts tasks in one build.
+type Progress struct {
+	TasksTotal, TasksFinished int
+	HasIssues                 bool
+}
+
 // IsRepair identifies an inline, owner-requested task.
 func (t Task) IsRepair() bool { return t.RepairBrief != "" }
 

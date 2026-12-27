@@ -1,0 +1,263 @@
+package project
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const (
+	MaxRepairRounds   = 3
+	MaxBaselineChecks = 12
+)
+
+type ImprovementResult struct {
+	Disposition      string
+	Removed          []int // numbers of all items that feedback has removed from the batch
+	Verify           string
+	Action           ActionKind
+	Summary          string
+	Checks           []BaselineCheck
+	Proposals        []Proposal
+	Measurement      *Measurement
+	Candidate, Diff  string
+	Verdict          Verdict
+	Evidence, Hashes []string
+}
+
+func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
+	p := &b.Project
+	i := p.Improvement
+	if r.Action == SyncBranch {
+		if i.SyncTarget == "" {
+			i.SyncTarget = r.Candidate
+			b.event(EventImprovement, "Prepared upstream sync at %s", r.Candidate)
+		} else {
+			p.AcceptedSHA = i.SyncTarget
+			p.endOperation()
+			b.event(EventImprovement, "Synced accepted branch at %s", p.AcceptedSHA)
+		}
+		return nil
+	}
+	c := i.Current()
+	p.recordChecks(r.Action, r.Checks)
+	b.event(EventImprovement, "Batch %d · %s", c.Number, r.Summary)
+	switch r.Action {
+	case ReviewFeedback:
+		feedback := c.Feedback[len(c.Feedback)-1]
+		for n := range c.Items {
+			c.Items[n].Removed = slices.Contains(r.Removed, n+1)
+		}
+		p.Brief += "\nOwner revision request (supersedes conflicting original criteria):\n" + feedback
+		if r.Disposition == "replan" {
+			c.RevisionBase = c.Candidate
+			p.DesignCommit = ""
+			p.Phase, i.Stage = PhasePlanning, ImprovementBuild
+		} else {
+			b.repairBatch(s, "Apply owner feedback", feedback)
+		}
+	case InspectProduct:
+		if c.Inspection == nil {
+			c.Inspection = &Inspection{Summary: r.Summary, Proposals: r.Proposals}
+			break
+		}
+		c.Critique, c.Inspection = r.Summary, nil // the summary covers both
+		for n, v := range r.Proposals {
+			v.Status = i.proposalStatus(v)
+			if v.Status == "" {
+				continue
+			}
+			v.ID = derivedID(c.Session, "proposal", c.Number, n)
+			v.Reason = ""
+			c.Proposals = append(c.Proposals, v)
+		}
+		if len(c.Proposals) == 0 {
+			b.finishBatch(BatchNoChange, r.Summary, true)
+		} else {
+			i.Stage, p.State = ImprovementSelect, StateWaiting
+		}
+	case PrepareCandidate:
+		c.Before = r.Measurement
+		if err := b.continueBuild(s, c.brief()); err != nil {
+			return err
+		}
+		c.Build = s.Build().Number + 1
+		i.Stage = ImprovementBuild
+	case CheckScope:
+		i.Stage = ImprovementBuild
+		if r.Verdict != VerdictPass || len(r.Hashes) == 0 {
+			p.State = StateWaiting
+			break
+		}
+		if err := b.approve(s, p.CurrentRevision, r.Hashes); err != nil {
+			return err
+		}
+		b.event(EventApproved, "Delegated approval of revision %d", p.CurrentRevision)
+	case MeasureCandidate:
+		c.clearEvaluation() // of an earlier measurement
+		c.After, c.Candidate, c.Diff = r.Measurement, r.Candidate, r.Diff
+		i.Stage = ImprovementEvaluate
+	case EvaluateCandidate:
+		b.evaluateCandidate(s, r)
+	case PromoteCandidate:
+		b.finishBatch(BatchAccepted, c.Reason, false)
+	}
+	return nil
+}
+
+func (p Project) recordChecks(kind ActionKind, checks []BaselineCheck) {
+	c := p.PlanningBaseline(kind)
+	if c == nil || len(checks) == 0 {
+		return
+	}
+	// Preserve earlier snapshots and keep the latest observation per command
+	// and toolchain, including failures and checks that could not run.
+	merged := slices.Clone(c.Checks)
+	for _, check := range checks {
+		merged = slices.DeleteFunc(merged, func(old BaselineCheck) bool {
+			return old.Command == check.Command && old.Toolchain == check.Toolchain
+		})
+		merged = append(merged, check)
+	}
+	c.Checks = merged[max(0, len(merged)-MaxBaselineChecks):]
+}
+
+// assignTasks records which of the tasks about to be added belong to each item.
+func (b *builder) assignTasks(s Snapshot, r TasksWritten) error {
+	c := b.Project.Improvement.Current()
+	if len(c.Items) != len(r.Counts) {
+		return errors.New("missing task partition")
+	}
+	last := len(s.Tasks)
+	for n, count := range r.Counts {
+		if count < 1 {
+			return fmt.Errorf("invalid task count for item %d", n+1)
+		}
+		c.Items[n].FirstTask, c.Items[n].LastTask = last+1, last+count
+		last += count
+	}
+	if last != len(s.Tasks)+len(r.Tasks) {
+		return errors.New("the counts do not match the tasks")
+	}
+	return nil
+}
+
+// trackItem updates the status of the item that a task belongs to. The full
+// build review and the candidate's evaluation check the outcomes of all items.
+func (b *builder) trackItem(s Snapshot, t Task) {
+	c := b.Project.Improvement.Current()
+	n := slices.IndexFunc(c.Items, func(it BatchItem) bool { return it.FirstTask <= t.Number && t.Number <= it.LastTask })
+	if n < 0 {
+		return // a repair of the integrated batch
+	}
+	item := &c.Items[n]
+	if !t.Finished() {
+		item.Status = "building"
+		return
+	}
+	if t.Number < item.LastTask {
+		return
+	}
+	item.Status = "passed"
+	if t.CommitSHA == s.Tasks[item.FirstTask-1].BaseSHA {
+		item.Status = "satisfied"
+	}
+	c.ItemProposal(*item).Status = item.Status
+	b.task = 0
+	b.event(EventImprovement, "Item %d %s", n+1, item.Status)
+}
+
+func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
+	p := &b.Project
+	i := p.Improvement
+	c := i.Current()
+	c.Verify = r.Verify
+	c.Evaluation = r.Summary
+	c.Verdict = r.Verdict
+	c.Evidence = r.Evidence
+	c.Reason = "" // only set if it differs from the evaluation
+	if c.Diff == "" {
+		c.Verdict = VerdictFail
+		c.Reason = "No product changes"
+	}
+	if c.After.Exit != 0 {
+		c.Verdict = VerdictFail
+		c.Reason = "Required check failed"
+	}
+	if s.FinalReview().Status == TaskDoneWithIssues {
+		c.Verdict = VerdictFail
+		c.Reason = "Unresolved defects"
+	}
+	if !c.Settings.Delegated && c.Verdict == VerdictPass {
+		i.Stage = ImprovementPromote
+	} else if c.Verdict == VerdictFail && c.Repairs < MaxRepairRounds && c.Diff != "" {
+		c.Repairs++
+		b.repairBatch(s, "Repair integrated batch", strings.TrimSpace(c.Reason+"\n"+c.Evaluation+"\n"+c.After.Log))
+	} else {
+		i.Stage = ImprovementDecision
+		p.State = StateWaiting
+	}
+}
+
+func (b *builder) repairBatch(s Snapshot, title, brief string) {
+	i := b.Project.Improvement
+	c := i.Current()
+	c.clearEvaluation()
+	c.After, c.Diff = nil, ""
+	i.Stage, b.Project.State, b.Project.Phase = ImprovementBuild, StateActive, PhaseImplementation
+	number := b.appendTask(s, Document{Title: title}, "Apply the following changes to the integrated product. Preserve unrelated behavior, test the changes and check regressions.\n"+brief)
+	b.event(EventImprovement, "Added task %d · %s", number, title)
+}
+
+func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) {
+	p := &b.Project
+	i := p.Improvement
+	c := i.Current()
+	c.Decision, c.Reason, c.Inspection = decision, reason, nil
+
+	for _, it := range c.Items {
+		if it.Removed {
+			v := c.ItemProposal(it)
+			v.Status, v.Reason = "dismissed", "Removed after feedback"
+		}
+	}
+	for j := range c.Proposals {
+		v := &c.Proposals[j]
+		// Without the batch, a change that satisfied one of its other items is gone.
+		undone := v.Status == "satisfied" && (decision == BatchDiscarded || decision == BatchRejected)
+		if v.Status == "selected" || v.Status == "passed" || undone {
+			v.Status = string(decision)
+		}
+	}
+	p.clearAttempt()
+	if c.Build != 0 || p.FinishedAt.IsZero() {
+		b.finish(PhaseCompleted)
+	} else {
+		p.State = StateFinished
+	}
+	base := c.Base
+	if decision == BatchAccepted {
+		base = c.Candidate
+		p.AcceptedBuild, p.AcceptedSHA = c.Build, c.Candidate
+		if p.Delivery == DeliveryPullRequest || p.Delivery == DeliveryDryRun {
+			i.Unpublished = append(i.Unpublished, c.Build)
+		}
+	}
+	message := fmt.Sprintf("Batch %d %s", c.Number, decision)
+	if reason != "" {
+		message += ". " + reason
+	}
+	b.event(EventImprovement, "%s", message)
+	if !stop {
+		b.startBatch(Batch{Session: c.Session, Number: c.Number + 1, Base: base, Settings: c.Settings})
+		return
+	}
+	i.Stage = ImprovementFinished
+}
+
+func (b *builder) startBatch(next Batch) {
+	i := b.Project.Improvement
+	i.Batches = append(i.Batches, next)
+	i.Stage, b.Project.State = ImprovementInspect, StateActive
+}

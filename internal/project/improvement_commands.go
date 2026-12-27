@@ -24,6 +24,20 @@ const (
 	DiscardImprovement  ImprovementOperation = "discard"
 )
 
+type Selection struct {
+	Proposal string
+	Text     string
+}
+
+type Improve struct {
+	Items     []Selection
+	Version   int
+	Operation ImprovementOperation
+	Settings  ImprovementSettings
+	Proposal  string
+	Text      string
+}
+
 func allowedDuringImprovement(p Project, a ActionName) bool {
 	i := p.Improvement
 	if i != nil && i.Operation != "" {
@@ -166,4 +180,64 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 	}
 	b.event(EventImprovement, "Improvement session · %s", r.Operation)
 	return b.Change, nil
+}
+
+func (b *builder) startImprovement(v ImprovementSettings, base string) {
+	p := &b.Project
+	v.Mission, v.Scope, v.Check = strings.TrimSpace(v.Mission), strings.TrimSpace(v.Scope), strings.TrimSpace(v.Check)
+	if p.Improvement == nil || p.Improvement.Stage == ImprovementSetup {
+		p.Improvement = &Improvement{}
+	}
+	b.startBatch(Batch{Session: derivedID(p.ID, "improvement", p.Version), Number: 1, Base: base, Settings: v})
+}
+
+// Owner order is authoritative. A new assessment never authorizes work.
+func (b *builder) selectBatch(choices []Selection) error {
+	i := b.Project.Improvement
+	c := i.Current()
+	if len(choices) == 0 || len(choices) > 10 {
+		return invalidImprovement("Select one to ten proposals")
+	}
+	for _, choice := range choices {
+		v := c.proposal(choice.Proposal)
+		if v == nil || (v.Status != "open" && v.Status != "deferred") {
+			return errImprovementConflict
+		}
+		text := strings.TrimSpace(choice.Text)
+		if text == "" {
+			text = v.Title + "\n" + v.Benefit
+		}
+		if len(text) > 16000 {
+			return invalidImprovement("Use at most 16000 bytes per brief")
+		}
+		v.Status = "selected"
+		c.Items = append(c.Items, BatchItem{Proposal: v.ID, Brief: text, Status: "queued"})
+	}
+	i.Stage, b.Project.State = ImprovementPrepare, StateActive
+	return nil
+}
+
+func (b *builder) requestFeedback(items []Selection, text string) error {
+	i := b.Project.Improvement
+	c := i.Current()
+	var lines []string
+	if text != "" {
+		lines = append(lines, text)
+	}
+	seen := map[string]bool{}
+	for _, v := range items {
+		n := slices.IndexFunc(c.Items, func(it BatchItem) bool { return it.Proposal == v.Proposal })
+		if n < 0 || seen[v.Proposal] || strings.TrimSpace(v.Text) == "" {
+			return invalidImprovement("Give feedback on selected improvements only")
+		}
+		seen[v.Proposal] = true
+		lines = append(lines, fmt.Sprintf("Item %d (%s): %s", n+1, c.proposal(v.Proposal).Title, strings.TrimSpace(v.Text)))
+	}
+	feedback := strings.Join(lines, "\n")
+	if feedback == "" || len(feedback) > 16000 {
+		return invalidImprovement("Give feedback using at most 16000 bytes")
+	}
+	c.Feedback = append(c.Feedback, feedback)
+	i.Stage, b.Project.State = ImprovementFeedback, StateActive
+	return nil
 }

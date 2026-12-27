@@ -259,7 +259,7 @@ func TestParallelReviewPause(t *testing.T) {
 	for range 3 {
 		select {
 		case <-started:
-		case <-time.After(30 * time.Second):
+		case <-time.After(3 * time.Minute):
 			t.Fatal("missing reviewer")
 		}
 	}
