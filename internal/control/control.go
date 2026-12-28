@@ -37,6 +37,8 @@ type Deps struct {
 	// The engine's functions, called after a change has been saved.
 	Wake, Interrupt func(projectID string)
 	Busy            func(projectID string) bool
+	// LiftHold is the engine's too. It concerns an agent instead of a project.
+	LiftHold func(ctx context.Context, agent string) error
 }
 
 // Service carries out commands and queries.

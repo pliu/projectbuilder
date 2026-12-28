@@ -28,6 +28,7 @@ Request and response types are Go structs in `internal/server`. TypeScript types
 |---|---|
 | `GET /api/meta` | Registered agents with `name`, `available` and `test_only`, role defaults, and whether a GitHub token is set |
 | `GET /api/events` | Live updates |
+| `POST /api/agents/{name}/lift-hold` | End the agent's wait for a usage limit in all projects. The body is `{}`, and so is the answer, also if the agent isn't held |
 
 ### Projects
 

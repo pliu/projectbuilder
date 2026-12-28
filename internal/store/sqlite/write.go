@@ -236,6 +236,11 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 		ms, u.Model, input, cached, written, output, u.CostUSD, cmp.Or(u.CostSource, project.CostUnknown), c.SessionID, c.ResumeState, ts(u.LimitedUntil), runID)
 }
 
+func (s *Store) LiftHold(ctx context.Context, agent string, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE runs SET not_before = ?1 WHERE agent = ?2 AND not_before > ?1`, ts(now), agent)
+	return err
+}
+
 func (s *Store) InterruptOpenRuns(ctx context.Context) error {
 	return s.tx(ctx, func(q querier) error {
 		runs, err := list(ctx, q, scanRun, `UPDATE runs SET status = 'interrupted' WHERE status IN ('queued', 'running') RETURNING `+allRunColumns)

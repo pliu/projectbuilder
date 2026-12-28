@@ -195,6 +195,7 @@ Delivery pushes the saved final commit by SHA, including on retries. If that com
 | Resume | `paused` | `active` |
 | Retry, with optional guidance | `failed` | `active`; guidance is added to the next prompt |
 | Cancel | The unfinished build named in the request | Stops the turn and keeps the folder at the last accepted commit |
+| Continue an agent now | A turn waits for its usage limit | Ends the wait for that agent in all projects, for a limit that was reset early. If the limit still applies, the agent is held again without consuming an attempt |
 | Edit name or notes | Always | No effect on the workflow; if anything changed, the timeline says who did it, and for a name the old and new one |
 
 Pausing discards work still in progress. Completed reports remain available when the round resumes. Any other combination is rejected with a conflict error.

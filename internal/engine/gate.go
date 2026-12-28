@@ -61,7 +61,7 @@ func (g *gate) release() {
 	g.notify()
 }
 
-// hold stops new turns until a time. A hold is never shortened.
+// hold stops new turns until a time. Only lift ends a hold early.
 func (g *gate) hold(until time.Time) {
 	until = until.Round(0) // compare by the clock on the wall, which goes on during sleep
 	g.mu.Lock()
@@ -70,6 +70,14 @@ func (g *gate) hold(until time.Time) {
 		g.until = until
 		g.notify()
 	}
+}
+
+// lift ends a hold, so that waiting turns can start.
+func (g *gate) lift() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.until = time.Time{}
+	g.notify()
 }
 
 func (g *gate) holdUntil() time.Time {

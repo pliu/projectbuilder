@@ -25,6 +25,26 @@ func TestLimitRetryAt(t *testing.T) {
 	}
 }
 
+// Without a free slot, a turn stays queued but no longer shows a time.
+func TestLiftedHoldClearsWhileQueued(t *testing.T) {
+	b := newBench(t)
+	g := b.engine.gates[b.agent.Name()]
+	g.free = 0
+	b.start()
+	id := b.create("x")
+	g.hold(time.Now().Add(time.Hour))
+	b.eventually("held", func() bool { r := b.runs(id); return len(r) == 1 && !r[0].NotBefore.IsZero() })
+	if err := b.engine.LiftHold(t.Context(), b.agent.Name()); err != nil {
+		t.Fatal(err)
+	}
+	b.eventually("hold cleared", func() bool { return b.runs(id)[0].NotBefore.IsZero() })
+	if r := b.runs(id)[0]; r.Status != project.RunQueued {
+		t.Errorf("the turn is %s without a slot", r.Status)
+	}
+	g.release()
+	b.expect(id, project.PhasePlanning, project.StateWaiting)
+}
+
 func TestExpiredHoldClearsWhileQueued(t *testing.T) {
 	b := newSerialBench(t)
 	g := b.engine.gates[b.agent.Name()]

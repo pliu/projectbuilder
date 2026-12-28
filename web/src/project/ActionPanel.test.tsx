@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 import type { Project, Run } from "../api/types";
 import { formatTime } from "../format";
-import { Failure, fakeProject, finding, project, renderApp, revision, run, task } from "../testing";
+import { Failure, fakeProject, fakeServer, finding, project, renderApp, revision, run, task } from "../testing";
 import { ActionPanel } from "./ActionPanel";
 
 function show(change: Partial<Project>, ok = true) {
@@ -71,6 +71,30 @@ test("held by a limit", () => {
   show({ current_run: run({ status: "queued", not_before: until }) });
   expect(title()).toBe("claude has reached its usage limit");
   expect(screen.getByText(`Work continues at ${formatTime(until)}.`)).toBeInTheDocument();
+});
+
+test("a hold can be lifted, and a failure to do so is shown", async () => {
+  const until = "2026-12-03T14:02:00Z";
+  let answer: unknown = new Failure(500, "Something went wrong.");
+  const server = fakeServer({ "POST /agents/claude/lift-hold": () => answer });
+  show({ current_run: run({ status: "queued", not_before: until }) });
+  const button = screen.getByRole("button", { name: "Continue claude now" });
+  fireEvent.click(button);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong.");
+  answer = {};
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(server.requests).toHaveLength(2);
+  expect(server.requests[1]).toMatchObject({ method: "POST", body: {} });
+});
+
+test("only held reviewers of a parallel review can continue early", () => {
+  const review = { kind: "review", stage: "cleanup", iteration: 1 } as const;
+  const primary = run({ ...review, id: "1", agent: "claude" });
+  const held = run({ ...review, id: "2", agent: "codex", status: "queued", not_before: "2026-12-03T14:02:00Z" });
+  const queued = run({ ...review, id: "3", agent: "agy", status: "queued" });
+  show({ current_run: primary, current_runs: [primary, held, queued] });
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue codex now"]);
 });
 
 test("paused and cancelled", () => {

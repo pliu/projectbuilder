@@ -80,6 +80,9 @@ type Store interface {
 	// met, together with its conversation. It does not depend on the project's
 	// version, so a discarded result is still accounted for.
 	RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error
+	// LiftHold ends an agent's holds that last beyond now, in all projects. The
+	// runs keep a time, which shows that they met a usage limit.
+	LiftHold(ctx context.Context, agent string, now time.Time) error
 	// InterruptOpenRuns marks every queued or running run as interrupted, and
 	// records an event for each. It is called once at startup, when none of them
 	// can still be going on.

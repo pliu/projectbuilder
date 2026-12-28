@@ -632,6 +632,55 @@ func TestLimit(t *testing.T) {
 	b.equal("two", b.statuses(two, project.RunPlan), []project.RunStatus{interrupted, succeeded})
 }
 
+// The user can end a hold early, for all projects and also for later starts.
+func TestLiftHold(t *testing.T) {
+	b := newBench(t)
+	b.slots = 1
+	b.restart()
+	var turns, resumed atomic.Int32
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
+		if turn.SessionID == "kept" {
+			resumed.Add(1)
+		}
+		if turns.Add(1) <= 2 { // the limit still applies when the hold is lifted for the first time
+			return &agent.Result{SessionID: "kept"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Hour)}
+		}
+		return run(ctx, turn)
+	}
+	held := func(id string) bool {
+		r := b.runs(id)
+		return len(r) > 0 && r[len(r)-1].Status == project.RunQueued && !r[len(r)-1].NotBefore.IsZero()
+	}
+	b.start()
+	one := b.create("one")
+	b.eventually("the limit is met", func() bool { return turns.Load() == 1 && held(one) })
+	if err := b.engine.LiftHold(t.Context(), simulated.Name); err != nil {
+		t.Fatal(err)
+	}
+	b.eventually("the limit is met again", func() bool { return turns.Load() == 2 && held(one) })
+	two := b.create("two")
+	b.eventually("the other project is held too", func() bool { return held(two) })
+
+	if err := b.engine.LiftHold(t.Context(), simulated.Name); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{one, two} {
+		if s := b.expect(id, project.PhasePlanning, project.StateWaiting); s.Project.Attempt != 0 {
+			t.Error("the limit counted as an attempt")
+		}
+	}
+	if resumed.Load() != 2 {
+		t.Errorf("the session was resumed %d times", resumed.Load())
+	}
+	b.stopAndRestart()
+	if until := b.engine.gates[simulated.Name].holdUntil(); until.After(time.Now()) {
+		t.Errorf("held until %v after a restart", until)
+	}
+	if err := b.engine.LiftHold(t.Context(), "unknown"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("an unknown agent: %v", err)
+	}
+}
+
 func TestLimitWithoutTime(t *testing.T) {
 	b := newBench(t)
 	b.agent.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {

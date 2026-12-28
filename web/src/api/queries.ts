@@ -229,6 +229,13 @@ export function useProjectActions(id: string) {
 
 export type ProjectActions = ReturnType<typeof useProjectActions>;
 
+/** Lets an agent's waiting turns start, in all projects. Live updates show the effect. */
+export function useLiftHold(agent: string) {
+  return useMutation({
+    mutationFn: () => sendJSON<unknown>("POST", `/agents/${encodeURIComponent(agent)}/lift-hold`, {}),
+  });
+}
+
 /** Saves the name and notes. */
 export function useUpdateDetails(id: string) {
   return useChange(id, "edit", (body: EditRequest) => sendJSON<Project>("PATCH", projectPath(id), body));

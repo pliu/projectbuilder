@@ -93,6 +93,7 @@ type Store interface {
     // when the agent is held if the turn met a usage limit. It does not depend
     // on state_version, so a discarded result is still accounted for.
     RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error
+    LiftHold(ctx context.Context, agent string, now time.Time) error // in all projects
     InterruptOpenRuns(ctx context.Context) error // called once at startup
 
     // Read-only queries for the UI.
@@ -183,6 +184,7 @@ func New(d Deps) *Engine
 func (e *Engine) Start(ctx context.Context) error // recover, then run active projects
 func (e *Engine) Wake(projectID string)           // state changed; look again
 func (e *Engine) Interrupt(projectID string)      // stop the current turn
+func (e *Engine) LiftHold(ctx context.Context, agent string) error // the limit was reset early
 func (e *Engine) Stop(ctx context.Context) error
 ```
 
@@ -213,7 +215,7 @@ For an agent turn, `perform` does the following:
 
 A wake that arrives while a worker is exiting must start it again, so worker registration and the wake flag share one lock.
 
-**Gate.** Each agent has its own gate that limits concurrent turns and can be held until a given time after a usage limit. Agents have separate quotas, so one being held doesn't affect the others.
+**Gate.** Each agent has its own gate that limits concurrent turns and can be held until a given time after a usage limit. Agents have separate quotas, so one being held doesn't affect the others. A human can lift a hold early. This is recorded before the gate opens, so that a restart doesn't bring the hold back.
 
 **Shutdown.** Stop accepting requests, cancel running turns, wait briefly, then exit. Those turns are marked `interrupted` and repeated on the next start.
 

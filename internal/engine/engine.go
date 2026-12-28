@@ -133,6 +133,21 @@ func (e *Engine) Wake(projectID string) {
 	e.wg.Go(func() { e.work(projectID, w) })
 }
 
+// LiftHold lets an agent's waiting turns start before its usage limit was due to
+// reset. If the limit still applies, the next turn meets it and holds the agent again.
+func (e *Engine) LiftHold(ctx context.Context, agentName string) error {
+	g := e.gates[agentName]
+	if g == nil {
+		return fmt.Errorf("%w: agent %q", store.ErrNotFound, agentName)
+	}
+	// First on record, or a restart could bring back a hold that was lifted.
+	if err := e.Store.LiftHold(ctx, agentName, time.Now()); err != nil {
+		return err
+	}
+	g.lift()
+	return nil
+}
+
 // Busy reports whether a worker may still touch the project's checkout.
 func (e *Engine) Busy(id string) bool {
 	e.mu.Lock()

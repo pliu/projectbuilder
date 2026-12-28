@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { Link, useMatch } from "react-router";
 import { activity } from "../activity";
-import type { ProjectActions } from "../api/queries";
+import { useLiftHold, type ProjectActions } from "../api/queries";
 import type { ActionName, Project, Revision } from "../api/types";
 import { Elapsed } from "../components/Elapsed";
 import { Field } from "../components/Field";
 import { Markdown } from "../components/Markdown";
+import { ErrorNotice } from "../components/Notice";
 import { useDraft } from "../draft";
 import { count, formatTime } from "../format";
 import { isHeld, reviewIteration } from "../status";
@@ -66,11 +67,17 @@ export function ActionPanel({ project: p, actions }: Props) {
               </Link>
             ))}
           </div>
+          {p.current_runs.filter(isHeld).map((r) => <LiftHold key={r.id} agent={r.agent} />)}
         </Panel>
       );
       return (
         <Panel title={activity(p)}>
-          {isHeld(run) && <p>Work continues at {formatTime(run.not_before)}.</p>}
+          {isHeld(run) && (
+            <>
+              <p>Work continues at {formatTime(run.not_before)}.</p>
+              <LiftHold key={run.id} agent={run.agent} />
+            </>
+          )}
           {run?.status === "running" && run.started_at && (
             <p>
               {run.agent}, <Elapsed since={run.started_at} /> <Link to={turnsPath(p.id, run.id)}>Log</Link>
@@ -88,6 +95,24 @@ export function ActionPanel({ project: p, actions }: Props) {
     case "finished":
       return p.phase === "cancelled" ? <Cancelled project={p} /> : <Completed project={p} actions={actions} />;
   }
+}
+
+/** Ends the wait for a usage limit that has been reset early. */
+function LiftHold({ agent }: { agent: string }) {
+  const { mutate, isPending, error } = useLiftHold(agent);
+  return (
+    <div>
+      {error && <ErrorNotice>{error.message}</ErrorNotice>}
+      <p>
+        <button type="button" className="button" disabled={isPending} onClick={() => mutate()}>
+          Continue {agent} now
+        </button>
+      </p>
+      <p className="quiet">
+        Use this if the usage limit of {agent} has been reset early. It applies to all projects. If the limit still holds, {agent} waits again.
+      </p>
+    </div>
+  );
 }
 
 function Panel({ title, needsYou, children }: { title: string; needsYou?: boolean; children?: ReactNode }) {

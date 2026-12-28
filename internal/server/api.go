@@ -36,6 +36,15 @@ func (a *api) routes(mux *http.ServeMux) {
 		return respond(w, http.StatusOK, newMeta(a.Control.Meta()))
 	})
 	handle("GET /api/events", a.live)
+	handle("POST /api/agents/{name}/lift-hold", func(w http.ResponseWriter, r *http.Request) error {
+		if _, err := readBody[struct{}](w, r); err != nil {
+			return err
+		}
+		if err := a.Control.LiftHold(r.Context(), r.PathValue("name")); err != nil {
+			return err
+		}
+		return respond(w, http.StatusOK, struct{}{})
+	})
 	handle("GET /api/projects", func(w http.ResponseWriter, r *http.Request) error {
 		return respondEach(w, newSummary)(a.Control.Projects(r.Context()))
 	})

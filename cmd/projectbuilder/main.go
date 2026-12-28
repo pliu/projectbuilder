@@ -104,7 +104,7 @@ func run(ctx context.Context) error {
 		Store: db, Workspace: disk, Agents: agents, Hosting: github,
 		GitHubToken: cfg.GitHubToken, AllowTestDelivery: cfg.AllowSimulatedDelivery,
 		Defaults: defaults,
-		Wake:     eng.Wake, Interrupt: eng.Interrupt, Busy: eng.Busy,
+		Wake:     eng.Wake, Interrupt: eng.Interrupt, Busy: eng.Busy, LiftHold: eng.LiftHold,
 	})
 	serving, stopServing := context.WithCancel(ctx)
 	defer stopServing()

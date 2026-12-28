@@ -109,7 +109,7 @@ func newBench(t *testing.T, run bool) *bench {
 	b.port, b.url = strconv.Itoa(port), "http://"+ln.Addr().String()
 	b.handler = New(Deps{
 		Control: control.New(control.Deps{
-			Store: b.store, Workspace: disk, Agents: agents, Hosting: github, Wake: eng.Wake, Interrupt: eng.Interrupt,
+			Store: b.store, Workspace: disk, Agents: agents, Hosting: github, Wake: eng.Wake, Interrupt: eng.Interrupt, LiftHold: eng.LiftHold,
 			Defaults: project.Agents{Planner: simulated.Name, Implementer: simulated.Name, Reviewer: simulated.Name},
 		}),
 		UI:  fstest.MapFS{"index.html": {Data: []byte("<title>app</title>")}, "assets/app-1a.js": {Data: []byte("console.log(1)")}},
@@ -454,6 +454,30 @@ func TestActions(t *testing.T) {
 	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "retry", "cancel", "continue"} {
 		b.fails("POST", base+"/"+name, struct{}{}, 409, "conflict")
 		b.fails("POST", "/api/projects/x/"+name, struct{}{}, 404, "not_found")
+	}
+}
+
+func TestLiftHold(t *testing.T) {
+	b := newBench(t, false)
+	p := b.create("x")
+	r := project.Run{ID: "r", ProjectID: p.ID, Build: 1, Kind: project.RunPlan, Agent: simulated.Name, Status: project.RunQueued,
+		CreatedAt: time.Now(), NotBefore: time.Now().Add(time.Hour)}
+	if err := b.store.CreateRun(t.Context(), r, project.Event{ProjectID: p.ID, Type: project.EventRunChanged, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/agents/" + simulated.Name + "/lift-hold"
+	if resp, _ := b.do("POST", path, "null"); resp.StatusCode != 400 {
+		t.Errorf("without an object: %d", resp.StatusCode)
+	}
+	b.fails("POST", "/api/agents/x/lift-hold", struct{}{}, 404, "not_found")
+	if until := get[Project](b, "/api/projects/"+p.ID).CurrentRun.NotBefore; until == nil || !until.After(time.Now()) {
+		t.Errorf("held until %v before the hold is lifted", until)
+	}
+	for range 2 { // it does no harm if there is no hold anymore
+		b.call("POST", path, struct{}{}, 200, &struct{}{})
+	}
+	if until := get[Project](b, "/api/projects/"+p.ID).CurrentRun.NotBefore; until == nil || until.After(time.Now()) {
+		t.Errorf("held until %v", until)
 	}
 }
 

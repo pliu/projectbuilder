@@ -624,6 +624,17 @@ func testRecovery(t *testing.T, s store.Store) {
 	ok(t, err)
 	equal(t, "reset candidates", projects, []project.Project{active})
 	equal(t, "holds", holds, map[string]time.Time{"a": at(8), "b": at(5)})
+
+	ok(t, s.LiftHold(ctx, "a", at(6)))
+	_, holds, err = s.Recovery(ctx)
+	ok(t, err)
+	equal(t, "holds after one is lifted", holds, map[string]time.Time{"a": at(6), "b": at(5)})
+	for id, want := range map[string]time.Time{"0": at(6), "1": at(4)} {
+		if got := stored(t, s, map[string]string{"0": "done", "1": "active"}[id], id).NotBefore; !got.Equal(want) {
+			t.Errorf("run %s is held until %v, want %v", id, got, want)
+		}
+	}
+	ok(t, s.LiftHold(ctx, "unknown", at(6)))
 }
 
 func testList(t *testing.T, s store.Store) {

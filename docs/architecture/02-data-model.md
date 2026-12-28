@@ -153,7 +153,7 @@ One row per agent attempt.
 | `build`, `session`, `batch` | Owner of the run. Assessment runs before selection have build number zero |
 | `agent` | Name of the agent used |
 | `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |
-| `not_before` | When the agent can work again, if the run is waiting for a usage limit or met one. Cleared when a waiting run starts; otherwise kept, so that the hold survives a restart |
+| `not_before` | When the agent can work again, if the run is waiting for a usage limit or met one. Cleared when a waiting run starts; otherwise kept, so that the hold survives a restart. Lifting a hold moves later times to the present |
 | `summary`, `error` | |
 | `created_at`, `started_at`, `finished_at` | `started_at` is when the agent started, so time spent queued is not counted |
 | `duration_ms` | Time the agent ran; empty if unknown |

@@ -207,6 +207,8 @@ Set these as environment variables:
 
 When an agent reports a usage limit with a reset time, ProjectBuilder waits one extra minute before retrying. For example, an 8:29 AM reset allows work to resume at 8:30 AM. If the agent gives no reset time, ProjectBuilder uses `LIMIT_COOLDOWN` instead.
 
+If the limit is reset early, select **Continue _agent_ now** on the project's Overview tab. This ends the wait for that agent in all projects. If the limit still applies, the agent waits again, and no attempt is used up.
+
 After a usage limit, ProjectBuilder keeps the unfinished checkout and output folder for the saved agent session, including across server restarts. Each parallel reviewer resumes separately. Leave these files alone during a hold. Pause the project first if you need to edit the checkout. Pausing discards unfinished edits. A missing session ID triggers a clean retry. If the CLI has forgotten a saved session, it gets the full instructions and can inspect the partial work.
 
 ProjectBuilder passes `--model` to each CLI, overriding their local model defaults. Each model setting applies to every role that uses that CLI. Codex and Claude use `xhigh` effort for inspections, design and task breakdown and `high` for everything else. For agy, the model ID sets the effort for every role.
