@@ -21,7 +21,7 @@ Judge whether the change does what the task says, follows the design and is corr
 
 ## What merits a finding
 
-Report only issues worth another fix and review round. Skip cosmetic changes, naming preferences, speculative concerns and suggestions with negligible benefit. Respect explicit requirements. Group symptoms with the same root cause. Apply this threshold to new and previous findings alike. Return `"findings": []` when nothing qualifies, even if you can imagine further improvements. This report replaces the previous one.
+Report only issues worth another fix and review round. Skip cosmetic changes, naming preferences, speculative concerns and suggestions with negligible benefit. Group symptoms with the same root cause. Return `"findings": []` when nothing qualifies, even if you can imagine further improvements.
 
 For each defect, identify the violated requirement or contract, a realistic trigger and the impact. Support it with a reproduction, a failing test or a concrete code path. Include rare but serious failures such as lost writes or deadlocks. Flag missing tests only when explicitly required or when a specific high-impact regression could escape existing checks. Skip feature requests and work that belongs to other tasks.
 
@@ -31,7 +31,7 @@ Your result is what you write to this folder, not your final message:
 
     /data/runs/r1/output
 
-Only files in that folder count. When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
+When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
 
 ```json
 {
@@ -47,4 +47,4 @@ Only files in that folder count. When everything else is done, write the file `r
 }
 ```
 
-`file` and `line` are optional. An empty `findings` list approves the task.
+`file` and `line` are optional.

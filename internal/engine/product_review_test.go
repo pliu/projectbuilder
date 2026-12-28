@@ -3,8 +3,11 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +121,52 @@ func TestProductReviewBeforePush(t *testing.T) {
 	}
 	if runGit(t, dir, "rev-parse", s.Project.WorkBranch) != s.Project.ProductReview.Commit {
 		t.Fatal("published a different commit")
+	}
+}
+
+// The commits named in each build review's prompt must exist in the reviewer's
+// checkout and select just what that round covers.
+func TestBuildReviewDiffs(t *testing.T) {
+	b := newBench(t)
+	command := regexp.MustCompile("`git diff ([0-9a-f]{40}) ([0-9a-f]{40})`")
+	var got []string
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.BuildReview && h.Kind == "implement" {
+			name := fmt.Sprintf("fix-%d-%t.txt", h.Iteration, h.Repaired)
+			if err := os.WriteFile(filepath.Join(turn.WorkDir, name), []byte(name), 0600); err != nil {
+				return nil, err
+			}
+		}
+		if h.BuildReview && h.Kind == "review" {
+			m := command.FindStringSubmatch(turn.Prompt)
+			if m == nil {
+				return nil, errors.New("no diff in the prompt")
+			}
+			files := strings.Fields(runGit(t, turn.WorkDir, "diff", "--name-only", m[1], m[2]))
+			got = append(got, fmt.Sprintf("%s %d: %s", h.Stage, h.Iteration, strings.Join(files, " ")))
+		}
+		return run(ctx, turn)
+	}
+	id, s := b.build(scratch, "Save notes [sim:product-fail] [sim:never-pass]")
+	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+	if err := service.Do(t.Context(), id, project.DecideProductReview{Version: s.Project.Version, Decision: project.RequestProductFix}); err != nil {
+		t.Fatal(err)
+	}
+	b.expect(id, project.PhaseCompleted, project.StateFinished)
+	b.stop()
+	const tasks = "simulated/task-1.md simulated/task-2.md simulated/task-3.md"
+	want := []string{
+		"correctness 1: " + tasks,
+		"correctness 2: fix-1-false.txt " + tasks,
+		"correctness 3: fix-2-false.txt",
+		"cleanup 1: fix-1-false.txt fix-2-false.txt fix-3-false.txt " + tasks,
+		"correctness 1: simulated/task-4.md",
+		"correctness 2: fix-1-true.txt simulated/task-4.md",
+		"correctness 3: fix-2-true.txt",
+		"cleanup 1: fix-1-true.txt fix-2-true.txt fix-3-true.txt simulated/task-4.md",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("reviewers saw\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

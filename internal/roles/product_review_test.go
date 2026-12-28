@@ -63,6 +63,9 @@ func TestProductRepairPrompts(t *testing.T) {
 		if err != nil || !strings.Contains(prompt, in.Snapshot.Project.Brief) || !strings.Contains(prompt, in.Snapshot.Tasks[1].RepairBrief) || strings.Contains(prompt, in.TaskFile) {
 			t.Errorf("%s/%s should use the inline repair task: %v", kind, stage, err)
 		}
+		if strings.Contains(prompt, "Apply the repair") {
+			t.Errorf("%s is told to make the repair in words that a reviewer must not follow", kind)
+		}
 	}
 }
 

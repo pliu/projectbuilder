@@ -21,20 +21,19 @@ Your result is what you write to this folder, not your final message:
 
     /data/runs/r1/output
 
-Only files in that folder count. When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
+When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
 
 When the task is done:
 
 ```json
 {
   "kind": "done",
-  "summary": "What you did, for the reviewer.",
-  "responses": [
-  ]
+  "summary": "What you changed and why, what you checked and any gaps.",
+  "responses": []
 }
 ```
 
-There are no findings yet, so `responses` is empty.
+Keep the summary short. A reviewer repeats the checks, so give detailed results only where the task asks for them.
 
 If you can't continue without a decision by the owner:
 

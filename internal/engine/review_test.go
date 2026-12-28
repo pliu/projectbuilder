@@ -59,7 +59,7 @@ func TestBuildReviewCheckpoints(t *testing.T) {
 			return run(ctx, turn)
 		}
 		head := runGit(t, turn.WorkDir, "rev-parse", "HEAD")
-		if !strings.Contains(turn.Prompt, "git diff "+design+" "+head) || !strings.Contains(turn.Prompt, "audit the entire repository") {
+		if !strings.Contains(turn.Prompt, "git diff "+design+" "+head) || !strings.Contains(turn.Prompt, "Audit the entire repository") {
 			t.Errorf("incomplete %s review range for %s", h.Stage, head)
 		}
 		rounds = append(rounds, fmt.Sprintf("%s %d", h.Stage, h.Iteration))
@@ -145,7 +145,7 @@ func TestParallelBuildReviews(t *testing.T) {
 						t.Errorf("lost %s evidence", source)
 					}
 				}
-				if !strings.Contains(turn.Prompt, "Group duplicate findings") || strings.HasPrefix(turn.SessionID, "review-") {
+				if !strings.Contains(turn.Prompt, "For a duplicate, say which other finding shares its fix") || strings.HasPrefix(turn.SessionID, "review-") {
 					t.Error("missing independent consolidation")
 				}
 				return run(ctx, turn)

@@ -127,7 +127,7 @@ func TestBacklogContext(t *testing.T) {
 	}
 	i.Stage = project.ImprovementBuild
 	c := i.Current()
-	c.Items = []project.BatchItem{{Proposal: b.ID}}
+	c.Items = []project.BatchItem{{Proposal: b.ID, Brief: b.Title}}
 	c.Build, c.Proposals = 1, []project.Proposal{a, b}
 	in.Action.Kind = project.RunPlanner
 	if text, _ := prompt(t, in); !strings.Contains(text, "Check the evidence and proposed dependencies") {
@@ -143,15 +143,15 @@ func TestBacklogContext(t *testing.T) {
 }
 
 func TestRecentBacklog(t *testing.T) {
-	idea := func(title, status string) project.Proposal { return project.Proposal{Title: title, Status: status} }
+	proposal := func(title, status string) project.Proposal { return project.Proposal{Title: title, Status: status} }
 	got := recentBacklog([]project.Batch{
-		{Decision: project.BatchAccepted, Evaluation: "Works", Proposals: []project.Proposal{idea("Save", "accepted"), idea("Load", "accepted"), idea("Sort", "open")}},
+		{Decision: project.BatchAccepted, Evaluation: "Works", Proposals: []project.Proposal{proposal("Save", "accepted"), proposal("Load", "accepted"), proposal("Sort", "open")}},
 		{Decision: project.BatchNoChange, Reason: "Nothing left"},
-		{Decision: project.BatchRejected, Evaluation: "Works too", Reason: "Too slow", Proposals: []project.Proposal{idea("Sort", "rejected")}},
+		{Decision: project.BatchRejected, Evaluation: "Works too", Reason: "Too slow", Proposals: []project.Proposal{proposal("Sort", "rejected")}},
 	})
 	want := []earlierBatch{
-		{Decision: project.BatchRejected, Explanation: "Too slow", Proposals: []project.Proposal{idea("Sort", "rejected")}},
-		{Decision: project.BatchAccepted, Explanation: "Works", Proposals: []project.Proposal{idea("Save", "accepted"), idea("Load", "accepted")}},
+		{Decision: project.BatchRejected, Explanation: "Too slow", Proposals: []idea{{Title: "Sort", Status: "rejected"}}},
+		{Decision: project.BatchAccepted, Explanation: "Works", Proposals: []idea{{Title: "Save", Status: "accepted"}, {Title: "Load", Status: "accepted"}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)

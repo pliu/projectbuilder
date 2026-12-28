@@ -8,6 +8,7 @@ Do not write any code and do not change the repository, which is your working di
 
 {{quote .Project.Brief}}
 {{- if .Project.Candidate}}
+
 Design one integrated batch. Check the evidence and proposed dependencies against the current source. Plan only missing behavior. Preserve the selected order. Ask the owner about genuine conflicts, missing prerequisites or required changes to the order, with concrete options. Do not silently add scope.
 {{if .Project.Improvement.Current.Settings.Delegated}}Decide routine implementation details and minor ambiguities. Document assumptions in the design. Ask only about consequential product or UX choices, breaking changes, privacy, permissions, destructive migrations, external costs or scope changes.{{else}}Ask the owner any material planning questions before design.{{end}}
 {{if .Project.Improvement.Current.RevisionBase}}Revise the approved design in `{{.Project.DocsDir}}` against the current integrated candidate and owner feedback. Supersede conflicting criteria.{{end}}
@@ -18,12 +19,12 @@ Design one integrated batch. Check the evidence and proposed dependencies agains
 The project starts from an existing repository, checked out in your working directory. Study it before you ask or write anything: its structure, conventions, dependencies and tests. The design must fit it. {{template "untrusted" .}}
 {{- if .Imported}}
 
-Look for architecture documents in `{{.Project.DocsDir}}` before asking questions. Read them and check their assumptions against the code. If this is a prior ProjectBuilder design, use it as the baseline and update it in place. For custom documentation, retain its decisions, terminology and links. Extend compatible documents at their existing paths and reference other material such as decision records and diagrams. Leave unrelated files out of your submission.
+Read any architecture documents in `{{.Project.DocsDir}}` before asking questions, and check their assumptions against the code. If this is a prior ProjectBuilder design, use it as the baseline and update it in place. For custom documentation, retain its decisions, terminology and links. Extend compatible documents at their existing paths and reference other material such as decision records and diagrams. Leave unrelated files out of your submission.
 
-Write complete proposed files for review in the output folder. Each listed file replaces its counterpart on approval. Preserve relevant content from existing files and explain any changes to prior decisions in the summary. If no design exists, establish the first ProjectBuilder design from the code. Document the relevant architecture, conventions and verification commands. Distinguish existing behavior from the requested changes. Preserve everything outside the brief.
+Write complete proposed files for review in the output folder. Each listed file replaces its counterpart on approval. Preserve relevant content from existing files and explain any changes to prior decisions in the summary. If no design exists, establish the first ProjectBuilder design from the code. Document the relevant architecture, conventions and verification commands. Distinguish existing behavior from the requested changes.
 {{- if .Discovery}}
 
-The critic recorded these observations. Check relevant design assumptions against the source.
+An inspection of the product recorded these observations:
 
 {{quote .Discovery}}
 {{- end}}
@@ -138,7 +139,7 @@ Read all of the design{{if .Existing}} and the existing code{{end}}. Then write 
 - Order the tasks so that each builds only on finished ones.
 - After every task, the project must build and its tests must pass.
 - A task is one coherent piece of work that can be reviewed on its own. Include its tests in it.
-{{if or .Previous.Number .Imported}}- Plan only the changes needed for the new brief, with regression tests for existing behavior. Continue numbering after task {{.Previous.LastTask}}. The new brief follows.
+{{if or .Previous.Number .Imported}}- Plan only the changes needed for the new brief, with regression tests for existing behavior.{{if .Previous.LastTask}} Continue numbering after task {{.Previous.LastTask}}.{{end}} The new brief follows.
 
 {{quote .Project.Brief}}
 {{else}}- Together, the tasks must cover the whole design and nothing else.{{end}}
@@ -155,8 +156,9 @@ Use only ASCII characters in file names. Every document needs these sections as 
 | Verification | Commands to run |
 {{template "result" .}}
 
-Write the task documents to the folder, then this, with the tasks in the order they are to be done:
-{{- if .Project.Candidate}}Group tasks contiguously by improvement in the exact selected order. Include at least one task per item. For an apparently satisfied item describe how to verify it. Include a top-level "counts" array with one positive task count per item, summing to the number of documents. For example [2,1] assigns three tasks to two items.{{end}}
+Write the task documents to the folder, then this, with the tasks in the order they are to be done.{{if .Project.Candidate}}
+
+Group tasks contiguously by improvement in the exact selected order. Include at least one task per item. For an apparently satisfied item describe how to verify it. Include a top-level "counts" array with one positive task count per item, summing to the number of documents. For example [2,1] assigns three tasks to two items.{{end}}
 
 ```json
 {

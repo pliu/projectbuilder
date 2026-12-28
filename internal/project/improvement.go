@@ -267,7 +267,11 @@ func (c *Batch) brief() string {
 	fmt.Fprintf(&out, "Mission: %s\nAllowed scope: %s\nPreserve unrelated behavior. Implement these improvements in order.\n", c.Settings.Mission, c.Settings.AllowedScope())
 	for n, it := range c.Items {
 		v := c.ItemProposal(it)
-		fmt.Fprintf(&out, "\nItem %d. %s\nEvidence: %s\nSuggested prerequisites: %s\nRequired outcomes:\n- %s\n", n+1, it.Brief, v.Evidence, strings.Join(v.Dependencies, ", "), strings.Join(v.Criteria, "\n- "))
+		fmt.Fprintf(&out, "\nItem %d. %s\nEvidence: %s\n", n+1, it.Brief, v.Evidence)
+		if len(v.Dependencies) > 0 {
+			fmt.Fprintf(&out, "Suggested prerequisites: %s\n", strings.Join(v.Dependencies, ", "))
+		}
+		fmt.Fprintf(&out, "Required outcomes:\n- %s\n", strings.Join(v.Criteria, "\n- "))
 	}
 	return out.String()
 }

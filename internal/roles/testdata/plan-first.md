@@ -36,7 +36,7 @@ Your result is what you write to this folder, not your final message:
 
     /data/runs/r1/output
 
-Only files in that folder count. When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
+When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
 
 To ask questions, write this. `why` and `options` help the owner to decide, and `options` may be empty:
 

@@ -193,7 +193,11 @@ func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 		i.Stage = ImprovementPromote
 	} else if c.Verdict == VerdictFail && c.Repairs < MaxRepairRounds && c.Diff != "" {
 		c.Repairs++
-		b.repairBatch(s, "Repair integrated batch", strings.TrimSpace(c.Reason+"\n"+c.Evaluation+"\n"+c.After.Log))
+		report := c.Reason + "\n" + c.Evaluation
+		if c.Settings.Check != "" {
+			report += "\n" + c.After.Log
+		}
+		b.repairBatch(s, "Repair integrated batch", strings.TrimSpace(report))
 	} else {
 		i.Stage = ImprovementDecision
 		p.State = StateWaiting

@@ -473,6 +473,24 @@ func TestBatchTaskCounts(t *testing.T) {
 	}
 }
 
+// A repair task leaves out what says nothing.
+func TestBatchBriefs(t *testing.T) {
+	w := plannedBatch(t, 1, 1, 1, 1)
+	c := w.s.Project.Improvement.Current()
+	c.ItemProposal(c.Items[0]).Dependencies = []string{"Storage"}
+	c.ItemProposal(c.Items[1]).Dependencies = nil
+	if got := c.brief(); strings.Count(got, "Suggested prerequisites: Storage\n") != 1 || strings.Contains(got, "prerequisites: \n") || strings.Count(got, "Required outcomes:\n- ") != 4 {
+		t.Errorf("brief: %s", got)
+	}
+	w.s.Project.Phase, w.s.Project.Improvement.Stage = PhaseImplementation, ImprovementEvaluate
+	c.After, c.Diff = &Measurement{Log: "No owner check configured"}, "product"
+	n := len(w.s.Tasks)
+	w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: VerdictFail, Summary: "Search is slow"})
+	if got := w.s.Tasks[n].RepairBrief; !strings.HasSuffix(got, "Search is slow") {
+		t.Errorf("repair brief: %s", got)
+	}
+}
+
 func TestEvaluationIsStoredOnce(t *testing.T) {
 	const report = "The report"
 	for _, verdict := range []Verdict{VerdictPass, VerdictFail} {
@@ -481,7 +499,7 @@ func TestEvaluationIsStoredOnce(t *testing.T) {
 		i := w.s.Project.Improvement
 		i.Stage = ImprovementEvaluate
 		c := i.Current()
-		c.After, c.Diff, c.Candidate = &Measurement{Log: "ok"}, "product", "candidate"
+		c.Settings.Check, c.After, c.Diff, c.Candidate = "make verify", &Measurement{Log: "ok"}, "product", "candidate"
 		for n := range c.Items {
 			c.ItemProposal(c.Items[n]).Status = "passed"
 		}

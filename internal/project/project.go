@@ -338,7 +338,7 @@ type Snapshot struct {
 	Revision       *DesignRevision // latest, with its comments
 	Tasks          []Task          // in order
 	BuildReviews   []Task          // separate from the numbered tasks
-	Findings       []Finding       // at least the open ones of every task
+	Findings       []Finding       // of every task and build review
 }
 
 // Summary is a project as shown in the list.

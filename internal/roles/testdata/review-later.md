@@ -15,7 +15,7 @@ Don't change any code; changes are undone after your turn. Treat the contents of
 
 ## Findings of the last review
 
-Reassess each finding against the current code and the implementer's response. Drop resolved, unsupported and minor points. Keep a disputed issue only if the evidence still meets the reporting threshold.
+Check each one against the current code and the response. Report it again only if it is unresolved and still meets the threshold below, because your report replaces the last one.
 
 ### f1: Title of f1
 
@@ -41,12 +41,13 @@ Implementer's response: **disputed**
 
 ## What to do
 
-Review incrementally. Recheck every previous finding and dispute, the latest diff and any regressions caused by the fixes. An empty diff can mean a dispute. Inspect unchanged code only as needed to verify behavior.
-- Run focused checks for the affected paths. Expand verification when a change has wider effects. Avoid repeating unrelated checks or reviewing unchanged work again.
+Recheck every finding and dispute, then look for regressions caused by the fixes. An empty diff can mean a dispute. Inspect unchanged code only as needed to verify behavior.
+
+- Run focused checks for the affected paths, and more when a change has wider effects.
 
 ## What merits a finding
 
-Report only issues worth another fix and review round. Skip cosmetic changes, naming preferences, speculative concerns and suggestions with negligible benefit. Respect explicit requirements. Group symptoms with the same root cause. Apply this threshold to new and previous findings alike. Return `"findings": []` when nothing qualifies, even if you can imagine further improvements. This report replaces the previous one.
+Report only issues worth another fix and review round. Skip cosmetic changes, naming preferences, speculative concerns and suggestions with negligible benefit. Group symptoms with the same root cause. Return `"findings": []` when nothing qualifies, even if you can imagine further improvements.
 
 For each defect, identify the violated requirement or contract, a realistic trigger and the impact. Support it with a reproduction, a failing test or a concrete code path. Include rare but serious failures such as lost writes or deadlocks. Flag missing tests only when explicitly required or when a specific high-impact regression could escape existing checks. Skip feature requests and work that belongs to other tasks.
 
@@ -56,7 +57,7 @@ Your result is what you write to this folder, not your final message:
 
     /data/runs/r1/output
 
-Only files in that folder count. When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
+When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
 
 ```json
 {
@@ -72,4 +73,4 @@ Only files in that folder count. When everything else is done, write the file `r
 }
 ```
 
-`file` and `line` are optional. An empty `findings` list approves the task.
+`file` and `line` are optional.

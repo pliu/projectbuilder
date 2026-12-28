@@ -130,7 +130,7 @@ The table stores numbered tasks and build reviews. A build review has number 0 a
 | `iteration` | 0 before the task starts, then 1 to 3 within each stage. A numbered task shows 4 while the implementer responds to its third review |
 | `final_correctness_round` | Last correctness round when a build review enters cleanup. Zero for numbered tasks and builds still in correctness review |
 | `base_sha` | Commit the task started from |
-| `previous_checkpoint_sha` | Preceding checkpoint for incremental task reviews, including fixes that made no edits |
+| `previous_checkpoint_sha` | Preceding checkpoint for reviews of the latest fixes, including fixes that made no edits |
 | `checkpoint_sha` | Last saved commit; what the repo is reset to |
 | `commit_sha` | The squashed commit, once finished; `base_sha` if the task changed nothing |
 | `implementer_summary` | From the latest implementer turn, for the reviewer. Earlier ones are kept in `runs.summary` |

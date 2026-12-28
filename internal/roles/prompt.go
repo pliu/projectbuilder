@@ -5,6 +5,7 @@ package roles
 import (
 	"embed"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
@@ -41,6 +42,8 @@ var templates = template.Must(template.New("").Funcs(template.FuncMap{
 }).
 	ParseFS(templateFiles, "templates/*.md"))
 
+var gaps = regexp.MustCompile(`\n{3,}`)
+
 // Prefixer optionally adds agent-specific context to a rendered prompt.
 type Prefixer interface {
 	PromptPrefix(Context) string
@@ -76,6 +79,7 @@ type Context struct {
 	ApprovedDocs    []project.Document      // distinguishes the design from imported references
 	EarlierComments []earlierComment
 	Task            project.Task
+	Scope           project.ReviewScope
 	Reports         []project.Run     // independent build review summaries
 	Findings        []project.Finding // from the last review
 	OpenDefects     []project.Finding // from the correctness stage, for the cleanup review
@@ -137,6 +141,7 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 		if err != nil {
 			return "", "", err
 		}
+		d.Scope = in.Snapshot.ReviewScope(t)
 		d.Task, d.Findings, d.Cleanup = t, in.Snapshot.FindingsToAddress(t), t.Stage == project.StageCleanup
 		if t.IsBuildReview() {
 			d.repairs(in.Snapshot)
@@ -158,50 +163,33 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 	}
 
 	d.retryHistory(in)
-	var b strings.Builder
+	prefix := ""
 	if prefixer != nil {
-		b.WriteString(prefixer.PromptPrefix(d))
+		prefix = prefixer.PromptPrefix(d)
 	}
-	prefix := b.String()
-	if p.Candidate() && (d.Kind == project.RunImplement || d.Kind == project.RunReview) {
-		c := p.Improvement.Current()
-		b.WriteString("## Batch boundaries\n")
-		for n, it := range c.Items {
-			fmt.Fprintf(&b, "Item %d (%s) · %s\n", n+1, it.Status, markdown.OneLine(c.ItemProposal(it).Title))
-		}
-		b.WriteString("Do not implement unselected work. Treat the approved design as a plan. Respect the owner revisions below.\n")
-		for _, f := range c.Feedback {
-			b.WriteString(markdown.Quote(f) + "\n")
-		}
+	render := func(name string) (string, error) {
+		var b strings.Builder
+		err := templates.ExecuteTemplate(&b, name, d)
+		// Optional parts leave gaps. Quoted text has no blank lines.
+		return prefix + gaps.ReplaceAllString(b.String(), "\n\n"), err
 	}
-	// Candidate boundaries and owner feedback apply to both versions.
-	preamble := b.String()
-	if err := templates.ExecuteTemplate(&b, name, d); err != nil {
+	full, err := render(name)
+	if err != nil {
 		return "", "", err
 	}
-	full := b.String()
 	if !hasSession {
 		return full, "", nil
 	}
 	if in.Retained {
 		// Guidance can arrive after the suspension, so the session may lack it.
-		b.Reset()
-		b.WriteString(prefix)
-		if err := templates.ExecuteTemplate(&b, "continue", d); err != nil {
-			return "", "", err
-		}
-		return b.String(), full, nil
+		short, err := render("continue")
+		return short, full, err
 	}
-	short := d.followUp()
-	if short == "" {
+	if name = d.followUp(); name == "" {
 		return full, "", nil
 	}
-	b.Reset()
-	b.WriteString(preamble)
-	if err := templates.ExecuteTemplate(&b, short, d); err != nil {
-		return "", "", err
-	}
-	return b.String(), full, nil
+	short, err := render(name)
+	return short, full, err
 }
 
 // During the same stage, only fixes and incremental task reviews inherit
@@ -214,7 +202,7 @@ func (d Context) followUp() string {
 	case project.RunImplement:
 		return "fix"
 	case project.RunReview:
-		if d.Task.Incremental() {
+		if d.Scope.Fixes && !d.Task.IsBuildReview() {
 			return "recheck"
 		}
 	}

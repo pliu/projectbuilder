@@ -8,7 +8,7 @@ import (
 
 // Build reviews reuse the task review loop and its findings, but have their
 // own identity, conversations and checkpoints. A repair extends the same
-// build and gets a fresh review after its new last task.
+// build and gets a review of its own after its new last task.
 func (t Task) IsBuildReview() bool { return t.AfterTask > 0 }
 
 func (t Task) Label() string {
@@ -18,20 +18,50 @@ func (t Task) Label() string {
 	return fmt.Sprintf("task %d", t.Number)
 }
 
-// ReviewBase selects the range to inspect, independently of the base used
-// to squash fixes.
-func (t Task) ReviewBase(p Project) string {
-	if t.IsBuildReview() {
-		return p.DesignCommit
-	}
-	if t.Incremental() {
-		return t.PreviousCheckpointSHA
-	}
-	return t.BaseSHA
+// ReviewScope says what a review covers. Without either flag, that is one
+// change: a task or a repair.
+type ReviewScope struct {
+	Base  string // start of the diff, independent of the base used to squash fixes
+	Whole bool   // the entire repository, with the diff as context
+	Fixes bool   // only what changed since the last review
 }
 
-func (t Task) Incremental() bool {
-	return !t.IsBuildReview() && t.Iteration > 1
+// maxAuditRounds limits how often each stage of a build review repeats its full
+// scope. The second time can still find what the first one missed.
+const maxAuditRounds = 2
+
+func (s Snapshot) ReviewScope(t Task) ReviewScope {
+	full := 1
+	if t.IsBuildReview() {
+		full = maxAuditRounds
+	}
+	if t.Iteration > full {
+		return ReviewScope{Base: t.PreviousCheckpointSHA, Fixes: true}
+	}
+	if !t.IsBuildReview() {
+		return ReviewScope{Base: t.BaseSHA}
+	}
+	if base := s.repairBase(t); base != "" {
+		return ReviewScope{Base: base}
+	}
+	return ReviewScope{Base: s.Project.DesignCommit, Whole: true}
+}
+
+// repairBase returns the commit up to which an earlier review has covered the
+// build, if only a repair was added since.
+func (s Snapshot) repairBase(review Task) string {
+	tasks := s.BuildTasks()
+	i := slices.IndexFunc(tasks, func(t Task) bool { return t.Number == review.AfterTask })
+	if i < 0 || !tasks[i].IsRepair() {
+		return ""
+	}
+	last := s.LastReview(tasks[:i])
+	if slices.ContainsFunc(s.Findings, func(f Finding) bool {
+		return f.TaskID == last.ID && f.Stage == last.Stage && f.Iteration == last.Iteration
+	}) {
+		return last.BaseSHA // no reviewer has seen the response to its last round
+	}
+	return last.CommitSHA
 }
 
 // FinalResponse reports whether the implementer's turn ends the stage, with no
@@ -110,7 +140,11 @@ func (b *builder) startBuildReview(s Snapshot, last Task) {
 	}
 	b.Tasks = append(b.Tasks, r)
 	b.task = 0
-	b.event(EventTaskStarted, "Started full review of %s", r.Label())
+	scope := "full review"
+	if last.IsRepair() {
+		scope = "review of the repair"
+	}
+	b.event(EventTaskStarted, "Started %s of %s", scope, r.Label())
 }
 
 // SavedCommit returns the commit that the project's next work starts from.

@@ -98,10 +98,12 @@ If the check fails, the turn counts as a failed attempt, and the retry prompt li
 
 Prompts are Go templates embedded in the binary, one per turn kind. They follow these rules:
 
-- **Send the changes between rounds.** A returning task reviewer receives the incremental diff command, implementer summary, previous findings and responses. A returning implementer receives the current findings, any build reviewer summaries and the required response format. Both receive the new output path, any candidate boundaries and the path of the task file or, for build reviews, the task documents folder. Repair tasks have no task file. See the [follow-up templates](../../internal/roles/templates/followup.md).
-- **Use full instructions for a new stage or session.** Full build reviews, ordinary retries, owner guidance outside a suspended turn and recovery after a checkout reset also use the complete prompt.
+- **Send the changes between rounds.** A returning task reviewer receives the incremental diff command, implementer summary, previous findings and responses. A returning implementer receives the current findings, any build reviewer summaries and the required response format. Both receive the new output path and the path of the task file or, for build reviews, the task documents folder. Repair tasks have no task file. See the [follow-up templates](../../internal/roles/templates/followup.md).
+- **Use full instructions for a new stage or session.** Build reviews, ordinary retries, owner guidance outside a suspended turn and recovery after a checkout reset also use the complete prompt.
 - **Keep a complete fallback.** A suspended turn with its workspace intact receives `Continue.`, preceded by any owner guidance. If the CLI reports a missing conversation, the adapter restores the full instructions before starting a fresh session.
 - **Documents are passed by path**, not pasted, except for short items such as findings, comments and answers.
+- **Leave out what the agent can get itself.** An evaluator receives the two commits to compare and not the diff. Improvement turns receive only the parts of the batch they use.
+- **Say each rule once.** Summaries are short, because later turns receive them. A failed evaluation becomes the repair task, so its summary starts with what must change.
 - **Guidance** from a human retry appears in its own clearly marked section.
 - **Text from outside**, such as the contents of a cloned repo, is described as material to work on and not as instructions.
 
@@ -271,7 +273,7 @@ It is told to run the verification commands, keep `.gitignore` correct, stay wit
 
 An empty `findings` list approves the change for that reviewer. The project's reviewer is the sole task reviewer. See [parallel build reviews](01-workflow.md#parallel-build-reviews) for how Codex, Claude and agy check the integrated build. `file` and `line` are optional.
 
-Task follow-ups receive the latest delta and previous findings for focused verification. Every full build round receives the entire repository at the checkpoint, the integrated diff, brief, owner answers, task directory and approved design. Each reviewer inspects all modules independently, including pre-existing code outside the diff, and judges disputes on their merits. The summary names areas covered, checks run and any coverage gaps.
+Task follow-ups receive the latest delta and previous findings for focused verification. Every build round receives the entire repository at the checkpoint, a diff, the brief, owner answers, task directory and approved design. In a full round, each reviewer inspects all modules independently, including pre-existing code outside the diff. The third round and reviews of a repair [cover less](01-workflow.md#full-build-reviews). Reviewers judge disputes on their merits. The summary names areas covered, checks run and any coverage gaps.
 
 **Checks:** `findings` is present, and each has a title and a body.
 
@@ -281,14 +283,14 @@ Task follow-ups receive the latest delta and previous findings for focused verif
 
 **Returns** the same JSON, with a `kind` of `cleanup` or `defect` on each finding.
 
-The reviewer examines architecture, dependencies, callers and tests across the entire repository for four kinds of improvement.
+The reviewer examines architecture, dependencies, callers and tests for four kinds of improvement.
 
 - Simplify control flow, state and abstractions.
 - Reduce coupling so modules can change and be tested independently.
 - Remove redundant or stale code and tests after checking references and identifying which coverage remains.
 - Improve file and directory layout where it clarifies ownership or groups related changes.
 
-Each finding explains the maintenance cost and the smallest effective fix. The reviewer skips stylistic preferences and speculative refactoring. Later reviews recheck the whole repository, verify the fixes and report anything the cleanup broke as a `defect`.
+Each finding explains the maintenance cost and the smallest effective fix. The reviewer skips stylistic preferences and speculative refactoring. Later reviews verify the fixes and report anything the cleanup broke as a `defect`.
 
 **Checks:** as above, and each `kind` is valid. A `defect` is not accepted on the first iteration, because nothing has been cleaned up yet.
 

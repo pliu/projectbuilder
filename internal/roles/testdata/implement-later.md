@@ -9,9 +9,7 @@ Read the task and the parts of the design that it names before you change anythi
 
 ## Findings to address
 
-Dispute suggestions that amount to personal preference, hypothetical concerns without evidence or negligible improvements. Explain why in the response for that finding. Preserve explicit requirements and address serious failures even when rare.
-
-A reviewer checked your work and found these problems. Fix each justified issue. Give a concrete reason for every dispute.
+A reviewer checked your work and found these problems. Fix each justified issue. Dispute personal preferences, hypothetical concerns without evidence and negligible improvements, with a concrete reason. Address serious failures even when rare.
 
 ### f1: Title of f1
 
@@ -43,14 +41,14 @@ Your result is what you write to this folder, not your final message:
 
     /data/runs/r1/output
 
-Only files in that folder count. When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
+When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
 
 When the task is done:
 
 ```json
 {
   "kind": "done",
-  "summary": "What you did, for the reviewer.",
+  "summary": "What you changed and why, what you checked and any gaps.",
   "responses": [
     { "finding_id": "f1", "action": "fixed", "note": "" },
     { "finding_id": "f2", "action": "fixed", "note": "" }
@@ -58,7 +56,7 @@ When the task is done:
 }
 ```
 
-Every finding needs a response. Each `action` is `fixed` or `disputed`, and a dispute needs a `note` with your reason.
+Keep the summary short. A reviewer repeats the checks, so give detailed results only where the task asks for them. Every finding needs a response. Each `action` is `fixed` or `disputed`, and a dispute needs a `note`.
 
 If you can't continue without a decision by the owner:
 

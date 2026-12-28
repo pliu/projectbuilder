@@ -121,10 +121,17 @@ The loop ends when a review is clean. After each review with findings, including
 
 ### Full build reviews
 
-A standard build starts repository-wide review when its final task finishes. A batch starts that review after its last item. On every correctness and cleanup round, each reviewer inventories tracked files and inspects every area, including unchanged modules unrelated to the current build. The reviewer reports pre-existing problems as well as regressions and summarizes coverage, verification and any gaps. Correctness checks cover user journeys, cross-module behavior, failure paths, existing contracts and the requirements in the brief, owner answers and approved design. After a repair, it reassesses open defects from the latest full review and subsequent tasks. Reviewers, the build implementer and the final evaluator receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final evaluation. The diff from the design commit to the current checkpoint helps reviewers identify regressions. An empty diff still requires a full audit.
+A standard build starts repository-wide review when its final task finishes. A batch starts that review after its last item. In the first two correctness and cleanup rounds, each reviewer inventories tracked files and inspects every area, including unchanged modules unrelated to the current build. The reviewer reports pre-existing problems as well as regressions and summarizes coverage, verification and any gaps. Correctness checks cover user journeys, cross-module behavior, failure paths, existing contracts and the requirements in the brief, owner answers and approved design. Reviewers, the build implementer and the final evaluator receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final evaluation. The diff from the design commit to the current checkpoint helps reviewers identify regressions. An empty diff still requires a full audit.
 
-1. Run up to three rounds of full correctness review followed by implementation.
-2. Run up to three rounds of full architecture and cleanup review followed by implementation.
+Two kinds of review are narrower. Reviewers follow the effects of the diff into any module and still report other material problems they come across, but they don't audit unrelated code again.
+
+- **The third round of a stage** covers the diff from the preceding checkpoint, the previous findings and the responses to them.
+- **The review after a repair** covers the diff from the commit that the last build review approved. If that review ended with a response to findings, no reviewer has seen those fixes, so the diff starts before all of that review's fixes. The first round also reassesses the defects that were left open. New tasks from a revised design get a full review.
+
+Build reviewers don't compare speed with a baseline or judge speed targets, because they run at the same time on one machine. They run a benchmark's functional checks and report slowdowns that the code explains. Task implementers, task reviewers and the final evaluator run one at a time within a project and measure speed.
+
+1. Run up to three rounds of correctness review followed by implementation.
+2. Run up to three rounds of architecture and cleanup review followed by implementation.
 3. Squash any build review fixes into a separate commit on top of the last task. Skip the commit if the tree did not change.
 4. Evaluate the result or measure and evaluate the candidate.
 
@@ -165,7 +172,7 @@ For a standard build, `Next` selects `EvaluateProduct` after the build reviews. 
 
 A successful turn records its verdict, evidence and commit in the same transaction as the state change. A pass starts delivery. Fail and inconclusive keep the project in `implementation` with state `waiting`. The owner can ask for another review or add a repair task. Only an inconclusive verdict permits explicit delivery approval. A malformed response follows the regular retry policy.
 
-Repair instructions are saved with the task so a restart can resume it. The checkout must be clean at the reviewed commit before starting a repair. The repair receives task correctness checks followed by fresh full build reviews and another product evaluation. The latest report stays with the build when it is archived. Earlier attempts remain in Turns. Retrying delivery uses the same saved commit and does not repeat the evaluation.
+Repair instructions are saved with the task so a restart can resume it. The checkout must be clean at the reviewed commit before starting a repair. The repair receives task correctness checks followed by build reviews of the repair and another product evaluation. The latest report stays with the build when it is archived. Earlier attempts remain in Turns. Retrying delivery uses the same saved commit and does not repeat the evaluation.
 
 ## Delivery
 

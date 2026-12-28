@@ -149,6 +149,16 @@ func onBuild(kind project.ActionKind, stage project.Stage, iteration int) Input 
 	return in
 }
 
+// onRepair is a build review after a repair of a build that was reviewed before.
+func onRepair(kind project.ActionKind, stage project.Stage, iteration int) Input {
+	in := onBuild(kind, stage, iteration)
+	s := &in.Snapshot
+	s.Tasks = append(s.Tasks, project.Task{ID: "fix", Number: 2, Status: project.TaskDone, RepairBrief: "Keep every write"})
+	s.BuildReviews[0].AfterTask = 2
+	s.BuildReviews = append(s.BuildReviews, project.Task{ID: "earlier", AfterTask: 1, Status: project.TaskDoneWithIssues, Stage: project.StageCleanup, Iteration: 1, BaseSHA: "tasks", CommitSHA: "reviewed"})
+	return in
+}
+
 func TestFinalBuildResponse(t *testing.T) {
 	for _, stage := range []project.Stage{project.StageCorrectness, project.StageCleanup} {
 		in := withFindings(onBuild(project.DoImplement, stage, stage.MaxIterations()))
@@ -183,6 +193,9 @@ func TestSavedPrompts(t *testing.T) {
 		"review-first":         onTask(project.DoReview, project.StageCorrectness, 1),
 		"review-later":         withFindings(onTask(project.DoReview, project.StageCorrectness, 2)),
 		"build-correctness":    onBuild(project.DoReview, project.StageCorrectness, 1),
+		"build-fixes":          withFindings(onBuild(project.DoReview, project.StageCorrectness, 3)),
+		"build-repair":         onRepair(project.DoReview, project.StageCorrectness, 1),
+		"cleanup-repair":       onRepair(project.DoReview, project.StageCleanup, 1),
 		"build-consolidation":  withFindings(onBuild(project.DoImplement, project.StageCorrectness, 2)),
 		"cleanup-first":        onBuild(project.DoReview, project.StageCleanup, 1),
 		"cleanup-later":        withFindings(onBuild(project.DoReview, project.StageCleanup, 2)),
@@ -200,6 +213,9 @@ func TestSavedPrompts(t *testing.T) {
 				if strings.Contains(got, bad) {
 					t.Errorf("contains %q", bad)
 				}
+			}
+			if strings.Contains(got, "\n\n\n") {
+				t.Error("optional parts leave gaps")
 			}
 			for _, needed := range []string{in.OutputDir, "result.json", "```json"} {
 				if !strings.Contains(got, needed) {
@@ -345,7 +361,7 @@ func TestImportedDesignContext(t *testing.T) {
 		in.Snapshot.Project.Source = project.SourceGit
 		in.Snapshot.Revision = &project.DesignRevision{Documents: []project.Document{{Path: "overview.md"}, {Path: "modules/api.md"}}}
 		text, _ := prompt(t, in)
-		if !strings.Contains(text, "modules/api.md") || !strings.Contains(text, "background only") {
+		if !strings.Contains(text, "modules/api.md") || !strings.Contains(text, `are the approved design. Use others there as background: "overview.md", "modules/api.md".`) {
 			t.Errorf("%s does not distinguish approved documents from imported files", in.Action.Kind)
 		}
 	}
@@ -437,34 +453,53 @@ func TestRetryHistoryAfterDiscard(t *testing.T) {
 }
 
 func TestBuildReviewScope(t *testing.T) {
-	in := onTask(project.DoReview, project.StageCorrectness, 1)
-	in.TaskFile, in.TaskDir = "", "/build/tasks"
-	in.Snapshot.Tasks = in.Snapshot.Tasks[:2]
-	in.Snapshot.Tasks[1].Status, in.Snapshot.Tasks[1].RepairBrief = project.TaskDone, "Keep every write"
-	in.Snapshot.Findings = []project.Finding{{TaskID: "earlier", Stage: project.StageCleanup, Iteration: 3, Kind: project.KindDefect, Title: "Lost write"}}
-	in.Snapshot.BuildReviews = []project.Task{
-		{ID: "r", AfterTask: 2, Status: project.TaskReviewing, Stage: project.StageCorrectness, Iteration: 1, BaseSHA: "task-end", CheckpointSHA: "candidate", Document: project.Document{Title: "build 1"}},
-		{ID: "earlier", AfterTask: 1, Status: project.TaskDoneWithIssues, Stage: project.StageCleanup, Iteration: 3},
-	}
-	in.Action.TaskID = "r"
-	got, _ := prompt(t, in)
-	for _, want := range []string{"end to end", "Lost write", "/build/tasks", "git diff d1 candidate", "cross-module", "A command-line todo list"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("missing %q in %s", want, got)
-		}
-	}
-	r := &in.Snapshot.BuildReviews[0]
-	r.Iteration, r.PreviousCheckpointSHA = 2, "previous"
+	const audit, narrow, busy = "git ls-files", "Don't audit unrelated code again", "Don't compare speed with a baseline"
 	for _, stage := range []project.Stage{project.StageCorrectness, project.StageCleanup} {
-		r.Stage = stage
-		got, _ = prompt(t, in)
-		for _, want := range []string{"unchanged modules unrelated to this build", "git ls-files", "pre-existing problems", "coverage gaps"} {
-			if !strings.Contains(got, want) {
-				t.Errorf("%s follow-up missing %q", stage, want)
+		for name, c := range map[string]struct {
+			in    Input
+			parts []string
+			not   []string
+		}{
+			"first round":  {onBuild(project.DoReview, stage, 1), []string{audit, "unchanged modules unrelated to this build", "git diff d1 bbb"}, []string{narrow}},
+			"second round": {withFindings(onBuild(project.DoReview, stage, 2)), []string{audit, "pre-existing problems", "git diff d1 bbb", "Body of f2."}, []string{narrow}},
+			"last round":   {withFindings(onBuild(project.DoReview, stage, 3)), []string{narrow, "git diff previous bbb", "Body of f2.", "the latest fixes to build 1"}, []string{audit, "git diff d1", "Full "}},
+			"repair":       {onRepair(project.DoReview, stage, 1), []string{narrow, "git diff reviewed bbb", "Keep every write", "the repair of build 1"}, []string{audit, "git diff d1", "Full "}},
+		} {
+			got, _ := prompt(t, c.in)
+			for _, want := range append(c.parts, busy, "coverage gaps", "/data/tasks", "A command-line todo list") {
+				if !strings.Contains(got, want) {
+					t.Errorf("%s, %s: missing %q in %s", stage, name, want, got)
+				}
+			}
+			for _, bad := range c.not {
+				if strings.Contains(got, bad) {
+					t.Errorf("%s, %s: contains %q", stage, name, bad)
+				}
 			}
 		}
-		if !strings.Contains(got, "git diff d1 candidate") || strings.Contains(got, "git diff previous") || strings.Contains(got, "Lost write") {
-			t.Error(got)
+	}
+	if got, _ := prompt(t, onTask(project.DoReview, project.StageCorrectness, 1)); strings.Contains(got, busy) {
+		t.Error("a task reviewer works alone and can compare speed")
+	}
+
+	// The repair's review decides which defects of the build remain.
+	in := onRepair(project.DoReview, project.StageCorrectness, 1)
+	in.Snapshot.Findings = []project.Finding{{TaskID: "earlier", Stage: project.StageCleanup, Iteration: 1, Kind: project.KindDefect, Title: "Lost write"}}
+	if got, _ := prompt(t, in); !strings.Contains(got, "Lost write") || !strings.Contains(got, "git diff tasks bbb") {
+		t.Errorf("missing the open defect or the unreviewed response to it: %s", got)
+	}
+}
+
+func TestEvaluationMeasuresSpeed(t *testing.T) {
+	product := onBuild(project.DoReview, project.StageCleanup, 1)
+	product.Snapshot.BuildReviews[0].Status = project.TaskDone
+	product.Action = project.Action{Kind: project.EvaluateProduct}
+	candidate := planning()
+	candidate.Snapshot.Project.Improvement = &project.Improvement{Batches: []project.Batch{{}}}
+	candidate.Action = project.Action{Kind: project.EvaluateCandidate}
+	for _, in := range []Input{product, candidate} {
+		if got, _ := prompt(t, in); !strings.Contains(got, "Measure every speed or resource target yourself") {
+			t.Errorf("%s leaves out what build reviewers skip", in.Action.Kind)
 		}
 	}
 }
@@ -474,7 +509,7 @@ func TestIncrementalNoChange(t *testing.T) {
 	task := &in.Snapshot.Tasks[1]
 	task.PreviousCheckpointSHA = task.CheckpointSHA
 	got, _ := prompt(t, in)
-	if strings.Contains(got, "audit the entire repository") || !strings.Contains(got, "git diff bbb bbb") || !strings.Contains(got, "disputed") || !strings.Contains(got, "focused checks") {
+	if strings.Contains(got, "Audit the entire repository") || !strings.Contains(got, "git diff bbb bbb") || !strings.Contains(got, "disputed") || !strings.Contains(got, "focused checks") {
 		t.Error(got)
 	}
 }
@@ -487,7 +522,7 @@ func TestFollowUpPrompts(t *testing.T) {
 	}{
 		{"fix", withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), []string{"finding_id", "disputed", "blocked", "store.go", "task 2"}},
 		{"recheck", withFindings(onTask(project.DoReview, project.StageCorrectness, 2)), []string{"Added the commands.", "git diff previous bbb", "The caller holds the lock.", "fixed", "disputed", "focused checks"}},
-		{"build fix", withFindings(onBuild(project.DoImplement, project.StageCorrectness, 2)), []string{"Group duplicate findings", "Report from claude", "Report from codex", "Report from agy", "git diff d1 bbb"}},
+		{"build fix", withFindings(onBuild(project.DoImplement, project.StageCorrectness, 2)), []string{"For a duplicate", "Report from claude", "Report from codex", "Report from agy", "git diff d1 bbb"}},
 		{"final cleanup", withFindings(onBuild(project.DoImplement, project.StageCleanup, 3)), []string{"final response for this stage", "verification suite", "cleanup", "Report from agy"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -517,7 +552,7 @@ func TestFullInstructionsOnRetryAndStageChange(t *testing.T) {
 	failed.Snapshot.Project.Guidance = ""
 	reset := withFindings(onTask(project.DoReview, project.StageCorrectness, 2))
 	reset.Resuming = true
-	for _, in := range []Input{guidance, failed, reset, onTask(project.DoReview, project.StageCorrectness, 1), withFindings(onBuild(project.DoImplement, project.StageCleanup, 1)), withFindings(onBuild(project.DoReview, project.StageCorrectness, 2)), afterFeedback()} {
+	for _, in := range []Input{guidance, failed, reset, onTask(project.DoReview, project.StageCorrectness, 1), withFindings(onBuild(project.DoImplement, project.StageCleanup, 1)), withFindings(onBuild(project.DoReview, project.StageCorrectness, 2)), withFindings(onBuild(project.DoReview, project.StageCorrectness, 3)), afterFeedback()} {
 		full, _ := prompt(t, in)
 		got, fallback, err := Prompts(in, nil, true)
 		if err != nil || got != full || fallback != "" {
@@ -553,6 +588,37 @@ func TestCandidateEvaluationWithoutCheck(t *testing.T) {
 		for _, line := range []string{"That is not missing evidence.", "Use both measurements."} {
 			if strings.Contains(text, line) != (line == want) {
 				t.Errorf("check %q: unexpected use of %q", check, line)
+			}
+		}
+	}
+}
+
+// Each improvement turn gets only the parts of the batch that it uses.
+func TestBatchContext(t *testing.T) {
+	c := project.Batch{
+		Base: "before", Candidate: "after", Session: "session-id", Diff: "pasted diff", Critique: "Inspection notes", Evaluation: "earlier verdict",
+		Settings:  project.ImprovementSettings{Mission: "Fast & small"},
+		Before:    &project.Measurement{Log: "check output"},
+		After:     &project.Measurement{Log: "check output"},
+		Proposals: []project.Proposal{{ID: "proposal-id", Title: "Search", Evidence: "Took 3 s", Rationale: "Slow", Criteria: []string{"Under <1 s"}}, {ID: "other", Title: "Not selected"}},
+		Items:     []project.BatchItem{{Proposal: "proposal-id", Brief: "Faster search", Status: "passed"}},
+		Feedback:  []string{"Keep the filter"},
+	}
+	for kind, critique := range map[project.ActionKind]bool{project.CheckScope: true, project.EvaluateCandidate: false, project.ReviewFeedback: false} {
+		for _, check := range []string{"", "make verify"} {
+			c.Settings.Check = check
+			in := planning()
+			in.Action.Kind = kind
+			in.Snapshot.Project.Improvement = &project.Improvement{Batches: []project.Batch{c}}
+			got, _ := prompt(t, in)
+			for part, want := range map[string]bool{
+				"Fast & small": true, "Faster search": true, "Took 3 s": true, "Under <1 s": true, "Keep the filter": true,
+				"Inspection notes": critique, "check output": check != "", "git diff before after": kind == project.EvaluateCandidate,
+				"pasted diff": false, "session-id": false, "proposal-id": false, "Not selected": false, "earlier verdict": false, "null": false,
+			} {
+				if strings.Contains(got, part) != want {
+					t.Errorf("%s, check %q: contains %q: %v, want %v", kind, check, part, !want, want)
+				}
 			}
 		}
 	}

@@ -71,8 +71,12 @@ func TestProductReviewFix(t *testing.T) {
 	w.implement()
 	w.advance(Reviewed{})
 	w.advance(TaskFinalized{Commit: "task"})
-	w.advance(Reviewed{})
-	w.advance(Reviewed{})
+	for range 2 {
+		if review, _ := w.s.CurrentTask(); w.s.ReviewScope(review) != (ReviewScope{Base: "saved"}) {
+			t.Errorf("%s review of the repair covers %+v", review.Stage, w.s.ReviewScope(review))
+		}
+		w.advance(Reviewed{})
+	}
 	w.advance(TaskFinalized{Commit: "repaired"})
 	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
 	w.advance(ProductReview{Verdict: VerdictPass, Summary: "Saved", Evidence: []string{"Item persists across reload"}})
@@ -80,6 +84,34 @@ func TestProductReviewFix(t *testing.T) {
 		t.Fatal("review associated with stale commit")
 	}
 	w.expect(PhaseDelivery, StateActive, Deliver)
+}
+
+func TestRepairReviewScope(t *testing.T) {
+	repair := func(n int) Task { return Task{Number: n, RepairBrief: "Fix it"} }
+	first := Task{ID: "r1", AfterTask: 1, Status: TaskDone, Stage: StageCleanup, Iteration: 3, BaseSHA: "tasks", CommitSHA: "fixed"}
+	second := Task{ID: "r2", AfterTask: 2, Status: TaskDone, Stage: StageCleanup, Iteration: 1, BaseSHA: "repair", CommitSHA: "repaired"}
+	unfinished := first
+	unfinished.Status = TaskReviewing
+	for name, c := range map[string]struct {
+		tasks    []Task
+		reviews  []Task
+		findings []Finding
+		review   Task
+		want     ReviewScope
+	}{
+		"after a clean round":     {[]Task{{Number: 1}, repair(2)}, []Task{first}, []Finding{{TaskID: "r1", Stage: StageCleanup, Iteration: 2}, {TaskID: "r1", Stage: StageCorrectness, Iteration: 3}}, Task{AfterTask: 2, Iteration: 2}, ReviewScope{Base: "fixed"}},
+		"after unreviewed fixes":  {[]Task{{Number: 1}, repair(2)}, []Task{first}, []Finding{{TaskID: "r1", Stage: StageCleanup, Iteration: 3, ResponseAction: ResponseFixed}}, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "tasks"}},
+		"second repair":           {[]Task{{Number: 1}, repair(2), repair(3)}, []Task{first, second}, nil, Task{AfterTask: 3, Iteration: 1}, ReviewScope{Base: "repaired"}},
+		"last round":              {[]Task{{Number: 1}, repair(2)}, []Task{first}, nil, Task{AfterTask: 2, Iteration: 3, PreviousCheckpointSHA: "seen"}, ReviewScope{Base: "seen", Fixes: true}},
+		"tasks of a new design":   {[]Task{{Number: 1}, {Number: 2}}, []Task{first}, nil, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "design", Whole: true}},
+		"without earlier review":  {[]Task{{Number: 1}, repair(2)}, nil, nil, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "design", Whole: true}},
+		"earlier review not done": {[]Task{{Number: 1}, repair(2)}, []Task{unfinished}, nil, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "design", Whole: true}},
+	} {
+		s := Snapshot{Project: Project{DesignCommit: "design"}, Tasks: c.tasks, BuildReviews: c.reviews, Findings: c.findings}
+		if got := s.ReviewScope(c.review); got != c.want {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+		}
+	}
 }
 
 func TestDeliveryGuidanceEndsWithDelivery(t *testing.T) {

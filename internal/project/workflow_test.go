@@ -222,7 +222,7 @@ func TestWholeProject(t *testing.T) {
 	}
 	for _, stage := range []Stage{StageCorrectness, StageCleanup} {
 		w.expect(PhaseImplementation, StateActive, DoReview)
-		if cur, _ := w.s.CurrentTask(); cur.AfterTask != 2 || cur.Stage != stage || cur.Iteration != 1 || cur.ReviewBase(w.s.Project) != "d2" {
+		if cur, _ := w.s.CurrentTask(); cur.AfterTask != 2 || cur.Stage != stage || cur.Iteration != 1 || w.s.ReviewScope(cur) != (ReviewScope{Base: "d2", Whole: true}) {
 			t.Fatalf("expected full %s review: %+v", stage, cur)
 		}
 		w.advance(Reviewed{})
@@ -425,6 +425,9 @@ func TestBuildReviewRounds(t *testing.T) {
 				r := w.s.ReviewAfter(1)
 				if r.Stage != stage || r.Status != TaskReviewing || r.Iteration != round {
 					t.Fatalf("want %s review %d, got %+v", stage, round, r)
+				}
+				if got := w.s.ReviewScope(r); got.Whole != (round < 3) || got.Fixes != (round == 3) || round == 3 && got.Base != r.PreviousCheckpointSHA {
+					t.Errorf("%s review %d covers %+v", stage, round, got)
 				}
 				f := defect
 				if stage == StageCleanup && round == 1 {

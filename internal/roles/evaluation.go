@@ -11,34 +11,88 @@ import (
 
 const maxProposals = 10
 
+// batchContext is what an improvement turn needs to know about the batch. An
+// evaluator must not see the conclusion of a previous one, and can produce the
+// diff itself.
+type batchContext struct {
+	Settings batchSettings        `json:"settings"`
+	Base     string               `json:"base"`
+	Items    []itemContext        `json:"items,omitempty"`
+	Feedback []string             `json:"feedback,omitempty"`
+	Critique string               `json:"critique,omitempty"`
+	Before   *project.Measurement `json:"before,omitempty"`
+	After    *project.Measurement `json:"after,omitempty"`
+}
+
+type batchSettings struct {
+	Mission string `json:"mission"`
+	Scope   string `json:"scope"`
+	Check   string `json:"check,omitempty"`
+}
+
+type itemContext struct {
+	Brief        string   `json:"brief"`
+	Evidence     string   `json:"evidence"`
+	Criteria     []string `json:"criteria"`
+	Dependencies []string `json:"dependencies,omitempty"`
+	Status       string   `json:"status"`
+	Removed      bool     `json:"removed,omitempty"`
+}
+
+// idea is a proposal without the fields that only the server uses.
+type idea struct {
+	Title        string   `json:"title"`
+	Priority     string   `json:"priority,omitempty"`
+	Rationale    string   `json:"rationale,omitempty"`
+	Evidence     string   `json:"evidence,omitempty"`
+	Benefit      string   `json:"benefit,omitempty"`
+	Effort       string   `json:"effort,omitempty"`
+	Dependencies []string `json:"dependencies,omitempty"`
+	Criteria     []string `json:"criteria,omitempty"`
+	Status       string   `json:"status,omitempty"`
+	Reason       string   `json:"reason,omitempty"`
+}
+
+func newIdea(p project.Proposal) idea {
+	return idea{p.Title, p.Priority, p.Rationale, p.Evidence, p.Benefit, p.Effort, p.Dependencies, p.Criteria, p.Status, p.Reason}
+}
+
 func (d *Context) improvementContext(s project.Snapshot) error {
 	i := s.Project.Improvement
-	c := *i.Current()
-	// The planning template quotes these separately. Keep them out of the
-	// candidate evaluator's input, including on a rerun.
-	c.Checks = nil
-	c.Settings.Scope = c.Settings.AllowedScope()
-	// Keep reruns independent of the previous evaluator's conclusion.
-	c.Verdict, c.Evidence, c.Reason, c.Evaluation, c.Verify = "", nil, "", "", ""
+	c := i.Current()
 	accepted := s.Accepted()
 	d.Imported = accepted.Number == 0
+	batch := batchContext{
+		Settings: batchSettings{c.Settings.Mission, c.Settings.AllowedScope(), c.Settings.Check},
+		Base:     c.Base, Feedback: c.Feedback,
+	}
+	for _, it := range c.Items {
+		p := c.ItemProposal(it)
+		batch.Items = append(batch.Items, itemContext{it.Brief, p.Evidence, p.Criteria, p.Dependencies, it.Status, it.Removed})
+	}
+	if c.Settings.Check != "" {
+		batch.Before, batch.After = c.Before, c.After
+	}
 	var history []earlierBatch
-	first := c.Inspection
-	c.Inspection = nil // only the second inspection uses it, separately
-	if d.Kind == project.RunInspect {
-		if first != nil {
-			data, err := json.Marshal(first)
-			if err != nil {
+	switch d.Kind {
+	case project.RunInspect:
+		// Only the second inspection has a first one to merge.
+		if first := c.Inspection; first != nil {
+			report := struct {
+				Summary   string `json:"summary"`
+				Proposals []idea `json:"proposals"`
+			}{Summary: first.Summary}
+			for _, p := range first.Proposals {
+				report.Proposals = append(report.Proposals, newIdea(p))
+			}
+			var err error
+			if d.FirstReport, err = readable(report); err != nil {
 				return err
 			}
-			d.FirstReport = string(data)
 		}
 		history = recentBacklog(i.Batches[:len(i.Batches)-1])
-	} else {
-		c.Proposals = nil
-		for _, it := range c.Items {
-			c.Proposals = append(c.Proposals, *i.Current().ItemProposal(it))
-		}
+	case project.RunScope:
+		batch.Critique = c.Critique
 	}
 	built := d.Kind == project.RunFeedback || d.Kind == project.RunEvaluate
 	build := accepted.Number
@@ -55,18 +109,29 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	if built {
 		open = s.OpenDefects(s.LastReview(tasks))
 	}
-	data, err := json.Marshal(map[string]any{"batch": c, "recent_backlog": history, "open_findings": open, "accepted_brief": accepted.Brief})
-	if err != nil {
-		return err
-	}
-	d.Improvement = string(data)
-	return nil
+	var err error
+	d.Improvement, err = readable(struct {
+		Batch         batchContext      `json:"batch"`
+		RecentBacklog []earlierBatch    `json:"recent_backlog,omitempty"`
+		OpenFindings  []project.Finding `json:"open_findings,omitempty"`
+		AcceptedBrief string            `json:"accepted_brief,omitempty"`
+	}{batch, history, open, accepted.Brief})
+	return err
+}
+
+// readable returns JSON on one line that keeps <, > and & as they are.
+func readable(v any) (string, error) {
+	var b strings.Builder
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	err := e.Encode(v)
+	return b.String(), err
 }
 
 type earlierBatch struct {
 	Decision    project.BatchDecision `json:"decision"`
 	Explanation string                `json:"explanation"`
-	Proposals   []project.Proposal    `json:"proposals"`
+	Proposals   []idea                `json:"proposals"`
 }
 
 // Each batch records its own copy of the choices. Present only the most
@@ -78,7 +143,7 @@ func recentBacklog(batches []project.Batch) []earlierBatch {
 		b := earlierBatch{Decision: c.Decision, Explanation: cmp.Or(c.Reason, c.Evaluation)}
 		for _, p := range c.Proposals {
 			if len(seen) < 20 && !slices.ContainsFunc(seen, p.SameSuggestion) {
-				seen, b.Proposals = append(seen, p), append(b.Proposals, p)
+				seen, b.Proposals = append(seen, p), append(b.Proposals, newIdea(p))
 			}
 		}
 		if len(b.Proposals) > 0 {

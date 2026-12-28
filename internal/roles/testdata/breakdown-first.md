@@ -30,9 +30,9 @@ Your result is what you write to this folder, not your final message:
 
     /data/runs/r1/output
 
-Only files in that folder count. When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
+When everything else is done, write the file `result.json` there, containing exactly one JSON object and nothing around it.
 
-Write the task documents to the folder, then this, with the tasks in the order they are to be done:
+Write the task documents to the folder, then this, with the tasks in the order they are to be done.
 
 ```json
 {
