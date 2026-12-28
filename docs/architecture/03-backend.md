@@ -7,7 +7,7 @@ One Go process that serves the API and the UI and runs the engine.
 | Package | Responsibility | Depends on |
 |---|---|---|
 | `cmd/projectbuilder` | Read config, wire everything, start, shut down | All |
-| `internal/config` | Parse and check environment variables | `agent/pricing` |
+| `internal/config` | Parse and check environment variables | |
 | `internal/project` | Domain types and workflow rules; no I/O | |
 | `internal/datadir` | Lock the data directory, so that only one server uses it | |
 | `internal/store` | Persistence interface; `store/sqlite` implements it | `project` |
@@ -15,7 +15,7 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/safefile` | Open files that agents wrote, refusing links, and create files next to them | |
 | `internal/workspace` | Project folders, documents, run directories | `project`, `safefile` |
 | `internal/githuburl` | Recognize GitHub HTTPS and SSH addresses | |
-| `internal/gitops` | Git commands | `githuburl` |
+| `internal/gitops` | Git commands | `githuburl`, `safefile` |
 | `internal/hosting` | Match repositories, check access and reconcile pull requests | `githuburl` |
 | `internal/subprocess` | Start commands and clean up descendants for agents and verification checks | |
 | `internal/agent` | Generic agent interface, registry and limits | |
@@ -29,7 +29,7 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent`, `agent/routing` |
 | `internal/server` | HTTP, live updates, embedded UI | `control`, `project`, `agent` |
 
-`control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine. It also checks the worker through `Busy` when reporting pending recovery.
+`control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine. It checks the worker through `Busy` before discarding work and when reporting pending recovery, and ends an agent's wait through `LiftHold`.
 
 ## project
 
@@ -131,6 +131,8 @@ func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error
 func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string) error
 func RestoreOtherFiles(ctx context.Context, dir, imported, prefix string, approved, earlier []string) ([]string, error)
 func CheckBranch(ctx context.Context, dir, branch, sha string) error
+func CheckUnfinished(ctx context.Context, dir, branch, sha string) error // also accepts commits on top
+func ClearLocks(dir string) error                                // of commands that were stopped
 func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error
 func CommitDesign(ctx context.Context, dir, message string) (string, error)
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
@@ -205,13 +207,14 @@ loop:
 
 For an agent turn, `perform` does the following:
 
-1. Reset the repo to the checkpoint (implementer and reviewer only).
+1. Prepare the checkout: the repo for the implementer and the task reviewer, a disposable copy for everyone else. A turn that continues a suspended one keeps its checkout and output folder.
 2. Build the prompt and create the run as `queued`.
 3. Wait for a slot from that agent's gate, then mark the run `running`.
 4. Record a known session ID before launching the CLI, or save it as soon as the CLI reports it. Run the turn with a timeout and measure its duration.
 5. Save time, tokens, cost and conversation, whatever the outcome.
 6. Check the output with `roles` and import files.
 7. Commit the results, the new state and the finished run together.
+8. Remove the disposable copy, or undo a task reviewer's edits, unless the turn is suspended.
 
 A wake that arrives while a worker is exiting must start it again, so worker registration and the wake flag share one lock.
 

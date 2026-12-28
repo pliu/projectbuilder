@@ -14,6 +14,7 @@ import (
 // the outcome. After a usage limit, it also holds the gate.
 func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn agent.Turn) error {
 	saveCtx := context.WithoutCancel(ctx)
+	a.suspended = false // from here on, the checkout is this attempt's
 	a.run.Conversation = project.Conversation{SessionID: turn.SessionID, ResumeState: turn.ResumeState}
 	conversation := func(id, state string) project.Conversation {
 		if id == turn.SessionID && state == "" {

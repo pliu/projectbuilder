@@ -17,26 +17,23 @@ import (
 
 // turn has an agent carry out the action, records what it took, and returns its
 // checked result. An error means that the turn failed.
-func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
+func (a *action) turn(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	run := project.NewRun(a.snapshot, a.Action, time.Now())
 	run.Agent = cmp.Or(a.reviewer, run.Agent)
 	a.log = a.log.With("run", run.ID)
 	conversation, last := a.conversation(&run)
 	retained := last != nil && run.OutputRunID != "" && a.Workspace.RunDir(p, run.OutputRunID).HasOutput()
-	// Stopping an attempt in the queue must not discard what it would have continued.
-	keep := func() bool {
-		return a.suspended || retained && ctx.Err() != nil && (a.run == nil || a.run.StartedAt.IsZero())
-	}
 	work := a.repo()
 	if run.Role() == project.RolePlanner || a.independent(run) {
 		dir, cleanup, e := a.Workspace.TurnDir(p, a.reviewer)
 		if e != nil {
 			return nil, e
 		}
-		defer func() { cleanup(keep()) }()
+		a.cleanup = cleanup
 		work = dir
 		retained = retained && workspace.AtCheckpoint(dir, a.turnCommit()) && gitops.ClearLocks(dir) == nil
+		a.suspended = retained
 		if !retained {
 			if err := a.checkoutTurn(ctx, dir); err != nil {
 				return nil, err
@@ -48,19 +45,13 @@ func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 			if e != nil {
 				return nil, e
 			}
-			retained = pending && gitops.CheckBranch(ctx, work, p.WorkBranch, a.turnCommit()) == nil && gitops.ClearLocks(work) == nil
+			retained = pending && gitops.CheckUnfinished(ctx, work, p.WorkBranch, a.turnCommit()) == nil && gitops.ClearLocks(work) == nil
 		}
+		a.suspended = retained
 		if !retained {
 			if err := a.prepareRepoTurn(ctx); err != nil {
 				return nil, err
 			}
-		}
-		if run.Kind == project.RunReview {
-			defer func() {
-				if !keep() {
-					err = errors.Join(err, a.reset(context.WithoutCancel(ctx), p, a.task().CheckpointSHA))
-				}
-			}()
 		}
 	}
 	if !retained {
@@ -124,7 +115,7 @@ func (a *action) begin(ctx context.Context, ag agent.Agent, g *gate) error {
 		a.updateRun(ctx)
 	}
 	for {
-		err := g.acquire(ctx, a.run.NotBefore, held)
+		err := g.acquire(ctx, a.run.NotBefore, held, a.abandoned)
 		if err != nil {
 			return err
 		}
@@ -181,8 +172,13 @@ func (a *action) interrupted(ctx context.Context) {
 	if a.run == nil {
 		return
 	}
+	a.run.Status, a.run.FinishedAt = project.RunInterrupted, time.Now()
+	a.recordEnd(ctx)
+}
+
+// recordEnd saves a run that has ended without a change to the project.
+func (a *action) recordEnd(ctx context.Context) {
 	run := a.run
-	run.Status, run.FinishedAt = project.RunInterrupted, time.Now()
 	// While the server is live, a terminal write must finish before another
 	// turn can start. On shutdown the startup sweep is the fallback.
 	for delay := a.storeDelay; ; delay = min(2*delay, 10*a.storeDelay) {
@@ -190,11 +186,33 @@ func (a *action) interrupted(ctx context.Context) {
 		if err == nil || errors.Is(err, store.ErrNotFound) {
 			return
 		}
-		a.log.Error("cannot finish interrupted turn", "error", err)
+		a.log.Error("cannot save the end of the turn", "error", err)
 		if !sleep(a.Engine.ctx, delay) {
 			return
 		}
 		ctx = a.Engine.ctx
+	}
+}
+
+// notSaved completes the record of a turn after its result could not be stored, since a
+// human has changed the project or the engine is stopping. The next attempt needs to know
+// if this one failed. Otherwise it continues, and finds the finished work.
+func (a *action) notSaved(ctx context.Context, result project.Result) {
+	failed, ok := result.(project.Failed)
+	if !ok || failed.Kind == project.FailureLimited || a.run == nil || a.run.StartedAt.IsZero() {
+		a.interrupted(ctx)
+		return
+	}
+	a.run.Finish(result, time.Now())
+	a.recordEnd(ctx)
+}
+
+// leaveCheckout removes the turn's disposable checkout, unless a later attempt is to
+// continue in it. The result must have been saved, or a stop could lose it.
+func (a *action) leaveCheckout() {
+	if a.cleanup != nil {
+		a.cleanup(a.suspended || a.run != nil && a.run.Suspended())
+		a.cleanup = nil
 	}
 }
 

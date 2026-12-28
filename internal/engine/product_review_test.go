@@ -14,7 +14,6 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
-	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
@@ -97,7 +96,7 @@ func TestProductReviewBeforePush(t *testing.T) {
 		t.Fatalf("review did not block delivery: %+v", s.Project)
 	}
 	b.stopAndRestart()
-	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+	service := b.control()
 	decide := func(decision project.ProductDecision) error {
 		return service.Do(t.Context(), id, project.DecideProductReview{Version: s.Project.Version, Decision: decision, Guidance: "Test on reload"})
 	}
@@ -148,7 +147,7 @@ func TestBuildReviewDiffs(t *testing.T) {
 		return run(ctx, turn)
 	}
 	id, s := b.build(scratch, "Save notes [sim:product-fail] [sim:never-pass]")
-	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+	service := b.control()
 	if err := service.Do(t.Context(), id, project.DecideProductReview{Version: s.Project.Version, Decision: project.RequestProductFix}); err != nil {
 		t.Fatal(err)
 	}

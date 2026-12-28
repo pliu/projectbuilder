@@ -63,9 +63,9 @@ The central idea: **the next action is always computed from stored state.** The 
 | Diagrams | Mermaid diagrams in documents are drawn in the UI |
 | Follow-up work | Start a manual build or assess the accepted commit for improvements |
 
-## Assumptions I made
+## Defaults
 
-These were not specified. Please check them; each is cheap to change now.
+These were not specified.
 
 1. **What an iteration is.** Each numbered task gets up to three rounds of implementation followed by review, then a final response if the third review has findings. Each global stage gets up to three rounds of review followed by implementation. A clean review ends either loop immediately.
 2. **Issues left after iteration three.** The implementer fixes or disputes the findings of a task's third review and work moves on. They stay in history but are not recorded as open issues. The full build review examines the whole product. Remaining build defects make the pull request a draft when supported.

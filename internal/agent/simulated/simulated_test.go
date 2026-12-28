@@ -171,14 +171,6 @@ func (s *simulation) run() {
 	s.t.Fatal("the project does not end")
 }
 
-// approveAndRun approves the first design and continues until a human is needed.
-func (s *simulation) approveAndRun() {
-	s.t.Helper()
-	s.untilDesign()
-	s.command(project.Approve{Revision: s.snapshot.Revision.Number})
-	s.run()
-}
-
 // untilDesign answers all questions.
 func (s *simulation) untilDesign() {
 	s.t.Helper()

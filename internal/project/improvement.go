@@ -40,6 +40,33 @@ const (
 	VerdictInconclusive Verdict = "inconclusive"
 )
 
+// ItemStatus says how far the work on an item of a batch is.
+type ItemStatus string
+
+const (
+	ItemQueued    ItemStatus = "queued"
+	ItemBuilding  ItemStatus = "building"
+	ItemPassed    ItemStatus = "passed"
+	ItemSatisfied ItemStatus = "satisfied" // without changes to the product
+)
+
+// ProposalStatus says what has become of a proposal. A selected one takes the status of
+// its finished item and then the decision on the batch.
+type ProposalStatus string
+
+const (
+	ProposalOpen      ProposalStatus = "open"
+	ProposalDeferred  ProposalStatus = "deferred"
+	ProposalDismissed ProposalStatus = "dismissed"
+	ProposalSelected  ProposalStatus = "selected"
+	ProposalPassed    ProposalStatus = "passed"
+	ProposalSatisfied ProposalStatus = "satisfied"
+	ProposalAccepted  ProposalStatus = "accepted"
+	ProposalRejected  ProposalStatus = "rejected"
+	ProposalDiscarded ProposalStatus = "discarded"
+	ProposalNoChange  ProposalStatus = "no_change"
+)
+
 type ImprovementSettings struct {
 	Mission   string `json:"mission"`
 	Scope     string `json:"scope"`
@@ -48,28 +75,28 @@ type ImprovementSettings struct {
 }
 
 type BatchItem struct {
-	Proposal  string `json:"proposal"`
-	Brief     string `json:"brief"`
-	Status    string `json:"status"`
-	FirstTask int    `json:"first_task"`
-	LastTask  int    `json:"last_task"`
+	Proposal  string     `json:"proposal"`
+	Brief     string     `json:"brief"`
+	Status    ItemStatus `json:"status"`
+	FirstTask int        `json:"first_task"`
+	LastTask  int        `json:"last_task"`
 	// Removed is set if the owner asked to drop the item after it was built.
 	Removed bool `json:"removed"`
 }
 
 type Proposal struct {
-	SuggestedBy  []string `json:"suggested_by"` // the agents whose inspection found it
-	Dependencies []string `json:"dependencies"`
-	Priority     string   `json:"priority"`
-	Rationale    string   `json:"rationale"`
-	ID           string   `json:"id"`
-	Title        string   `json:"title"`
-	Evidence     string   `json:"evidence"`
-	Benefit      string   `json:"benefit"`
-	Effort       string   `json:"effort"`
-	Criteria     []string `json:"criteria"`
-	Status       string   `json:"status"`
-	Reason       string   `json:"reason"`
+	SuggestedBy  []string       `json:"suggested_by"` // the agents whose inspection found it
+	Dependencies []string       `json:"dependencies"`
+	Priority     string         `json:"priority"`
+	Rationale    string         `json:"rationale"`
+	ID           string         `json:"id"`
+	Title        string         `json:"title"`
+	Evidence     string         `json:"evidence"`
+	Benefit      string         `json:"benefit"`
+	Effort       string         `json:"effort"`
+	Criteria     []string       `json:"criteria"`
+	Status       ProposalStatus `json:"status"`
+	Reason       string         `json:"reason"`
 }
 
 type Measurement struct {
@@ -224,7 +251,7 @@ func (v Proposal) SameSuggestion(other Proposal) bool {
 		strings.EqualFold(strings.TrimSpace(v.Title), strings.TrimSpace(other.Title))
 }
 
-func (i *Improvement) proposalStatus(v Proposal) string {
+func (i *Improvement) proposalStatus(v Proposal) ProposalStatus {
 	for n, c := range slices.Backward(i.Batches) {
 		for _, old := range c.Proposals {
 			if !v.SameSuggestion(old) {
@@ -234,16 +261,16 @@ func (i *Improvement) proposalStatus(v Proposal) string {
 				return ""
 			}
 			switch old.Status {
-			case "dismissed", "rejected", "accepted", "satisfied":
+			case ProposalDismissed, ProposalRejected, ProposalAccepted, ProposalSatisfied:
 				return ""
-			case "deferred":
-				return "deferred"
+			case ProposalDeferred:
+				return ProposalDeferred
 			default:
-				return "open"
+				return ProposalOpen
 			}
 		}
 	}
-	return "open"
+	return ProposalOpen
 }
 
 // Spend sums the current session's turns that ended, including interrupted and
@@ -280,7 +307,7 @@ func (c *Batch) ItemProposal(item BatchItem) *Proposal { return c.proposal(item.
 
 // changed reports whether any item needed changes to the product.
 func (c *Batch) changed() bool {
-	return slices.ContainsFunc(c.Items, func(it BatchItem) bool { return it.Status == "passed" })
+	return slices.ContainsFunc(c.Items, func(it BatchItem) bool { return it.Status == ItemPassed })
 }
 
 func (c *Batch) clearEvaluation() {

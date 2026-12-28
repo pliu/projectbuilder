@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,12 +11,12 @@ import (
 )
 
 func TestDeliveryRetryUsesReviewedCommit(t *testing.T) {
-	b := newSerialBench(t)
-	b.hosting.nextErr = hosting.ErrBadToken
+	b := newBench(t)
+	b.hosting.nextErr = fmt.Errorf("wrapped: %w", hosting.ErrBadToken)
 	dir, d := remote(t)
 	d.Delivery = project.DeliveryPullRequest
 	id, s := b.build(d, "x")
-	if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery {
+	if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery || s.Project.Attempt != 1 {
 		t.Fatal(s.Project)
 	}
 	reviewed := s.Tasks[len(s.Tasks)-1].CommitSHA

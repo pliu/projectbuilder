@@ -279,9 +279,9 @@ func TestParallelReviewPause(t *testing.T) {
 	}
 }
 
-// A pause also undoes the work of a reviewer that waits for its limit while the
+// A pause also keeps the work of a reviewer that waits for its limit while the
 // others are still running.
-func TestPauseDiscardsSuspendedReview(t *testing.T) {
+func TestPauseKeepsSuspendedReview(t *testing.T) {
 	b, programs := reviewBench(t)
 	b.engine.LimitCooldown = time.Millisecond
 	var resumed atomic.Bool
@@ -441,7 +441,7 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 			b, _ := reviewBench(t)
 			registry := b.engine.Agents
 			gate := b.engine.gates[agy.Name]
-			if err := gate.acquire(t.Context(), time.Time{}, func(time.Time) {}); err != nil {
+			if err := gate.acquire(t.Context(), time.Time{}, func(time.Time) {}, nil); err != nil {
 				t.Fatal(err)
 			}
 			id := b.approved(scratch, "Two completed reviewers")

@@ -202,11 +202,11 @@ Delivery pushes the saved final commit by SHA, including on retries. If that com
 | Resume | `paused` | `active`; a stopped turn continues in its session |
 | Discard unfinished work | `paused`, with a stopped turn to continue | Restores the checkpoint; the project stays `paused`, and the turn starts over in a new session |
 | Retry, with optional guidance | `failed` | `active`; guidance is added to the next prompt |
-| Cancel | The unfinished build named in the request | Stops the turn and keeps the folder at the last accepted commit |
+| Cancel | The unfinished build named in the request | Stops the turn, discards its unfinished work and keeps the folder at the last saved checkpoint |
 | Continue an agent now | A turn waits for its usage limit | Ends the wait for that agent in all projects, for a limit that was reset early. If the limit still applies, the agent is held again without consuming an attempt |
 | Edit name or notes | Always | No effect on the workflow; if anything changed, the timeline says who did it, and for a name the old and new one |
 
-Pausing discards work still in progress. Completed reports remain available when the round resumes. Any other combination is rejected with a conflict error.
+In a parallel review, completed reports remain available when the round resumes. Any other combination is rejected with a conflict error.
 
 ## History
 
@@ -223,7 +223,8 @@ Nothing said during a project is overwritten or deleted, including after it comp
 |---|---|
 | Agent crashes, times out or returns invalid output | Retry the turn automatically, up to three attempts in total, then `failed`. After invalid output, the retry prompt includes what was wrong |
 | Agent hits a usage limit | Hold all turns for that agent until one minute after the reported reset. With no reset time, use `LIMIT_COOLDOWN` (default one hour). The project stays `active` and shows when it will continue without consuming an attempt |
-| Agent is unavailable (not installed or logged out) | `failed` straight away, naming the agent |
+| Agent is unavailable (not installed or logged out) | `failed` straight away, naming the agent. If it was to continue a suspended turn, that work is kept for **Retry** |
+| One build reviewer fails while another waits for its usage limit | The waiting reviewer gives up its place, so that the retry or the failure isn't delayed. It continues in the next attempt |
 | Implementer reports it is blocked | `failed` straight away, with its reason. Retry with guidance is the expected response |
 | Network error in clone, push or pull request | Same three attempts, then `failed` |
 | Rejected credentials or missing permission | `failed` straight away |
@@ -234,10 +235,14 @@ Failed attempts do not use up review iterations, but their time and cost are rec
 
 On startup, agents that a killed server left running are stopped ([as far as they can be found](README.md#known-limits)), any turn recorded as queued or running is marked `interrupted`, and the engine continues every `active` project by computing its next action as usual.
 
+At startup, the server also removes copies that it was still making when it was killed. It keeps one that contains a previous folder, since that can be the only copy.
+
 Before changing the checkout, the worker records a pending reset. It clears the marker once the database accepts the corresponding commit or the checkout has been restored. A cancellation discards unaccepted edits, and so does discarding a paused turn. Wait for the recovery notice to clear before editing the checkout. If cleanup failed, a restart retries it from the saved state.
 
-A usage limit, a pause and an orderly shutdown suspend the turn when the CLI supplied a session ID. The next invocation reuses its checkout, output folder and usage baseline. The worker matches the kind of turn, task, round, reviewer and checkpoint before sending `Continue.` After a pause or shutdown, the prompt first says that the turn was interrupted and its commands were stopped. Locks that stopped git commands left behind are removed. Only the newest attempt that started counts. If a later one in the queue had already prepared a clean checkout, the turn continues there with complete instructions. A scope check starts over instead, because the draft may have changed.
+A usage limit, a pause and an orderly shutdown suspend the turn when the CLI supplied a session ID. The next invocation reuses its checkout, output folder and usage baseline. The worker matches the kind of turn, task, round, reviewer and checkpoint before sending `Continue.` After a pause or shutdown, the prompt first says that the turn was interrupted and its commands were stopped. Locks that stopped git commands left behind are removed. Only the newest attempt that started counts, so one that failed because the agent was unavailable changes nothing. If a later one in the queue had already prepared a clean checkout, the turn continues there with complete instructions. A scope check starts over instead, because the draft may have changed.
 
 If the server was killed during a turn, that turn starts over from the checkpoint, because something it started may have gone on working. This also applies to a turn that had been resumed.
 
-The worker checks the checkout and output folder before resuming. If either is unavailable, it prepares a clean checkout and sends complete instructions with the new output path. If only the CLI session is missing, the adapter starts a new session with full instructions to inspect the retained work. Ordinary failures and cancellations still trigger checkout cleanup.
+A pause or shutdown can also arrive after the agent has finished but before the result is saved. The checkout is therefore only cleaned up after that, and the turn continues with its finished work. If the turn had failed instead, the failure is recorded, so that the next attempt learns what was wrong.
+
+The worker checks the checkout and output folder before resuming. The project's branch may have commits on top of the checkpoint, made by the agent or by the server when it saved the work. If either is unavailable, it prepares a clean checkout and sends complete instructions with the new output path. If only the CLI session is missing, the adapter starts a new session with full instructions to inspect the retained work. Ordinary failures and cancellations still trigger checkout cleanup.

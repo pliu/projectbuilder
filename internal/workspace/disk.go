@@ -26,6 +26,9 @@ var ErrInvalidFile = safefile.ErrInvalid
 // tasksDir holds the task documents, within the project folder.
 const tasksDir = "tasks"
 
+// stagingPrefix starts the names of folders that are being built.
+const stagingPrefix = "staging-"
+
 // Disk holds the project folders on the local disk.
 type Disk struct {
 	dir string // holds one folder per project
@@ -239,7 +242,7 @@ func (f folder) copyDocuments(read func(string) ([]byte, error), files []string,
 		return err
 	}
 	// Build the folder elsewhere and swap it in when it is complete.
-	staging := "staging-" + project.NewID()
+	staging := stagingPrefix + project.NewID()
 	if err := f.Mkdir(staging, 0o755); err != nil {
 		return err
 	}

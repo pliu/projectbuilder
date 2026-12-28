@@ -123,7 +123,7 @@ func replace(dir string, build func(tmp string) error) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+".partial-")
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+safefile.PartialMark)
 	if err != nil {
 		return err
 	}
@@ -503,6 +503,16 @@ func identity(ctx context.Context) ([]string, error) {
 // CheckBranch inspects a completed checkout without running open, which
 // would change HEAD and clean up Git state before we know whose edits are there.
 func CheckBranch(ctx context.Context, dir, branch, sha string) error {
+	return checkBranch(ctx, dir, branch, sha, false)
+}
+
+// CheckUnfinished is like CheckBranch, but accepts commits on top of sha. A turn that was
+// stopped can have made some, or the server when it saved the turn's work.
+func CheckUnfinished(ctx context.Context, dir, branch, sha string) error {
+	return checkBranch(ctx, dir, branch, sha, true)
+}
+
+func checkBranch(ctx context.Context, dir, branch, sha string, ahead bool) error {
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 		return errors.New("the project checkout is missing or has moved")
 	}
@@ -518,6 +528,11 @@ func CheckBranch(ctx context.Context, dir, branch, sha string) error {
 		}
 	}
 	head, err := c.run(ctx, "rev-parse", "--verify", "HEAD")
+	if err == nil && head != sha && ahead {
+		if _, err := c.run(ctx, "merge-base", "--is-ancestor", sha, head); err == nil {
+			return nil
+		}
+	}
 	if err != nil || head != sha {
 		return fmt.Errorf("the project branch moved since completion. Save your work elsewhere and restore %s to %s before continuing", branch, sha)
 	}

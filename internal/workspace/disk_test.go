@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -465,5 +466,38 @@ func TestApprovedDesignRequiresFrozenEvidence(t *testing.T) {
 	}
 	if err := f.PublishDesign(todo, r); !errors.Is(err, ErrFrozen) {
 		t.Fatalf("published without approval hashes: %v", err)
+	}
+}
+
+func TestDropPartial(t *testing.T) {
+	dir := t.TempDir()
+	d := NewDisk(dir)
+	if err := d.DropPartial(); err != nil {
+		t.Fatalf("without projects: %v", err)
+	}
+	p := project.Project{DirName: "todo"}
+	if err := d.Create(p); err != nil {
+		t.Fatal(err)
+	}
+	root := d.ProjectDir(p)
+	for _, name := range []string{"planner.partial-1/new/locked", "repo.partial-2/new", "staging-3/new", "candidate.partial-4/old", "staging-5/old", "repo", "review-agy"} {
+		if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Chmod(filepath.Join(root, "planner.partial-1/new"), 0o500), os.WriteFile(filepath.Join(root, "staging-notes.txt"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DropPartial(); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(root)
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	want := []string{"candidate.partial-4", "design", "repo", "review-agy", "runs", "staging-5", "staging-notes.txt", "tasks-001"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("left %v, want %v: %v", got, want, err)
 	}
 }

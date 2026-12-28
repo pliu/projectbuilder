@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { Build, CommentRequest, Revision } from "../api/types";
-import { readDraft, useDraft } from "../draft";
+import { readDraft, useSharedDraft } from "../draft";
 
 /** Comments that have not been sent. An empty document means the whole design. */
 interface Draft {
@@ -62,17 +62,9 @@ function merge(originals: CommentRequest[], edits: CommentRequest[], saved: Comm
 export function useComments(projectId: string, revisions: Revision[], latest: Revision, builds: Pick<Build, "number" | "revision">[]) {
   const build = builds.find(b => b.revision >= latest.number)?.number ?? 1;
   const key = `draft:comments:${projectId}:${build}`;
-  const [draft, setDraft, clear, reload] = useDraft<Draft | null>(key, null);
+  const [draft, change, clear] = useSharedDraft<Draft | null>(key, null);
   const all = draft ? current(draft, revisions) : [];
   const unsent = all.filter(hasText);
-  // A different tab may have changed the draft since this editor rendered.
-  useEffect(() => {
-    const refresh = (event: StorageEvent) => {
-      if (event.key === key || event.key === null) reload();
-    };
-    window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
-  }, [key, reload]);
   // The page may have been reloaded before it knew that they were sent.
   const isOver = draft !== null && draft.comments.some(hasText) && unsent.length === 0;
   useEffect(() => {
@@ -94,14 +86,13 @@ export function useComments(projectId: string, revisions: Revision[], latest: Re
       return own.length > 0 ? own : [{ document, body: "" }];
     },
     /** Replaces the comments on one document. */
-    replace: (document: string, own: CommentRequest[]) => {
-      const stored = readDraft<Draft | null>(key) ?? draft;
+    replace: (document: string, own: CommentRequest[]) => change((stored) => {
       const saved = stored ? current(stored, revisions) : [];
       const here = (c: CommentRequest) => c.document === document;
       const others = saved.filter((c) => !here(c));
       const merged = merge(all.filter(here), own, saved.filter(here));
-      setDraft({ revision: Math.max(stored?.revision ?? 0, latest.number), comments: [...others, ...merged] });
-    },
+      return { revision: Math.max(stored?.revision ?? 0, latest.number), comments: [...others, ...merged] };
+    }),
   };
 }
 

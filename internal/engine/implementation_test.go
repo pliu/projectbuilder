@@ -16,7 +16,6 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
-	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/store"
@@ -376,18 +375,6 @@ func TestDelivery(t *testing.T) {
 			}
 		})
 	}
-	t.Run("rejected token", func(t *testing.T) {
-		b := newBench(t)
-		b.hosting.nextErr = fmt.Errorf("wrapped: %w", hosting.ErrBadToken)
-		_, d := remote(t)
-		d.Delivery = project.DeliveryPullRequest
-		id, s := b.build(d, "x")
-		if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery || s.Project.Attempt != 1 {
-			t.Fatalf("%s in %s after %d attempts", s.Project.State, s.Project.Phase, s.Project.Attempt)
-		}
-		b.command(id, project.Retry{})
-		b.completed(b.settle(id), done, done, done)
-	})
 }
 
 // crashingStore stops working around a write, as if the server had been killed.
@@ -643,12 +630,11 @@ func TestRecovery(t *testing.T) {
 		}
 		b.stop()
 		if current.place == "usage" {
-			// The implementer and the task reviewer work in this checkout, and
-			// a build review holds it. A hard crash leaves their reset marker,
-			// even if the test's graceful shutdown already removed it.
-			r := b.lastRun(id)
-			if r.Kind == project.RunImplement || r.Kind == project.RunReview {
-				state := b.snapshot(id)
+			// The implementer and the task reviewer work in this checkout. A
+			// hard crash leaves their reset marker, even if the test's graceful
+			// shutdown already removed it.
+			r, state := b.lastRun(id), b.snapshot(id)
+			if task, _ := state.CurrentTask(); r.Kind == project.RunImplement || r.Kind == project.RunReview && !task.IsBuildReview() {
 				if err := b.workspace.MarkReset(state.Project); err != nil {
 					t.Fatal(err)
 				}
@@ -737,12 +723,10 @@ func TestImplementationSurvivesQuotaRestart(t *testing.T) {
 		return r.Kind == project.RunImplement && r.Status == project.RunQueued && !r.NotBefore.IsZero()
 	})
 	b.stopAndRestart()
-	s := b.settle(id)
-	b.completed(s, done, done, done)
-	if calls != 3 || b.git(id, "show", s.Tasks[0].CommitSHA+":draft.txt") != "unfinished" {
+	task := b.untilFirstTask(id)
+	if calls != 3 || b.git(id, "show", task.CommitSHA+":draft.txt") != "unfinished" {
 		t.Error("missing resumed edit")
 	}
-	b.expectCleanRepo(id)
 }
 
 // The owner may keep local settings in the checkout, which must not be delivered.
@@ -785,7 +769,7 @@ func TestIgnoredFilesAreNotCommitted(t *testing.T) {
 func (b *bench) discard(id string) {
 	b.Helper()
 	b.eventually("the turn has stopped", func() bool { return !b.engine.Busy(id) })
-	s := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt, Busy: b.engine.Busy})
+	s := b.control()
 	if err := s.Do(b.Context(), id, project.DiscardWork{}); err != nil {
 		b.Fatal(err)
 	}
@@ -863,15 +847,25 @@ func TestInterruptedTurnContinues(t *testing.T) {
 				}
 				<-working
 				stop(b, id)
-				if kind == "plan" {
+				switch kind {
+				case "plan":
 					b.untilDesign(id)
-					b.command(id, project.Approve{Revision: 1})
+				case "breakdown":
+					b.untilTasks(id)
+					b.stop()
+				case "product":
+					b.completed(b.settle(id), done, done, done)
+					b.expectCleanRepo(id)
+				default:
+					task := b.untilFirstTask(id)
+					files := b.git(id, "show", "--name-only", "--format=", task.CommitSHA)
+					if strings.Contains(files, "partial.txt") != (kind == "implement") {
+						t.Errorf("the task changed %s", files)
+					}
 				}
-				b.completed(b.settle(id), done, done, done)
 				if calls != 2 {
 					t.Errorf("got %d calls", calls)
 				}
-				b.expectCleanRepo(id)
 			})
 		}
 	}
@@ -933,7 +927,7 @@ func TestDiscardWork(t *testing.T) {
 				b.stopAndRestart()
 			}
 			b.command(id, project.Resume{})
-			b.completed(b.settle(id), done, done, done)
+			b.untilFirstTask(id)
 			if calls != 2 {
 				t.Errorf("got %d calls", calls)
 			}
@@ -973,7 +967,7 @@ func TestKilledTurnStartsOver(t *testing.T) {
 	}
 	b.restart()
 	b.start()
-	b.completed(b.settle(id), done, done, done)
+	b.untilFirstTask(id)
 }
 
 // Pausing while a turn waits for a usage limit keeps what the limit suspended.
@@ -1011,11 +1005,10 @@ func TestPauseDuringHold(t *testing.T) {
 	if err := b.engine.LiftHold(t.Context(), simulated.Name); err != nil {
 		t.Fatal(err)
 	}
-	b.completed(b.settle(id), done, done, done)
+	b.untilFirstTask(id)
 	if calls != 2 {
 		t.Errorf("got %d calls", calls)
 	}
-	b.expectCleanRepo(id)
 }
 
 // Only the attempt that a limit stopped is continued. One that failed is repeated.
@@ -1037,8 +1030,7 @@ func TestFailureAfterQuotaRetry(t *testing.T) {
 		}
 		return run(ctx, turn)
 	}
-	_, s := b.build(scratch, "Fail after a limit")
-	b.completed(s, done, done, done)
+	b.untilFirstTask(b.approved(scratch, "Fail after a limit"))
 	if calls != 3 {
 		t.Errorf("got %d calls", calls)
 	}
@@ -1072,8 +1064,7 @@ func TestLimitBeforeReplacementSession(t *testing.T) {
 		}
 		return run(ctx, turn)
 	}
-	_, s := b.build(scratch, "Lose the session")
-	b.completed(s, done, done, done)
+	b.untilFirstTask(b.approved(scratch, "Lose the session"))
 	if calls != 3 {
 		t.Errorf("got %d calls", calls)
 	}

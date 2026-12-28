@@ -153,17 +153,17 @@ func (b *builder) trackItem(s Snapshot, t Task) {
 	}
 	item := &c.Items[n]
 	if !t.Finished() {
-		item.Status = "building"
+		item.Status = ItemBuilding
 		return
 	}
 	if t.Number < item.LastTask {
 		return
 	}
-	item.Status = "passed"
+	item.Status = ItemPassed
 	if t.CommitSHA == s.Tasks[item.FirstTask-1].BaseSHA {
-		item.Status = "satisfied"
+		item.Status = ItemSatisfied
 	}
-	c.ItemProposal(*item).Status = item.Status
+	c.ItemProposal(*item).Status = ProposalStatus(item.Status)
 	b.task = 0
 	b.event(EventImprovement, "Item %d %s", n+1, item.Status)
 }
@@ -223,15 +223,15 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 	for _, it := range c.Items {
 		if it.Removed {
 			v := c.ItemProposal(it)
-			v.Status, v.Reason = "dismissed", "Removed after feedback"
+			v.Status, v.Reason = ProposalDismissed, "Removed after feedback"
 		}
 	}
 	for j := range c.Proposals {
 		v := &c.Proposals[j]
 		// Without the batch, a change that satisfied one of its other items is gone.
-		undone := v.Status == "satisfied" && (decision == BatchDiscarded || decision == BatchRejected)
-		if v.Status == "selected" || v.Status == "passed" || undone {
-			v.Status = string(decision)
+		undone := v.Status == ProposalSatisfied && (decision == BatchDiscarded || decision == BatchRejected)
+		if v.Status == ProposalSelected || v.Status == ProposalPassed || undone {
+			v.Status = ProposalStatus(decision)
 		}
 	}
 	p.clearAttempt()

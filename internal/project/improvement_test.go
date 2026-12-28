@@ -231,7 +231,7 @@ func TestPublicationReturnsToSelection(t *testing.T) {
 }
 
 func TestUndoneBatchOffersItsSatisfiedProposals(t *testing.T) {
-	for decision, want := range map[BatchDecision]string{BatchAccepted: "satisfied", BatchNoChange: "satisfied", BatchDiscarded: "discarded", BatchRejected: "rejected"} {
+	for decision, want := range map[BatchDecision]ProposalStatus{BatchAccepted: "satisfied", BatchNoChange: "satisfied", BatchDiscarded: "discarded", BatchRejected: "rejected"} {
 		b := &builder{}
 		b.Project.Improvement = &Improvement{Batches: []Batch{{Proposals: []Proposal{{Status: "passed"}, {Status: "satisfied"}}}}}
 		b.finishBatch(decision, "", true)
@@ -261,7 +261,7 @@ func TestBuildStartsWithDefectsOfAcceptedOne(t *testing.T) {
 
 func TestDecidedProposalsAreNotOfferedAgain(t *testing.T) {
 	v := Proposal{Title: "A", Evidence: "e"}
-	for status, want := range map[string]string{"accepted": "", "rejected": "", "dismissed": "", "satisfied": "", "deferred": "deferred", "open": "open"} {
+	for status, want := range map[ProposalStatus]ProposalStatus{"accepted": "", "rejected": "", "dismissed": "", "satisfied": "", "deferred": "deferred", "open": "open"} {
 		old := v
 		old.Status = status
 		i := &Improvement{Batches: []Batch{{Proposals: []Proposal{old}}, {}}}
@@ -428,7 +428,7 @@ func TestBatchItemsFollowTheirTasks(t *testing.T) {
 		t.Helper()
 		var got []string
 		for _, item := range w.s.Project.Improvement.Current().Items {
-			got = append(got, item.Status)
+			got = append(got, string(item.Status))
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("got %v, want %v", got, want)

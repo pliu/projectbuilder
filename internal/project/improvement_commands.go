@@ -149,17 +149,17 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 		}
 	case DismissProposal, DeferProposal:
 		v := i.Current().proposal(r.Proposal)
-		if v == nil || (v.Status != "open" && v.Status != "deferred") {
+		if v == nil || (v.Status != ProposalOpen && v.Status != ProposalDeferred) {
 			return Change{}, errImprovementConflict
 		}
 		switch r.Operation {
 		case DismissProposal:
-			v.Status, v.Reason = "dismissed", text
-			if !slices.ContainsFunc(i.Current().Proposals, func(v Proposal) bool { return v.Status != "dismissed" }) {
+			v.Status, v.Reason = ProposalDismissed, text
+			if !slices.ContainsFunc(i.Current().Proposals, func(v Proposal) bool { return v.Status != ProposalDismissed }) {
 				b.finishBatch(BatchNoChange, "All proposals dismissed", true)
 			}
 		case DeferProposal:
-			v.Status, v.Reason = "deferred", text
+			v.Status, v.Reason = ProposalDeferred, text
 		}
 	case AcceptImprovement:
 		i.Stage, p.State = ImprovementPromote, StateActive
@@ -200,7 +200,7 @@ func (b *builder) selectBatch(choices []Selection) error {
 	}
 	for _, choice := range choices {
 		v := c.proposal(choice.Proposal)
-		if v == nil || (v.Status != "open" && v.Status != "deferred") {
+		if v == nil || (v.Status != ProposalOpen && v.Status != ProposalDeferred) {
 			return errImprovementConflict
 		}
 		text := strings.TrimSpace(choice.Text)
@@ -210,8 +210,8 @@ func (b *builder) selectBatch(choices []Selection) error {
 		if len(text) > 16000 {
 			return invalidImprovement("Use at most 16000 bytes per brief")
 		}
-		v.Status = "selected"
-		c.Items = append(c.Items, BatchItem{Proposal: v.ID, Brief: text, Status: "queued"})
+		v.Status = ProposalSelected
+		c.Items = append(c.Items, BatchItem{Proposal: v.ID, Brief: text, Status: ItemQueued})
 	}
 	i.Stage, b.Project.State = ImprovementPrepare, StateActive
 	return nil

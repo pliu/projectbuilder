@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -64,6 +65,42 @@ func (d Disk) DropTurnDirs(p project.Project) error {
 		if e.Name() == plannerName || strings.HasPrefix(e.Name(), reviewPrefix) {
 			err = errors.Join(err, safefile.RemoveAll(root.Root, e.Name()))
 		}
+	}
+	return err
+}
+
+// DropPartial removes what copies that were being made when the server was killed have
+// left in the project folders. Nothing else may be working there. It keeps those with a
+// previous folder, which can be the only copy.
+func (d Disk) DropPartial() error {
+	projects, err := os.ReadDir(d.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, p := range projects {
+		if p.IsDir() {
+			err = errors.Join(err, dropPartial(filepath.Join(d.dir, p.Name())))
+		}
+	}
+	return err
+}
+
+func dropPartial(dir string) error {
+	root, err := open(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	for _, e := range entries {
+		if !e.IsDir() || !strings.Contains(e.Name(), safefile.PartialMark) && !strings.HasPrefix(e.Name(), stagingPrefix) {
+			continue
+		}
+		if _, statErr := root.Lstat(e.Name() + "/old"); !errors.Is(statErr, fs.ErrNotExist) {
+			err = errors.Join(err, statErr)
+			continue
+		}
+		err = errors.Join(err, safefile.RemoveAll(root.Root, e.Name()))
 	}
 	return err
 }

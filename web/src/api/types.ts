@@ -4,6 +4,8 @@ export type ActionName = "product_review" | "improve" | "answers" | "approve" | 
 export type ImprovementStage = "feedback" | "setup" | "inspect" | "select" | "prepare" | "build" | "scope" | "measure" | "evaluate" | "decision" | "promote" | "finished";
 export type BatchDecision = "accepted" | "rejected" | "discarded" | "no_change";
 export type Verdict = "pass" | "fail" | "inconclusive";
+export type ItemStatus = "queued" | "building" | "passed" | "satisfied";
+export type ProposalStatus = "open" | "deferred" | "dismissed" | "selected" | "passed" | "satisfied" | "accepted" | "rejected" | "discarded" | "no_change";
 export type ImprovementOperation = "start" | "publish" | "select" | "dismiss" | "defer" | "accept" | "reject" | "rerun" | "changes" | "sync" | "discard";
 export type ActionKind = "review_feedback" | "sync_branch" | "inspect_product" | "prepare_candidate" | "check_scope" | "measure_candidate" | "evaluate_candidate" | "promote_candidate" | "wait" | "prepare_repo" | "run_planner" | "publish_design" | "run_breakdown" | "start_task" | "run_implementer" | "run_reviewer" | "finalize_task" | "evaluate_product" | "deliver";
 export type ProductDecision = "fix" | "rerun" | "deliver";
@@ -355,7 +357,7 @@ export interface Proposal {
   benefit: string;
   effort: string;
   criteria: string[];
-  status: string;
+  status: ProposalStatus;
   reason: string;
 }
 export interface Measurement {
@@ -367,7 +369,7 @@ export interface Measurement {
 export interface BatchItem {
   proposal: string;
   brief: string;
-  status: string;
+  status: ItemStatus;
   removed: boolean;
 }
 export interface Batch {

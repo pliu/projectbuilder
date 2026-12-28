@@ -55,14 +55,9 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 	return done, err
 }
 
-func (a *action) review(ctx context.Context) (_ project.Result, err error) {
-	p, sha := a.snapshot.Project, a.task().CheckpointSHA
+func (a *action) review(ctx context.Context) (project.Result, error) {
 	if a.task().IsBuildReview() {
-		if err := a.prepareRepoTurn(ctx); err != nil {
-			return nil, err
-		}
-		defer func() { err = errors.Join(err, a.reset(context.WithoutCancel(ctx), p, sha)) }()
-		return a.buildReview(ctx, routing.BuildReviewers(a.Agents, p.Agents.Reviewer))
+		return a.buildReview(ctx, routing.BuildReviewers(a.Agents, a.snapshot.Project.Agents.Reviewer))
 	}
 	return a.turn(ctx)
 }

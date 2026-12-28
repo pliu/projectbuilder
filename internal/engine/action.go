@@ -26,7 +26,11 @@ type action struct {
 	runs      []project.Run
 	run       *project.Run // the agent's turn, once it has been recorded
 	reviewer  string       // only set on a build reviewer
-	suspended bool         // keep this checkout, since the turn's session can continue in it
+	// suspended means that the checkout has the work of a turn whose session can continue
+	// in it, be it an earlier attempt or this one.
+	suspended bool
+	cleanup   func(keep bool) // ends the use of a disposable checkout
+	abandoned <-chan struct{} // closed if a build reviewer is not to wait for a usage limit
 }
 
 // perform carries out the action.
@@ -98,6 +102,7 @@ var (
 	errUnavailable = errors.New("is not available")
 	errInternal    = errors.New("internal error")
 	errNotSaved    = errors.New("the turn's usage could not be saved")
+	errAbandoned   = errors.New("another reviewer failed")
 	errNoRoom      = errors.New("the design can't be added")
 )
 

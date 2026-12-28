@@ -315,18 +315,18 @@ type ImprovementSettings struct {
 }
 
 type Proposal struct {
-	SuggestedBy  []string `json:"suggested_by"`
-	Dependencies []string `json:"dependencies"`
-	Priority     string   `json:"priority"`
-	Rationale    string   `json:"rationale"`
-	ID           string   `json:"id"`
-	Title        string   `json:"title"`
-	Evidence     string   `json:"evidence"`
-	Benefit      string   `json:"benefit"`
-	Effort       string   `json:"effort"`
-	Criteria     []string `json:"criteria"`
-	Status       string   `json:"status"`
-	Reason       string   `json:"reason"`
+	SuggestedBy  []string               `json:"suggested_by"`
+	Dependencies []string               `json:"dependencies"`
+	Priority     string                 `json:"priority"`
+	Rationale    string                 `json:"rationale"`
+	ID           string                 `json:"id"`
+	Title        string                 `json:"title"`
+	Evidence     string                 `json:"evidence"`
+	Benefit      string                 `json:"benefit"`
+	Effort       string                 `json:"effort"`
+	Criteria     []string               `json:"criteria"`
+	Status       project.ProposalStatus `json:"status"`
+	Reason       string                 `json:"reason"`
 }
 
 type Measurement struct {
@@ -337,10 +337,10 @@ type Measurement struct {
 }
 
 type BatchItem struct {
-	Proposal string `json:"proposal"`
-	Brief    string `json:"brief"`
-	Status   string `json:"status"`
-	Removed  bool   `json:"removed"`
+	Proposal string             `json:"proposal"`
+	Brief    string             `json:"brief"`
+	Status   project.ItemStatus `json:"status"`
+	Removed  bool               `json:"removed"`
 }
 type Batch struct {
 	Items    []BatchItem `json:"items"`

@@ -148,7 +148,7 @@ One row per agent attempt.
 | Column | Notes |
 |---|---|
 | `id`, `project_id`, `task_id`, `stage`, `iteration` | The last three are empty for planner runs |
-| `output_run_id` | The attempt that owns the output directory. Quota retries keep the original ID. |
+| `output_run_id` | The attempt that owns the output directory. An attempt that continues a suspended turn keeps the original ID. |
 | `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `scope`, `feedback`, `evaluate` (a batch) or `product` (a standard build). |
 | `build`, `session`, `batch` | Owner of the run. Assessment runs before selection have build number zero |
 | `agent` | Name of the agent used |
@@ -165,9 +165,9 @@ One row per agent attempt.
 
 Costs are fixed when the turn ends, so later price changes don't alter history. Task and project totals are summed from runs when read and are not stored. A total also says how many turns have an unknown time or cost, and whether it includes calculated or simulated costs.
 
-The engine writes the session ID as soon as it is available and saves the final values with usage. Before resuming a turn after a usage limit, it checks the run’s agent, build, batch, kind, task, stage and iteration, and the commit of the checkout.
+The engine writes the session ID as soon as it is available and saves the final values with usage. Before resuming a turn after a usage limit, a pause or a shutdown, it checks the run’s agent, build, batch, kind, task, stage and iteration, and the commit of the checkout.
 
-A role that shares context across turns continues the session of its latest turn that returned, including failed attempts, in the same build and task. Independent turns are never continued. Some agents report running totals for a conversation, and `resume_state` holds the last total seen. Skipping it after a failure would count that turn twice.
+A role that shares context across turns continues the session of its latest turn that returned, including failed attempts, in the same build and task. Independent turns start fresh, unless they continue a suspended attempt at the same turn. Some agents report running totals for a conversation, and `resume_state` holds the last total seen. Skipping it after a failure would count that turn twice.
 
 ### events
 

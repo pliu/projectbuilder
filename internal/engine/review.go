@@ -46,12 +46,19 @@ func (a *action) buildReview(ctx context.Context, buildReviewers []string) (proj
 		}
 		pending = append(pending, i)
 	}
+	// Once a reviewer has failed, those that wait for a usage limit give up their place, so
+	// that a retry or the owner doesn't have to wait for it too. They continue later.
+	abandoned := make(chan struct{})
+	var once sync.Once
 	var group sync.WaitGroup
 	for _, i := range pending {
 		group.Go(func() {
 			peer := *a
-			peer.reviewer = buildReviewers[i]
+			peer.reviewer, peer.abandoned = buildReviewers[i], abandoned
 			reports[i] = peer.reviewTurn(ctx)
+			if reports[i].err != nil {
+				once.Do(func() { close(abandoned) })
+			}
 		})
 	}
 	group.Wait()
@@ -59,7 +66,7 @@ func (a *action) buildReview(ctx context.Context, buildReviewers []string) (proj
 	var errs []error
 	var combined project.Reviewed
 	for i, r := range reports {
-		if r.err != nil {
+		if r.err != nil && !errors.Is(r.err, errAbandoned) {
 			errs = append(errs, fmt.Errorf("%s review: %w", buildReviewers[i], r.err))
 		}
 		if r.failure != nil {
@@ -90,12 +97,13 @@ func (a *action) reviewTurn(ctx context.Context) (report reviewReport) {
 		if v := recover(); v != nil {
 			report.err = a.panicked(v)
 		}
+		defer a.leaveCheckout()
 		if a.run == nil {
 			return
 		}
 		saveCtx := context.WithoutCancel(ctx)
 		if report.err != nil {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || errors.Is(report.err, errAbandoned) {
 				a.interrupted(saveCtx)
 				return
 			}

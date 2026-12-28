@@ -24,7 +24,7 @@ func (w *interruptedWriter) UpdateRun(ctx context.Context, r project.Run, ev pro
 }
 
 func TestLostInterruption(t *testing.T) {
-	b := newSerialBench(t)
+	b := newBench(t)
 	b.engine.Store = &interruptedWriter{Store: b.store}
 	begun := b.blockOnce()
 	b.start()
@@ -42,14 +42,14 @@ func TestLostInterruption(t *testing.T) {
 
 // Simulate a stop between refusing the slot and waiting for another one.
 func TestHoldBeforeStart(t *testing.T) {
-	b := newSerialBench(t)
+	b := newBench(t)
 	id := b.create("x")
 	r := project.Run{ID: project.NewID(), ProjectID: id, Kind: project.RunPlan, Agent: b.agent.Name(), Status: project.RunQueued, CreatedAt: time.Now()}
 	if err := b.store.CreateRun(t.Context(), r, runEvent(r)); err != nil {
 		t.Fatal(err)
 	}
 	g := newGate(1)
-	if err := g.acquire(t.Context(), time.Time{}, func(time.Time) {}); err != nil {
+	if err := g.acquire(t.Context(), time.Time{}, func(time.Time) {}, nil); err != nil {
 		t.Fatal(err)
 	}
 	b.engine.Store = failingStore{Store: b.store, updated: func(r project.Run) {
@@ -71,7 +71,7 @@ func TestHoldBeforeStart(t *testing.T) {
 }
 
 func TestShutdownDuringInterruptionRetry(t *testing.T) {
-	b := newSerialBench(t)
+	b := newBench(t)
 	b.engine.storeDelay = time.Minute
 	writer := &interruptedWriter{Store: b.store}
 	b.engine.Store = writer

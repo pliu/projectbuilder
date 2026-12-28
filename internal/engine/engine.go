@@ -77,6 +77,9 @@ func New(d Deps) *Engine {
 // Start recovers from the last shutdown or crash and continues all active
 // projects. The context only applies to this call.
 func (e *Engine) Start(ctx context.Context) error {
+	if err := e.Workspace.DropPartial(); err != nil {
+		e.Log.Error("cannot remove unfinished copies", "error", err)
+	}
 	if err := e.Store.InterruptOpenRuns(ctx); err != nil {
 		return err
 	}
@@ -238,13 +241,15 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 		return true
 	}
 
-	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs}
+	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs,
+		suspended: len(records.Suspended()) > 0}
+	defer act.leaveCheckout()
 	var result project.Result
 	if *checkCheckout && s.Project.Phase == project.PhaseImplementation {
-		// With a pending reset we still own the checkout. A task turn decides
+		// With a pending reset we still own the checkout. A turn that works in it decides
 		// whether to keep it after matching the saved session and checkpoint.
 		var pending bool
-		if a.Kind == project.DoImplement || a.Kind == project.DoReview {
+		if a.Kind == project.DoImplement || a.Kind == project.DoReview && !act.task().IsBuildReview() {
 			pending, err = e.Workspace.PendingReset(s.Project)
 		} else {
 			err = e.finishReset(ctx, s.Project)
@@ -269,7 +274,7 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 	}
 	if failed, ok := result.(project.Failed); ok {
 		act.log.Warn("action failed", "kind", failed.Kind, "error", failed.Message)
-		if failed.Kind != project.FailureLimited || !act.suspended {
+		if !act.suspended {
 			e.tryReset(ctx, s.Project) // before handing the repo back to the owner
 		}
 	}
@@ -278,6 +283,7 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 		// Repeating the action could fail in the same way and cost another
 		// turn each time, so a human decides.
 		e.tryReset(ctx, s.Project)
+		act.suspended = false
 		failed := project.Failed{Kind: project.FailureFatal, Message: "The result could not be saved: " + err.Error()}
 		for err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {
 			act.log.Error("cannot save the result", "error", err)
@@ -289,7 +295,9 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 	}
 	if err != nil {
 		// A human changed the project meanwhile, or the engine is stopping.
-		act.interrupted(saveCtx)
+		act.notSaved(saveCtx, result)
+	} else if a.Kind == project.DoReview && !act.suspended {
+		e.tryReset(saveCtx, s.Project) // a task reviewer worked in the repo
 	}
 	return true
 }

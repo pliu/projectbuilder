@@ -31,26 +31,26 @@ type batchSettings struct {
 }
 
 type itemContext struct {
-	Brief        string   `json:"brief"`
-	Evidence     string   `json:"evidence"`
-	Criteria     []string `json:"criteria"`
-	Dependencies []string `json:"dependencies,omitempty"`
-	Status       string   `json:"status"`
-	Removed      bool     `json:"removed,omitempty"`
+	Brief        string             `json:"brief"`
+	Evidence     string             `json:"evidence"`
+	Criteria     []string           `json:"criteria"`
+	Dependencies []string           `json:"dependencies,omitempty"`
+	Status       project.ItemStatus `json:"status"`
+	Removed      bool               `json:"removed,omitempty"`
 }
 
 // idea is a proposal without the fields that only the server uses.
 type idea struct {
-	Title        string   `json:"title"`
-	Priority     string   `json:"priority,omitempty"`
-	Rationale    string   `json:"rationale,omitempty"`
-	Evidence     string   `json:"evidence,omitempty"`
-	Benefit      string   `json:"benefit,omitempty"`
-	Effort       string   `json:"effort,omitempty"`
-	Dependencies []string `json:"dependencies,omitempty"`
-	Criteria     []string `json:"criteria,omitempty"`
-	Status       string   `json:"status,omitempty"`
-	Reason       string   `json:"reason,omitempty"`
+	Title        string                 `json:"title"`
+	Priority     string                 `json:"priority,omitempty"`
+	Rationale    string                 `json:"rationale,omitempty"`
+	Evidence     string                 `json:"evidence,omitempty"`
+	Benefit      string                 `json:"benefit,omitempty"`
+	Effort       string                 `json:"effort,omitempty"`
+	Dependencies []string               `json:"dependencies,omitempty"`
+	Criteria     []string               `json:"criteria,omitempty"`
+	Status       project.ProposalStatus `json:"status,omitempty"`
+	Reason       string                 `json:"reason,omitempty"`
 }
 
 func newIdea(p project.Proposal) idea {

@@ -360,7 +360,7 @@ func TestPromotionRecovery(t *testing.T) {
 				t.Fatal("failed promotion must offer retry and discard")
 			}
 			b.stopAndRestart()
-			svc := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+			svc := b.control()
 			p := failed.Project
 			c := p.Improvement.Current()
 			if moved {

@@ -143,7 +143,9 @@ func TestBacklogContext(t *testing.T) {
 }
 
 func TestRecentBacklog(t *testing.T) {
-	proposal := func(title, status string) project.Proposal { return project.Proposal{Title: title, Status: status} }
+	proposal := func(title string, status project.ProposalStatus) project.Proposal {
+		return project.Proposal{Title: title, Status: status}
+	}
 	got := recentBacklog([]project.Batch{
 		{Decision: project.BatchAccepted, Evaluation: "Works", Proposals: []project.Proposal{proposal("Save", "accepted"), proposal("Load", "accepted"), proposal("Sort", "open")}},
 		{Decision: project.BatchNoChange, Reason: "Nothing left"},

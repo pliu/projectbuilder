@@ -64,17 +64,16 @@ func (e *Engine) tidyStored(ctx context.Context, id string) {
 }
 
 // tidy removes what the turns of a project that has stopped left unfinished, unless a
-// suspended turn is to continue with it. After a failure, a reviewer that waits for a
-// usage limit can still go on.
+// suspended turn is to continue with it. A failure can also leave one, if the agent did not
+// start again or another reviewer failed.
 func (e *Engine) tidy(ctx context.Context, r project.Records) {
 	p := r.Project
-	if (p.State == project.StatePaused || p.State == project.StateActive) && len(r.Suspended()) > 0 {
+	canContinue := p.State == project.StatePaused || p.State == project.StateActive || p.State == project.StateFailed
+	if canContinue && len(r.Suspended()) > 0 {
 		return
 	}
-	if p.State != project.StateFailed {
-		if err := e.Workspace.DropTurnDirs(p); err != nil {
-			e.Log.Error("cannot remove the checkouts of stopped turns", "project", p.ID, "error", err)
-		}
+	if err := e.Workspace.DropTurnDirs(p); err != nil {
+		e.Log.Error("cannot remove the checkouts of stopped turns", "project", p.ID, "error", err)
 	}
 	e.tryReset(ctx, p)
 }

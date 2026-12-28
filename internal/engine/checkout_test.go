@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pliu/projectbuilder/internal/control"
-
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/hosting"
@@ -17,7 +15,7 @@ import (
 )
 
 func TestCancelImplement(t *testing.T) {
-	b := newSerialBench(t)
+	b := newBench(t)
 	editing := make(chan struct{})
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind != "implement" {
@@ -43,7 +41,7 @@ func TestCancelImplement(t *testing.T) {
 func TestTargetConflict(t *testing.T) {
 	dir, d := remote(t)
 	d.Delivery = project.DeliveryPullRequest
-	b := newSerialBench(t)
+	b := newBench(t)
 	b.hosting.targetErr = hosting.ErrRejected
 	b.start()
 	id := b.createFrom(d, "x")
@@ -114,7 +112,7 @@ func TestProtectOwnerEditsOnResumeAndRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+	service := b.control()
 	write := func(file string, data []byte) {
 		t.Helper()
 		if err := os.WriteFile(file, data, 0600); err != nil {

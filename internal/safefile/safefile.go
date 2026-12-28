@@ -20,6 +20,10 @@ import (
 // ErrInvalid means that a file's name or the file itself is not acceptable.
 var ErrInvalid = errors.New("invalid file")
 
+// PartialMark is in the name of a folder that is being built next to the one it is to
+// replace. After a crash, such folders can be removed.
+const PartialMark = ".partial-"
+
 // Create writes a new file. It fails if there is anything with that name.
 func Create(root *os.Root, name string, content []byte) error {
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)

@@ -19,8 +19,9 @@ func newGate(slots int) *gate { return &gate{free: slots, changed: make(chan str
 
 // acquire waits for a slot, which the caller must release. While it waits for a
 // limit, it calls held with the time each time that becomes known or changes,
-// or zero when only capacity is still blocking the turn.
-func (g *gate) acquire(ctx context.Context, reported time.Time, held func(until time.Time)) error {
+// or zero when only capacity is still blocking the turn. Closing abandoned, if it is
+// not nil, ends the wait for a limit, but not for capacity.
+func (g *gate) acquire(ctx context.Context, reported time.Time, held func(until time.Time), abandoned <-chan struct{}) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -36,9 +37,11 @@ func (g *gate) acquire(ctx context.Context, reported time.Time, held func(until 
 		g.mu.Unlock()
 
 		var reset <-chan time.Time
+		var giveUp <-chan struct{}
 		if wait > 0 {
 			// Timers stand still while the computer sleeps, so look again often.
 			reset = time.After(min(wait, 30*time.Second))
+			giveUp = abandoned
 		} else {
 			until = time.Time{}
 		}
@@ -48,6 +51,8 @@ func (g *gate) acquire(ctx context.Context, reported time.Time, held func(until 
 		}
 		select {
 		case <-ctx.Done():
+		case <-giveUp:
+			return errAbandoned
 		case <-changed:
 		case <-reset:
 		}

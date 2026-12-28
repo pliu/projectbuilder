@@ -512,10 +512,6 @@ fieldset {
   margin: 0 0 0.5rem;
 }
 
-.notice + .panel {
-  margin-top: 1rem;
-}
-
 .panel {
   padding: 1rem 1.25rem;
   background: var(--surface);
@@ -975,10 +971,6 @@ td {
 .tasks a:hover {
   color: var(--blue);
   text-decoration: underline;
-}
-
-.tasks li:has(.attention) {
-  background: var(--signal-soft);
 }
 
 .events {

@@ -169,7 +169,6 @@ An excerpt; `web/src/api/types.ts` has every field:
 {
   "id": "0193...",
   "name": "Todo app",
-  "brief": "...",
   "notes": "",
   "folder": "/Users/me/projectbuilder/projects/todo-app-3f9a1c2e",
   "source": { "kind": "git", "url": "...", "base_branch": "main", "work_branch": "projectbuilder/todo-app-3f9a1c2e" },

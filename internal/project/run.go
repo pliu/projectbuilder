@@ -258,8 +258,8 @@ func Suspension(runs []Run, next Run) (last Run, kept, ok bool) {
 		if !r.SameTurn(next) {
 			continue
 		}
-		if r.Status == RunInterrupted && r.StartedAt.IsZero() {
-			output = cmp.Or(output, r.OutputRunID) // stopped while it was queued
+		if (r.Status == RunInterrupted || r.Status == RunFailed) && r.StartedAt.IsZero() {
+			output = cmp.Or(output, r.OutputRunID) // its agent has done nothing
 			continue
 		}
 		return r, output == "" || output == r.OutputRunID, r.Suspended()

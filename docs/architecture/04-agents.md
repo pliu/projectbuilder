@@ -9,50 +9,7 @@ Adding an agent therefore never touches the workflow, and changing a prompt neve
 
 ## Agent interface
 
-```go
-type Agent interface {
-    // Name is the stable identifier stored on projects, e.g. "claude".
-    Name() string
-    // Available reports whether the agent can be used. A CLI must be installed,
-    // and counts as logged in unless it clearly says otherwise. It must return
-    // when the context ends.
-    Available(ctx context.Context) bool
-    // Run performs one unattended turn. On failure it still returns a Result
-    // if the conversation id is known.
-    Run(ctx context.Context, t Turn) (*Result, error)
-}
-
-type Turn struct {
-    WorkDir     string    // the project repo or a disposable planner checkout
-    OutputDir   string    // where it must write its result; outside WorkDir
-    ReadDirs    []string  // extra directories it needs to read
-    Prompt      string
-    FullPrompt  string    // fallback if the CLI cannot resume the session
-    Effort      string    // reasoning effort for this turn
-    SessionID   string    // conversation to resume; empty starts a new one
-    ResumeState string    // opaque value from the previous Result
-    Log         io.Writer // the agent's process output
-    OnSession   func(string) error // record the ID as soon as it is known
-}
-
-type Result struct {
-    SessionID   string
-    ResumeState string
-    Message     string  // final message, for display only
-    Model       string     // model used, if known
-    Usage       *Usage     // nil if the agent reports no tokens
-    CostUSD     *float64   // nil if unknown
-    CostSource  CostSource // reported, calculated, simulated or unknown
-}
-
-// Usage covers this turn only. The fields never overlap.
-type Usage struct {
-    InputTokens       int64 // not cached
-    CachedInputTokens int64
-    CacheWriteTokens  int64
-    OutputTokens      int64 // including reasoning
-}
-```
+`Agent`, `Turn`, `Result` and `Usage` are defined and documented in [`internal/agent/agent.go`](../../internal/agent/agent.go). An agent has a name, says whether it is available, and performs one unattended turn at a time. A turn gets a working directory, an output folder outside it, a prompt and the conversation to resume, if any. Even a failed turn returns the usage that was reported.
 
 This is codey's interface with its arguments gathered into `Turn`, plus the output directory and log.
 
@@ -315,18 +272,7 @@ Default behavior, always the same for the same project:
 | Correctness review | Task 1 passes on iteration 1, task 2 on iteration 2, task 3 on iteration 3 |
 | Build reviews | The integrated build passes correctness and cleanup on their first rounds |
 
-Adding a directive to the project brief triggers the less common paths, from the UI or from a test:
-
-| Directive | Effect |
-|---|---|
-| `[sim:never-pass]` | Task 2 never passes its correctness review, so it gets three reviews and a final response |
-| `[sim:never-clean]` | The build keeps one cleanup finding for all three iterations |
-| `[sim:cleanup-breaks]` | Build cleanup introduces a defect that is never fixed |
-| `[sim:crash]` | The first implementer turn fails once, then recovers |
-| `[sim:invalid]` | The first breakdown returns invalid output every time until a human retries |
-| `[sim:blocked]` | Task 1 reports it is blocked until retried with guidance |
-| `[sim:no-cost]` | Review turns report no tokens or cost |
-| `[sim:limit]` | The first review hits a usage limit that resets after 30 seconds |
+Adding a directive such as `[sim:never-pass]` to the project brief triggers the less common paths, from the UI or from a test. The [README](../../README.md#trying-the-less-common-paths) lists them.
 
 ## Running a CLI
 

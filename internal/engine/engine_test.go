@@ -93,6 +93,11 @@ type bench struct {
 	agents    project.Agents
 }
 
+// control returns the service that the API uses.
+func (b *bench) control() *control.Service {
+	return control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt, Busy: b.engine.Busy})
+}
+
 func newBench(t *testing.T, change ...func(*Engine)) *bench {
 	t.Helper()
 	t.Parallel()
@@ -183,7 +188,7 @@ func (b *bench) createFrom(d project.Draft, brief string) string {
 func (b *bench) command(id string, r project.Request) {
 	b.Helper()
 	if approval, ok := r.(project.Approve); ok {
-		s := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt})
+		s := b.control()
 		p, err := s.Project(b.Context(), id)
 		if err != nil {
 			b.Fatal(err)
@@ -1003,6 +1008,8 @@ func (c cancelOnWarn) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
+// The turn had failed before the server stopped. Its record says why, but the project
+// has not used up an attempt.
 func TestStopBeforeSaving(t *testing.T) {
 	b := newBench(t)
 	b.agent.hook = func(context.Context, agent.Turn, simulated.Header, runFunc) (*agent.Result, error) {
@@ -1012,7 +1019,9 @@ func TestStopBeforeSaving(t *testing.T) {
 	b.start()
 	id := b.create("x")
 	b.eventually("the turn has ended", func() bool { r := b.runs(id); return len(r) == 1 && r[0].Ended() })
-	b.equal("planning", b.statuses(id, project.RunPlan), []project.RunStatus{interrupted})
+	if r := b.runs(id)[0]; r.Status != failed || !strings.Contains(r.Error, "boom") {
+		t.Errorf("the turn is %s: %q", r.Status, r.Error)
+	}
 	if n := b.snapshot(id).Project.Attempt; n != 0 {
 		t.Errorf("%d attempts", n)
 	}

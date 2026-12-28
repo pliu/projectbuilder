@@ -70,7 +70,7 @@ export function useSharedDraft<T>(key: string, initial: T): [T, (change: (now: T
   const [value, setValue, clear, reload] = useDraft(key, initial);
   useEffect(() => {
     const changed = (event: StorageEvent) => {
-      if (event.key === key) reload(); // by another tab
+      if (event.key === key || event.key === null) reload(); // by another tab, or all were cleared
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);

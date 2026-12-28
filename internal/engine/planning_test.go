@@ -16,7 +16,7 @@ import (
 )
 
 func TestPlannerRetryGetsCleanCheckout(t *testing.T) {
-	b := newSerialBench(t)
+	b := newBench(t)
 	seen := make(chan bool, 1)
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		path := filepath.Join(turn.WorkDir, "draft.txt")
@@ -41,7 +41,7 @@ func TestPlannerRetryGetsCleanCheckout(t *testing.T) {
 }
 
 func TestDesignRejectsReservedGitDirectory(t *testing.T) {
-	b := newSerialBench(t)
+	b := newBench(t)
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		r, err := run(ctx, turn)
 		if err != nil || h.Kind != "plan" || h.Round != 2 {
@@ -83,7 +83,7 @@ func TestDesignRejectsReservedGitDirectory(t *testing.T) {
 }
 
 func TestQuotaRetryWithMissingOutput(t *testing.T) {
-	b := newSerialBench(t)
+	b := newBench(t)
 	b.engine.LimitCooldown = time.Millisecond
 	var output string
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
