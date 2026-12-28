@@ -97,8 +97,19 @@ test("only held reviewers of a parallel review can continue early", () => {
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue codex now"]);
 });
 
+test("a paused turn can be discarded after a question", () => {
+  const { actions } = show({ run_state: "paused", allowed_actions: ["resume", "discard_work", "cancel"] });
+  expect(screen.getByText(/continues where it stopped/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Discard unfinished work" }));
+  expect(actions.run).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Discard it" }));
+  expect(actions.run).toHaveBeenCalledWith("discard_work");
+});
+
 test("paused and cancelled", () => {
-  show({ run_state: "paused" }).unmount();
+  const paused = show({ run_state: "paused" });
+  expect(screen.queryByRole("button")).toBeNull(); // there is nothing to discard
+  paused.unmount();
   show({ phase: "cancelled", run_state: "finished" });
   expect(title()).toBe("Cancelled");
   expect(screen.getByText("/home/me/projectbuilder/projects/todo-app-1")).toBeInTheDocument();

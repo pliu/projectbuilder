@@ -67,6 +67,17 @@ func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 		if err != nil {
 			return err
 		}
+		if _, discarding := r.(project.DiscardWork); discarding {
+			// The end of a turn that is still stopping would restore its session.
+			if s.Busy != nil && s.Busy(id) {
+				return fmt.Errorf("%w: the agent is still stopping. Try again in a moment", project.ErrConflict)
+			}
+			records, err := s.Store.Records(ctx, id)
+			if err != nil {
+				return err
+			}
+			r = project.DiscardWork{Runs: records.Suspended()}
+		}
 		change, err := project.Apply(snapshot, project.Command{Actor: actor, Now: time.Now(), Request: r})
 		if err != nil {
 			return err

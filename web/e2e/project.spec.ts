@@ -214,6 +214,36 @@ test("a project can be paused and resumed", async ({ page, app }) => {
   await completed(page);
 });
 
+test("a stopped turn continues or is discarded", async ({ page, app }) => {
+  const id = await createBlockedProject(page, app);
+  await app.stop();
+  await app.start("1h");
+  await page.reload();
+  await page.getByLabel("Guidance (optional)").fill("Use port 80");
+  await page.getByRole("button", { name: "Retry" }).click();
+  const running = () => expect.poll(async () => (await app.runs(id))[0]).toMatchObject({ kind: "implement", status: "running" });
+  const prompt = async () => (await app.get<{ prompt: string }>(`/runs/${(await app.runs(id))[0]!.id}`)).prompt;
+  await running();
+  await page.getByRole("button", { name: "Pause" }).click();
+  const discard = page.getByRole("button", { name: "Discard unfinished work" });
+  await expect(discard).toBeVisible();
+  await page.getByRole("button", { name: "Resume" }).click();
+  await running();
+  expect(await prompt()).toContain("You were interrupted, and any commands you had running were stopped. Continue.");
+
+  await page.getByRole("button", { name: "Pause" }).click();
+  await discard.click();
+  await page.getByRole("button", { name: "Discard it" }).click();
+  await expect(discard).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Paused" })).toBeVisible();
+  await app.stop();
+  await app.start();
+  await page.reload();
+  await page.getByRole("button", { name: "Resume" }).click();
+  await completed(page);
+  expect((await app.runs(id)).filter((r) => r.status === "interrupted")).toHaveLength(2);
+});
+
 test("a blocked task continues with guidance", async ({ page, app }) => {
   await createBlockedProject(page, app);
   await page.getByLabel("Guidance (optional)").fill("Use port 80");

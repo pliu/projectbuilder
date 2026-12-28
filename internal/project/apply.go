@@ -28,6 +28,7 @@ const (
 	ActionFeedback      ActionName = "feedback"
 	ActionPause         ActionName = "pause"
 	ActionResume        ActionName = "resume"
+	ActionDiscardWork   ActionName = "discard_work"
 	ActionRetry         ActionName = "retry"
 	ActionCancel        ActionName = "cancel"
 	ActionContinue      ActionName = "continue"
@@ -48,8 +49,12 @@ type (
 		Revision int
 		Comments []NewComment
 	}
-	Pause    struct{}
-	Resume   struct{}
+	Pause  struct{}
+	Resume struct{}
+	// DiscardWork makes a suspended turn start over in a new session.
+	DiscardWork struct {
+		Runs []Run // from Records.Suspended
+	}
 	Retry    struct{ Guidance string }
 	Cancel   struct{ Build int }
 	Continue struct {
@@ -70,6 +75,7 @@ func (Approve) name() ActionName        { return ActionApprove }
 func (RequestChanges) name() ActionName { return ActionFeedback }
 func (Pause) name() ActionName          { return ActionPause }
 func (Resume) name() ActionName         { return ActionResume }
+func (DiscardWork) name() ActionName    { return ActionDiscardWork }
 func (Retry) name() ActionName          { return ActionRetry }
 func (Improve) name() ActionName        { return ActionImprove }
 func (Continue) name() ActionName       { return ActionContinue }
@@ -129,6 +135,7 @@ var rules = []rule{
 	{ActionFeedback, "request changes to", awaitingApproval},
 	{ActionPause, "pause", func(p Project) bool { return p.State == StateActive }},
 	{ActionResume, "resume", func(p Project) bool { return p.State == StatePaused }},
+	{ActionDiscardWork, "discard the unfinished work of", func(p Project) bool { return p.State == StatePaused }},
 	{ActionRetry, "retry", func(p Project) bool { return p.State == StateFailed }},
 	{ActionCancel, "cancel", func(p Project) bool { return p.State != StateFinished }},
 }
@@ -205,6 +212,14 @@ func Apply(s Snapshot, c Command) (Change, error) {
 	case Resume:
 		p.State = StateActive
 		b.event(EventResumed, "Resumed")
+	case DiscardWork:
+		if len(r.Runs) == 0 {
+			return Change{}, fmt.Errorf("%w: there is no unfinished work to discard", ErrConflict)
+		}
+		for _, run := range r.Runs {
+			b.Discarded = append(b.Discarded, run.ID)
+		}
+		b.event(EventPaused, "Discarded the unfinished work. The turn starts over")
 	case Retry:
 		p.State, p.Attempt, p.Error = StateActive, 0, ""
 		p.Guidance = strings.TrimSpace(r.Guidance)

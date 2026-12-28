@@ -22,11 +22,12 @@ func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 	run := project.NewRun(a.snapshot, a.Action, time.Now())
 	run.Agent = cmp.Or(a.reviewer, run.Agent)
 	a.log = a.log.With("run", run.ID)
-	conversation, quota := a.conversation(&run)
-	retained := quota && run.OutputRunID != "" && a.Workspace.RunDir(p, run.OutputRunID).HasOutput()
-	// A shutdown while queued or running must not discard a suspended turn.
-	// Explicit pauses and cancellations still return a clean repo to the owner.
-	keep := func() bool { return a.suspended || retained && ctx.Err() != nil && a.Engine.ctx.Err() != nil }
+	conversation, last := a.conversation(&run)
+	retained := last != nil && run.OutputRunID != "" && a.Workspace.RunDir(p, run.OutputRunID).HasOutput()
+	// Stopping an attempt in the queue must not discard what it would have continued.
+	keep := func() bool {
+		return a.suspended || retained && ctx.Err() != nil && (a.run == nil || a.run.StartedAt.IsZero())
+	}
 	work := a.repo()
 	if run.Role() == project.RolePlanner || a.independent(run) {
 		dir, cleanup, e := a.Workspace.TurnDir(p, a.reviewer)
@@ -35,7 +36,7 @@ func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 		}
 		defer func() { cleanup(keep()) }()
 		work = dir
-		retained = retained && workspace.AtCheckpoint(dir, a.turnCommit())
+		retained = retained && workspace.AtCheckpoint(dir, a.turnCommit()) && gitops.ClearLocks(dir) == nil
 		if !retained {
 			if err := a.checkoutTurn(ctx, dir); err != nil {
 				return nil, err
@@ -47,7 +48,7 @@ func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 			if e != nil {
 				return nil, e
 			}
-			retained = pending && gitops.CheckBranch(ctx, work, p.WorkBranch, a.turnCommit()) == nil
+			retained = pending && gitops.CheckBranch(ctx, work, p.WorkBranch, a.turnCommit()) == nil && gitops.ClearLocks(work) == nil
 		}
 		if !retained {
 			if err := a.prepareRepoTurn(ctx); err != nil {
@@ -66,7 +67,8 @@ func (a *action) turn(ctx context.Context) (_ project.Result, err error) {
 		run.OutputRunID = run.ID
 	}
 	in := a.promptInput(run)
-	in.ResumingQuota, in.Retained = quota, retained
+	in.Resuming, in.Retained = last != nil, retained
+	in.Interrupted = last != nil && !last.MetLimit()
 	ag, ok := a.Agents.Get(run.Agent)
 	prefixer, _ := ag.(roles.Prefixer)
 	prompt, fallback, err := roles.Prompts(in, prefixer, conversation.SessionID != "")

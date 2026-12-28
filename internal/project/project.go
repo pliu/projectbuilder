@@ -423,7 +423,8 @@ type Change struct {
 	Revisions   []DesignRevision // with their documents and comments
 	Tasks       []Task           // and build reviews
 	Findings    []Finding
-	Run         *Run // the finished turn
+	Run         *Run     // the finished turn
+	Discarded   []string // suspended runs whose sessions must not continue
 	Events      []Event
 }
 

@@ -161,7 +161,7 @@ One row per agent attempt.
 | `input_tokens`, `cached_input_tokens`, `cache_write_tokens`, `output_tokens` | No token is counted in two columns; empty if not reported |
 | `cost_usd` | Empty if unknown, which is different from zero |
 | `cost_source` | `reported`, `calculated`, `simulated` or `unknown` |
-| `session_id`, `resume_state` | Agent session and its usage accounting state; empty if there is none to continue |
+| `session_id`, `resume_state` | Agent session and its usage accounting state; empty if there is none to continue or the owner has discarded the turn |
 
 Costs are fixed when the turn ends, so later price changes don't alter history. Task and project totals are summed from runs when read and are not stored. A total also says how many turns have an unknown time or cost, and whether it includes calculated or simulated costs.
 

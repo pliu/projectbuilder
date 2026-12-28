@@ -54,7 +54,9 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 		// This matters more than the turn's own error, which is only mentioned.
 		return fmt.Errorf("%w: %w (the turn itself returned: %v)", errNotSaved, saveErr, err)
 	}
-	a.suspended = limited && a.run.Conversation.SessionID != ""
+	// A pause or a shutdown ends the context, unlike the time limit of the turn. After a
+	// cancel, the checkout is reset once the worker sees that the project has stopped.
+	a.suspended = (limited || ctx.Err() != nil) && a.run.Conversation.SessionID != ""
 	if err != nil && !limited && ctx.Err() == nil {
 		// The agent may have been logged out since the last check.
 		if a.Agents.Refresh(ctx); !a.Agents.Available(ag.Name()) {

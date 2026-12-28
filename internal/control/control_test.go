@@ -914,6 +914,56 @@ func TestCheckoutRecoveryNotice(t *testing.T) {
 	}
 }
 
+// A paused project keeps the work of a suspended turn until its owner discards it.
+func TestDiscardWork(t *testing.T) {
+	b := newBench(t)
+	id := b.create()
+	snapshot, err := b.Store.Snapshot(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, err := project.Advance(snapshot, project.Next(snapshot), project.Outcome{Now: time.Now(), Result: project.RepoPrepared{BaseSHA: "base"}})
+	if err == nil {
+		err = b.Store.Commit(t.Context(), id, change)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Do(t.Context(), id, project.Pause{}); err != nil {
+		t.Fatal(err)
+	}
+	offered := func() bool { return slices.Contains(b.get(id).AllowedActions, project.ActionDiscardWork) }
+	if err := b.Do(t.Context(), id, project.DiscardWork{}); offered() || !errors.Is(err, project.ErrConflict) {
+		t.Errorf("without unfinished work: %v", err)
+	}
+
+	if snapshot, err = b.Store.Snapshot(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	run := project.NewRun(snapshot, project.Action{Kind: project.RunPlanner}, time.Now())
+	event := project.Event{ProjectID: id, Type: project.EventRunChanged, CreatedAt: time.Now()}
+	run.Status, run.StartedAt, run.FinishedAt = project.RunInterrupted, time.Now(), time.Now()
+	if err := errors.Join(b.Store.CreateRun(t.Context(), run, event), b.Store.UpdateRun(t.Context(), run, event),
+		b.Store.RecordUsage(t.Context(), run.ID, project.RunUsage{Duration: new(time.Second), CostSource: project.CostUnknown}, project.Conversation{SessionID: "s"}),
+		b.Workspace.Create(snapshot.Project), b.Workspace.MarkReset(snapshot.Project)); err != nil {
+		t.Fatal(err)
+	}
+	if p := b.get(id); !offered() || p.RecoveryPending {
+		t.Errorf("with unfinished work: actions %v, recovery %t", p.AllowedActions, p.RecoveryPending)
+	}
+	b.Busy = func(string) bool { return true }
+	if err := b.Do(t.Context(), id, project.DiscardWork{}); offered() || !errors.Is(err, project.ErrConflict) {
+		t.Errorf("while the agent is stopping: %v", err)
+	}
+	b.Busy = nil
+	if err := b.Do(t.Context(), id, project.DiscardWork{}); err != nil {
+		t.Fatal(err)
+	}
+	if p := b.get(id); offered() || p.State != project.StatePaused || !p.RecoveryPending {
+		t.Errorf("after discarding: %s, actions %v, recovery %t", p.State, p.AllowedActions, p.RecoveryPending)
+	}
+}
+
 func TestParallelActivityIsConsistent(t *testing.T) {
 	for _, heldFirst := range []bool{true, false} {
 		b := newBench(t)

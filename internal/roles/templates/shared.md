@@ -6,10 +6,12 @@ The last attempt failed, and the owner has read why. Follow this advice:
 {{quote .Guidance}}
 {{end}}{{end}}
 
+{{- define "stopped"}}{{if .Interrupted}}This turn was interrupted, and any commands it had running were stopped.{{else}}A usage limit interrupted this turn.{{end}}{{end}}
+
 {{- define "reset"}}{{if .Repeated}}
 ## This turn is being repeated
 
-{{if .ResumingQuota}}A usage limit interrupted this turn.{{else}}An earlier attempt at this turn did not finish or its output could not be used. The repository has been reset to how it was before that attempt. If you remember edits from it, they are gone: check the files as they are now, and write the output again from the start.{{end}}
+{{if .Resuming}}{{template "stopped" .}}{{else}}An earlier attempt at this turn did not finish or its output could not be used. The repository has been reset to how it was before that attempt. If you remember edits from it, they are gone: check the files as they are now, and write the output again from the start.{{end}}
 {{end}}{{end}}
 
 {{- define "problems"}}{{if .Problems}}
@@ -46,8 +48,8 @@ The checkout also contains the approved design commit. Check any assumptions aff
 {{- define "result"}}
 ## Output
 {{- if .Retained}}
-A usage limit interrupted this turn. The checkout and output folder may contain partial work. Inspect both, verify what remains to be done and complete the task. Write the complete result below.
-{{- else if .ResumingQuota}}
+{{template "stopped" .}} The checkout and output folder may contain partial work. Inspect both, verify what remains to be done and complete the task. Write the complete result below.
+{{- else if .Resuming}}
 The checkout was reset. If you remember earlier work from this turn, verify it against the current files and continue. Otherwise, start from the beginning. Complete all required checks and write the full result to the new folder below.
 {{end}}
 

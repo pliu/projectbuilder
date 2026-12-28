@@ -97,6 +97,9 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("POST /api/projects/{id}/resume", action(a, func(ctx context.Context, id string, _ struct{}) error {
 		return a.Control.Do(ctx, id, project.Resume{})
 	}))
+	handle("POST /api/projects/{id}/discard_work", action(a, func(ctx context.Context, id string, _ struct{}) error {
+		return a.Control.Do(ctx, id, project.DiscardWork{})
+	}))
 	handle("POST /api/projects/{id}/retry", action(a, func(ctx context.Context, id string, b RetryRequest) error {
 		return a.Control.Do(ctx, id, project.Retry(b))
 	}))

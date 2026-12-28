@@ -89,14 +89,14 @@ func (e *Engine) Start(ctx context.Context) error {
 			g.hold(until)
 		}
 	}
-	deferred := make(map[string]project.Project)
+	deferred := make(map[string]bool)
 	for _, p := range projects {
 		// The worker must check for suspended work before undoing edits.
 		if p.State == project.StateActive && p.Phase == project.PhaseImplementation {
-			deferred[p.ID] = p
+			deferred[p.ID] = true
 			continue
 		}
-		e.tidy(ctx, p)
+		e.tidyStored(ctx, p.ID)
 	}
 	// Projects that are woken from here on are not missed.
 	e.mu.Lock()
@@ -111,8 +111,8 @@ func (e *Engine) Start(ctx context.Context) error {
 		e.Wake(id)
 	}
 	// If a project stopped during recovery, no worker will finish its reset.
-	for _, p := range deferred {
-		e.tidy(ctx, p)
+	for id := range deferred {
+		e.tidyStored(ctx, id)
 	}
 	return nil
 }
@@ -231,14 +231,14 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 	s := records.Snapshot()
 	a := project.Next(s)
 	if a.Kind == project.Wait {
-		e.tidy(ctx, s.Project) // a human may have stopped the project
+		e.tidy(ctx, records) // a human may have stopped the project
 		return false
 	}
 	if n := s.Project.Attempt; n > 0 && !sleep(ctx, e.retryDelay<<(2*(n-1))) {
 		return true
 	}
 
-	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs, lastPause: records.LastPause}
+	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs}
 	var result project.Result
 	if *checkCheckout && s.Project.Phase == project.PhaseImplementation {
 		// With a pending reset we still own the checkout. A task turn decides

@@ -84,6 +84,11 @@ func (s *Store) Commit(ctx context.Context, id string, c project.Change) error {
 				return fmt.Errorf("save run: %w", err)
 			}
 		}
+		for _, run := range c.Discarded {
+			if err := execOne(ctx, q, "UPDATE runs SET session_id = '', resume_state = '' WHERE id = ? AND project_id = ?", run, id); err != nil {
+				return fmt.Errorf("discard run: %w", err)
+			}
+		}
 		for _, e := range c.Events {
 			if err := insertEvent(ctx, q, id, e); err != nil {
 				return fmt.Errorf("save event: %w", err)

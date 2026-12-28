@@ -451,7 +451,7 @@ func TestActions(t *testing.T) {
 	if p := b.post(base+"/cancel", CancelRequest{Build: 1}); p.Phase != project.PhaseCancelled {
 		t.Errorf("cancelled: %s", p.Phase)
 	}
-	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "retry", "cancel", "continue"} {
+	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "discard_work", "retry", "cancel", "continue"} {
 		b.fails("POST", base+"/"+name, struct{}{}, 409, "conflict")
 		b.fails("POST", "/api/projects/x/"+name, struct{}{}, 404, "not_found")
 	}

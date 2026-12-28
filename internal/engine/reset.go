@@ -51,9 +51,26 @@ func restoreDesign(ctx context.Context, dir string, p project.Project, sha strin
 	return gitops.RestorePath(ctx, dir, sha, p.DocsDir())
 }
 
-// tidy removes what the turns of a project that has stopped left unfinished. After a
-// failure, a reviewer that waits for a usage limit can still go on.
-func (e *Engine) tidy(ctx context.Context, p project.Project) {
+// tidyStored tidies up after the last shutdown or crash.
+func (e *Engine) tidyStored(ctx context.Context, id string) {
+	r, err := e.Store.Records(ctx, id)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.Log.Error("cannot read the project", "project", id, "error", err)
+		}
+		return
+	}
+	e.tidy(ctx, r)
+}
+
+// tidy removes what the turns of a project that has stopped left unfinished, unless a
+// suspended turn is to continue with it. After a failure, a reviewer that waits for a
+// usage limit can still go on.
+func (e *Engine) tidy(ctx context.Context, r project.Records) {
+	p := r.Project
+	if (p.State == project.StatePaused || p.State == project.StateActive) && len(r.Suspended()) > 0 {
+		return
+	}
 	if p.State != project.StateFailed {
 		if err := e.Workspace.DropTurnDirs(p); err != nil {
 			e.Log.Error("cannot remove the checkouts of stopped turns", "project", p.ID, "error", err)

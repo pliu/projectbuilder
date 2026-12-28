@@ -279,7 +279,7 @@ var (
 
 func TestApplyInEveryState(t *testing.T) {
 	requests := []Request{
-		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, Retry{}, Cancel{Build: 1}, Continue{Revision: 1, Brief: "next"},
+		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, DiscardWork{Runs: []Run{{ID: "r"}}}, Retry{}, Cancel{Build: 1}, Continue{Revision: 1, Brief: "next"},
 	}
 	want := func(a ActionName, p Phase, s RunState) bool {
 		switch a {
@@ -291,7 +291,7 @@ func TestApplyInEveryState(t *testing.T) {
 			return p == PhaseApproval && s == StateWaiting
 		case ActionPause:
 			return s == StateActive
-		case ActionResume:
+		case ActionResume, ActionDiscardWork:
 			return s == StatePaused
 		case ActionRetry:
 			return s == StateFailed
@@ -532,6 +532,9 @@ func TestPauseAndCancel(t *testing.T) {
 	}
 	if c, err := Advance(stale, action, Outcome{Result: DesignWritten{}}); err != nil || c.BaseVersion == w.s.Project.Version {
 		t.Errorf("a stale result must carry the old version: %d, %v", c.BaseVersion, err)
+	}
+	if err := w.apply(DiscardWork{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("discarding nothing: %v", err)
 	}
 	w.must(Resume{})
 	w.expect(PhasePlanning, StateActive, RunPlanner)

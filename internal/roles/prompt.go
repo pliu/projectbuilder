@@ -15,13 +15,14 @@ import (
 
 // Input is everything a prompt is made from.
 type Input struct {
-	ResumingQuota bool // a matching session was selected before rendering
-	Retained      bool // checkout and output survived the interruption
-	Action        project.Action
-	Snapshot      project.Snapshot
-	Rounds        []project.QuestionRound  // current build, for planning and evaluation
-	Revisions     []project.DesignRevision // current build, for planning
-	Runs          []project.Run            // earlier attempts in creation order
+	Resuming    bool // the session of a suspended attempt continues
+	Interrupted bool // it was stopped by a pause or shutdown and not by a usage limit
+	Retained    bool // checkout and output survived the interruption
+	Action      project.Action
+	Snapshot    project.Snapshot
+	Rounds      []project.QuestionRound  // current build, for planning and evaluation
+	Revisions   []project.DesignRevision // current build, for planning
+	Runs        []project.Run            // earlier attempts in creation order
 
 	// Absolute paths.
 	OutputDir string // where the agent writes its result
@@ -57,7 +58,8 @@ type Context struct {
 	Kind            project.RunKind
 	Attempt         int
 	Limited         bool
-	ResumingQuota   bool
+	Resuming        bool
+	Interrupted     bool
 	Retained        bool
 	Project         project.Project
 	Guidance        string
@@ -95,7 +97,7 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 	accepted := in.Snapshot.Accepted()
 	previous.Brief = accepted.Brief
 	d := Context{
-		Kind: in.Action.RunKind(), Attempt: 1, ResumingQuota: in.ResumingQuota, Retained: in.Retained,
+		Kind: in.Action.RunKind(), Attempt: 1, Resuming: in.Resuming, Interrupted: in.Interrupted, Retained: in.Retained,
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile, TaskDir: in.TaskDir,
 	}
@@ -205,7 +207,7 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 // During the same stage, only fixes and incremental task reviews inherit
 // the previous round's instructions. Retries need the full recovery guidance.
 func (d Context) followUp() string {
-	if d.ResumingQuota || d.Repeated || d.Guidance != "" || d.Task.Iteration < 2 || len(d.Findings) == 0 {
+	if d.Resuming || d.Repeated || d.Guidance != "" || d.Task.Iteration < 2 || len(d.Findings) == 0 {
 		return ""
 	}
 	switch d.Kind {

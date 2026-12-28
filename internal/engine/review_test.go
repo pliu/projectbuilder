@@ -304,8 +304,8 @@ func TestPauseDiscardsSuspendedReview(t *testing.T) {
 			}
 			if name == agy.Name {
 				resumed.Store(true)
-				if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) || turn.SessionID != "reviewer" || !strings.Contains(turn.Prompt, "checkout was reset") {
-					t.Errorf("continued paused work in session %q: %v", turn.SessionID, err)
+				if _, err := os.Stat(file); err != nil || turn.SessionID != "reviewer" || !strings.HasSuffix(turn.Prompt, "Continue.") {
+					t.Errorf("did not continue the review in session %q: %v", turn.SessionID, err)
 				}
 			}
 			return run(ctx, turn)

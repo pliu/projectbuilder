@@ -98,7 +98,12 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	if p.State == project.StatePaused || p.State == project.StateFailed || p.Phase == project.PhaseCancelled {
 		busy := s.Busy != nil && s.Busy(id)
 		pending, err := s.Workspace.PendingReset(p.Project)
-		p.RecoveryPending = busy || pending || err != nil
+		// Unfinished work that a paused project keeps is not waiting for a reset.
+		kept := p.State == project.StatePaused && len(records.Suspended()) > 0
+		p.RecoveryPending = busy || pending && !kept || err != nil
+		if busy || !kept {
+			p.AllowedActions = slices.DeleteFunc(p.AllowedActions, func(a project.ActionName) bool { return a == project.ActionDiscardWork })
+		}
 	}
 	p.Progress = snapshot.Progress()
 	runs := records.Runs

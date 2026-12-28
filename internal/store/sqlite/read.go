@@ -46,10 +46,8 @@ func (s *Store) Records(ctx context.Context, id string) (project.Records, error)
 		if err = workflow(ctx, q, id, &r); err != nil {
 			return err
 		}
-		if r.Runs, err = runsOf(ctx, q, id); err != nil {
-			return err
-		}
-		return q.QueryRowContext(ctx, `SELECT max(created_at) FROM events WHERE project_id = ? AND type = 'paused'`, id).Scan(timeInto{&r.LastPause})
+		r.Runs, err = runsOf(ctx, q, id)
+		return err
 	})
 	return r, err
 }

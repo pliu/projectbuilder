@@ -85,6 +85,10 @@ func (a Action) IsTurn() bool {
 	return a.RunKind() != ""
 }
 
+// Resumable reports whether a suspended turn can continue. A scope check starts over,
+// since the draft it approves may have changed.
+func (a Action) Resumable() bool { return a.IsTurn() && a.Kind != CheckScope }
+
 // RunKind returns the kind of turn that carries the action out, or nothing if no
 // agent is involved.
 func (a Action) RunKind() RunKind {

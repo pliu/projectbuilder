@@ -1,6 +1,10 @@
 package project
 
-import "time"
+import (
+	"cmp"
+	"slices"
+	"time"
+)
 
 // RunKind is what an agent was asked to do.
 type RunKind string
@@ -236,6 +240,32 @@ func (r Run) SameTurn(o Run) bool {
 // Returned reports whether the agent's work ended and was recorded. Otherwise the
 // totals of its session are unknown.
 func (r Run) Returned() bool { return r.Duration != nil }
+
+// Suspended reports whether the turn stopped where its session can continue: at a
+// usage limit, by a pause or when the server shut down. If the server was killed
+// instead, the run has no end, and something it started may have gone on working.
+func (r Run) Suspended() bool {
+	stopped := r.Status == RunLimited || r.Status == RunInterrupted && (!r.FinishedAt.IsZero() || r.MetLimit())
+	return stopped && r.Returned() && r.Conversation.SessionID != ""
+}
+
+// Suspension returns the suspended attempt that a new one continues, if there is
+// one. Runs are in creation order. It is kept if no later attempt has prepared the
+// checkout again.
+func Suspension(runs []Run, next Run) (last Run, kept, ok bool) {
+	output := ""
+	for _, r := range slices.Backward(runs) {
+		if !r.SameTurn(next) {
+			continue
+		}
+		if r.Status == RunInterrupted && r.StartedAt.IsZero() {
+			output = cmp.Or(output, r.OutputRunID) // stopped while it was queued
+			continue
+		}
+		return r, output == "" || output == r.OutputRunID, r.Suspended()
+	}
+	return Run{}, false, false
+}
 
 // MetLimit reports whether a usage limit ended the agent's work, even if the run was
 // interrupted before that was recorded as its status.

@@ -17,7 +17,6 @@ type Records struct {
 	Findings       []Finding
 	Runs           []Run
 	Events         []Event
-	LastPause      time.Time
 }
 
 // HistoryEntry contains one exchange and, for planning, the turn that produced it.
@@ -53,6 +52,31 @@ func (r Records) Snapshot() Snapshot {
 		s.Revision = &r.Revisions[n-1]
 	}
 	return s
+}
+
+// Suspended returns the attempts that the project's current turn continues, one for
+// each agent. It is also meant for a paused project.
+func (r Records) Suspended() []Run {
+	s := r.Snapshot()
+	s.Project.State = StateActive
+	a := Next(s)
+	if !a.Resumable() {
+		return nil
+	}
+	next := NewRun(s, a, time.Time{})
+	var out []Run
+	seen := map[string]bool{}
+	for _, run := range r.Runs {
+		if seen[run.Agent] {
+			continue
+		}
+		seen[run.Agent] = true
+		next.Agent = run.Agent // a full build review has several
+		if last, _, ok := Suspension(r.Runs, next); ok {
+			out = append(out, last)
+		}
+	}
+	return out
 }
 
 // linkPlanners sets the turn behind each round and revision, which entries lists

@@ -217,7 +217,7 @@ A wake that arrives while a worker is exiting must start it again, so worker reg
 
 **Gate.** Each agent has its own gate that limits concurrent turns and can be held until a given time after a usage limit. Agents have separate quotas, so one being held doesn't affect the others. A human can lift a hold early. This is recorded before the gate opens, so that a restart doesn't bring the hold back.
 
-**Shutdown.** Stop accepting requests, cancel running turns, wait briefly, then exit. Those turns are marked `interrupted` and repeated on the next start.
+**Shutdown.** Stop accepting requests, cancel running turns, wait briefly, then exit. Those turns are marked `interrupted` and [continue](01-workflow.md#restart) on the next start.
 
 ## control
 

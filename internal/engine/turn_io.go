@@ -58,57 +58,27 @@ func (a *action) promptInput(run project.Run) roles.Input {
 	return in
 }
 
-// conversation returns what the turn continues, and whether a usage limit suspended
-// it. A retry can itself be interrupted, including while still queued, so this walks
-// back through interruptions. A completed or failed attempt ends that chain.
-func (a *action) conversation(run *project.Run) (c project.Conversation, suspended bool) {
-	if a.Kind == project.CheckScope {
-		return c, false // the draft may have changed since
+// conversation returns the session that the turn uses, and the suspended attempt that it
+// continues, if there is one.
+func (a *action) conversation(run *project.Run) (c project.Conversation, suspended *project.Run) {
+	if !a.Resumable() {
+		return c, nil
 	}
-	var newest *project.Run // the last to prepare the checkout, even if it never started
-	var latest project.Conversation
-	for _, prior := range slices.Backward(a.runs) {
-		if !prior.SameTurn(*run) {
-			continue
+	if last, kept, ok := project.Suspension(a.runs, *run); ok {
+		if kept {
+			run.OutputRunID = last.OutputRunID
 		}
-		if prior.Status != project.RunLimited && prior.Status != project.RunInterrupted {
-			break
-		}
-		if newest == nil {
-			newest = &prior
-		}
-		// Without a session, the limit came before the CLI supplied it, or the CLI has
-		// rejected the one that the turn asked for.
-		if (prior.Returned() || prior.MetLimit()) && prior.Conversation.SessionID == "" {
-			break
-		}
-		if !prior.MetLimit() {
-			if latest.SessionID == "" {
-				latest = prior.Conversation
-			}
-			continue
-		}
-		c = prior.Conversation
-		// A retry can replace a missing CLI session before being interrupted.
-		if latest.SessionID != "" && (latest.SessionID != c.SessionID || latest.ResumeState != "") {
-			c = latest
-		}
-		// A later attempt with its own output folder has reset the checkout. A pause
-		// discards the work even if the owner has resumed at once.
-		if newest.OutputRunID == prior.OutputRunID && a.lastPause.Before(prior.CreatedAt) {
-			run.OutputRunID = prior.OutputRunID
-		}
-		return c, true
+		return last.Conversation, &last
 	}
 	if a.independent(*run) {
-		return project.Conversation{}, false
+		return c, nil
 	}
 	for _, prior := range slices.Backward(a.runs) {
 		if prior.Build == run.Build && prior.Role() == run.Role() && prior.TaskID == run.TaskID && prior.Returned() {
-			return prior.Conversation, false
+			return prior.Conversation, nil // empty if the owner has discarded the turn
 		}
 	}
-	return project.Conversation{}, false
+	return c, nil
 }
 
 // agentTurn returns what the agent is given besides the prompt and the log.

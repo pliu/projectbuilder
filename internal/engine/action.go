@@ -24,10 +24,9 @@ type action struct {
 	rounds    []project.QuestionRound
 	revisions []project.DesignRevision
 	runs      []project.Run
-	lastPause time.Time
 	run       *project.Run // the agent's turn, once it has been recorded
 	reviewer  string       // only set on a build reviewer
-	suspended bool         // retain this checkout across the quota hold
+	suspended bool         // keep this checkout, since the turn's session can continue in it
 }
 
 // perform carries out the action.

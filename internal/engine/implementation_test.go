@@ -16,6 +16,7 @@ import (
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
+	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/hosting"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/store"
@@ -780,127 +781,238 @@ func TestIgnoredFilesAreNotCommitted(t *testing.T) {
 	}
 }
 
-// A pause discards the suspended edits. If a restart then cuts off the next
-// attempt, the one after it must not continue as if they were still there.
-func TestQuotaRetryAfterPauseAndRestart(t *testing.T) {
-	for _, started := range []bool{false, true} {
-		t.Run(fmt.Sprintf("started=%v", started), func(t *testing.T) {
-			b := newBench(t)
-			var outputs []string
-			running := make(chan struct{})
-			b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-				if h.Kind != "implement" || h.Task != 1 {
-					return run(ctx, turn)
-				}
-				file := filepath.Join(turn.WorkDir, "draft.txt")
-				outputs = append(outputs, turn.OutputDir)
-				if len(outputs) == 1 {
-					if err := os.WriteFile(file, []byte("unfinished"), 0600); err != nil {
-						return nil, err
-					}
-					return &agent.Result{SessionID: "author"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Hour)}
-				}
-				if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("the pause kept unfinished edits: %v", err)
-				}
-				want := "author"
-				if len(outputs) == 3 {
-					want = "replacement"
-				}
-				if turn.SessionID != want || slices.Contains(outputs[:len(outputs)-1], turn.OutputDir) ||
-					!strings.Contains(turn.Prompt, "checkout was reset") || !strings.Contains(turn.Prompt, turn.OutputDir) {
-					t.Errorf("call %d was not told about the reset and its new output folder", len(outputs))
-				}
-				if started && len(outputs) == 2 {
-					if err := turn.OnSession("replacement"); err != nil {
-						return nil, err
-					}
-					close(running)
-					<-ctx.Done()
-					return &agent.Result{SessionID: "replacement"}, ctx.Err()
-				}
-				return run(ctx, turn)
-			}
-			id := b.approved(scratch, "Discard paused changes")
-			held := func() bool {
-				r := b.lastRun(id)
-				return r.Kind == project.RunImplement && r.Status == project.RunQueued && !r.NotBefore.IsZero()
-			}
-			liftHold := func() {
-				g := b.engine.gates[simulated.Name]
-				g.mu.Lock()
-				defer g.mu.Unlock()
-				g.until = time.Time{}
-				g.notify()
-			}
-			b.eventually("implementation suspended", held)
+// discard waits until the turn has stopped, like the button in the UI.
+func (b *bench) discard(id string) {
+	b.Helper()
+	b.eventually("the turn has stopped", func() bool { return !b.engine.Busy(id) })
+	s := control.New(control.Deps{Store: b.store, Workspace: b.workspace, Agents: b.engine.Agents, Wake: b.engine.Wake, Interrupt: b.engine.Interrupt, Busy: b.engine.Busy})
+	if err := s.Do(b.Context(), id, project.DiscardWork{}); err != nil {
+		b.Fatal(err)
+	}
+	b.eventually("the work is discarded", func() bool { return !b.engine.Busy(id) })
+}
+
+const interruption = "You were interrupted, and any commands you had running were stopped. Continue."
+
+// A turn that a pause or a shutdown stops goes on in its session and checkout.
+func TestInterruptedTurnContinues(t *testing.T) {
+	stops := map[string]func(b *bench, id string){
+		"pause": func(b *bench, id string) {
 			b.command(id, project.Pause{})
 			b.eventually("paused", func() bool { return !b.engine.Busy(id) })
-			b.expectCleanRepo(id)
 			b.command(id, project.Resume{})
-			b.eventually("queued again", held)
-			calls := 2
-			if started {
-				calls = 3
-				liftHold()
-				<-running
-			}
+		},
+		"quick resume": func(b *bench, id string) {
+			b.command(id, project.Pause{})
+			b.command(id, project.Resume{})
+		},
+		"shutdown": func(b *bench, _ string) { b.stopAndRestart() },
+		"shutdown while paused": func(b *bench, id string) {
+			b.command(id, project.Pause{})
+			b.eventually("paused", func() bool { return !b.engine.Busy(id) })
 			b.stopAndRestart()
-			liftHold()
-			b.completed(b.settle(id), done, done, done)
-			if len(outputs) != calls {
-				t.Errorf("got %d calls, want %d", len(outputs), calls)
+			b.command(id, project.Resume{})
+		},
+		"pause during shutdown": func(b *bench, id string) {
+			b.command(id, project.Pause{})
+			b.stopAndRestart()
+			b.command(id, project.Resume{})
+		},
+	}
+	for _, kind := range []string{"plan", "breakdown", "implement", "review", "product"} {
+		for name, stop := range stops {
+			if kind != "implement" && name != "pause" && name != "shutdown" {
+				continue // the ways to stop don't depend on the kind of turn
 			}
-			b.expectCleanRepo(id)
-		})
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				b := newBench(t)
+				working := make(chan struct{})
+				var first agent.Turn
+				calls := 0
+				b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+					if h.Kind != kind || h.BuildReview || calls == 2 {
+						return run(ctx, turn)
+					}
+					file, lock := filepath.Join(turn.WorkDir, "partial.txt"), filepath.Join(turn.WorkDir, ".git/index.lock")
+					if calls++; calls == 1 {
+						first = turn
+						err := errors.Join(turn.OnSession("session"), os.WriteFile(file, nil, 0o600), os.WriteFile(lock, nil, 0o600),
+							os.WriteFile(filepath.Join(turn.OutputDir, "notes"), nil, 0o600))
+						close(working)
+						<-ctx.Done()
+						return &agent.Result{SessionID: "session", ResumeState: "usage"}, cmp.Or(err, ctx.Err())
+					}
+					if turn.SessionID != "session" || turn.ResumeState != "usage" || turn.OutputDir != first.OutputDir || turn.WorkDir != first.WorkDir || !strings.HasSuffix(turn.Prompt, interruption) {
+						t.Errorf("did not continue: session %q, output %s, prompt %q", turn.SessionID, turn.OutputDir, turn.Prompt)
+					}
+					for _, name := range []string{file, filepath.Join(turn.OutputDir, "notes")} {
+						if _, err := os.Stat(name); err != nil {
+							t.Errorf("lost unfinished work: %v", err)
+						}
+					}
+					if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+						t.Errorf("the lock of a stopped command is still there: %v", err)
+					}
+					return run(ctx, turn)
+				}
+				b.start()
+				id := b.create("Continue after an interruption")
+				if kind != "plan" {
+					b.untilDesign(id)
+					b.command(id, project.Approve{Revision: 1})
+				}
+				<-working
+				stop(b, id)
+				if kind == "plan" {
+					b.untilDesign(id)
+					b.command(id, project.Approve{Revision: 1})
+				}
+				b.completed(b.settle(id), done, done, done)
+				if calls != 2 {
+					t.Errorf("got %d calls", calls)
+				}
+				b.expectCleanRepo(id)
+			})
+		}
 	}
 }
 
-// A pause undoes the edits of a turn even if the owner resumes before it has ended.
-func TestQuickResumeDiscardsPausedWork(t *testing.T) {
-	for _, shutdown := range []bool{false, true} {
-		t.Run(fmt.Sprintf("shutdown=%t", shutdown), func(t *testing.T) { quickResume(t, shutdown) })
-	}
-}
-
-func quickResume(t *testing.T, shutdown bool) {
-	b := newBench(t)
-	paused, release := make(chan struct{}), make(chan struct{})
+// interruptedImplementer returns a project whose first implementer has left a file in
+// the checkout. The hook gets the later turns on the task.
+func interruptedImplementer(t *testing.T, next func(call int, turn agent.Turn)) (b *bench, id string) {
+	b = newBench(t)
+	working := make(chan struct{})
 	calls := 0
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind != "implement" || h.Task != 1 {
 			return run(ctx, turn)
 		}
-		file := filepath.Join(turn.WorkDir, "partial.txt")
-		switch calls++; calls {
-		case 1:
-			return &agent.Result{SessionID: "author"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Millisecond)}
-		case 2:
-			if err := os.WriteFile(file, []byte("paused"), 0600); err != nil {
+		if calls++; calls > 1 {
+			next(calls, turn)
+			return run(ctx, turn)
+		}
+		err := errors.Join(turn.OnSession("author"), os.WriteFile(filepath.Join(turn.WorkDir, "partial.txt"), nil, 0o600))
+		close(working)
+		<-ctx.Done()
+		return &agent.Result{SessionID: "author"}, cmp.Or(err, ctx.Err())
+	}
+	id = b.approved(scratch, "Stop the implementer")
+	<-working
+	return b, id
+}
+
+func (b *bench) hasPartialWork(id string) bool {
+	_, err := os.Stat(filepath.Join(b.repo(id), "partial.txt"))
+	return err == nil
+}
+
+func TestDiscardWork(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart=%t", restart), func(t *testing.T) {
+			calls := 0
+			b, id := interruptedImplementer(t, func(call int, turn agent.Turn) {
+				calls = call
+				if turn.SessionID != "" || strings.HasSuffix(turn.Prompt, "Continue.") {
+					t.Errorf("continued discarded work in session %q", turn.SessionID)
+				}
+				if _, err := os.Stat(filepath.Join(turn.WorkDir, "partial.txt")); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("kept discarded work: %v", err)
+				}
+			})
+			b.command(id, project.Pause{})
+			b.eventually("paused", func() bool { return !b.engine.Busy(id) })
+			if !b.hasPartialWork(id) {
+				t.Error("the pause discarded unfinished work")
+			}
+			b.discard(id)
+			b.expectCleanRepo(id)
+			if s := b.snapshot(id).Project.State; s != project.StatePaused {
+				t.Errorf("the project is %s", s)
+			}
+			if restart {
+				b.stopAndRestart()
+			}
+			b.command(id, project.Resume{})
+			b.completed(b.settle(id), done, done, done)
+			if calls != 2 {
+				t.Errorf("got %d calls", calls)
+			}
+		})
+	}
+}
+
+func TestCancelDiscardsPausedWork(t *testing.T) {
+	b, id := interruptedImplementer(t, func(int, agent.Turn) { t.Error("worked on a cancelled project") })
+	b.command(id, project.Pause{})
+	b.eventually("paused", func() bool { return !b.engine.Busy(id) })
+	b.command(id, project.Cancel{Build: 1})
+	b.eventually("cancelled", func() bool { return !b.engine.Busy(id) })
+	b.expectCleanRepo(id)
+}
+
+// A killed server leaves no end of the turn. Something that it started could still be
+// working, so the turn starts over.
+func TestKilledTurnStartsOver(t *testing.T) {
+	var b *bench
+	b, id := interruptedImplementer(t, func(_ int, turn agent.Turn) {
+		if strings.HasSuffix(turn.Prompt, "Continue.") {
+			t.Error("continued after the server was killed")
+		}
+		if _, err := os.Stat(filepath.Join(turn.WorkDir, "partial.txt")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("kept the work of a killed turn: %v", err)
+		}
+	})
+	b.stop()
+	r := b.lastRun(id)
+	r.Status, r.FinishedAt = project.RunRunning, time.Time{}
+	if err := b.store.UpdateRun(t.Context(), r, runEvent(r)); err != nil {
+		t.Fatal(err)
+	}
+	if !b.hasPartialWork(id) {
+		t.Fatal("there is nothing to undo")
+	}
+	b.restart()
+	b.start()
+	b.completed(b.settle(id), done, done, done)
+}
+
+// Pausing while a turn waits for a usage limit keeps what the limit suspended.
+func TestPauseDuringHold(t *testing.T) {
+	b := newBench(t)
+	calls := 0
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.Kind != "implement" || h.Task != 1 {
+			return run(ctx, turn)
+		}
+		file := filepath.Join(turn.WorkDir, "draft.txt")
+		if calls++; calls == 1 {
+			if err := os.WriteFile(file, nil, 0o600); err != nil {
 				return nil, err
 			}
-			close(paused)
-			<-ctx.Done()
-			<-release
-			return &agent.Result{SessionID: "author"}, ctx.Err()
+			return &agent.Result{SessionID: "author"}, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Hour)}
 		}
-		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) || turn.SessionID != "author" || !strings.Contains(turn.Prompt, "checkout was reset") {
-			t.Errorf("continued paused work in session %q: %v", turn.SessionID, err)
+		if _, err := os.Stat(file); err != nil || turn.SessionID != "author" || !strings.HasSuffix(turn.Prompt, "Continue.") || strings.Contains(turn.Prompt, interruption) {
+			t.Errorf("did not continue after the limit in session %q: %v", turn.SessionID, err)
 		}
 		return run(ctx, turn)
 	}
-	id := b.approved(scratch, "Pause and resume at once")
-	<-paused
-	b.command(id, project.Pause{})
-	b.command(id, project.Resume{})
-	if shutdown {
-		time.AfterFunc(100*time.Millisecond, func() { close(release) })
-		b.stopAndRestart()
-	} else {
-		close(release)
+	id := b.approved(scratch, "Pause a waiting turn")
+	held := func() bool {
+		r := b.lastRun(id)
+		return r.Kind == project.RunImplement && r.Status == project.RunQueued && !r.NotBefore.IsZero()
+	}
+	for range 2 {
+		b.eventually("implementation suspended", held)
+		b.command(id, project.Pause{})
+		b.eventually("paused", func() bool { return !b.engine.Busy(id) })
+		b.command(id, project.Resume{})
+	}
+	b.eventually("queued again", held)
+	if err := b.engine.LiftHold(t.Context(), simulated.Name); err != nil {
+		t.Fatal(err)
 	}
 	b.completed(b.settle(id), done, done, done)
-	if calls != 3 {
+	if calls != 2 {
 		t.Errorf("got %d calls", calls)
 	}
 	b.expectCleanRepo(id)
@@ -971,7 +1083,7 @@ func TestConversationLookup(t *testing.T) {
 	const review, plan = project.RunReview, project.RunPlan
 	at := func(n int) time.Time { return time.Unix(int64(n), 0) }
 	attempt := func(kind project.RunKind, status project.RunStatus, session string) project.Run {
-		r := project.Run{Kind: kind, TaskID: "t", Agent: "a", Build: 1, Iteration: 2, Status: status, StartedAt: at(1), Conversation: project.Conversation{SessionID: session}}
+		r := project.Run{Kind: kind, TaskID: "t", Agent: "a", Build: 1, Iteration: 2, Status: status, StartedAt: at(1), FinishedAt: at(2), Conversation: project.Conversation{SessionID: session}}
 		r.Duration = new(time.Second)
 		if status == project.RunLimited {
 			r.NotBefore = at(2)
@@ -979,13 +1091,13 @@ func TestConversationLookup(t *testing.T) {
 		return r
 	}
 	with := func(r project.Run, change func(*project.Run)) project.Run { change(&r); return r }
-	unreturned := func(r *project.Run) { r.Duration = nil }
+	unreturned := func(r *project.Run) { r.Duration, r.FinishedAt = nil, time.Time{} }
+	unfinished := func(r *project.Run) { r.FinishedAt = time.Time{} } // its server was killed
 	queued := func(r *project.Run) { r.Duration, r.StartedAt = nil, time.Time{} }
 	before := func(r *project.Run) { r.Iteration = 1 }
 	limit := attempt(review, project.RunLimited, "s")
 	for name, c := range map[string]struct {
 		runs        []project.Run // those without an output folder continue the first one's
-		pause       int           // before which run
 		session     string
 		suspended   bool
 		retained    bool
@@ -1007,25 +1119,27 @@ func TestConversationLookup(t *testing.T) {
 		"rejected session":     {runs: []project.Run{limit, attempt(review, project.RunInterrupted, "")}},
 		"rejected, then limit": {runs: []project.Run{limit, attempt(review, project.RunLimited, "")}},
 		"failed after limit":   {runs: []project.Run{limit, attempt(review, project.RunFailed, "s")}, session: "s"},
-		"reset since":          {runs: []project.Run{limit, with(attempt(review, project.RunInterrupted, "s"), func(r *project.Run) { r.OutputRunID = "own" })}, session: "s", suspended: true},
-		"paused since":         {runs: []project.Run{limit, attempt(review, project.RunInterrupted, "s")}, pause: 1, session: "s", suspended: true},
+		"reset since":          {runs: []project.Run{limit, with(with(attempt(review, project.RunInterrupted, ""), queued), func(r *project.Run) { r.OutputRunID = "own" })}, session: "s", suspended: true},
+		"stopped":              {runs: []project.Run{attempt(review, project.RunInterrupted, "s")}, session: "s", suspended: true, retained: true},
+		"stopped, independent": {runs: []project.Run{attempt(review, project.RunInterrupted, "s")}, session: "s", suspended: true, retained: true, independent: true},
+		"stopped, then killed": {runs: []project.Run{attempt(review, project.RunInterrupted, "s"), with(attempt(review, project.RunInterrupted, "s"), unreturned)}, session: "s"},
+		"limit, then killed":   {runs: []project.Run{limit, with(attempt(review, project.RunInterrupted, "s"), unreturned)}, session: "s"},
+		"killed when saving":   {runs: []project.Run{with(attempt(review, project.RunInterrupted, "s"), unfinished)}, session: "s"},
+		"discarded":            {runs: []project.Run{with(attempt(review, project.RunSucceeded, "s"), before), attempt(review, project.RunInterrupted, "")}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := &action{Action: project.Action{Kind: project.DoReview}, lastPause: at(-1)}
+			a := &action{Action: project.Action{Kind: project.DoReview}}
 			for i, r := range c.runs {
 				r.CreatedAt, r.OutputRunID = at(10*i), cmp.Or(r.OutputRunID, "first")
 				a.runs = append(a.runs, r)
-			}
-			if c.pause > 0 {
-				a.lastPause = at(10*c.pause - 5)
 			}
 			if c.independent {
 				a.reviewer = "a"
 			}
 			run := attempt(review, project.RunQueued, "")
 			got, suspended := a.conversation(&run)
-			if got.SessionID != c.session || suspended != c.suspended || (run.OutputRunID != "") != c.retained {
-				t.Errorf("session %q, suspended %t, output %q", got.SessionID, suspended, run.OutputRunID)
+			if got.SessionID != c.session || (suspended != nil) != c.suspended || (run.OutputRunID != "") != c.retained {
+				t.Errorf("session %q, suspended %t, output %q", got.SessionID, suspended != nil, run.OutputRunID)
 			}
 		})
 	}

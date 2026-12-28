@@ -516,7 +516,7 @@ func TestFullInstructionsOnRetryAndStageChange(t *testing.T) {
 	failed := retried(withFindings(onTask(project.DoImplement, project.StageCorrectness, 2)), project.RunImplement)
 	failed.Snapshot.Project.Guidance = ""
 	reset := withFindings(onTask(project.DoReview, project.StageCorrectness, 2))
-	reset.ResumingQuota = true
+	reset.Resuming = true
 	for _, in := range []Input{guidance, failed, reset, onTask(project.DoReview, project.StageCorrectness, 1), withFindings(onBuild(project.DoImplement, project.StageCleanup, 1)), withFindings(onBuild(project.DoReview, project.StageCorrectness, 2)), afterFeedback()} {
 		full, _ := prompt(t, in)
 		got, fallback, err := Prompts(in, nil, true)
@@ -533,6 +533,11 @@ func TestFullInstructionsOnRetryAndStageChange(t *testing.T) {
 	got, _, err = Prompts(reset, nil, true)
 	if err != nil || !strings.Contains(got, "Keep the command names") || !strings.HasSuffix(got, "\nContinue.") {
 		t.Errorf("a suspended turn did not get the owner's guidance: %q %v", got, err)
+	}
+	reset.Snapshot.Project.Guidance, reset.Interrupted = "", true
+	got, fallback, err = Prompts(reset, nil, true)
+	if err != nil || got != "You were interrupted, and any commands you had running were stopped. Continue." || strings.Contains(fallback, "usage limit") || !strings.Contains(fallback, "This turn was interrupted") {
+		t.Errorf("after an interruption: %q %v", got, err)
 	}
 }
 

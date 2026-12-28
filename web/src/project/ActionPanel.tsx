@@ -3,6 +3,7 @@ import { Link, useMatch } from "react-router";
 import { activity } from "../activity";
 import { useLiftHold, type ProjectActions } from "../api/queries";
 import type { ActionName, Project, Revision } from "../api/types";
+import { ConfirmButton } from "../components/Confirm";
 import { Elapsed } from "../components/Elapsed";
 import { Field } from "../components/Field";
 import { Markdown } from "../components/Markdown";
@@ -89,7 +90,21 @@ export function ActionPanel({ project: p, actions }: Props) {
     case "paused":
       return (
         <Panel title="Paused">
-          <p>When you resume, an interrupted turn starts again from the beginning.</p>
+          {can("discard_work") ? (
+            <>
+              <p>The agent’s unfinished work is kept. When you resume, it continues where it stopped. Don’t change files in the checkout meanwhile.</p>
+              <ConfirmButton
+                label="Discard unfinished work"
+                disabled={actions.pending}
+                question="Discard what the agent has done in this turn? Its files are reset, and the turn starts over in a new session when you resume."
+                confirm="Discard it"
+                refuse="Keep it"
+                onConfirm={() => void actions.run("discard_work")}
+              />
+            </>
+          ) : (
+            <p>Resume to continue.</p>
+          )}
         </Panel>
       );
     case "finished":

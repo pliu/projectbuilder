@@ -208,6 +208,7 @@ type ActionBodies = {
   approve: ApproveRequest;
   cancel: CancelRequest;
   continue: ContinueRequest;
+  discard_work: undefined;
   feedback: FeedbackRequest;
   improve: Pick<Improve, "version" | "operation"> & ImproveFields;
   pause: undefined;

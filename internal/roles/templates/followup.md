@@ -1,5 +1,5 @@
 {{- define "continue"}}{{if .Guidance}}{{template "guidance" .}}
-{{end}}Continue.{{end}}
+{{end}}{{if .Interrupted}}You were interrupted, and any commands you had running were stopped. {{end}}Continue.{{end}}
 
 {{- define "fix"}}# Address the {{.Task.Stage}} findings for {{.Task.Label}}
 

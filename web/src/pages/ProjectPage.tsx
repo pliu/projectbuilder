@@ -68,7 +68,9 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
       </nav>
       {p.recovery_pending && (
         <div className="notice" role="status">
-          Checkout recovery is pending. Unsaved turn changes will be discarded. Wait until recovery finishes. Save any local edits elsewhere before resuming.
+          {p.run_state === "paused"
+            ? "Work is still stopping. Wait until this finishes before changing files."
+            : "Checkout recovery is pending. Unsaved turn changes will be discarded. Wait until recovery finishes. Save any local edits elsewhere before resuming."}
         </div>
       )}
       {actions.error && (

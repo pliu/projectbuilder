@@ -409,6 +409,19 @@ func testCommitIsAtomic(t *testing.T, s store.Store) {
 	c.Events = c.Events[:1]
 	ok(t, s.Commit(ctx, "p", c))
 	equal(t, "finished run", stored(t, s, "p", "run"), finished)
+
+	ok(t, s.RecordUsage(ctx, "run", project.RunUsage{Duration: new(time.Second), CostSource: project.CostUnknown}, project.Conversation{SessionID: "s", ResumeState: "usage"}))
+	c = change(c.Project)
+	c.Discarded = []string{"run"}
+	ok(t, s.Commit(ctx, "p", c))
+	if got := stored(t, s, "p", "run"); got.Conversation != (project.Conversation{}) || got.Duration == nil {
+		t.Errorf("after discarding: %+v", got)
+	}
+	c = change(c.Project)
+	c.Discarded = []string{"unknown"}
+	if err := s.Commit(ctx, "p", c); err == nil {
+		t.Error("discarded an unknown run")
+	}
 }
 
 func testUpdateDetails(t *testing.T, s store.Store) {

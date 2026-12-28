@@ -80,6 +80,18 @@ func open(ctx context.Context, dir string) (r repo, err error) {
 	return r, r.unhide(ctx)
 }
 
+// ClearLocks removes the locks of git commands that were stopped in a checkout, which
+// would block the next ones. Nothing may be running there.
+func ClearLocks(dir string) error {
+	remove, _, err := inspect(filepath.Join(dir, ".git"))
+	for _, path := range remove {
+		if strings.HasSuffix(path, ".lock") {
+			err = errors.Join(err, os.Remove(path))
+		}
+	}
+	return err
+}
+
 // inspect finds the config files in a repo's data, and what to remove: leftover locks,
 // pipes and the like, which would block whatever reads them, and hooks. These never run
 // and are often links, which a project's own setup script can have made. It
