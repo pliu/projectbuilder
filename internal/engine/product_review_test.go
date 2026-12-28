@@ -163,7 +163,6 @@ func TestBuildReviewDiffs(t *testing.T) {
 		"correctness 1: simulated/task-4.md",
 		"correctness 2: fix-1-true.txt simulated/task-4.md",
 		"correctness 3: fix-2-true.txt",
-		"cleanup 1: fix-1-true.txt fix-2-true.txt fix-3-true.txt simulated/task-4.md",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("reviewers saw\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

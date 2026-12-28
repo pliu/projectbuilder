@@ -126,9 +126,9 @@ The table stores numbered tasks and build reviews. A build review has number 0 a
 | `after_task` | Last task that a build review covers; 0 for numbered tasks |
 | `repair_brief` | Inline instructions for a repair task, which has an empty path |
 | `status` | `pending`, `implementing`, `reviewing`, `finalizing`, `done` or `done_with_issues` |
-| `stage` | `correctness` for numbered tasks. Build reviews progress from `correctness` to `cleanup` |
+| `stage` | `correctness` for numbered tasks. Build reviews progress from `correctness` to `cleanup`. A review of a repair ends after `correctness` |
 | `iteration` | 0 before the task starts, then 1 to 3 within each stage. A numbered task shows 4 while the implementer responds to its third review |
-| `final_correctness_round` | Last correctness round when a build review enters cleanup. Zero for numbered tasks and builds still in correctness review |
+| `final_correctness_round` | Last correctness round when a build review enters cleanup. Otherwise zero |
 | `base_sha` | Commit the task started from |
 | `previous_checkpoint_sha` | Preceding checkpoint for reviews of the latest fixes, including fixes that made no edits |
 | `checkpoint_sha` | Last saved commit; what the repo is reset to |

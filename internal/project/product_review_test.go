@@ -71,12 +71,10 @@ func TestProductReviewFix(t *testing.T) {
 	w.implement()
 	w.advance(Reviewed{})
 	w.advance(TaskFinalized{Commit: "task"})
-	for range 2 {
-		if review, _ := w.s.CurrentTask(); w.s.ReviewScope(review) != (ReviewScope{Base: "saved"}) {
-			t.Errorf("%s review of the repair covers %+v", review.Stage, w.s.ReviewScope(review))
-		}
-		w.advance(Reviewed{})
+	if review, _ := w.s.CurrentTask(); w.s.ReviewScope(review) != (ReviewScope{Base: "saved"}) {
+		t.Errorf("the review of the repair covers %+v", w.s.ReviewScope(review))
 	}
+	w.advance(Reviewed{})
 	w.advance(TaskFinalized{Commit: "repaired"})
 	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
 	w.advance(ProductReview{Verdict: VerdictPass, Summary: "Saved", Evidence: []string{"Item persists across reload"}})
@@ -84,6 +82,48 @@ func TestProductReviewFix(t *testing.T) {
 		t.Fatal("review associated with stale commit")
 	}
 	w.expect(PhaseDelivery, StateActive, Deliver)
+}
+
+// After a repair, only the correctness stage of the build review runs. Its last
+// round decides which defects remain.
+func TestRepairSkipsCleanupReview(t *testing.T) {
+	repaired := func(base string) *world {
+		w := productReady(t)
+		w.s.Project.DesignCommit = "design"
+		w.advance(ProductReview{Verdict: VerdictFail, Summary: "Lost data", Evidence: []string{"Missing after reload"}})
+		w.must(DecideProductReview{Version: w.s.Project.Version, Decision: RequestProductFix})
+		w.advance(TaskStarted{BaseSHA: base})
+		w.implement()
+		w.advance(Reviewed{})
+		w.advance(TaskFinalized{Commit: "task"})
+		return w
+	}
+	for action, want := range map[ResponseAction]TaskStatus{ResponseFixed: TaskDone, ResponseDisputed: TaskDoneWithIssues} {
+		w := repaired("saved")
+		for range MaxCorrectnessIterations {
+			w.advance(Reviewed{Findings: []Finding{{Title: "Lost write"}}})
+			review, _ := w.s.CurrentTask()
+			f := w.s.FindingsToAddress(review)[0]
+			w.advance(Implemented{CheckpointSHA: "fixed", Responses: []Response{{f.ID, action, "Why"}}})
+		}
+		w.expect(PhaseImplementation, StateActive, FinalizeTask)
+		w.advance(TaskFinalized{Commit: "repaired"})
+		w.expect(PhaseImplementation, StateActive, EvaluateProduct)
+		if got := w.s.FinalReview(); got.Status != want || got.Stage != StageCorrectness || w.s.Progress().HasIssues != (want == TaskDoneWithIssues) {
+			t.Errorf("%s: %+v", action, got)
+		}
+	}
+
+	// A task that implements a revised design gets full reviews.
+	w := repaired("design")
+	for _, stage := range []Stage{StageCorrectness, StageCleanup} {
+		review, _ := w.s.CurrentTask()
+		if review.Stage != stage || !w.s.ReviewScope(review).Whole {
+			t.Errorf("review of a revised design: %+v", review)
+		}
+		w.advance(Reviewed{})
+	}
+	w.expect(PhaseImplementation, StateActive, FinalizeTask)
 }
 
 func TestRepairReviewScope(t *testing.T) {

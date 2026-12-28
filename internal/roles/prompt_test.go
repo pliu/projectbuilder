@@ -195,7 +195,6 @@ func TestSavedPrompts(t *testing.T) {
 		"build-correctness":    onBuild(project.DoReview, project.StageCorrectness, 1),
 		"build-fixes":          withFindings(onBuild(project.DoReview, project.StageCorrectness, 3)),
 		"build-repair":         onRepair(project.DoReview, project.StageCorrectness, 1),
-		"cleanup-repair":       onRepair(project.DoReview, project.StageCleanup, 1),
 		"build-consolidation":  withFindings(onBuild(project.DoImplement, project.StageCorrectness, 2)),
 		"cleanup-first":        onBuild(project.DoReview, project.StageCleanup, 1),
 		"cleanup-later":        withFindings(onBuild(project.DoReview, project.StageCleanup, 2)),

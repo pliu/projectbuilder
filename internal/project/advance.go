@@ -393,12 +393,12 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 			b.event(EventTaskImplemented, "Implemented changes for %s, %s iteration %d", t.Label(), t.Stage, t.Iteration)
 		}
 		if final {
-			t.finishStage()
+			t.finishStage(s)
 		} else if t.IsBuildReview() {
 			t.Iteration++
 		}
 	case Reviewed:
-		return b.review(t, r)
+		return b.review(s, t, r)
 	case TaskFinalized:
 		t.Status, t.CommitSHA = TaskDone, r.Commit
 		// The task is finished either way, so its open findings don't change.
@@ -425,7 +425,7 @@ func (t Task) FindingKind(kind FindingKind) (FindingKind, bool) {
 	return kind, t.Stage == StageCleanup && (kind == KindCleanup || (kind == KindDefect && t.Iteration > 1))
 }
 
-func (b *builder) review(t *Task, r Reviewed) error {
+func (b *builder) review(s Snapshot, t *Task, r Reviewed) error {
 	for i, f := range r.Findings {
 		kind, valid := t.FindingKind(f.Kind)
 		if !valid {
@@ -442,7 +442,7 @@ func (b *builder) review(t *Task, r Reviewed) error {
 
 	switch {
 	case len(r.Findings) == 0:
-		t.finishStage()
+		t.finishStage(s)
 	case t.IsBuildReview():
 		// Build rounds start with review and end with the response.
 		t.Status = TaskImplementing
@@ -454,8 +454,9 @@ func (b *builder) review(t *Task, r Reviewed) error {
 	return nil
 }
 
-func (t *Task) finishStage() {
-	if t.IsBuildReview() && t.Stage == StageCorrectness {
+// finishStage moves a build review on to cleanup, except after a repair.
+func (t *Task) finishStage(s Snapshot) {
+	if t.IsBuildReview() && t.Stage == StageCorrectness && s.repairBase(*t) == "" {
 		t.FinalCorrectnessRound = t.Iteration
 		t.Stage, t.Iteration, t.Status = StageCleanup, 1, TaskReviewing
 		return

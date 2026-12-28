@@ -195,7 +195,7 @@ An excerpt; `web/src/api/types.ts` has every field:
 }
 ```
 
-`build_reviews` contains the full review after each completed set of tasks, including any owner-requested repairs. It has the same status, usage and findings fields as a task, with `number` zero and `after_task` identifying the last task covered. Build review runs have `task` zero and a review stage. History uses the same `after_task` identifier to group their iterations. Only numbered tasks count toward task progress.
+`build_reviews` contains the full review after each completed set of tasks, including any repairs, which get only a correctness review. It has the same status, usage and findings fields as a task, with `number` zero and `after_task` identifying the last task covered. Build review runs have `task` zero and a review stage. History uses the same `after_task` identifier to group their iterations. Only numbered tasks count toward task progress.
 
 `current_runs` lists all queued and running turns in creation order. `current_run` prefers the first running turn, then a queued turn without a hold, then a held turn. It is null when there are no open turns. For parallel build reviews, `review_complete` becomes true when the combined findings have committed. Until then, an empty findings list is provisional. The iteration’s `reviewers` list contains the newest successful turn of each reviewer with its individual summary. Each finding includes its reviewer’s name in the body.
 

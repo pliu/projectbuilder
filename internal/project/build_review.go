@@ -47,12 +47,19 @@ func (s Snapshot) ReviewScope(t Task) ReviewScope {
 	return ReviewScope{Base: s.Project.DesignCommit, Whole: true}
 }
 
+// correctsBuild reports whether a task only repairs what the build reviews have
+// covered. A repair that starts from the approved design implements it instead,
+// for example after a revision.
+func (s Snapshot) correctsBuild(t Task) bool {
+	return t.IsRepair() && t.BaseSHA != s.Project.DesignCommit
+}
+
 // repairBase returns the commit up to which an earlier review has covered the
 // build, if only a repair was added since.
 func (s Snapshot) repairBase(review Task) string {
 	tasks := s.BuildTasks()
 	i := slices.IndexFunc(tasks, func(t Task) bool { return t.Number == review.AfterTask })
-	if i < 0 || !tasks[i].IsRepair() {
+	if i < 0 || !s.correctsBuild(tasks[i]) {
 		return ""
 	}
 	last := s.LastReview(tasks[:i])
@@ -141,7 +148,7 @@ func (b *builder) startBuildReview(s Snapshot, last Task) {
 	b.Tasks = append(b.Tasks, r)
 	b.task = 0
 	scope := "full review"
-	if last.IsRepair() {
+	if s.correctsBuild(last) {
 		scope = "review of the repair"
 	}
 	b.event(EventTaskStarted, "Started %s of %s", scope, r.Label())
