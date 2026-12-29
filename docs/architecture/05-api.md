@@ -60,7 +60,7 @@ Each action returns the updated project. [01-workflow.md](01-workflow.md#human-a
 | `POST /api/projects/{id}/feedback` | `revision`, `comments` (at least one; see below) |
 | `POST /api/projects/{id}/pause` | `{}` |
 | `POST /api/projects/{id}/resume` | `{}` |
-| `POST /api/projects/{id}/discard_work` | `{}` |
+| `POST /api/projects/{id}/discard_work` | `version` of the project from the confirmation. An outdated one returns HTTP 409 |
 | `POST /api/projects/{id}/retry` | `guidance` (optional) |
 | `POST /api/projects/{id}/cancel` | `build` number from the confirmation |
 

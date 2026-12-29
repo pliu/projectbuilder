@@ -193,7 +193,7 @@ func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 		i.Stage = ImprovementPromote
 	} else if c.Verdict == VerdictFail && c.Repairs < MaxRepairRounds && c.Diff != "" {
 		c.Repairs++
-		report := c.Reason + "\n" + c.Evaluation
+		report := c.Reason + "\n" + defectList(s.OpenDefects(s.FinalReview())) + "\nEvaluation\n" + c.Evaluation
 		if c.Settings.Check != "" {
 			report += "\n" + c.After.Log
 		}
@@ -202,6 +202,22 @@ func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 		i.Stage = ImprovementDecision
 		p.State = StateWaiting
 	}
+}
+
+// defectList describes what a build review left open, for the repair.
+func defectList(defects []Finding) string {
+	var out strings.Builder
+	for _, f := range defects {
+		fmt.Fprintf(&out, "\n- %s", f.Title)
+		if f.File != "" {
+			fmt.Fprintf(&out, " (%s:%d)", f.File, f.Line)
+		}
+		fmt.Fprintf(&out, "\n%s\n", f.Body)
+		if f.ResponseNote != "" {
+			fmt.Fprintf(&out, "Implementer's response: %s. %s\n", f.ResponseAction, f.ResponseNote)
+		}
+	}
+	return out.String()
 }
 
 func (b *builder) repairBatch(s Snapshot, title, brief string) {

@@ -4,8 +4,9 @@ import { useTask } from "../api/queries";
 import type { Project, TaskDetails } from "../api/types";
 import { Markdown } from "../components/Markdown";
 import { Loading } from "../components/Notice";
+import { sentence } from "../format";
 import { UsageTotal } from "../components/UsageTotal";
-import { tasksOfBuild, taskStatus } from "../status";
+import { iterationName, tasksOfBuild, taskStatus } from "../status";
 import { IterationView } from "./Iteration";
 
 export function TaskList({ project: p }: { project: Project }) {
@@ -94,7 +95,7 @@ function TaskIterations({ projectId, task }: { projectId: string; task: TaskDeta
       <h3>Correctness</h3>
       {iterations.map((it) => (
         <details key={it.iteration} open>
-          <summary>Iteration {it.iteration}</summary>
+          <summary>{sentence(iterationName(it.stage, it.iteration))}</summary>
           <IterationView projectId={projectId} iteration={it} all={iterations} />
         </details>
       ))}

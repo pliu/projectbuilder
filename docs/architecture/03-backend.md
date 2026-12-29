@@ -53,6 +53,8 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error)
 | State | Action from `Next` |
 |---|---|
 | Run state is not `active` | `Wait` |
+| A sync or publication was requested | `SyncBranch` or `Deliver` |
+| Improvement batch, outside its build | The action of the batch's stage |
 | `setup` | `PrepareRepo` |
 | `planning` | `RunPlanner` |
 | `breakdown`, design not committed | `PublishDesign` |
@@ -91,8 +93,9 @@ type Store interface {
     RecordSession(ctx context.Context, runID string, c project.Conversation) error
     // RecordUsage saves a turn's time, tokens, cost and conversation, and until
     // when the agent is held if the turn met a usage limit. It does not depend
-    // on state_version, so a discarded result is still accounted for.
-    RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error
+    // on state_version, so a discarded result is still accounted for. Later updates
+    // of the run leave the hold alone, since the owner may have lifted it.
+    RecordUsage(ctx context.Context, r project.Run) error
     LiftHold(ctx context.Context, agent string, now time.Time) error // in all projects
     InterruptOpenRuns(ctx context.Context) error // called once at startup
 
@@ -115,7 +118,7 @@ Live updates read the latest event ID with one indexed maximum query. Each log p
 
 ## workspace
 
-`workspace.Disk` owns paths, checkpoint markers and filesystem operations for each project. Its `TurnDir` method creates a disposable planner or reviewer checkout. Startup obtains the same reviewer names from `agent/routing` and supplies them to `Checkouts` when cleaning up interrupted work.
+`workspace.Disk` owns paths, checkpoint markers and filesystem operations for each project. Its `TurnDir` method creates the disposable checkout of a turn that doesn't work in the project's own one. Only implementers and task reviewers do. Startup obtains the same reviewer names from `agent/routing` and supplies them to `Checkouts` when cleaning up interrupted work.
 
 File names come from agents and URLs, so they are untrusted. Access goes through `os.Root`, which blocks paths and links that leave the folder. Only regular `.md` files up to 1 MB are imported. Git reserves `.git` at any depth, including case variants.
 
@@ -131,7 +134,7 @@ func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error
 func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string) error
 func RestoreOtherFiles(ctx context.Context, dir, imported, prefix string, approved, earlier []string) ([]string, error)
 func CheckBranch(ctx context.Context, dir, branch, sha string) error
-func CheckUnfinished(ctx context.Context, dir, branch, sha string) error // also accepts commits on top
+func CheckUnfinished(ctx context.Context, dir, branch, sha string) error // also accepts commits on top and another branch
 func ClearLocks(dir string) error                                // of commands that were stopped
 func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error
 func CommitDesign(ctx context.Context, dir, message string) (string, error)
@@ -147,7 +150,7 @@ func Push(ctx context.Context, dir string, dst Source, branch, sha string) error
 func Candidate(ctx context.Context, src, dir, branch, sha string) error // separate checkout for a batch
 func CandidateDiff(ctx context.Context, dir, base, sha, docs string) (string, error)
 func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string) error
-func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBranch, base, docs string) (string, error)
+func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBranch, base string) (string, error)
 ```
 
 `Source` is a URL plus an optional token. Safety rules:
@@ -186,6 +189,7 @@ func New(d Deps) *Engine
 func (e *Engine) Start(ctx context.Context) error // recover, then run active projects
 func (e *Engine) Wake(projectID string)           // state changed; look again
 func (e *Engine) Interrupt(projectID string)      // stop the current turn
+func (e *Engine) Busy(projectID string) bool      // the worker is still running a turn or cleaning up
 func (e *Engine) LiftHold(ctx context.Context, agent string) error // the limit was reset early
 func (e *Engine) Stop(ctx context.Context) error
 ```
@@ -246,7 +250,7 @@ The registry identifies test agents by their optional `TestOnly` method. Creatio
 | `SIMULATED_DELAY` | `2s` | Duration of a simulated turn |
 | `ALLOW_SIMULATED_DELIVERY` | `false` | Push simulated work for real; only for testing on a throwaway repo |
 
-The limits in `project` allow three correctness reviews per task, each followed by a response if it has findings, three full correctness reviews per build and three full cleanup reviews per build. Failed turns have a separate three-attempt limit.
+The limits in `project` allow three correctness reviews per task, each followed by a response if it has findings, three correctness reviews per build and three cleanup reviews per build. The third covers only the latest fixes. A repair gets correctness reviews of its own changes and no cleanup review. Failed turns have a separate three-attempt limit.
 
 ## Testing
 

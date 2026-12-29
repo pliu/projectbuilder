@@ -81,6 +81,14 @@ func (a *action) conversation(run *project.Run) (c project.Conversation, suspend
 	return c, nil
 }
 
+// inherited reports whether the session of a suspended attempt was already used before
+// it. The attempt may then have stopped before the agent got its instructions.
+func (a *action) inherited(last project.Run) bool {
+	return slices.ContainsFunc(a.runs, func(r project.Run) bool {
+		return r.Conversation.SessionID == last.Conversation.SessionID && r.OutputRunID != last.OutputRunID
+	})
+}
+
 // agentTurn returns what the agent is given besides the prompt and the log.
 func (a *action) agentTurn(in roles.Input, conversation project.Conversation) agent.Turn {
 	turn := agent.Turn{

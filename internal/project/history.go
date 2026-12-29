@@ -54,9 +54,9 @@ func (r Records) Snapshot() Snapshot {
 	return s
 }
 
-// Suspended returns the attempts that the project's current turn continues, one for
+// Suspended returns the IDs of the attempts that the project's current turn continues, one for
 // each agent. It is also meant for a paused project.
-func (r Records) Suspended() []Run {
+func (r Records) Suspended() []string {
 	s := r.Snapshot()
 	s.Project.State = StateActive
 	a := Next(s)
@@ -64,7 +64,7 @@ func (r Records) Suspended() []Run {
 		return nil
 	}
 	next := NewRun(s, a, time.Time{})
-	var out []Run
+	var out []string
 	seen := map[string]bool{}
 	for _, run := range r.Runs {
 		if seen[run.Agent] {
@@ -73,7 +73,7 @@ func (r Records) Suspended() []Run {
 		seen[run.Agent] = true
 		next.Agent = run.Agent // a full build review has several
 		if last, _, ok := Suspension(r.Runs, next); ok {
-			out = append(out, last)
+			out = append(out, last.ID)
 		}
 	}
 	return out

@@ -103,7 +103,7 @@ func (a *action) reviewTurn(ctx context.Context) (report reviewReport) {
 		}
 		saveCtx := context.WithoutCancel(ctx)
 		if report.err != nil {
-			if ctx.Err() != nil || errors.Is(report.err, errAbandoned) {
+			if a.stopped(ctx, report.err) || errors.Is(report.err, errAbandoned) {
 				a.interrupted(saveCtx)
 				return
 			}

@@ -77,7 +77,7 @@ test("from an idea to finished work", async ({ page, app }) => {
   await expect(page.locator(".tasks li")).toHaveText([/1\. Storage.*Done/, /2\. Interface.*Done/, /3\. Finishing touches.*Done/]);
   await page.getByRole("link", { name: "Build review after task 3" }).click();
   await expect(page.locator(".history .entry")).toHaveCount(2);
-  await expect(page.locator(".history")).toContainText("Full correctness review of build 1");
+  await expect(page.locator(".history")).toContainText("Correctness review of build 1");
   await page.getByRole("link", { name: "Tasks", exact: true }).click();
   await page.getByRole("link", { name: "3. Finishing touches" }).click();
   await expect(page.getByRole("heading", { name: "Cleanup" })).toHaveCount(0);
@@ -89,8 +89,8 @@ test("from an idea to finished work", async ({ page, app }) => {
   for (const text of ["My family", "A thousand tasks", "Use a single file", "Keep it small", "Approved by local"]) {
     await expect(history).toContainText(text);
   }
-  await expect(history).toContainText("Full correctness review of build 1");
-  await expect(history).toContainText("Full cleanup review of build 1");
+  await expect(history).toContainText("Correctness review of build 1");
+  await expect(history).toContainText("Cleanup review of build 1");
   const entries = await app.get<HistoryEntry[]>(`/projects/${id}/history`);
   await expect(history.locator(".entry")).toHaveCount(entries.length);
   const answered = { comments: 0, findings: 0 };
@@ -229,7 +229,8 @@ test("a stopped turn continues or is discarded", async ({ page, app }) => {
   await expect(discard).toBeVisible();
   await page.getByRole("button", { name: "Resume" }).click();
   await running();
-  expect(await prompt()).toContain("You were interrupted, and any commands you had running were stopped. Continue.");
+  // The session is that of the blocked turn, which didn't have these instructions.
+  expect(await prompt()).toMatch(/You were interrupted, and any commands you had running were stopped\. If you have not seen the instructions for this turn, read them in `.+`\. Continue\./);
 
   await page.getByRole("button", { name: "Pause" }).click();
   await discard.click();

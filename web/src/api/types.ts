@@ -5,7 +5,7 @@ export type ImprovementStage = "feedback" | "setup" | "inspect" | "select" | "pr
 export type BatchDecision = "accepted" | "rejected" | "discarded" | "no_change";
 export type Verdict = "pass" | "fail" | "inconclusive";
 export type ItemStatus = "queued" | "building" | "passed" | "satisfied";
-export type ProposalStatus = "open" | "deferred" | "dismissed" | "selected" | "passed" | "satisfied" | "accepted" | "rejected" | "discarded" | "no_change";
+export type ProposalStatus = "open" | "deferred" | "dismissed" | "selected" | "passed" | "satisfied" | "accepted" | "rejected" | "discarded";
 export type ImprovementOperation = "start" | "publish" | "select" | "dismiss" | "defer" | "accept" | "reject" | "rerun" | "changes" | "sync" | "discard";
 export type ActionKind = "review_feedback" | "sync_branch" | "inspect_product" | "prepare_candidate" | "check_scope" | "measure_candidate" | "evaluate_candidate" | "promote_candidate" | "wait" | "prepare_repo" | "run_planner" | "publish_design" | "run_breakdown" | "start_task" | "run_implementer" | "run_reviewer" | "finalize_task" | "evaluate_product" | "deliver";
 export type ProductDecision = "fix" | "rerun" | "deliver";
@@ -114,7 +114,7 @@ export interface Project {
   build_reviews: Task[];
   tasks: Task[];
   usage: Usage;
-  usage_by_role: { [key: string]: Usage};
+  usage_by_role: { [K in Role]?: Usage };
   usage_by_agent: { [key: string]: Usage};
   delivery: Delivery;
   updated_at: string;
@@ -277,7 +277,7 @@ export interface Run {
   kind: RunKind;
   agent: string;
   status: RunStatus;
-  task: number /* int */; // 0 for planner turns
+  task: number /* int */; // 0 for turns without a task
   stage: Stage | '';
   iteration: number /* int */;
   not_before: string | null;
@@ -461,20 +461,26 @@ export interface CommentRequest {
 export interface CancelRequest {
   build: number /* int */;
 }
+/**
+ * DiscardWorkRequest names the version of the project that the owner has seen.
+ */
+export interface DiscardWorkRequest {
+  version: number /* int */;
+}
 export interface RetryRequest {
   guidance?: string;
 }
 export interface Selection {
   proposal: string;
-  text: string;
+  text?: string;
 }
 export interface Improve {
   items?: Selection[];
   version: number /* int */;
   operation: ImprovementOperation;
-  settings: ImprovementSettings;
-  proposal: string;
-  text: string;
+  settings?: ImprovementSettings;
+  proposal?: string;
+  text?: string;
 }
 export interface ProductReviewRequest {
   version: number /* int */;

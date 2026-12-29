@@ -126,7 +126,10 @@ func TestProtectOwnerEditsOnResumeAndRetry(t *testing.T) {
 	write(tracked, original)
 	// The owner can edit again after the controller checks but before the worker wakes.
 	write(added, []byte("owner"))
-	b.command(id, project.Resume{})
+	if err := b.commitCommand(t.Context(), id, project.Resume{}); err != nil {
+		t.Fatal(err)
+	}
+	b.engine.Wake(id)
 	failed := b.expect(id, project.PhaseImplementation, project.StateFailed)
 	if !strings.Contains(failed.Project.Error, s.SavedCommit()) {
 		t.Fatal(failed.Project.Error)

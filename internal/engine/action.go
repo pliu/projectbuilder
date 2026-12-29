@@ -29,6 +29,7 @@ type action struct {
 	// suspended means that the checkout has the work of a turn whose session can continue
 	// in it, be it an earlier attempt or this one.
 	suspended bool
+	returned  bool            // the agent ended its turn by itself
 	cleanup   func(keep bool) // ends the use of a disposable checkout
 	abandoned <-chan struct{} // closed if a build reviewer is not to wait for a usage limit
 }
@@ -51,19 +52,7 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	var err error
 	switch a.Kind {
 	case project.SyncBranch:
-		p := a.snapshot.Project
-		base := a.snapshot.Accepted().EndSHA
-		dir := a.Workspace.CandidateDir(p)
-		target := p.Improvement.SyncTarget
-		if target == "" {
-			target, err = gitops.PrepareSync(ctx, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.repo(), dir, p.WorkBranch, p.BaseBranch, base, p.DocsDir())
-			if err == nil {
-				err = roomForDesign(dir, p.DocsDir())
-			}
-		} else {
-			err = gitops.Promote(context.WithoutCancel(ctx), a.repo(), dir, p.WorkBranch, base, target, p.DocsDir())
-		}
-		result = project.ImprovementResult{Action: a.Kind, Candidate: target}
+		result, err = a.syncBranch(ctx)
 	case project.PrepareCandidate:
 		result, err = a.prepareCandidate(ctx)
 	case project.CheckScope:
@@ -91,10 +80,19 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	case project.Deliver:
 		result, err = a.deliver(ctx)
 	}
+	if a.stopped(ctx, err) {
+		return nil
+	}
 	if err != nil {
 		return project.Failed{Kind: failureKind(err), Message: err.Error()}
 	}
 	return result
+}
+
+// stopped reports whether an error only says that a pause or shutdown has stopped the
+// work. The agent may have failed by itself just before.
+func (a *action) stopped(ctx context.Context, err error) bool {
+	return err != nil && ctx.Err() != nil && (!a.returned || errors.Is(err, context.Canceled))
 }
 
 var (
@@ -113,7 +111,7 @@ func (a *action) panicked(value any) error {
 
 // permanent lists errors that repeating an action can't fix.
 var permanent = []error{
-	gitops.ErrInvalidSource, gitops.ErrAccess, gitops.ErrNotFound, gitops.ErrEmpty, gitops.ErrRejected,
+	gitops.ErrInvalidSource, gitops.ErrAccess, gitops.ErrNotFound, gitops.ErrEmpty, gitops.ErrRejected, gitops.ErrMerge,
 	hosting.ErrNoToken, hosting.ErrBadToken, hosting.ErrNotFound, hosting.ErrReadOnly, hosting.ErrRejected,
 	errUnavailable, errInternal, errNotSaved, errNoRoom, errCheckout, workspace.ErrFrozen,
 }

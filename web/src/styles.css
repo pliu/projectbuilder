@@ -265,6 +265,11 @@ fieldset {
   accent-color: var(--blue);
 }
 
+.notice:not(.notice-error) {
+  background: var(--surface);
+  border: 1px solid var(--blue);
+}
+
 .new-project .notice {
   color: var(--signal);
   background: var(--signal-soft);
@@ -852,11 +857,6 @@ td {
     top: 1rem;
     align-self: start;
   }
-}
-
-.notice:not(.notice-error) {
-  background: var(--surface);
-  border: 1px solid var(--blue);
 }
 
 .comments {

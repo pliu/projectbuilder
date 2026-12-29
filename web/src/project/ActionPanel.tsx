@@ -94,12 +94,13 @@ export function ActionPanel({ project: p, actions }: Props) {
             <>
               <p>The agent’s unfinished work is kept. When you resume, it continues where it stopped. Don’t change files in the checkout meanwhile.</p>
               <ConfirmButton
+                key={p.version}
                 label="Discard unfinished work"
                 disabled={actions.pending}
                 question="Discard what the agent has done in this turn? Its files are reset, and the turn starts over in a new session when you resume."
                 confirm="Discard it"
                 refuse="Keep it"
-                onConfirm={() => void actions.run("discard_work")}
+                onConfirm={() => void actions.run("discard_work", { version: p.version })}
               />
             </>
           ) : (

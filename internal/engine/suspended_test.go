@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,8 +70,7 @@ func TestUnavailableAgentKeepsWork(t *testing.T) {
 				} else {
 					b.command(id, project.Pause{})
 					b.settle(id)
-					b.agent.unavailable.Store(true)
-					b.engine.Agents.Refresh(t.Context())
+					b.agent.unavailable.Store(true) // since the last check
 					b.command(id, project.Resume{})
 				}
 				if s := b.settle(id).Project; s.State != project.StateFailed || !strings.Contains(s.Error, "logged in") {
@@ -139,8 +139,18 @@ func TestPauseBeforeResultIsSaved(t *testing.T) {
 					armed.Store(true)
 					return r, err
 				}
-				if _, err := os.Stat(file); err != nil || turn.SessionID == "" || !strings.HasSuffix(turn.Prompt, interruption) {
+				if _, err := os.Stat(file); err != nil || turn.SessionID == "" || !strings.HasSuffix(turn.Prompt, "Continue.") {
 					t.Errorf("did not continue in session %q: %v", turn.SessionID, err)
+				}
+				// The planner's session knew nothing about this turn when it started.
+				_, sent, inherited := strings.Cut(turn.Prompt, "read them in `")
+				if inherited != (kind == "breakdown") {
+					t.Errorf("prompt %q", turn.Prompt)
+				}
+				if name, _, _ := strings.Cut(sent, "`"); inherited {
+					if data, err := os.ReadFile(name); err != nil || !strings.Contains(string(data), turn.OutputDir) {
+						t.Errorf("no instructions in %s: %v", name, err)
+					}
 				}
 				return run(ctx, turn)
 			}
@@ -180,42 +190,93 @@ func TestPauseBeforeResultIsSaved(t *testing.T) {
 
 // A turn that has failed stays failed if a pause arrives, so that the agent is told why.
 func TestPauseBeforeFailureIsSaved(t *testing.T) {
+	for _, build := range []bool{false, true} {
+		for _, late := range []bool{false, true} {
+			t.Run(fmt.Sprintf("build review %t, late %t", build, late), func(t *testing.T) {
+				if build && late {
+					t.Skip("the reviewer's failure is saved already")
+				}
+				b := newBench(t)
+				var id string
+				var armed atomic.Bool
+				if late {
+					b.engine.Store = pausingStore{b.store, func() {
+						if err := b.commitCommand(t.Context(), id, project.Pause{}); err != nil {
+							t.Error(err)
+						}
+					}, &armed}
+				} else {
+					b.engine.Store = failingStore{Store: b.store, usage: func() error {
+						if armed.CompareAndSwap(true, false) {
+							b.command(id, project.Pause{})
+						}
+						return nil
+					}}
+				}
+				calls := 0
+				b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+					if build != h.BuildReview || !build && (h.Kind != "implement" || h.Task != 1) || calls == 2 {
+						return run(ctx, turn)
+					}
+					if calls++; calls == 1 {
+						armed.Store(true)
+						return &agent.Result{SessionID: "session"}, os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(`{"kind":"nonsense"}`), 0o600)
+					}
+					if !strings.Contains(turn.Prompt, "What was wrong with the last output") {
+						t.Errorf("the agent is not told what was wrong: %s", turn.Prompt)
+					}
+					return run(ctx, turn)
+				}
+				id = b.approved(scratch, "Fail late")
+				b.expect(id, project.PhaseImplementation, project.StatePaused)
+				if r := b.lastRun(id); r.Status != failed || r.Error == "" {
+					t.Errorf("the turn is %s: %q", r.Status, r.Error)
+				}
+				b.expectCleanRepo(id)
+				b.command(id, project.Resume{})
+				if build {
+					b.completed(b.settle(id), done, done, done)
+				} else {
+					b.untilFirstTask(id)
+				}
+				if calls != 2 {
+					t.Errorf("got %d calls", calls)
+				}
+			})
+		}
+	}
+}
+
+// A pause during the check of the login doesn't hide why the agent failed.
+func TestPauseWhileCheckingLogin(t *testing.T) {
 	b := newBench(t)
 	var id string
 	var armed atomic.Bool
-	b.engine.Store = pausingStore{b.store, func() {
-		if err := b.commitCommand(t.Context(), id, project.Pause{}); err != nil {
-			t.Error(err)
+	b.agent.checking = func() {
+		if armed.CompareAndSwap(true, false) {
+			b.command(id, project.Pause{})
 		}
-	}, &armed}
+	}
 	calls := 0
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Kind != "implement" || h.Task != 1 {
-			return run(ctx, turn)
-		}
 		if calls++; calls == 1 {
 			armed.Store(true)
-			return &agent.Result{SessionID: "session"}, os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(`{"kind":"nonsense"}`), 0o600)
-		}
-		if !strings.Contains(turn.Prompt, "What was wrong with the last output") {
-			t.Errorf("the agent is not told what was wrong: %s", turn.Prompt)
+			return &agent.Result{SessionID: "session"}, errors.New("crashed")
 		}
 		return run(ctx, turn)
 	}
-	id = b.approved(scratch, "Fail late")
-	b.expect(id, project.PhaseImplementation, project.StatePaused)
-	if r := b.lastRun(id); r.Status != failed || r.Error == "" {
+	id = b.create("Crash")
+	b.start()
+	b.expect(id, project.PhasePlanning, project.StatePaused)
+	if r := b.lastRun(id); r.Status != failed || r.Error != "crashed" {
 		t.Errorf("the turn is %s: %q", r.Status, r.Error)
 	}
-	b.expectCleanRepo(id)
-	b.command(id, project.Resume{})
-	b.untilFirstTask(id)
 }
 
-// The implementer may commit its own work. It is kept, unless the branch was reset or
-// moved to something else.
+// The implementer may commit its own work and switch to another branch. The work is kept,
+// unless the project's branch was reset or moved to something else.
 func TestOwnCommitsAreKept(t *testing.T) {
-	for name, kept := range map[string]bool{"ahead": true, "elsewhere": false} {
+	for name, kept := range map[string]bool{"ahead": true, "elsewhere": false, "other branch": true, "renamed branch": true, "detached": true} {
 		t.Run(name, func(t *testing.T) {
 			var b *bench
 			calls := 0
@@ -229,8 +290,15 @@ func TestOwnCommitsAreKept(t *testing.T) {
 			b.command(id, project.Pause{})
 			b.settle(id)
 			commit := []string{"-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "mine"}
-			if !kept {
+			switch name {
+			case "elsewhere":
 				b.git(id, "reset", "-q", "--soft", "HEAD~1")
+			case "other branch":
+				b.git(id, "switch", "-q", "-c", "feature")
+			case "renamed branch":
+				b.git(id, "branch", "-m", "feature")
+			case "detached":
+				b.git(id, "switch", "-q", "--detach")
 			}
 			b.git(id, "add", "partial.txt")
 			b.git(id, commit...)

@@ -43,7 +43,7 @@ function running(run: Run): string {
   const iteration = run.stage && reviewIteration(run.stage, run.iteration, run.task === 0);
   if (run.task === 0 && run.stage) {
     const action = run.kind === "implement" ? "Addressing findings from" : "Running";
-    return `${action} the full ${run.stage} review of build ${run.build}, ${iteration}`;
+    return `${action} the ${run.stage} review of build ${run.build}, ${iteration}`;
   }
   switch (run.kind) {
     case "inspect":

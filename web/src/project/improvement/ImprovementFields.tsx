@@ -21,7 +21,7 @@ export function ImprovementFields({ draft, onChange, errors = {} }: Props) {
         {props => <textarea {...props} placeholder="Make entering transactions faster on mobile" required rows={3}
           value={draft.mission} onChange={e => set({ mission: e.target.value })} />}
       </Field>
-      <Field label="Allowed scope (optional)" hint="Leave blank to allow changes anywhere in the project needed for your selected improvements." error={errors["improvement.scope"]}>
+      <Field label="Allowed scope (optional)" hint="Leave blank to allow changes anywhere in the project needed for your selected improvements.">
         {props => <textarea {...props} placeholder="Change the form and tests. Keep storage and validation unchanged." rows={2}
           value={draft.scope} onChange={e => set({ scope: e.target.value })} />}
       </Field>

@@ -25,7 +25,7 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	conversation, last := a.conversation(&run)
 	retained := last != nil && run.OutputRunID != "" && a.Workspace.RunDir(p, run.OutputRunID).HasOutput()
 	work := a.repo()
-	if run.Role() == project.RolePlanner || a.independent(run) {
+	if !a.usesRepo() {
 		dir, cleanup, e := a.Workspace.TurnDir(p, a.reviewer)
 		if e != nil {
 			return nil, e
@@ -60,6 +60,9 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	in := a.promptInput(run)
 	in.Resuming, in.Retained = last != nil, retained
 	in.Interrupted = last != nil && !last.MetLimit()
+	if retained && a.inherited(*last) {
+		in.EarlierPrompt = a.Workspace.RunDir(p, last.OutputRunID).PromptFile()
+	}
 	ag, ok := a.Agents.Get(run.Agent)
 	prefixer, _ := ag.(roles.Prefixer)
 	prompt, fallback, err := roles.Prompts(in, prefixer, conversation.SessionID != "")
@@ -92,6 +95,13 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	return a.executeTurn(ctx, ag, g, turn, a.Workspace.RunDir(p, run.OutputRunID))
 }
 
+// usesRepo reports whether the turn works in the project's own checkout. All others get a
+// disposable copy.
+func (a *action) usesRepo() bool {
+	return a.Kind == project.DoImplement || a.Kind == project.DoReview && !a.task().IsBuildReview()
+}
+
+// independent reports whether the turn starts a session of its own.
 func (a *action) independent(run project.Run) bool {
 	return a.reviewer != "" || run.Independent()
 }
@@ -153,9 +163,10 @@ func (a *action) tryBegin(ctx context.Context, ag agent.Agent, g *gate) (started
 }
 
 // available trusts a positive answer from the last check, but not a negative one,
-// since a human may have just fixed the problem.
+// since a human may have just fixed the problem. It trusts neither if a failed start
+// could cost the work of a suspended turn.
 func (a *action) available(ctx context.Context, ag agent.Agent) bool {
-	if a.Agents.Available(ag.Name()) {
+	if !a.suspended && a.Agents.Available(ag.Name()) {
 		return true
 	}
 	a.Agents.Refresh(ctx)

@@ -79,7 +79,7 @@ type Store interface {
 	// RecordUsage saves what a turn took, including the end of a usage limit it
 	// met, together with its conversation. It does not depend on the project's
 	// version, so a discarded result is still accounted for.
-	RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error
+	RecordUsage(ctx context.Context, r project.Run) error
 	// LiftHold ends an agent's holds that last beyond now, in all projects. The
 	// runs keep a time, which shows that they met a usage limit.
 	LiftHold(ctx context.Context, agent string, now time.Time) error

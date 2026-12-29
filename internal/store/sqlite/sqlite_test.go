@@ -102,7 +102,7 @@ func TestSessionHistorySurvivesReopening(t *testing.T) {
 		t.Fatalf("before return: %+v, %v", got, err)
 	}
 	c.SessionID, c.ResumeState = "replacement", "usage"
-	if err := s.RecordUsage(ctx, r.ID, project.RunUsage{LimitedUntil: now.Add(time.Hour)}, c); err != nil {
+	if err := s.RecordUsage(ctx, project.Run{ID: r.ID, NotBefore: now.Add(time.Hour), Conversation: c}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

@@ -1,5 +1,5 @@
 {{- define "continue"}}{{if .Guidance}}{{template "guidance" .}}
-{{end}}{{if .Interrupted}}You were interrupted, and any commands you had running were stopped. {{end}}Continue.{{end}}
+{{end}}{{if .Interrupted}}You were interrupted, and any commands you had running were stopped. {{end}}{{if .EarlierPrompt}}If you have not seen the instructions for this turn, read them in `{{.EarlierPrompt}}`. {{end}}Continue.{{end}}
 
 {{- define "fix"}}# Address the {{.Task.Stage}} findings for {{.Task.Label}}
 

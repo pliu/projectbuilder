@@ -88,7 +88,7 @@ type Project struct {
 	BuildReviews        []Task                         `json:"build_reviews"`
 	Tasks               []Task                         `json:"tasks"`
 	Usage               Usage                          `json:"usage"`
-	UsageByRole         map[string]Usage               `json:"usage_by_role"`
+	UsageByRole         map[project.Role]Usage         `json:"usage_by_role" tstype:"{ [K in Role]?: Usage }"`
 	UsageByAgent        map[string]Usage               `json:"usage_by_agent"`
 	Delivery            Delivery                       `json:"delivery"`
 	UpdatedAt           time.Time                      `json:"updated_at"`
@@ -246,7 +246,7 @@ type Run struct {
 	Kind              project.RunKind    `json:"kind"`
 	Agent             string             `json:"agent"`
 	Status            project.RunStatus  `json:"status"`
-	Task              int                `json:"task"` // 0 for planner turns
+	Task              int                `json:"task"` // 0 for turns without a task
 	Stage             project.Stage      `json:"stage" tstype:"Stage | ''"`
 	Iteration         int                `json:"iteration"`
 	NotBefore         *time.Time         `json:"not_before"`

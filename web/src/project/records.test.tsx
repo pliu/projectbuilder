@@ -304,7 +304,7 @@ test("the last build round can still receive a response after review", async () 
     "GET /projects/p1/history": () => [first, last].map(it => entry(ended.finished_at, { iteration: it })),
   });
   await screen.findByText("No response yet");
-  expect(screen.getByText(/Full correctness review .*round 1/).parentElement).toHaveTextContent(/Two problems.*Implementer response.*Wrote it/);
+  expect(screen.getByText(/Correctness review .*round 1/).parentElement).toHaveTextContent(/Two problems.*Implementer response.*Wrote it/);
   expect(screen.queryByText(/Responses in iteration/)).toBeNull();
 });
 

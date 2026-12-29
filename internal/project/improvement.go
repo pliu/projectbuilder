@@ -64,7 +64,6 @@ const (
 	ProposalAccepted  ProposalStatus = "accepted"
 	ProposalRejected  ProposalStatus = "rejected"
 	ProposalDiscarded ProposalStatus = "discarded"
-	ProposalNoChange  ProposalStatus = "no_change"
 )
 
 type ImprovementSettings struct {

@@ -219,9 +219,10 @@ func (s *Store) UpdateRun(ctx context.Context, r project.Run, ev project.Event) 
 	})
 }
 
-// updateRun writes what can change during a run's life, except its usage.
+// updateRun writes what can change during a run's life, except its usage. Once the agent
+// has returned, only LiftHold changes not_before.
 func updateRun(ctx context.Context, q querier, r project.Run) error {
-	return execOne(ctx, q, `UPDATE runs SET status = ?, not_before = ?, summary = ?, error = ?, started_at = ?, finished_at = ? WHERE id = ? AND project_id = ?`,
+	return execOne(ctx, q, `UPDATE runs SET status = ?, not_before = iif(duration_ms IS NULL, ?, not_before), summary = ?, error = ?, started_at = ?, finished_at = ? WHERE id = ? AND project_id = ?`,
 		r.Status, ts(r.NotBefore), r.Summary, r.Error, ts(r.StartedAt), ts(r.FinishedAt), r.ID, r.ProjectID)
 }
 
@@ -229,7 +230,8 @@ func (s *Store) RecordSession(ctx context.Context, runID string, c project.Conve
 	return execOne(ctx, s.db, `UPDATE runs SET session_id = ?, resume_state = ? WHERE id = ? AND status = 'running'`, c.SessionID, c.ResumeState, runID)
 }
 
-func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsage, c project.Conversation) error {
+func (s *Store) RecordUsage(ctx context.Context, r project.Run) error {
+	u, c := r.RunUsage, r.Conversation
 	var ms, input, cached, written, output any
 	if u.Duration != nil {
 		ms = u.Duration.Round(time.Millisecond).Milliseconds()
@@ -238,7 +240,7 @@ func (s *Store) RecordUsage(ctx context.Context, runID string, u project.RunUsag
 		input, cached, written, output = t.Input, t.CachedInput, t.CacheWrite, t.Output
 	}
 	return execOne(ctx, s.db, `UPDATE runs SET (`+usageColumns+`) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), not_before = coalesce(?, not_before) WHERE id = ?`,
-		ms, u.Model, input, cached, written, output, u.CostUSD, cmp.Or(u.CostSource, project.CostUnknown), c.SessionID, c.ResumeState, ts(u.LimitedUntil), runID)
+		ms, u.Model, input, cached, written, output, u.CostUSD, cmp.Or(u.CostSource, project.CostUnknown), c.SessionID, c.ResumeState, ts(r.NotBefore), r.ID)
 }
 
 func (s *Store) LiftHold(ctx context.Context, agent string, now time.Time) error {

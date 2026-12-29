@@ -63,20 +63,22 @@ func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 	s.changing.Lock()
 	defer s.changing.Unlock()
 	for {
-		snapshot, err := s.Store.Snapshot(ctx, id)
-		if err != nil {
-			return err
-		}
-		if _, discarding := r.(project.DiscardWork); discarding {
+		var snapshot project.Snapshot
+		var err error
+		if discard, ok := r.(project.DiscardWork); ok {
 			// The end of a turn that is still stopping would restore its session.
 			if s.Busy != nil && s.Busy(id) {
 				return fmt.Errorf("%w: the agent is still stopping. Try again in a moment", project.ErrConflict)
 			}
-			records, err := s.Store.Records(ctx, id)
-			if err != nil {
-				return err
-			}
-			r = project.DiscardWork{Runs: records.Suspended()}
+			var records project.Records
+			records, err = s.Store.Records(ctx, id)
+			snapshot, discard.Runs = records.Snapshot(), records.Suspended()
+			r = discard
+		} else {
+			snapshot, err = s.Store.Snapshot(ctx, id)
+		}
+		if err != nil {
+			return err
 		}
 		change, err := project.Apply(snapshot, project.Command{Actor: actor, Now: time.Now(), Request: r})
 		if err != nil {
@@ -110,14 +112,8 @@ func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 		// A completed build owns no unfinished changes. Never let a leftover
 		// marker authorize a reset of the human's checkout during planning.
 		if _, continuing := r.(project.Continue); continuing {
-			pending, err := s.Workspace.PendingReset(snapshot.Project)
-			if err != nil {
+			if err := s.Workspace.ClearReset(snapshot.Project); err != nil {
 				return err
-			}
-			if pending {
-				if err := s.Workspace.ClearReset(snapshot.Project); err != nil {
-					return err
-				}
 			}
 		}
 		// The lock covers the frozen copy and the decision. A crash before

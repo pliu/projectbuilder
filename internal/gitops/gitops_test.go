@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1342,6 +1343,41 @@ func TestMovedIgnoredFiles(t *testing.T) {
 	ok(t, ResetTo(t.Context(), r.Dir, next))
 	if !exists(filepath.Join(r.Dir, "settings/local.yml")) || exists(filepath.Join(r.Dir, "config")) {
 		t.Error("a reset undid an accepted move")
+	}
+}
+
+// An agent may move the owner's settings over an example that is tracked, and also edit
+// them.
+func TestIgnoredFileOverTrackedOne(t *testing.T) {
+	for _, edited := range []bool{false, true} {
+		if edited && runtime.GOOS != "darwin" {
+			continue // see since
+		}
+		r, _ := clone(t)
+		write(t, r.Dir, map[string]string{".gitignore": ".env\n", "env.example": "x"})
+		base := checkpoint(t, r)
+		write(t, r.Dir, map[string]string{".env": "secret"})
+		ok(t, RememberIgnored(t.Context(), r.Dir))
+		ok(t, os.Rename(filepath.Join(r.Dir, ".env"), filepath.Join(r.Dir, "env.example")))
+		want := "secret"
+		if edited {
+			want = "secret and more"
+			write(t, r.Dir, map[string]string{"env.example": want})
+		}
+		err := CheckIgnored(t.Context(), r.Dir)
+		if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(e.Files, []string{"env.example (moved from .env)"}) {
+			t.Fatalf("edited %t: got %v", edited, err)
+		}
+		ok(t, ResetTo(t.Context(), r.Dir, base))
+		if got := files(t, r.Dir, base)["env.example"]; got != "x" {
+			t.Errorf("the example contains %q", got)
+		}
+		if got, _ := os.ReadFile(filepath.Join(r.Dir, ".env")); string(got) != want {
+			t.Errorf("edited %t: after the reset, the settings contain %q", edited, got)
+		}
+		if got := git(t, r.Dir, "status", "--porcelain"); got != "" {
+			t.Errorf("after the reset: %s", got)
+		}
 	}
 }
 

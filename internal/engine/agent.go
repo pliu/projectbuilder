@@ -29,6 +29,9 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	start := time.Now()
 	result, err := a.call(ctx, ag, turn)
 	duration := time.Since(start)
+	// A pause or a shutdown ends the context, unlike the time limit of the turn.
+	stopped := ctx.Err() != nil
+	a.returned = !stopped
 	a.run.StartedAt = start // instead of when it was recorded as running
 	limit, limited := errors.AsType[*agent.LimitError](err)
 	if limited {
@@ -43,24 +46,20 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 		fmt.Fprintf(turn.Log, "%s\n", result.Message)
 	}
 	a.run.RunUsage = usage(result, duration)
-	if limited {
-		a.run.LimitedUntil = a.run.NotBefore
-	}
 	// It has no ID if the CLI rejected the requested one and stopped before it
 	// assigned another.
 	a.run.Conversation = conversation(result.SessionID, result.ResumeState)
-	saveErr := a.persist(saveCtx, func() error { return a.Store.RecordUsage(saveCtx, a.run.ID, a.run.RunUsage, a.run.Conversation) })
+	saveErr := a.persist(saveCtx, func() error { return a.Store.RecordUsage(saveCtx, *a.run) })
 	if saveErr != nil {
 		// Another turn would not know where the conversation or its totals are.
 		// This matters more than the turn's own error, which is only mentioned.
 		return fmt.Errorf("%w: %w (the turn itself returned: %v)", errNotSaved, saveErr, err)
 	}
-	// A pause or a shutdown ends the context, unlike the time limit of the turn. After a
-	// cancel, the checkout is reset once the worker sees that the project has stopped.
-	a.suspended = (limited || ctx.Err() != nil) && a.run.Conversation.SessionID != ""
+	// After a cancel, the checkout is reset once the worker sees that the project has stopped.
+	a.suspended = (limited || stopped) && a.run.Conversation.SessionID != ""
 	if err != nil && !limited && ctx.Err() == nil {
 		// The agent may have been logged out since the last check.
-		if a.Agents.Refresh(ctx); !a.Agents.Available(ag.Name()) {
+		if a.Agents.Refresh(ctx); ctx.Err() == nil && !a.Agents.Available(ag.Name()) {
 			return fmt.Errorf("%w. It said: %w", unavailable(ag), err)
 		}
 	}

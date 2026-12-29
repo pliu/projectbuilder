@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { turnAction, turnContext } from "../activity";
 import { useRun, useRuns } from "../api/queries";
-import type { Project, Run, Usage } from "../api/types";
+import type { Project, Role, Run, Usage } from "../api/types";
 import { Elapsed } from "../components/Elapsed";
 import { Loading } from "../components/Notice";
 import { count, formatTime, runCost, runTime, totalCost, totalTime } from "../format";
@@ -63,7 +63,7 @@ export function TurnsTab({ project: p }: { project: Project }) {
   );
 }
 
-const roles: Record<string, string> = {
+const roles: Record<Role, string> = {
   critic: "Product critic",
   evaluator: "Evaluator",
   planner: "Planner",
@@ -75,7 +75,7 @@ const roles: Record<string, string> = {
 function Totals({ project: p }: { project: Project }) {
   const rows: [string, Usage][] = [
     ["Project", p.usage],
-    ...Object.entries(roles).flatMap(([role, name]): [string, Usage][] => {
+    ...(Object.entries(roles) as [Role, string][]).flatMap(([role, name]): [string, Usage][] => {
       const u = p.usage_by_role[role];
       return u ? [[name, u]] : [];
     }),

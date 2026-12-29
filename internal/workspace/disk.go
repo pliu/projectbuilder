@@ -26,9 +26,6 @@ var ErrInvalidFile = safefile.ErrInvalid
 // tasksDir holds the task documents, within the project folder.
 const tasksDir = "tasks"
 
-// stagingPrefix starts the names of folders that are being built.
-const stagingPrefix = "staging-"
-
 // Disk holds the project folders on the local disk.
 type Disk struct {
 	dir string // holds one folder per project
@@ -241,61 +238,36 @@ func (f folder) copyDocuments(read func(string) ([]byte, error), files []string,
 	if err := errors.Join(problems...); err != nil {
 		return err
 	}
-	// Build the folder elsewhere and swap it in when it is complete.
-	staging := stagingPrefix + project.NewID()
-	if err := f.Mkdir(staging, 0o755); err != nil {
-		return err
-	}
-	remove := true
-	defer func() {
-		if remove {
-			f.RemoveAll(staging) // if this fails, it is in nobody's way
+	return safefile.Replace(f.Root, to, func(built string) error {
+		for i, name := range files {
+			target := path.Join(built, name)
+			if err := f.MkdirAll(path.Dir(target), 0o755); err != nil {
+				return err
+			}
+			if err := f.WriteFile(target, contents[i], 0o644); err != nil {
+				return err
+			}
 		}
-	}()
-	built, old := path.Join(staging, "new"), path.Join(staging, "old")
-	for i, name := range files {
-		target := path.Join(built, name)
-		if err := f.MkdirAll(path.Dir(target), 0o755); err != nil {
+		// Names that differ only in case or accents can be the same file or folder, which
+		// then has the spelling of the first.
+		stored := map[string]bool{}
+		err := fs.WalkDir(f.FS(), built, func(name string, _ fs.DirEntry, err error) error {
+			stored[name] = true
+			return err
+		})
+		if err != nil {
 			return err
 		}
-		if err := f.WriteFile(target, contents[i], 0o644); err != nil {
+		for _, name := range files {
+			if !stored[path.Join(built, name)] {
+				return fmt.Errorf("%w: the disk stores %q under another name; spell each file and folder in only one way", ErrInvalidFile, name)
+			}
+		}
+		if err := safefile.NoLinks(f.Root, to); err != nil {
 			return err
 		}
-	}
-	// Names that differ only in case or accents can be the same file or folder, which
-	// then has the spelling of the first.
-	stored := map[string]bool{}
-	err := fs.WalkDir(f.FS(), built, func(name string, _ fs.DirEntry, err error) error {
-		stored[name] = true
-		return err
+		return f.MkdirAll(path.Dir(to), 0o755)
 	})
-	if err != nil {
-		return err
-	}
-	for _, name := range files {
-		if !stored[path.Join(built, name)] {
-			return fmt.Errorf("%w: the disk stores %q under another name; spell each file and folder in only one way", ErrInvalidFile, name)
-		}
-	}
-	if err := safefile.NoLinks(f.Root, to); err != nil {
-		return err
-	}
-	if err := f.MkdirAll(path.Dir(to), 0o755); err != nil {
-		return err
-	}
-	if err := f.Rename(to, old); errors.Is(err, fs.ErrNotExist) {
-		return f.Rename(built, to)
-	} else if err != nil {
-		return err
-	}
-	if err := f.Rename(built, to); err != nil {
-		if f.Rename(old, to) != nil {
-			remove = false
-			return fmt.Errorf("%w; the previous files are now in %s", err, old)
-		}
-		return err
-	}
-	return nil
 }
 
 func designDir(revision int) string { return fmt.Sprintf("design/rev-%03d", revision) }
@@ -351,6 +323,9 @@ func (r RunDir) HasOutput() bool {
 	info, err := root.Lstat(name)
 	return err == nil && info.IsDir()
 }
+
+// PromptFile is where an agent can read what it was sent.
+func (r RunDir) PromptFile() string { return filepath.Join(r.project, "runs", r.id, "prompt.md") }
 
 // Prompt returns the prompt saved by NewRun.
 func (r RunDir) Prompt() ([]byte, error) {

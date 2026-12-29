@@ -53,7 +53,8 @@ type (
 	Resume struct{}
 	// DiscardWork makes a suspended turn start over in a new session.
 	DiscardWork struct {
-		Runs []Run // from Records.Suspended
+		Version int
+		Runs    []string // from Records.Suspended
 	}
 	Retry    struct{ Guidance string }
 	Cancel   struct{ Build int }
@@ -213,12 +214,13 @@ func Apply(s Snapshot, c Command) (Change, error) {
 		p.State = StateActive
 		b.event(EventResumed, "Resumed")
 	case DiscardWork:
+		if r.Version != s.Project.Version {
+			return Change{}, fmt.Errorf("%w: the project has changed. Check it again before you discard anything", ErrConflict)
+		}
 		if len(r.Runs) == 0 {
 			return Change{}, fmt.Errorf("%w: there is no unfinished work to discard", ErrConflict)
 		}
-		for _, run := range r.Runs {
-			b.Discarded = append(b.Discarded, run.ID)
-		}
+		b.Discarded = r.Runs
 		b.event(EventPaused, "Discarded the unfinished work. The turn starts over")
 	case Retry:
 		p.State, p.Attempt, p.Error = StateActive, 0, ""

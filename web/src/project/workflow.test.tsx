@@ -1,5 +1,5 @@
 import { MemoryRouter } from "react-router";
-import type { Iteration } from "../api/types";
+import type { Iteration, Project } from "../api/types";
 import { IterationView } from "./Iteration";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
@@ -53,6 +53,17 @@ test("a cancel confirmation expires when a later build appears", async () => {
   ] });
   await screen.findByText("Build 2");
   expect(screen.queryByRole("button", { name: "Cancel the project" })).toBeNull();
+});
+
+test("a question about unfinished work expires when the project changes", async () => {
+  const paused: Partial<Project> = { run_state: "paused", allowed_actions: ["resume", "discard_work", "cancel"] };
+  const server = fakeProject({ ...paused, version: 7 });
+  renderApp("/projects/p1");
+  fireEvent.click(await screen.findByRole("button", { name: "Discard unfinished work" }));
+  expect(screen.getByRole("button", { name: "Discard it" })).toBeInTheDocument();
+  server.change({ ...paused, version: 8 });
+  await screen.findByRole("button", { name: "Discard unfinished work" });
+  expect(screen.queryByRole("button", { name: "Discard it" })).toBeNull();
 });
 
 test("the response to the last task review is shown as the final fixes", () => {

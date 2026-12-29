@@ -13,6 +13,7 @@ import type {
   ApproveRequest,
   CancelRequest,
   ContinueRequest,
+  DiscardWorkRequest,
   FeedbackRequest,
   Improve,
   ProductReviewRequest,
@@ -201,16 +202,16 @@ function useChange<T>(id: string, kind: "act" | "edit", send: (change: T) => Pro
   };
 }
 
-export type ImproveFields = Partial<Omit<Improve, "version" | "operation">>;
+export type ImproveFields = Omit<Improve, "version" | "operation">;
 
 type ActionBodies = {
   answers: AnswersRequest;
   approve: ApproveRequest;
   cancel: CancelRequest;
   continue: ContinueRequest;
-  discard_work: undefined;
+  discard_work: DiscardWorkRequest;
   feedback: FeedbackRequest;
-  improve: Pick<Improve, "version" | "operation"> & ImproveFields;
+  improve: Improve;
   pause: undefined;
   product_review: ProductReviewRequest;
   resume: undefined;

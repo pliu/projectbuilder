@@ -93,7 +93,7 @@ func dropPartial(dir string) error {
 	defer root.Close()
 	entries, err := fs.ReadDir(root.FS(), ".")
 	for _, e := range entries {
-		if !e.IsDir() || !strings.Contains(e.Name(), safefile.PartialMark) && !strings.HasPrefix(e.Name(), stagingPrefix) {
+		if !e.IsDir() || !safefile.IsPartial(e.Name()) {
 			continue
 		}
 		if _, statErr := root.Lstat(e.Name() + "/old"); !errors.Is(statErr, fs.ErrNotExist) {
@@ -174,7 +174,10 @@ func clearNote(dir, name string) error {
 	if info, err := root.Lstat(name); err == nil && info.IsDir() {
 		return root.Rename(name, name+"-"+project.NewID())
 	}
-	return root.Remove(name)
+	if err := root.Remove(name); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // AcceptedDir is the permanent checkout, including while a candidate is active.
@@ -187,9 +190,5 @@ func (w Disk) CandidateDir(p project.Project) string {
 }
 
 func (w Disk) ClearCandidateReset(p project.Project) error {
-	err := clearNote(w.ProjectDir(p), candidateReset)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
+	return clearNote(w.ProjectDir(p), candidateReset)
 }

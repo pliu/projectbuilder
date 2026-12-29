@@ -65,12 +65,12 @@ func newProject(p control.Project) Project {
 		CurrentRuns: each(p.CurrentRuns, newRun),
 		Rounds:      each(p.Rounds, newRound), Revisions: each(p.Revisions, newRevision), Tasks: each(p.Tasks, newTask),
 		BuildReviews: each(p.BuildReviews, newTask),
-		Usage:        newUsage(p.Usage.Total), UsageByRole: map[string]Usage{}, UsageByAgent: map[string]Usage{},
+		Usage:        newUsage(p.Usage.Total), UsageByRole: map[project.Role]Usage{}, UsageByAgent: map[string]Usage{},
 		Delivery:  Delivery{Kind: p.Delivery, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody},
 		UpdatedAt: p.UpdatedAt,
 	}
 	for role, u := range p.Usage.ByRole {
-		out.UsageByRole[string(role)] = newUsage(u)
+		out.UsageByRole[role] = newUsage(u)
 	}
 	for agent, u := range p.Usage.ByAgent {
 		out.UsageByAgent[agent] = newUsage(u)

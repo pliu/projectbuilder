@@ -2,9 +2,7 @@ package gitops
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,8 +41,7 @@ func (r repo) identity(name string) string {
 	}
 	id := fmt.Sprint(stat.Dev, " ", stat.Ino)
 	if !info.IsDir() {
-		// Some disks soon give a new file the number of a deleted one.
-		id += fmt.Sprint(" ", info.Size(), " ", info.ModTime().UnixNano())
+		id += " " + since(info, stat) // some disks soon give a new file the number of a deleted one
 	}
 	return id
 }
@@ -165,12 +162,38 @@ func (r repo) moveBack(root *os.Root, m remembered, name string) (moved bool, er
 	return true, nil
 }
 
-// removeUntracked removes everything that is neither tracked nor ignored.
-func (r repo) removeUntracked(ctx context.Context) error {
-	m, err := r.remembered()
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+// uncover moves remembered files back that have taken the place of tracked ones, which a
+// hard reset would overwrite.
+func (r repo) uncover(ctx context.Context, m remembered) error {
+	moved := false
+	for name, id := range m.ids {
+		moved = moved || id != "" && r.identity(name) != id
+	}
+	if !moved {
+		return nil
+	}
+	out, err := r.git(ctx, "ls-files", "-z", "--cached")
+	if err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(r.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for name := range strings.SplitSeq(out, "\x00") {
+		if name == "" {
+			continue
+		}
+		if _, err := r.moveBack(root, m, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeUntracked removes everything that is neither tracked nor ignored.
+func (r repo) removeUntracked(ctx context.Context, m remembered) error {
 	if err := r.removeUntrackedRules(ctx, m); err != nil {
 		return err
 	}

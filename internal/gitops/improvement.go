@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
@@ -58,13 +59,13 @@ func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string
 	return CheckContinuation(ctx, dir, branch, sha, docs)
 }
 
+// ErrMerge means that upstream conflicts with the accepted version.
+var ErrMerge = errors.New("upstream merge failed")
+
 // PrepareSync merges the configured upstream in a disposable clone. The
 // accepted tree is untouched on conflicts. Persist the resulting SHA before
 // Promote so recovery can distinguish a completed sync from a moved branch.
-func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBranch, base, docs string) (string, error) {
-	if err := CheckContinuation(ctx, accepted, branch, base, docs); err != nil {
-		return "", err
-	}
+func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBranch, base string) (string, error) {
 	if err := src.validate(); err != nil {
 		return "", err
 	}
@@ -84,7 +85,7 @@ func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBra
 	cmd := r.command()
 	cmd.env = ident
 	if _, err := cmd.run(ctx, "merge", "--no-edit", "--no-gpg-sign", "--no-overwrite-ignore", "FETCH_HEAD"); err != nil {
-		return "", fmt.Errorf("upstream merge failed in the disposable checkout, accepted branch unchanged: %w", err)
+		return "", fmt.Errorf("%w in the disposable checkout, accepted branch unchanged: %v", ErrMerge, err)
 	}
 	return r.resolve(ctx, "HEAD")
 }

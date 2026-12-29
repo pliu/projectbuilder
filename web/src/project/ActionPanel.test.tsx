@@ -36,9 +36,9 @@ test.each<[string, Partial<Project>]>([
   ["Implementer is working on task 2, iteration 1 of 3", turn({ kind: "implement", stage: "correctness", iteration: 1 })],
   ["Implementer is working on task 2, final fixes", turn({ kind: "implement", stage: "correctness", iteration: 4 })],
   ["Reviewer is checking task 2, iteration 3 of 3", turn({ kind: "review", stage: "correctness", iteration: 3 })],
-  ["Running the full correctness review of build 2, round 3 of 3", turn({ task: 0, build: 2, kind: "review", stage: "correctness", iteration: 3 })],
-  ["Addressing findings from the full cleanup review of build 2, round 2 of 3", turn({ task: 0, build: 2, kind: "implement", stage: "cleanup", iteration: 2 })],
-  ["Running the full cleanup review of build 2, round 1 of 3", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1 })],
+  ["Running the correctness review of build 2, round 3 of 3", turn({ task: 0, build: 2, kind: "review", stage: "correctness", iteration: 3 })],
+  ["Addressing findings from the cleanup review of build 2, round 2 of 3", turn({ task: 0, build: 2, kind: "implement", stage: "cleanup", iteration: 2 })],
+  ["Running the cleanup review of build 2, round 1 of 3", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1 })],
   ["Waiting until claude is free: build 2 · cleanup review, round 1", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1, status: "queued" })],
   ["Delivering the result", { phase: "delivery" }],
 ])("an active project: %s", (text, change) => {
@@ -103,7 +103,7 @@ test("a paused turn can be discarded after a question", () => {
   fireEvent.click(screen.getByRole("button", { name: "Discard unfinished work" }));
   expect(actions.run).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Discard it" }));
-  expect(actions.run).toHaveBeenCalledWith("discard_work");
+  expect(actions.run).toHaveBeenCalledWith("discard_work", { version: 1 });
 });
 
 test("paused and cancelled", () => {

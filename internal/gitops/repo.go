@@ -116,43 +116,19 @@ func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error {
 	})
 }
 
-// replace builds a folder next to dir and swaps it in once it is complete, so a
+// replace builds a repo next to dir and swaps it in once it is complete, so a
 // failure leaves what was there.
 func replace(dir string, build func(tmp string) error) error {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp(filepath.Dir(dir), filepath.Base(dir)+safefile.PartialMark)
+	root, err := os.OpenRoot(filepath.Dir(dir))
 	if err != nil {
 		return err
 	}
-	remove := true
-	defer func() {
-		if root, err := os.OpenRoot(filepath.Dir(tmp)); remove && err == nil {
-			safefile.RemoveAll(root, filepath.Base(tmp))
-			root.Close()
-		}
-	}()
-	built, old := filepath.Join(tmp, "new"), filepath.Join(tmp, "old")
-	if err := build(built); err != nil {
-		return err
-	}
-	err = os.Rename(dir, old)
-	if errors.Is(err, fs.ErrNotExist) {
-		return os.Rename(built, dir)
-	}
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(built, dir); err != nil {
-		if undo := os.Rename(old, dir); undo != nil {
-			remove = false
-			return fmt.Errorf("%w; the previous folder is now at %s", err, old)
-		}
-		return err
-	}
-	return nil
+	defer root.Close()
+	return safefile.Replace(root, filepath.Base(dir), func(tmp string) error { return build(filepath.Join(root.Name(), tmp)) })
 }
 
 // The functions below work on a repo made by Init or Clone. None may be called
@@ -320,10 +296,17 @@ func ResetTo(ctx context.Context, dir, sha string) error {
 		if _, err := r.git(ctx, "reset", "--quiet", "--mixed", sha, "--"); err != nil {
 			return err
 		}
+		m, err := r.remembered()
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := r.uncover(ctx, m); err != nil {
+			return err
+		}
 		if _, err := r.git(ctx, "reset", "--quiet", "--hard", sha, "--"); err != nil {
 			return err
 		}
-		if err := r.removeUntracked(ctx); err != nil {
+		if err := r.removeUntracked(ctx, m); err != nil {
 			return err
 		}
 		return r.emptySubmodules(ctx)
@@ -503,40 +486,52 @@ func identity(ctx context.Context) ([]string, error) {
 // CheckBranch inspects a completed checkout without running open, which
 // would change HEAD and clean up Git state before we know whose edits are there.
 func CheckBranch(ctx context.Context, dir, branch, sha string) error {
-	return checkBranch(ctx, dir, branch, sha, false)
-}
-
-// CheckUnfinished is like CheckBranch, but accepts commits on top of sha. A turn that was
-// stopped can have made some, or the server when it saved the turn's work.
-func CheckUnfinished(ctx context.Context, dir, branch, sha string) error {
-	return checkBranch(ctx, dir, branch, sha, true)
-}
-
-func checkBranch(ctx context.Context, dir, branch, sha string, ahead bool) error {
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return errors.New("the project checkout is missing or has moved")
-	}
-	if _, _, err := inspect(filepath.Join(dir, ".git")); err != nil {
+	c, err := inspected(dir)
+	if err != nil {
 		return err
 	}
-	c := (repo{dir: dir}).command()
-	c.env = []string{"GIT_OPTIONAL_LOCKS=0"}
 	for _, ref := range []string{"HEAD", workRef} {
-		got, err := c.run(ctx, "symbolic-ref", "--quiet", ref)
-		if err != nil || got != "refs/heads/"+branch {
+		if got, err := c.run(ctx, "symbolic-ref", "--quiet", ref); err != nil || got != "refs/heads/"+branch {
 			return fmt.Errorf("restore the project checkout to branch %s before continuing", branch)
 		}
 	}
-	head, err := c.run(ctx, "rev-parse", "--verify", "HEAD")
-	if err == nil && head != sha && ahead {
-		if _, err := c.run(ctx, "merge-base", "--is-ancestor", sha, head); err == nil {
-			return nil
-		}
-	}
-	if err != nil || head != sha {
+	if head, err := c.run(ctx, "rev-parse", "--verify", "HEAD"); err != nil || head != sha {
 		return fmt.Errorf("the project branch moved since completion. Save your work elsewhere and restore %s to %s before continuing", branch, sha)
 	}
 	return nil
+}
+
+// CheckUnfinished checks whether an agent can continue in the checkout of its stopped turn.
+// It may have switched to another branch, since the files on disk are its result. The work
+// branch may have commits on top of sha, made by the agent or by the server when it saved
+// the turn's work.
+func CheckUnfinished(ctx context.Context, dir, branch, sha string) error {
+	c, err := inspected(dir)
+	if err != nil {
+		return err
+	}
+	if got, err := c.run(ctx, "symbolic-ref", "--quiet", workRef); err != nil || got != "refs/heads/"+branch {
+		return fmt.Errorf("the checkout does not belong to branch %s", branch)
+	}
+	head, err := c.run(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil { // the agent has renamed it
+		head = "HEAD"
+	}
+	_, err = c.run(ctx, "merge-base", "--is-ancestor", sha, head)
+	return err
+}
+
+// inspected returns the command for reading from a checkout that must not be changed.
+func inspected(dir string) (command, error) {
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return command{}, errors.New("the project checkout is missing or has moved")
+	}
+	if _, _, err := inspect(filepath.Join(dir, ".git")); err != nil {
+		return command{}, err
+	}
+	c := (repo{dir: dir}).command()
+	c.env = []string{"GIT_OPTIONAL_LOCKS=0"}
+	return c, nil
 }
 
 // globalIgnoreFile returns the user's ignore rules for all repos, if there are any.

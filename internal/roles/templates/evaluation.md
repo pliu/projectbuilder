@@ -72,7 +72,8 @@ Verdict must be pass, fail or inconclusive. Include 1 to 20 observations. Use at
 {{template "wholeProduct" .}}
 Compare the product with the version before this batch, using {{with .Project.Improvement.Current}}`git diff {{.Base}} {{.Candidate}}`{{end}}. Test it against the criteria of every item, including those already satisfied without changes. Do not require unselected work. Owner feedback overrides conflicting original criteria. For an item with `removed` set, check that the product no longer contains it. Reject out-of-scope changes.
 {{if .Project.Improvement.Current.Settings.Check}}`batch.before` and `batch.after` hold the results of the owner's verification command. Use both measurements.{{else}}The owner configured no verification command. That is not missing evidence. Rely on the journeys and tests you run yourself.{{end}}
-If the product passes, describe in the summary what actually changed, important assumptions, limitations and risks. Give practical, numbered owner verification steps in `verify`.
+If the product passes, describe in the summary what actually changed, important assumptions, limitations and risks.
+Whatever the verdict, give practical, numbered owner verification steps in `verify`.
 {{template "repairs" .}}{{template "objective" .}}
 Return {"summary":"reason for the verdict","verdict":"pass","evidence":["one observation per selected item in order"],"verify":"manual verification steps"}.
 Use verdict pass, fail or inconclusive.

@@ -40,7 +40,7 @@ type Run struct {
 	ID          string
 	OutputRunID string // original attempt owning the output folder
 	ProjectID   string
-	TaskID      string // empty for planner turns, like Stage and Iteration
+	TaskID      string // empty for turns without a task, like Stage and Iteration
 	Stage       Stage
 	Iteration   int
 	Kind        RunKind
@@ -134,9 +134,6 @@ type RunUsage struct {
 	Tokens     *Tokens
 	CostUSD    *float64
 	CostSource CostSource
-	// LimitedUntil is set if the turn met a usage limit. The store saves it as
-	// the run's NotBefore, together with the rest, and doesn't return it here.
-	LimitedUntil time.Time
 }
 
 // Tokens counts a turn's tokens. No token is counted in two fields.

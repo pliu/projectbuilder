@@ -216,12 +216,10 @@ func testRoundTrip(t *testing.T, s store.Store) {
 			Tokens: &project.Tokens{Input: 1, CachedInput: 2, CacheWrite: 3, Output: 4},
 		},
 	}
-	r.LimitedUntil = r.NotBefore
 	r.Conversation = project.Conversation{SessionID: "session", ResumeState: "totals"}
 	complete(t, r)
 	ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
-	ok(t, s.RecordUsage(ctx, "run", r.RunUsage, r.Conversation))
-	r.LimitedUntil = time.Time{} // only returned as NotBefore
+	ok(t, s.RecordUsage(ctx, r))
 	equal(t, "run", stored(t, s, "p", "run"), r)
 	equal(t, "run folder", get[string](t)(s.RunFolder(ctx, "run")), p.DirName)
 	equal(t, "runs", get[project.Records](t)(s.Records(ctx, "p")).Runs, []project.Run{r})
@@ -410,7 +408,7 @@ func testCommitIsAtomic(t *testing.T, s store.Store) {
 	ok(t, s.Commit(ctx, "p", c))
 	equal(t, "finished run", stored(t, s, "p", "run"), finished)
 
-	ok(t, s.RecordUsage(ctx, "run", project.RunUsage{Duration: new(time.Second), CostSource: project.CostUnknown}, project.Conversation{SessionID: "s", ResumeState: "usage"}))
+	ok(t, s.RecordUsage(ctx, project.Run{ID: "run", RunUsage: project.RunUsage{Duration: new(time.Second), CostSource: project.CostUnknown}, Conversation: project.Conversation{SessionID: "s", ResumeState: "usage"}}))
 	c = change(c.Project)
 	c.Discarded = []string{"run"}
 	ok(t, s.Commit(ctx, "p", c))
@@ -464,10 +462,8 @@ func testUsage(t *testing.T, s store.Store) {
 	u := project.RunUsage{Duration: new(time.Minute), CostUSD: new(0.5), CostSource: project.CostReported}
 
 	// The end of a usage limit is saved with the rest, and otherwise left alone.
-	limited := u
-	limited.LimitedUntil = at(5)
-	for _, u := range []project.RunUsage{limited, u} {
-		ok(t, s.RecordUsage(ctx, "run", u, project.Conversation{}))
+	for _, until := range []time.Time{at(5), {}} {
+		ok(t, s.RecordUsage(ctx, project.Run{ID: "run", NotBefore: until, RunUsage: u}))
 		if got := stored(t, s, "p", "run"); !got.NotBefore.Equal(at(5)) {
 			t.Errorf("held until %v", got.NotBefore)
 		}
@@ -479,7 +475,7 @@ func testUsage(t *testing.T, s store.Store) {
 	c = change(c.Project)
 	c.Run = &r
 	ok(t, s.Commit(ctx, "p", c))
-	r.RunUsage = u
+	r.RunUsage, r.NotBefore = u, at(5)
 	equal(t, "run", stored(t, s, "p", "run"), r)
 }
 
@@ -491,7 +487,7 @@ func testUnknownUsage(t *testing.T, s store.Store) {
 		r := run(id, "p")
 		r.Status, r.StartedAt = project.RunFailed, at(1)
 		ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
-		ok(t, s.RecordUsage(ctx, id, u, project.Conversation{}))
+		ok(t, s.RecordUsage(ctx, project.Run{ID: id, RunUsage: u}))
 	}
 	equal(t, "zero", stored(t, s, "p", "zero").RunUsage, zero)
 	equal(t, "unknown", stored(t, s, "p", "unknown").RunUsage, project.RunUsage{CostSource: project.CostUnknown})
@@ -512,7 +508,7 @@ func testTotals(t *testing.T, s store.Store) {
 			r.TaskID, r.Iteration = "t", 1
 		}
 		ok(t, s.CreateRun(ctx, r, event("p", project.EventRunChanged, 1)))
-		ok(t, s.RecordUsage(ctx, id, project.RunUsage{Duration: new(time.Second), CostUSD: cost, CostSource: source}, project.Conversation{}))
+		ok(t, s.RecordUsage(ctx, project.Run{ID: id, RunUsage: project.RunUsage{Duration: new(time.Second), CostUSD: cost, CostSource: source}}))
 	}
 	add("1", project.RunPlan, "", "a", project.RunSucceeded, new(0.5), project.CostReported)
 	add("2", project.RunImplement, project.StageCorrectness, "a", project.RunFailed, new(0.25), project.CostSimulated)
@@ -557,7 +553,7 @@ func testContinueBuild(t *testing.T, s store.Store) {
 	ok(t, s.CreateRun(ctx, r, event(p.ID, project.EventRunChanged, 1)))
 	planner := project.Conversation{SessionID: "old", ResumeState: "totals"}
 	returned := project.RunUsage{Duration: new(time.Second)}
-	ok(t, s.RecordUsage(ctx, r.ID, returned, planner))
+	ok(t, s.RecordUsage(ctx, project.Run{ID: r.ID, RunUsage: returned, Conversation: planner}))
 
 	b := project.Build{Number: 1, Brief: p.Brief, StartSHA: p.BaseSHA, EndSHA: "done",
 		LastRound: 3, Revision: p.CurrentRevision, LastTask: 4, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody, FinishedAt: p.FinishedAt}
@@ -577,7 +573,7 @@ func testContinueBuild(t *testing.T, s store.Store) {
 	ok(t, s.Commit(ctx, p.ID, c))
 	equal(t, "continued", get[project.Snapshot](t)(s.Snapshot(ctx, p.ID)), project.Snapshot{Project: c.Project, PreviousBuilds: []project.Build{b}})
 	// A cancelled turn may still report its cost after the next brief has started.
-	ok(t, s.RecordUsage(ctx, r.ID, returned, planner))
+	ok(t, s.RecordUsage(ctx, project.Run{ID: r.ID, RunUsage: returned, Conversation: planner}))
 }
 
 func testInterruptOpenRuns(t *testing.T, s store.Store) {
@@ -624,11 +620,14 @@ func testRecovery(t *testing.T, s store.Store) {
 	for i, v := range []struct {
 		id, agent string
 		until     time.Time
-	}{{"done", "a", at(8)}, {"active", "a", at(4)}, {"active", "b", at(5)}, {"active", "c", time.Time{}}} {
+	}{{"done", "a", at(8)}, {"active", "a", at(4)}, {"active", "b", at(5)}, {"active", "c", time.Time{}}, {"active", "waiting", at(9)}} {
 		r := run(fmt.Sprint(i), v.id)
 		r.Agent, r.NotBefore = v.agent, v.until
 		if v.id == "done" {
 			r.Status = project.RunLimited
+		}
+		if v.agent != "waiting" {
+			r.StartedAt = at(1)
 		}
 		ok(t, s.CreateRun(ctx, r, event(v.id, project.EventRunChanged, 1)))
 	}
@@ -648,6 +647,19 @@ func testRecovery(t *testing.T, s store.Store) {
 		}
 	}
 	ok(t, s.LiftHold(ctx, "unknown", at(6)))
+
+	// The turn that met the limit may still have to save how it ended.
+	r := run("ending", "active")
+	r.Agent, r.Status, r.StartedAt = "d", project.RunRunning, at(1)
+	ok(t, s.CreateRun(ctx, r, event("active", project.EventRunChanged, 1)))
+	r.NotBefore, r.RunUsage = at(9), project.RunUsage{Duration: new(time.Second)}
+	ok(t, s.RecordUsage(ctx, r))
+	ok(t, s.LiftHold(ctx, "d", at(6)))
+	r.Status, r.FinishedAt = project.RunLimited, at(2)
+	ok(t, s.UpdateRun(ctx, r, event("active", project.EventRunChanged, 1)))
+	_, holds, err = s.Recovery(ctx)
+	ok(t, err)
+	equal(t, "lifted while the turn ended", holds["d"], at(6))
 }
 
 func testList(t *testing.T, s store.Store) {
@@ -668,7 +680,7 @@ func testList(t *testing.T, s store.Store) {
 		r := run(fmt.Sprint("run", i), "old")
 		r.Status, r.StartedAt = project.RunInterrupted, at(1)
 		ok(t, s.CreateRun(ctx, r, event("old", project.EventRunChanged, 1)))
-		ok(t, s.RecordUsage(ctx, r.ID, project.RunUsage{Duration: new(time.Second), CostUSD: cost, CostSource: project.CostSimulated}, project.Conversation{}))
+		ok(t, s.RecordUsage(ctx, project.Run{ID: r.ID, RunUsage: project.RunUsage{Duration: new(time.Second), CostUSD: cost, CostSource: project.CostSimulated}}))
 	}
 	current := run("current", "old")
 	current.NotBefore = at(9)
@@ -830,7 +842,7 @@ func testNotFound(t *testing.T, s store.Store) {
 		"events":     func() error { _, err := s.ProjectEvents(ctx, "x", 0, 1); return err },
 		"history":    func() error { _, err := s.History(ctx, "x"); return err },
 		"update run": func() error { return s.UpdateRun(ctx, run("x", "p"), event("p", project.EventRunChanged, 1)) },
-		"usage":      func() error { return s.RecordUsage(ctx, "x", project.RunUsage{}, project.Conversation{}) },
+		"usage":      func() error { return s.RecordUsage(ctx, project.Run{ID: "x"}) },
 	} {
 		if err := f(); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("%s: %v", name, err)

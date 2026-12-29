@@ -326,27 +326,14 @@ func TestRunOfAnotherProject(t *testing.T) {
 	f.expect("tasks-001", map[string]string{})
 }
 
-func TestCleanupFailureAfterImport(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can delete anything")
-	}
+func TestImportOverReadOnlyFolder(t *testing.T) {
 	f := setup(t)
 	f.write(f.run.Output(), map[string]string{"a.md": "new"})
 	f.write(f.dir, map[string]string{"tasks-001/locked/old.md": "old"})
 	f.ok(os.Chmod(filepath.Join(f.dir, "tasks-001/locked"), 0o555))
-	defer func() {
-		locked, _ := filepath.Glob(filepath.Join(f.dir, "staging-*/old/locked"))
-		if len(locked) != 1 {
-			t.Errorf("found %v", locked)
-		}
-		for _, dir := range locked {
-			os.Chmod(dir, 0o755)
-		}
-	}()
-	for range 2 {
-		if err := f.ImportTasks(todo, f.run.Files(), 1, []string{"a.md"}); err != nil {
-			t.Errorf("a leftover got in the way: %v", err)
-		}
+	f.ok(f.ImportTasks(todo, f.run.Files(), 1, []string{"a.md"}))
+	if left, _ := filepath.Glob(filepath.Join(f.dir, ".projectbuilder-*")); len(left) > 0 {
+		t.Errorf("left %v", left)
 	}
 	f.expect("tasks-001", map[string]string{"a.md": "new"})
 }
@@ -480,12 +467,13 @@ func TestDropPartial(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := d.ProjectDir(p)
-	for _, name := range []string{"planner.partial-1/new/locked", "repo.partial-2/new", "staging-3/new", "candidate.partial-4/old", "staging-5/old", "repo", "review-agy"} {
+	partial := func(c string) string { return ".projectbuilder-partial-" + strings.Repeat(c, 26) }
+	for _, name := range []string{partial("A") + "/new/locked", partial("B") + "/new", partial("C") + "/old", ".projectbuilder-partial-mine", "repo.partial-backup", "staging-notes", "repo", "review-agy"} {
 		if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := errors.Join(os.Chmod(filepath.Join(root, "planner.partial-1/new"), 0o500), os.WriteFile(filepath.Join(root, "staging-notes.txt"), nil, 0o600)); err != nil {
+	if err := errors.Join(os.Chmod(filepath.Join(root, partial("A"), "new"), 0o500), os.WriteFile(filepath.Join(root, partial("D")), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.DropPartial(); err != nil {
@@ -496,7 +484,7 @@ func TestDropPartial(t *testing.T) {
 	for _, e := range entries {
 		got = append(got, e.Name())
 	}
-	want := []string{"candidate.partial-4", "design", "repo", "review-agy", "runs", "staging-5", "staging-notes.txt", "tasks-001"}
+	want := []string{partial("C"), partial("D"), ".projectbuilder-partial-mine", "design", "repo", "repo.partial-backup", "review-agy", "runs", "staging-notes", "tasks-001"}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("left %v, want %v: %v", got, want, err)
 	}

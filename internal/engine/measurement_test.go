@@ -81,11 +81,10 @@ func TestFailedCheckKeepsExitWithInvalidScreenshot(t *testing.T) {
 }
 
 func TestCheckStopsBackgroundHelper(t *testing.T) {
-	b := newSerialBench(t)
+	b := newBench(t)
 	marker := filepath.Join(t.TempDir(), "survived")
-	t.Setenv("PB_HELPER_MARKER", marker)
 	a, sha := measurementFixture(t, b)
-	a.snapshot.Project.Improvement.Current().Settings.Check = `(sleep 2; echo survived > "$PB_HELPER_MARKER") & echo ok`
+	a.snapshot.Project.Improvement.Current().Settings.Check = fmt.Sprintf(`(sleep 2; echo survived > '%s') & echo ok`, marker)
 	m, err := a.measure(t.Context(), sha)
 	if err != nil || m == nil || m.Exit != 0 {
 		t.Errorf("shell succeeded but measure returned %v, %v", m, err)

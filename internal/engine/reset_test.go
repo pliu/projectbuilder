@@ -159,7 +159,7 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 	id := b.approved(scratch, "x")
 	<-reviewing
 	b.command(id, project.Cancel{Build: 1})
-	b.eventually("the review has ended", func() bool { return b.lastRun(id).Ended() })
+	b.eventually("the review is undone", func() bool { return !b.engine.Busy(id) })
 	b.stop()
 	b.expectCleanRepo(id)
 	for _, name := range []string{extra, "new"} {

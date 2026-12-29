@@ -242,7 +242,7 @@ function Form({ meta }: { meta: Meta }) {
               : <>
                   {testing && preview.data.kind === "pull_request" && <strong>Simulated delivery is enabled. </strong>}
                   {improving && preview.data.kind === "pull_request"
-                    ? "Accepted changes stay local until you publish to " + preview.data.repository + " or deliver a later manual build."
+                    ? "Accepted changes stay local until you publish them to " + preview.data.repository + "."
                     : outcome(preview.data)}
                 </>}
           </p>

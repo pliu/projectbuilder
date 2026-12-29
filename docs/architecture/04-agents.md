@@ -286,7 +286,7 @@ The reader drains stdout even after a line exceeds 8 MiB. It discards oversized 
 
 | | Claude Code | Codex |
 |---|---|---|
-| Reasoning effort | `--effort <level>` | `-c model_reasoning_effort="<level>"` |
+| Reasoning effort | `--effort <level>` | `--effort <level>` |
 | Permissions | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` |
 | Conversation id | UUID saved before launch with `--session-id` | Saved on the `thread.started` event |
 | Usage limit | An event with the reset time, or the text of the error | Text of the error, with the reset time |

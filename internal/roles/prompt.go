@@ -19,11 +19,14 @@ type Input struct {
 	Resuming    bool // the session of a suspended attempt continues
 	Interrupted bool // it was stopped by a pause or shutdown and not by a usage limit
 	Retained    bool // checkout and output survived the interruption
-	Action      project.Action
-	Snapshot    project.Snapshot
-	Rounds      []project.QuestionRound  // current build, for planning and evaluation
-	Revisions   []project.DesignRevision // current build, for planning
-	Runs        []project.Run            // earlier attempts in creation order
+	// EarlierPrompt is the file with the instructions of a suspended attempt, if its
+	// session may not have received them.
+	EarlierPrompt string
+	Action        project.Action
+	Snapshot      project.Snapshot
+	Rounds        []project.QuestionRound  // current build, for planning and evaluation
+	Revisions     []project.DesignRevision // current build, for planning
+	Runs          []project.Run            // earlier attempts in creation order
 
 	// Absolute paths.
 	OutputDir string // where the agent writes its result
@@ -64,6 +67,7 @@ type Context struct {
 	Resuming        bool
 	Interrupted     bool
 	Retained        bool
+	EarlierPrompt   string
 	Project         project.Project
 	Guidance        string
 	Existing        bool // there is already code to study
@@ -101,7 +105,7 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 	accepted := in.Snapshot.Accepted()
 	previous.Brief = accepted.Brief
 	d := Context{
-		Kind: in.Action.RunKind(), Attempt: 1, Resuming: in.Resuming, Interrupted: in.Interrupted, Retained: in.Retained,
+		Kind: in.Action.RunKind(), Attempt: 1, Resuming: in.Resuming, Interrupted: in.Interrupted, Retained: in.Retained, EarlierPrompt: in.EarlierPrompt,
 		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile, TaskDir: in.TaskDir,
 	}

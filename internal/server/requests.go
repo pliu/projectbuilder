@@ -60,22 +60,27 @@ type CancelRequest struct {
 	Build int `json:"build"`
 }
 
+// DiscardWorkRequest names the version of the project that the owner has seen.
+type DiscardWorkRequest struct {
+	Version int `json:"version"`
+}
+
 type RetryRequest struct {
 	Guidance string `json:"guidance,omitempty"`
 }
 
 type Selection struct {
 	Proposal string `json:"proposal"`
-	Text     string `json:"text"`
+	Text     string `json:"text,omitempty"`
 }
 type Improve struct {
 	Items []Selection `json:"items,omitempty"`
 
 	Version   int                          `json:"version"`
 	Operation project.ImprovementOperation `json:"operation"`
-	Settings  ImprovementSettings          `json:"settings"`
-	Proposal  string                       `json:"proposal"`
-	Text      string                       `json:"text"`
+	Settings  ImprovementSettings          `json:"settings,omitempty"`
+	Proposal  string                       `json:"proposal,omitempty"`
+	Text      string                       `json:"text,omitempty"`
 }
 
 type ProductReviewRequest struct {

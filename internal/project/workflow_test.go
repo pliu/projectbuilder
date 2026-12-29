@@ -279,7 +279,7 @@ var (
 
 func TestApplyInEveryState(t *testing.T) {
 	requests := []Request{
-		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, DiscardWork{Runs: []Run{{ID: "r"}}}, Retry{}, Cancel{Build: 1}, Continue{Revision: 1, Brief: "next"},
+		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, DiscardWork{Runs: []string{"r"}}, Retry{}, Cancel{Build: 1}, Continue{Revision: 1, Brief: "next"},
 	}
 	want := func(a ActionName, p Phase, s RunState) bool {
 		switch a {
@@ -536,7 +536,7 @@ func TestPauseAndCancel(t *testing.T) {
 	if c, err := Advance(stale, action, Outcome{Result: DesignWritten{}}); err != nil || c.BaseVersion == w.s.Project.Version {
 		t.Errorf("a stale result must carry the old version: %d, %v", c.BaseVersion, err)
 	}
-	if err := w.apply(DiscardWork{}); !errors.Is(err, ErrConflict) {
+	if err := w.apply(DiscardWork{Version: w.s.Project.Version}); !errors.Is(err, ErrConflict) {
 		t.Errorf("discarding nothing: %v", err)
 	}
 	w.must(Resume{})

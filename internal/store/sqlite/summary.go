@@ -111,7 +111,8 @@ func loadUsage(ctx context.Context, q querier, index map[string]*project.Summary
 }
 
 // Recovery reads only the projects that may need a checkout reset. A provider
-// hold survives even when the project that incurred it has completed.
+// hold survives even when the project that incurred it has completed. A run that only waited
+// for one says nothing new, and may not know that the owner has lifted it.
 func (s *Store) Recovery(ctx context.Context) (projects []project.Project, holds map[string]time.Time, err error) {
 	err = s.tx(ctx, func(q querier) error {
 		var err error
@@ -119,7 +120,7 @@ func (s *Store) Recovery(ctx context.Context) (projects []project.Project, holds
 		if err != nil {
 			return err
 		}
-		rows, err := q.QueryContext(ctx, `SELECT agent,max(not_before) FROM runs WHERE not_before IS NOT NULL GROUP BY agent`)
+		rows, err := q.QueryContext(ctx, `SELECT agent,max(not_before) FROM runs WHERE not_before IS NOT NULL AND started_at IS NOT NULL GROUP BY agent`)
 		if err != nil {
 			return err
 		}

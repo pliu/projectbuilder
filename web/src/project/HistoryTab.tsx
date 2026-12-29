@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router";
 import { useHistory } from "../api/queries";
 import type { HistoryEntry, Iteration, Project, Revision, Round } from "../api/types";
 import { Loading } from "../components/Notice";
-import { formatTime } from "../format";
+import { formatTime, sentence } from "../format";
 import { iterationName } from "../status";
 import { CommentList } from "./CommentList";
 import { designPath } from "../routes";
@@ -111,7 +111,7 @@ function Entry({ project: p, item: entry, all, iterations }: EntryProps) {
 function title({ round, revision, iteration, event }: HistoryEntry): string {
   if (round) return `Questions, round ${round.number}`;
   if (revision) return `Design revision ${revision.number}`;
-  if (iteration?.after_task) return `Full ${iteration.stage} review of ${iteration.task_title} after task ${iteration.after_task}, round ${iteration.iteration}`;
+  if (iteration?.after_task) return `${sentence(iteration.stage)} review of ${iteration.task_title} after task ${iteration.after_task}, round ${iteration.iteration}`;
   if (iteration) return `Task ${iteration.task}, ${iteration.task_title}: ${iteration.stage}, ${iterationName(iteration.stage, iteration.iteration)}`;
   return (event?.type === "failed" ? "Stopped by a problem" : "Retried") + (event?.task ? ` (task ${event.task})` : "");
 }

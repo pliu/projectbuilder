@@ -29,7 +29,7 @@ type reviewAgent struct {
 func (r reviewAgent) Name() string   { return r.name }
 func (r reviewAgent) TestOnly() bool { return false }
 
-// Reviewers get repository-wide instructions and the full build diff on every pass.
+// Reviewers inspect the whole repository, and only the latest fixes in the last round.
 // Only their fixes are squashed, leaving the three task commits intact.
 func TestBuildReviewCheckpoints(t *testing.T) {
 	b := newBench(t)

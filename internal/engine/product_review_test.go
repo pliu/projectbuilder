@@ -10,69 +10,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/project"
 )
-
-func TestProductReviewResumesQuotaSessionAfterRestart(t *testing.T) {
-	b := newSerialBench(t)
-	resumed := make(chan struct{})
-	var output string
-	var attempts int
-	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Kind == "product" {
-			attempts++
-			switch attempts {
-			case 1:
-				output = turn.OutputDir
-				return &agent.Result{SessionID: "evaluation", ResumeState: "totals"},
-					&agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(2 * time.Second)}
-			case 2:
-				if turn.SessionID != "evaluation" || turn.ResumeState != "totals" || turn.OutputDir != output {
-					t.Error("lost the interrupted session or its output directory")
-				}
-				close(resumed)
-				<-ctx.Done()
-				return &agent.Result{SessionID: "evaluation", ResumeState: "updated totals"}, ctx.Err()
-			case 3:
-				if turn.SessionID != "evaluation" || turn.ResumeState != "updated totals" || turn.OutputDir != output || !strings.HasSuffix(turn.Prompt, "Continue.") {
-					t.Error("lost the session or its latest usage after interrupting the resume")
-				}
-				return &agent.Result{SessionID: "evaluation"}, errors.New("ordinary failure")
-			case 4:
-				if turn.SessionID != "" || turn.ResumeState != "" {
-					t.Error("ordinary failure reused the earlier quota session")
-				}
-				if h.Limited || turn.OutputDir == output || turn.FullPrompt != "" {
-					t.Error("ordinary failure left quota instructions in a fresh session")
-				}
-				return nil, &agent.LimitError{Agent: simulated.Name, RetryAt: time.Now().Add(time.Millisecond)}
-			case 5:
-				if turn.SessionID != "" || turn.OutputDir == output || turn.FullPrompt != "" {
-					t.Error("limit without a session triggered a resume")
-				}
-			}
-		}
-		return run(ctx, turn)
-	}
-	id := b.approved(scratch, "Resume the final evaluation")
-	b.eventually("evaluation queued behind quota", func() bool {
-		r := b.lastRun(id)
-		return r.Kind == project.RunProduct && r.Status == project.RunQueued && !r.NotBefore.IsZero()
-	})
-	b.stopAndRestart()
-	select {
-	case <-resumed:
-	case <-time.After(15 * time.Second):
-		t.Fatal("evaluation did not resume")
-	}
-	b.stopAndRestart()
-	b.completed(b.settle(id), done, done, done)
-	b.equal("evaluation attempts", b.statuses(id, project.RunProduct), []project.RunStatus{limited, interrupted, interrupted, failed, limited, succeeded})
-}
 
 func TestProductReviewBeforePush(t *testing.T) {
 	b := newBench(t)

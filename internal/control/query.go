@@ -29,7 +29,7 @@ func (s *Service) Meta() Meta {
 	return Meta{BuildReviewers: routing.RealBuildReviewers(), Agents: s.Agents.List(), Defaults: s.Defaults, HasGitHubToken: s.GitHubToken != ""}
 }
 
-// Run is a run with its task's number, which is 0 for planner turns.
+// Run is a run with its task's number, which is 0 for turns without one.
 type Run struct {
 	project.Run
 	TaskNumber int

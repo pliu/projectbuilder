@@ -61,13 +61,19 @@ type testAgent struct {
 	*simulated.Agent
 	// hook runs the turn if it is set. It can call run for the normal behavior.
 	hook        func(ctx context.Context, t agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error)
+	checking    func() // during a check of its availability
 	unavailable atomic.Bool
 	turns       atomic.Int32
 }
 
 type runFunc func(context.Context, agent.Turn) (*agent.Result, error)
 
-func (a *testAgent) Available(context.Context) bool { return !a.unavailable.Load() }
+func (a *testAgent) Available(context.Context) bool {
+	if a.checking != nil {
+		a.checking()
+	}
+	return !a.unavailable.Load()
+}
 
 func (a *testAgent) Run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 	a.turns.Add(1)
@@ -184,35 +190,24 @@ func (b *bench) createFrom(d project.Draft, brief string) string {
 	return p.ID
 }
 
-// command does what the control package does for a human's request.
+// command carries out a human's request.
 func (b *bench) command(id string, r project.Request) {
 	b.Helper()
+	s := b.control()
 	if approval, ok := r.(project.Approve); ok {
-		s := b.control()
 		p, err := s.Project(b.Context(), id)
 		if err != nil {
 			b.Fatal(err)
 		}
-		if err := s.Do(b.Context(), id, project.Approve{Revision: approval.Revision, Hashes: p.Revisions[len(p.Revisions)-1].Hashes}); err != nil {
-			b.Fatal(err)
-		}
-		return
+		approval.Hashes = p.Revisions[len(p.Revisions)-1].Hashes
+		r = approval
 	}
-	for {
-		err := b.commitCommand(b.Context(), id, r)
-		if errors.Is(err, store.ErrStale) {
-			continue
-		}
-		if err != nil {
-			b.Fatal(err)
-		}
-		break
+	if err := s.Do(b.Context(), id, r); err != nil {
+		b.Fatal(err)
 	}
-	b.engine.Interrupt(id)
-	b.engine.Wake(id)
 }
 
-// commitCommand tries once and doesn't tell the engine.
+// commitCommand skips the checks of the control package and doesn't tell the engine.
 func (b *bench) commitCommand(ctx context.Context, id string, r project.Request) error {
 	c, err := project.Apply(b.snapshot(id), project.Command{Actor: "local", Now: time.Now(), Request: r})
 	if err != nil {
@@ -1085,13 +1080,13 @@ func (f failingStore) UpdateRun(ctx context.Context, r project.Run, ev project.E
 	return err
 }
 
-func (f failingStore) RecordUsage(ctx context.Context, id string, u project.RunUsage, c project.Conversation) error {
+func (f failingStore) RecordUsage(ctx context.Context, r project.Run) error {
 	if f.usage != nil {
 		if err := f.usage(); err != nil {
 			return err
 		}
 	}
-	return f.Store.RecordUsage(ctx, id, u, c)
+	return f.Store.RecordUsage(ctx, r)
 }
 
 func (f failingStore) Commit(ctx context.Context, id string, c project.Change) error {

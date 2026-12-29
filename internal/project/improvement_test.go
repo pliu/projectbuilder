@@ -231,7 +231,7 @@ func TestPublicationReturnsToSelection(t *testing.T) {
 }
 
 func TestUndoneBatchOffersItsSatisfiedProposals(t *testing.T) {
-	for decision, want := range map[BatchDecision]ProposalStatus{BatchAccepted: "satisfied", BatchNoChange: "satisfied", BatchDiscarded: "discarded", BatchRejected: "rejected"} {
+	for decision, want := range map[BatchDecision]ProposalStatus{BatchAccepted: "satisfied", BatchDiscarded: "discarded", BatchRejected: "rejected"} {
 		b := &builder{}
 		b.Project.Improvement = &Improvement{Batches: []Batch{{Proposals: []Proposal{{Status: "passed"}, {Status: "satisfied"}}}}}
 		b.finishBatch(decision, "", true)
@@ -372,6 +372,32 @@ func TestAssistedAndDelegatedAcceptance(t *testing.T) {
 		w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: tc.verdict})
 		if w.s.Project.Improvement.Stage != tc.stage || tc.exit != 0 && slices.Contains(w.s.AllowedImprovements(), AcceptImprovement) {
 			t.Fatal(tc)
+		}
+	}
+}
+
+// The task that repairs a batch names the defects that made it fail.
+func TestBatchRepairListsOpenDefects(t *testing.T) {
+	w := plannedBatch(t, 1, 1, 1, 1)
+	i := w.s.Project.Improvement
+	i.Stage = ImprovementEvaluate
+	c := i.Current()
+	c.After, c.Diff = &Measurement{}, "product"
+	for n := range w.s.Tasks {
+		w.s.Tasks[n].Status = TaskDone
+	}
+	last := w.s.Tasks[len(w.s.Tasks)-1]
+	review := Task{ID: "review", ProjectID: w.s.Project.ID, AfterTask: last.Number, Stage: StageCorrectness, Iteration: 3, FinalCorrectnessRound: 3, Status: TaskDoneWithIssues}
+	w.s.BuildReviews = []Task{review}
+	w.s.Findings = []Finding{{ID: "f", TaskID: review.ID, Kind: KindDefect, Stage: StageCorrectness, Iteration: 3, Title: "Loses data", Body: "Two saves collide.", File: "store.go", Line: 8}}
+	if len(w.s.OpenDefects(w.s.FinalReview())) != 1 {
+		t.Fatal("the fixture has no open defect")
+	}
+	w.advance(ImprovementResult{Action: EvaluateCandidate, Verdict: VerdictPass, Summary: "Search works"})
+	repair := w.s.Tasks[len(w.s.Tasks)-1].RepairBrief
+	for _, want := range []string{"Loses data (store.go:8)", "Two saves collide.", "Search works"} {
+		if !strings.Contains(repair, want) {
+			t.Errorf("the repair lacks %q: %s", want, repair)
 		}
 	}
 }

@@ -464,6 +464,9 @@ func TestBuildReviewScope(t *testing.T) {
 			"last round":   {withFindings(onBuild(project.DoReview, stage, 3)), []string{narrow, "git diff previous bbb", "Body of f2.", "the latest fixes to build 1"}, []string{audit, "git diff d1", "Full "}},
 			"repair":       {onRepair(project.DoReview, stage, 1), []string{narrow, "git diff reviewed bbb", "Keep every write", "the repair of build 1"}, []string{audit, "git diff d1", "Full "}},
 		} {
+			if stage == project.StageCleanup && name == "repair" {
+				continue // a repair has no cleanup review
+			}
 			got, _ := prompt(t, c.in)
 			for _, want := range append(c.parts, busy, "coverage gaps", "/data/tasks", "A command-line todo list") {
 				if !strings.Contains(got, want) {
@@ -587,6 +590,22 @@ func TestCandidateEvaluationWithoutCheck(t *testing.T) {
 		for _, line := range []string{"That is not missing evidence.", "Use both measurements."} {
 			if strings.Contains(text, line) != (line == want) {
 				t.Errorf("check %q: unexpected use of %q", check, line)
+			}
+		}
+	}
+}
+
+// The numbered tasks of a batch come with its scope, and others don't.
+func TestTaskScope(t *testing.T) {
+	const scope = "Only the search page"
+	for _, live := range []bool{true, false} {
+		for _, kind := range []project.ActionKind{project.DoImplement, project.DoReview} {
+			in := onTask(kind, project.StageCorrectness, 1)
+			if live {
+				in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementBuild, Batches: []project.Batch{{Build: 1, Settings: project.ImprovementSettings{Scope: scope}}}}
+			}
+			if got, _ := prompt(t, in); strings.Contains(got, "> "+scope+"\n") != live {
+				t.Errorf("%s, batch %t: wrong scope in %s", kind, live, got)
 			}
 		}
 	}

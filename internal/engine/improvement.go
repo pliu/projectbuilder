@@ -108,6 +108,27 @@ func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
 	return r, nil
 }
 
+// syncBranch first prepares the merge with upstream. Once that is recorded, it moves the
+// accepted branch there.
+func (a *action) syncBranch(ctx context.Context) (project.Result, error) {
+	p := a.snapshot.Project
+	base, dir, target := a.snapshot.Accepted().EndSHA, a.Workspace.CandidateDir(p), p.Improvement.SyncTarget
+	if target != "" {
+		if err := gitops.Promote(context.WithoutCancel(ctx), a.repo(), dir, p.WorkBranch, base, target, p.DocsDir()); err != nil {
+			return nil, fmt.Errorf("%w: %v", errCheckout, err)
+		}
+		return project.ImprovementResult{Action: a.Kind, Candidate: target}, nil
+	}
+	if err := a.requireClean(ctx, base); err != nil {
+		return nil, err
+	}
+	target, err := gitops.PrepareSync(ctx, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.repo(), dir, p.WorkBranch, p.BaseBranch, base)
+	if err != nil {
+		return nil, err
+	}
+	return project.ImprovementResult{Action: a.Kind, Candidate: target}, roomForDesign(dir, p.DocsDir())
+}
+
 func (a *action) promoteCandidate(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	c := p.Improvement.Current()

@@ -138,7 +138,7 @@ func (b *bench) advance(id string, r project.Result) {
 			b.Fatal(err)
 		}
 		cost, d := 0.5, time.Second
-		if err := b.Store.RecordUsage(b.Context(), run.ID, project.RunUsage{Duration: &d, CostUSD: &cost, CostSource: project.CostReported}, project.Conversation{}); err != nil {
+		if err := b.Store.RecordUsage(b.Context(), project.Run{ID: run.ID, RunUsage: project.RunUsage{Duration: &d, CostUSD: &cost, CostSource: project.CostReported}}); err != nil {
 			b.Fatal(err)
 		}
 		o.Run = &run
@@ -933,7 +933,7 @@ func TestDiscardWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	offered := func() bool { return slices.Contains(b.get(id).AllowedActions, project.ActionDiscardWork) }
-	if err := b.Do(t.Context(), id, project.DiscardWork{}); offered() || !errors.Is(err, project.ErrConflict) {
+	if err := b.Do(t.Context(), id, project.DiscardWork{Version: b.get(id).Version}); offered() || !errors.Is(err, project.ErrConflict) {
 		t.Errorf("without unfinished work: %v", err)
 	}
 
@@ -944,7 +944,7 @@ func TestDiscardWork(t *testing.T) {
 	event := project.Event{ProjectID: id, Type: project.EventRunChanged, CreatedAt: time.Now()}
 	run.Status, run.StartedAt, run.FinishedAt = project.RunInterrupted, time.Now(), time.Now()
 	if err := errors.Join(b.Store.CreateRun(t.Context(), run, event), b.Store.UpdateRun(t.Context(), run, event),
-		b.Store.RecordUsage(t.Context(), run.ID, project.RunUsage{Duration: new(time.Second), CostSource: project.CostUnknown}, project.Conversation{SessionID: "s"}),
+		b.Store.RecordUsage(t.Context(), project.Run{ID: run.ID, RunUsage: project.RunUsage{Duration: new(time.Second), CostSource: project.CostUnknown}, Conversation: project.Conversation{SessionID: "s"}}),
 		b.Workspace.Create(snapshot.Project), b.Workspace.MarkReset(snapshot.Project)); err != nil {
 		t.Fatal(err)
 	}
@@ -952,11 +952,14 @@ func TestDiscardWork(t *testing.T) {
 		t.Errorf("with unfinished work: actions %v, recovery %t", p.AllowedActions, p.RecoveryPending)
 	}
 	b.Busy = func(string) bool { return true }
-	if err := b.Do(t.Context(), id, project.DiscardWork{}); offered() || !errors.Is(err, project.ErrConflict) {
+	if err := b.Do(t.Context(), id, project.DiscardWork{Version: b.get(id).Version}); offered() || !errors.Is(err, project.ErrConflict) {
 		t.Errorf("while the agent is stopping: %v", err)
 	}
 	b.Busy = nil
-	if err := b.Do(t.Context(), id, project.DiscardWork{}); err != nil {
+	if err := b.Do(t.Context(), id, project.DiscardWork{Version: b.get(id).Version - 1}); !offered() || !errors.Is(err, project.ErrConflict) {
+		t.Errorf("confirmed in an outdated page: %v", err)
+	}
+	if err := b.Do(t.Context(), id, project.DiscardWork{Version: b.get(id).Version}); err != nil {
 		t.Fatal(err)
 	}
 	if p := b.get(id); offered() || p.State != project.StatePaused || !p.RecoveryPending {

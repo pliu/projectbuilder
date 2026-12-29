@@ -45,7 +45,7 @@ export function ReviewDecision({ project, review, actions }: Props) {
           <button className="button" onClick={() => decide("rerun")}>Rerun product review</button>
           {review.verdict === "inconclusive" && (
             <ConfirmButton label="Approve delivery" disabled={actions.pending}
-              question={project.delivery.kind === "pull_request"
+              question={project.delivery.kind === "pull_request" && !project.improvement?.unpublished.length
                 ? "Push this commit and open or update the pull request despite the inconclusive review?"
                 : "Complete this build despite the inconclusive review?"}
               confirm="Approve this commit" refuse="Keep on hold" onConfirm={() => decide("deliver")} />

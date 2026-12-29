@@ -249,7 +249,7 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 		// With a pending reset we still own the checkout. A turn that works in it decides
 		// whether to keep it after matching the saved session and checkpoint.
 		var pending bool
-		if a.Kind == project.DoImplement || a.Kind == project.DoReview && !act.task().IsBuildReview() {
+		if act.usesRepo() {
 			pending, err = e.Workspace.PendingReset(s.Project)
 		} else {
 			err = e.finishReset(ctx, s.Project)
@@ -269,7 +269,7 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 	saveCtx := context.WithoutCancel(ctx)
 	if ctx.Err() != nil {
 		// The result may be incomplete, even if it looks like a success.
-		act.interrupted(saveCtx)
+		act.notSaved(saveCtx, result)
 		return true
 	}
 	if failed, ok := result.(project.Failed); ok {
@@ -296,7 +296,7 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 	if err != nil {
 		// A human changed the project meanwhile, or the engine is stopping.
 		act.notSaved(saveCtx, result)
-	} else if a.Kind == project.DoReview && !act.suspended {
+	} else if a.Kind == project.DoReview && act.usesRepo() && !act.suspended {
 		e.tryReset(saveCtx, s.Project) // a task reviewer worked in the repo
 	}
 	return true

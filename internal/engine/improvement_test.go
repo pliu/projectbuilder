@@ -634,7 +634,7 @@ func TestManualSyncConflictPreservesAcceptedWork(t *testing.T) {
 	addFile(t, d, "simulated/task-1.md", "Conflicting upstream addition")
 	b.command(id, project.Improve{Version: s.Project.Version, Operation: project.SyncUpstream})
 	failed := b.expect(id, project.PhaseCompleted, project.StateFailed)
-	if !strings.Contains(failed.Project.Error, "merge failed") || b.git(id, "rev-parse", "HEAD") != s.Accepted().EndSHA || b.git(id, "status", "--porcelain") != "" {
+	if failed.Project.Attempt != 1 || !strings.Contains(failed.Project.Error, "merge failed") || b.git(id, "rev-parse", "HEAD") != s.Accepted().EndSHA || b.git(id, "status", "--porcelain") != "" {
 		t.Fatal("expected isolated conflict", failed.Project.Error)
 	}
 	b.improve(id, project.DiscardImprovement)
