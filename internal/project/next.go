@@ -22,6 +22,7 @@ const (
 	DoReview          ActionKind = "run_reviewer"
 	FinalizeTask      ActionKind = "finalize_task"
 	EvaluateProduct   ActionKind = "evaluate_product"
+	PromoteBuild      ActionKind = "promote_build"
 	Deliver           ActionKind = "deliver"
 )
 
@@ -67,6 +68,9 @@ func Next(s Snapshot) Action {
 		}
 		return Action{Kind: taskActions[t.Status], TaskID: t.ID}
 	case PhaseDelivery:
+		if p.awaitsPromotion() {
+			return Action{Kind: PromoteBuild}
+		}
 		return Action{Kind: Deliver}
 	default:
 		return Action{Kind: Wait}

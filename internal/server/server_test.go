@@ -448,7 +448,7 @@ func TestActions(t *testing.T) {
 		t.Errorf("got %+v", e)
 	}
 
-	if p := b.post(base+"/cancel", CancelRequest{Build: 1}); p.Phase != project.PhaseCancelled {
+	if p := b.post(base+"/cancel", BuildRequest{Build: 1}); p.Phase != project.PhaseCancelled {
 		t.Errorf("cancelled: %s", p.Phase)
 	}
 	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "discard_work", "retry", "cancel", "continue"} {
@@ -772,13 +772,13 @@ func TestContinueBuild(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	next := ContinueRequest{Revision: 1, Brief: "Add reminders"}
+	next := ContinueRequest{Version: p.Version, Brief: "Add reminders"}
 	b.fails("POST", base+"/continue", next, 409, "conflict")
 	var first Build
 	var oldText, oldTask string
 	for build := 1; build <= 2; build++ {
 		if build == 2 {
-			b.fails("POST", base+"/cancel", CancelRequest{Build: 1}, 409, "conflict")
+			b.fails("POST", base+"/cancel", BuildRequest{Build: 1}, 409, "conflict")
 			b.fails("POST", base+"/cancel", struct{}{}, 409, "conflict")
 		}
 		for round := 1; round <= 2; round++ {
@@ -825,7 +825,9 @@ func TestContinueBuild(t *testing.T) {
 		task := get[TaskDetails](b, base+"/tasks/1")
 		if build == 1 {
 			first, oldText, oldTask = got, text, task.Document
-			b.fails("POST", base+"/continue", ContinueRequest{Revision: 1, Brief: "  "}, 400, "invalid")
+			b.fails("POST", base+"/continue", ContinueRequest{Version: p.Version, Brief: "  "}, 400, "invalid")
+			b.fails("POST", base+"/continue", next, 409, "conflict") // from before the build
+			next.Version = p.Version
 			file := filepath.Join(repo, "simulated", "task-1.md")
 			original, err := os.ReadFile(file)
 			if err != nil {
@@ -880,7 +882,7 @@ func TestContinueBuild(t *testing.T) {
 		t.Fatalf("got %d planner turns", len(plans))
 	}
 	second := p.Builds[1]
-	p = b.post(base+"/continue", ContinueRequest{Revision: 3, Brief: "Add search"})
+	p = b.post(base+"/continue", ContinueRequest{Version: p.Version, Brief: "Add search"})
 	if len(p.Builds) != 3 || p.Builds[1].Revision != 3 || p.Builds[2].StartSHA != second.EndSHA {
 		t.Fatalf("third build did not start at the second result: %+v", p.Builds)
 	}

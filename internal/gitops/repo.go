@@ -57,44 +57,54 @@ func Init(ctx context.Context, dir string) (sha string, err error) {
 	return sha, err
 }
 
-// Clone copies a source and creates the work branch at the tip of base,
-// replacing dir if it exists.
-func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseSHA string, err error) {
+// Import copies a source and creates the work branch at the tip of base, replacing dir if
+// it exists. If there is no room for the design's folder docs, it leaves dir as it was.
+func Import(ctx context.Context, src Source, dir, base, workBranch, docs string) (baseSHA string, err error) {
+	err = replace(dir, func(tmp string) error {
+		if baseSHA, err = cloneInto(ctx, src, tmp, base, workBranch, docs); err != nil {
+			return err
+		}
+		return CheckDesignRoom(ctx, tmp, docs)
+	})
+	return baseSHA, err
+}
+
+func cloneInto(ctx context.Context, src Source, dir, base, workBranch, docs string) (baseSHA string, err error) {
 	if err := src.validate(); err != nil {
 		return "", err
 	}
-	err = replace(dir, func(tmp string) error {
-		// --no-local copies the objects of a local source. Hard links would
-		// let an agent damage the original.
-		_, err := src.run(ctx, command{}, func(url string) []string {
-			return []string{"clone", "--quiet", "--no-checkout", "--template=", "--no-local", "--single-branch", "--origin=origin",
-				"--branch=" + base, "--", url, tmp}
-		})
-		if err != nil {
-			return err
-		}
-		r := repo{dir: tmp, ref: "refs/heads/" + workBranch}
-		// Git may have been given another name for it.
-		if _, err := r.git(ctx, "config", "remote.origin.url", src.URL); err != nil {
-			return err
-		}
-		// --branch also accepts a tag.
-		if baseSHA, err = r.resolve(ctx, "refs/remotes/origin/"+base); err != nil {
-			return err
-		}
-		if err := r.moveBranch(ctx, baseSHA); err != nil {
-			return err
-		}
-		for _, ref := range []string{workRef, "HEAD"} {
-			if _, err := r.git(ctx, "symbolic-ref", ref, r.ref); err != nil {
-				return err
-			}
-		}
-		// Files are written without the token, because that can run filters
-		// from the user's config.
-		_, err = r.git(ctx, "reset", "--quiet", "--hard")
-		return err
+	// --no-local copies the objects of a local source. Hard links would
+	// let an agent damage the original.
+	_, err = src.run(ctx, command{}, func(url string) []string {
+		return []string{"clone", "--quiet", "--no-checkout", "--template=", "--no-local", "--single-branch", "--origin=origin",
+			"--branch=" + base, "--", url, dir}
 	})
+	if err != nil {
+		return "", err
+	}
+	r := repo{dir: dir, ref: "refs/heads/" + workBranch}
+	// Git may have been given another name for it.
+	if _, err := r.git(ctx, "config", "remote.origin.url", src.URL); err != nil {
+		return "", err
+	}
+	// --branch also accepts a tag.
+	if baseSHA, err = r.resolve(ctx, "refs/remotes/origin/"+base); err != nil {
+		return "", err
+	}
+	if err := r.moveBranch(ctx, baseSHA); err != nil {
+		return "", err
+	}
+	for _, ref := range []string{workRef, "HEAD"} {
+		if _, err := r.git(ctx, "symbolic-ref", ref, r.ref); err != nil {
+			return "", err
+		}
+	}
+	if err := r.keepExact(docs); err != nil {
+		return "", err
+	}
+	// Files are written without the token, because that can run filters
+	// from the user's config.
+	_, err = r.git(ctx, "reset", "--quiet", "--hard")
 	return baseSHA, err
 }
 
@@ -106,11 +116,8 @@ func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error {
 			return err
 		}
 		r := repo{dir: tmp}
-		// Preserve the approved bytes even in a repo with text filters.
-		if docs != "" {
-			if err := r.configureExact(docs); err != nil {
-				return err
-			}
+		if err := r.keepExact(docs); err != nil {
+			return err
 		}
 		_, err := r.git(ctx, "checkout", "--quiet", "--detach", sha, "--")
 		return err
@@ -132,28 +139,43 @@ func replace(dir string, build func(tmp string) error) error {
 	return safefile.Replace(root, filepath.Base(dir), func(tmp string) error { return build(filepath.Join(root.Name(), tmp)) })
 }
 
-// The functions below work on a repo made by Init or Clone. None may be called
+// The functions below work on a repo made by Init, Import or Candidate. None may be called
 // while an agent is running in it.
 
-// Checkpoint commits the working copy as it is to the work branch, including
-// changes that an agent committed itself, and returns the commit. If nothing has
-// changed, that is the current one. Commits that the agent made but then switched
-// away from are not included: the files on disk are its result.
-func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) {
-	return commitWorkingTree(ctx, dir, message, false)
-}
-
-// CommitDesign marks a build in the branch history even when a small change
-// needs no edits to the architecture documents.
-func CommitDesign(ctx context.Context, dir, message string) (string, error) {
-	return commitWorkingTree(ctx, dir, message, true)
-}
-
-func commitWorkingTree(ctx context.Context, dir, message string, allowEmpty bool) (sha string, err error) {
-	r, err := open(ctx, dir)
+// Checkpoint commits the working copy to the work branch, with the design's folder docs as it
+// is in the commit design, and returns the commit. If nothing has changed, that is the
+// current one. It includes changes that an agent committed itself, but not commits that the
+// agent then switched away from: the files on disk are its result.
+func Checkpoint(ctx context.Context, dir, design, docs, message string) (string, error) {
+	r, err := open(ctx, dir, docs)
 	if err != nil {
 		return "", err
 	}
+	if err := r.restoreDesign(ctx, design, docs); err != nil {
+		return "", err
+	}
+	return r.commitWorkingTree(ctx, message, false)
+}
+
+// CommitDesign commits the working copy with the design's folder docs, even if the repo
+// ignores that folder. It marks a build in the branch history even when a small change needs
+// no edits to the architecture documents.
+func CommitDesign(ctx context.Context, dir, docs, message string) (string, error) {
+	r, err := open(ctx, dir, docs)
+	if err != nil {
+		return "", err
+	}
+	c := r.command()
+	// On a disk that ignores case, git would otherwise take over the spelling of a
+	// folder that is already in the repo, and the path could not be found in the commit.
+	c.settings = []setting{{"core.ignorecase", "false"}}
+	if _, err := c.run(ctx, "add", "--all", "--force", "--", docs); err != nil {
+		return "", err
+	}
+	return r.commitWorkingTree(ctx, message, true)
+}
+
+func (r repo) commitWorkingTree(ctx context.Context, message string, allowEmpty bool) (sha string, err error) {
 	if err := r.absorbNestedRepos(ctx); err != nil {
 		return "", err
 	}
@@ -247,25 +269,11 @@ func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string
 	return nil
 }
 
-// Stage makes the next Checkpoint include a path even if the repo ignores it.
-func Stage(ctx context.Context, dir, path string) error {
-	r, err := open(ctx, dir)
-	if err != nil {
-		return err
-	}
-	c := r.command()
-	// On a disk that ignores case, git would otherwise take over the spelling of a
-	// folder that is already in the repo, and the path could not be found in the commit.
-	c.settings = []setting{{"core.ignorecase", "false"}}
-	_, err = c.run(ctx, "add", "--all", "--force", "--", path)
-	return err
-}
-
 // ResetTo returns the working copy to a commit on the work branch, with the design's folder
 // exactly as it is there. It removes untracked files but keeps those that the commit
 // ignores, such as installed dependencies.
 func ResetTo(ctx context.Context, dir, sha, docs string) error {
-	r, err := open(ctx, dir)
+	r, err := open(ctx, dir, docs)
 	if err != nil {
 		return err
 	}
@@ -283,25 +291,9 @@ func ResetTo(ctx context.Context, dir, sha, docs string) error {
 	})
 }
 
-// RestoreDesign makes the design's folder exactly what it was in a commit, without
+// restoreDesign makes the design's folder exactly what it was in a commit, without
 // touching anything else. Ignored files in it are removed too.
-func RestoreDesign(ctx context.Context, dir, sha, docs string) error {
-	r, err := open(ctx, dir)
-	if err != nil {
-		return err
-	}
-	return r.restoreDesign(ctx, sha, docs)
-}
-
 func (r repo) restoreDesign(ctx context.Context, sha, docs string) error {
-	// From here on, git stores and checks out the design byte for byte, whatever attributes
-	// the repo has. An agent may have undone this, or replaced the marker with a directory.
-	if err := os.RemoveAll(filepath.Join(r.dir, ".git", exactFile)); err != nil {
-		return err
-	}
-	if err := r.configureExact(docs); err != nil {
-		return err
-	}
 	entry, err := r.git(ctx, "ls-tree", sha, "--", docs)
 	if err != nil {
 		return err
@@ -324,8 +316,8 @@ func (r repo) restoreDesign(ctx context.Context, sha, docs string) error {
 // content, and returns it. If the content is the same as base, the branch
 // returns to base. The only change is one atomic move of the branch, so it can
 // be interrupted and repeated at any point.
-func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err error) {
-	r, err := open(ctx, dir)
+func Squash(ctx context.Context, dir, docs, baseSHA, message string) (sha string, err error) {
+	r, err := open(ctx, dir, docs)
 	if err != nil {
 		return "", err
 	}
@@ -529,13 +521,14 @@ var ErrNoRoom = errors.New("the design can't be added")
 
 // CheckDesignRoom accepts an existing architecture directory, but no links,
 // files or submodules in its place or above it.
-func CheckDesignRoom(repo, docsDir string) error {
-	root, err := os.OpenRoot(repo)
+func CheckDesignRoom(ctx context.Context, dir, docsDir string) error {
+	r := repo{dir: dir}
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	dir := "."
+	dir = "."
 	// Git looks up the imported paths by exact name, even when the disk
 	// resolves another spelling to the same directory.
 	entries, err := fs.ReadDir(root.FS(), dir)
@@ -566,6 +559,11 @@ func CheckDesignRoom(repo, docsDir string) error {
 		}
 	}
 	if !exact {
+		// A build can add the folder next to one with another spelling, and the disk then
+		// shows only the older spelling of both.
+		if tracked, err := r.git(ctx, "ls-files", "--", docsDir); err != nil || tracked != "" {
+			return err
+		}
 		return fmt.Errorf("%w: the repository spells %s differently on this disk", ErrNoRoom, docsDir)
 	}
 	return nil
@@ -590,8 +588,13 @@ func CheckContinuation(ctx context.Context, dir, branch, sha string) error {
 	if err != nil {
 		return err
 	}
-	if status != "" {
-		return fmt.Errorf("the project checkout has local changes. Save them elsewhere or stash them, including untracked files, before continuing: %s", status)
+	if status == "" {
+		return nil
 	}
-	return nil
+	if other, err := c.run(ctx, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=all"); err != nil {
+		return err
+	} else if other == "" {
+		return fmt.Errorf("submodules in the project checkout don't match its commit. Save any work in them elsewhere, then run \"git submodule update\" there before continuing: %s", status)
+	}
+	return fmt.Errorf("the project checkout has local changes. Save them elsewhere or stash them, including untracked files, before continuing: %s", status)
 }

@@ -29,7 +29,7 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent`, `agent/routing` |
 | `internal/server` | HTTP, live updates, embedded UI | `control`, `project`, `agent` |
 
-`control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine. It checks the worker through `Busy` before discarding work and when reporting pending recovery, and ends an agent's wait through `LiftHold`.
+`control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine. It checks the worker through `Busy` before discarding work or cancelling a delivery and to report that a step is still stopping, and ends an agent's wait through `LiftHold`.
 
 ## project
 
@@ -64,51 +64,18 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error)
 | `implementation`, task `reviewing` | `DoReview`, for the task's current stage |
 | `implementation`, task `finalizing` | `FinalizeTask` |
 | `implementation`, no unfinished task | `EvaluateProduct` for standard builds or `MeasureCandidate` for improvements |
-| `delivery` | `Deliver` |
+| `delivery`, repo without the build | `PromoteBuild` |
+| `delivery`, repo with the build | `Deliver` |
 
 All three functions are pure, so the whole workflow can be tested with tables and without agents, git or a database.
 
 ## store
 
-```go
-type Store interface {
-    CreateProject(ctx context.Context, p project.Project, ev project.Event) error
-    ListProjects(ctx context.Context) ([]project.Summary, error)
-    Recovery(ctx context.Context) ([]project.Project, map[string]time.Time, error)
-    Snapshot(ctx context.Context, id string) (project.Snapshot, error)
-    Records(ctx context.Context, id string) (project.Records, error) // everything but the events
-    ActiveProjectIDs(ctx context.Context) ([]string, error)
+[`Store`](../../internal/store/store.go) has one method for each kind of write and read. Three rules are not visible in its signatures:
 
-    // Commit applies a workflow change and its events in one transaction.
-    // It returns ErrStale if the project's state_version is not c.BaseVersion.
-    Commit(ctx context.Context, id string, c project.Change) error
-
-    // UpdateDetails changes the name and notes without affecting the workflow,
-    // and records the event.
-    UpdateDetails(ctx context.Context, id string, d project.Details, ev project.Event) error
-
-    // Run changes also record an event, so the UI sees them live.
-    CreateRun(ctx context.Context, r project.Run, ev project.Event) error
-    UpdateRun(ctx context.Context, r project.Run, ev project.Event) error
-    RecordSession(ctx context.Context, runID string, c project.Conversation) error
-    // RecordUsage saves a turn's time, tokens, cost and conversation, and until
-    // when the agent is held if the turn met a usage limit. It does not depend
-    // on state_version, so a discarded result is still accounted for. Later updates
-    // of the run leave the hold alone, since the owner may have lifted it.
-    RecordUsage(ctx context.Context, r project.Run) error
-    LiftHold(ctx context.Context, agent string, now time.Time) error // in all projects
-    InterruptOpenRuns(ctx context.Context) error // called once at startup
-
-    // Read-only queries for the UI.
-    History(ctx context.Context, projectID string) ([]project.HistoryEntry, error) // oldest first
-    LastEventID(ctx context.Context) (int64, error)
-    RunFolder(ctx context.Context, runID string) (string, error)
-    EventsAfter(ctx context.Context, afterID int64, limit int) ([]project.Event, error)
-    ProjectEvents(ctx context.Context, projectID string, beforeID int64, limit int) ([]project.Event, error)
-
-    Close() error
-}
-```
+- `Commit` applies a workflow change and its events in one transaction. It returns `ErrStale` if the project's `state_version` is not the one that the change is based on.
+- `UpdateDetails` and the changes to runs don't affect the workflow. They also record an event, so the UI sees them live.
+- `RecordUsage` doesn't depend on `state_version`, so a discarded result is still accounted for. It also saves until when the agent is held if the turn met a usage limit. Later updates of the run leave the hold alone, since the owner may have lifted it.
 
 `Change` carries everything a transition can write: new project state, a question round, a revision, design comments and their responses, tasks, findings and the finished run. Conversations are saved by `RecordUsage` instead, so that they survive a discarded result. One method for all transitions keeps the atomic step in a single place.
 
@@ -118,7 +85,7 @@ Live updates read the latest event ID with one indexed maximum query. Each log p
 
 ## workspace
 
-`workspace.Disk` owns paths, checkpoint markers and filesystem operations for each project. Its `TurnDir` method creates the disposable checkout of a turn that doesn't work in the candidate. Only implementers and task reviewers do. Startup obtains the same reviewer names from `agent/routing` and supplies them to `Checkouts` when cleaning up interrupted work.
+`workspace.Disk` owns paths, checkpoint markers and filesystem operations for each project. Its `TurnDir` method creates the disposable checkout of a turn that doesn't work in the candidate. Only implementers and task reviewers do.
 
 File names come from agents and URLs, so they are untrusted. Access goes through `os.Root`, which blocks paths and links that leave the folder. Only regular `.md` files up to 1 MB are imported. Git reserves `.git` at any depth, including case variants.
 
@@ -126,31 +93,11 @@ File names come from agents and URLs, so they are untrusted. Access goes through
 
 Wraps the `git` command.
 
-```go
-func Probe(ctx context.Context, src Source) (RemoteInfo, error)  // reachable? empty? branches?
-func Init(ctx context.Context, dir string) (sha string, err error)
-func Clone(ctx context.Context, src Source, dir, base, workBranch string) (baseSHA string, err error)
-func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error
-func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string) error
-func RestoreOtherFiles(ctx context.Context, dir, imported, prefix string, approved, earlier []string) ([]string, error)
-func CheckBranch(ctx context.Context, dir, branch, sha string) error
-func CheckUnfinished(ctx context.Context, dir, branch, sha string) error // also accepts commits on top and another branch
-func ClearLocks(dir string) error                                // of commands that were stopped
-func AtCommit(ctx context.Context, dir, sha string) bool        // for a disposable checkout
-func CheckContinuation(ctx context.Context, dir, branch, sha string) error // also no local changes
-func CheckDesignRoom(repo, docsDir string) error                // nothing in place of the design's folder
-func CommitDesign(ctx context.Context, dir, message string) (string, error)
-func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
-func Stage(ctx context.Context, dir, path string) error          // checkpoint it even if it is ignored
-func ResetTo(ctx context.Context, dir, sha, docs string) error   // keeps ignored files, except in the design
-func RestoreDesign(ctx context.Context, dir, sha, docs string) error // only the design
-func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err error)
-func Push(ctx context.Context, dir string, dst Source, branch, sha string) error
-func Candidate(ctx context.Context, src, dir, branch, sha string) error // separate checkout for a build
-func CandidateDiff(ctx context.Context, dir, base, sha, docs string) (string, error)
-func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string) error
-func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBranch, base string) (string, error)
-```
+The functions in [`internal/gitops`](../../internal/gitops) fall into three groups:
+
+- **Setup and delivery**, in `repo.go` and `candidate.go`: `Init` and `Import` make the owner's checkout, `Candidate` the one for a build, and `PlannerCheckout` a disposable one. `PrepareSync` merges upstream, `Promote` moves the owner's checkout forward, and `Push` publishes a commit.
+- **Work in the candidate**: `ResetTo`, `CommitDesign`, `Checkpoint` and `Squash`. They first undo whatever an agent did to the repo's own data, so they must never run in the owner's checkout.
+- **Checks**, which change nothing: `CheckContinuation` and `CheckBranch` for the owner's checkout, and `CheckUnfinished` and `AtCommit` for that of a stopped turn.
 
 `Source` is a URL plus an optional token. Safety rules:
 
@@ -160,7 +107,7 @@ func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBra
 - **With a token, git contacts the address that was checked.** The user's own `insteadOf` settings don't apply, and redirects are not followed with the token. If a repo on GitHub was renamed, git is given its new address, as long as that is on GitHub too.
 - **Only** `https`, `ssh` and local paths are accepted as sources.
 
-`Checkpoint` stages everything except new files that the repo ignores, including changes the agent committed itself. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn. Both `ResetTo` and `RestoreDesign` store and check out the approved design byte for byte, so that an agent can't change it by adding attributes that convert files. `Promote` is the only function that changes the owner's checkout. It accepts only a clean one, runs a fast-forward that refuses to overwrite ignored files, and does nothing if the branch already has the commit.
+`Checkpoint` stages everything except new files that the repo ignores, including changes the agent committed itself. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn. `Checkpoint` first restores the design's folder to the approved commit. In every checkout, git stores and checks out that folder byte for byte, so that neither an agent's attributes nor those of the repo convert it. `Promote` is the only function that changes the owner's checkout. It accepts only a clean one, runs a fast-forward that refuses to overwrite ignored files, and does nothing if the branch already has the commit. If git stops halfway, the error says so and how to undo the partial update.
 
 ## hosting
 

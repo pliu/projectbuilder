@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"cmp"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,48 +9,34 @@ import (
 	"testing"
 )
 
-func TestPushPreservesCheckout(t *testing.T) {
+func TestCandidateDiffExcludesDesign(t *testing.T) {
 	r, base := clone(t)
-	dst := t.TempDir()
-	git(t, dst, "init", "-q", "--bare")
-	git(t, r.Dir, "switch", "-c", "experiment")
-	write(t, r.Dir, map[string]string{"try.txt": "experiment"})
-	git(t, r.Dir, "add", "try.txt")
-	git(t, r.Dir, "commit", "-qm", "experiment")
-	write(t, r.Dir, map[string]string{"staged.txt": "initial"})
-	git(t, r.Dir, "add", "staged.txt")
-	write(t, r.Dir, map[string]string{"staged.txt": "working"})
-	before := git(t, r.Dir, "status", "--porcelain")
-	head := git(t, r.Dir, "rev-parse", "HEAD")
-	ok(t, Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch, base))
-	if git(t, r.Dir, "status", "--porcelain") != before || git(t, r.Dir, "rev-parse", "HEAD") != head || git(t, r.Dir, "show", ":staged.txt") != "initial" {
-		t.Fatal("push modified the checkout")
+	const docs = "docs/architecture/app"
+	commit := func(name string) string {
+		write(t, r.Dir, map[string]string{name: "changed\n"})
+		git(t, r.Dir, "add", name)
+		git(t, r.Dir, "commit", "-qm", "change")
+		return git(t, r.Dir, "rev-parse", "HEAD")
 	}
-	if git(t, dst, "rev-parse", r.Branch) != base {
-		t.Fatal("unexpected push")
+	diff := func(sha string) string {
+		out, err := CandidateDiff(t.Context(), r.Dir, base, sha, docs)
+		ok(t, err)
+		return out
 	}
-	if got := git(t, r.Dir, "branch", "--show-current"); got != "experiment" {
-		t.Fatalf("now on %s with status %s", got, git(t, r.Dir, "status", "--porcelain"))
+	if got := diff(commit(docs + "/plan.md")); got != "" {
+		t.Errorf("design-only change counted as a product diff: %q", got)
 	}
-}
-
-func TestOtherHostRedirectPolicy(t *testing.T) {
-	src := Source{URL: "https://other.example/repo", Token: "fixture"}
-	got, err := src.run(t.Context(), command{settings: []setting{{"http.followRedirects", "initial"}}}, func(string) []string {
-		return []string{"config", "--get", "http.followRedirects"}
-	})
-	ok(t, err)
-	if got != "initial" {
-		t.Errorf("non-GitHub redirect setting changed to %q", got)
+	if got := diff(commit("main.txt")); !strings.Contains(got, "main.txt") || strings.Contains(got, docs) {
+		t.Errorf("mixed diff should show only main.txt: %q", got)
 	}
 }
 
 func TestPromotionRetryAndLocalEdits(t *testing.T) {
 	r, base := clone(t)
 	dir := filepath.Join(t.TempDir(), "candidate")
-	ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base))
+	ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base, "docs/design"))
 	write(t, dir, map[string]string{"a.txt": "candidate"})
-	sha, err := Checkpoint(t.Context(), dir, "change")
+	sha, err := Checkpoint(t.Context(), dir, base, "docs/design", "change")
 	ok(t, err)
 	promote := func() error { return Promote(t.Context(), r.Dir, dir, r.Branch, base, sha, "docs/design") }
 	write(t, r.Dir, map[string]string{"a.txt": "owner edit"})
@@ -104,7 +89,7 @@ func TestPromotionKeepsIgnoredFiles(t *testing.T) {
 			write(t, r.Dir, map[string]string{".gitignore": ".env\n/cache\n*.tmp\n"})
 			base := checkpoint(t, r)
 			dir := filepath.Join(t.TempDir(), "candidate")
-			ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base))
+			ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base, "docs/design"))
 			write(t, dir, c.change)
 			git(t, dir, "add", "-Af")
 			git(t, dir, "commit", "-qm", "change")
@@ -150,7 +135,7 @@ func TestFirstPromotionPreservesApprovedDesign(t *testing.T) {
 	docs := "docs/architecture/app"
 	path := docs + "/plan.md"
 	approved := "# Approved\n\nBody\n"
-	ok(t, Candidate(ctx, r.Dir, dir, r.Branch, base))
+	ok(t, Candidate(ctx, r.Dir, dir, r.Branch, base, docs))
 	ok(t, ResetTo(ctx, dir, base, docs))
 	write(t, dir, map[string]string{path: approved, "a.txt": "better"})
 	sha := checkpoint(t, testRepo{Dir: dir, Branch: r.Branch})
@@ -169,56 +154,76 @@ func TestFirstPromotionPreservesApprovedDesign(t *testing.T) {
 	}
 }
 
-func TestDesignDirectoryAliases(t *testing.T) {
-	const docs = "docs/architecture/todo-app"
-	root := t.TempDir()
-	actual := filepath.Join(root, "docs/architecture/Todo-App")
-	if err := cmp.Or(os.MkdirAll(actual, 0o755), os.WriteFile(filepath.Join(actual, "notes.md"), nil, 0o644)); err != nil {
-		t.Fatal(err)
-	}
-	_, statErr := os.Stat(filepath.Join(root, docs))
-	if err := CheckDesignRoom(root, docs); errors.Is(err, ErrNoRoom) != (statErr == nil) {
-		t.Fatalf("case alias: %v, stat: %v", err, statErr)
-	}
-	link := "docs/architecture/linked"
-	if err := os.Symlink("Todo-App", filepath.Join(root, link)); err != nil {
-		t.Fatal(err)
-	}
-	if err := CheckDesignRoom(root, link); !errors.Is(err, ErrNoRoom) {
-		t.Fatalf("linked design: %v", err)
-	}
-}
-
-func TestNoRoomForDesign(t *testing.T) {
-	const docs = "docs/architecture/todo-app"
-	for _, dir := range []string{"docs", "docs/architecture", docs} {
-		root := t.TempDir()
-		write(t, root, map[string]string{dir: "mine"})
-		if err := CheckDesignRoom(root, docs); !errors.Is(err, ErrNoRoom) || !strings.Contains(err.Error(), dir+" in the repository is not a folder") {
-			t.Errorf("%s: %v", dir, err)
-		}
-		r, _ := clone(t)
-		git(t, r.Dir, "update-index", "--add", "--cacheinfo", "160000,"+git(t, r.Dir, "rev-parse", "HEAD")+","+dir)
-		git(t, r.Dir, "commit", "-qm", "submodule")
-		ok(t, ResetTo(t.Context(), r.Dir, git(t, r.Dir, "rev-parse", "HEAD"), "docs/d"))
-		if err := CheckDesignRoom(r.Dir, docs); !errors.Is(err, ErrNoRoom) || !strings.Contains(err.Error(), dir+" in the repository is a submodule") {
-			t.Errorf("submodule at %s: %v", dir, err)
-		}
-	}
-}
-
-// An agent may name a branch in its disposable checkout.
-func TestAtCommit(t *testing.T) {
+// The owner's own settings for merges are not meant for these.
+func TestMergeSettings(t *testing.T) {
 	r, base := clone(t)
-	if !AtCommit(t.Context(), r.Dir, base) || AtCommit(t.Context(), r.Dir, "") {
-		t.Error("wrong at the start")
+	src := Source{URL: git(t, r.Dir, "config", "remote.origin.url")}
+	write(t, src.URL, map[string]string{"upstream.txt": "u"})
+	git(t, src.URL, "add", "-A")
+	git(t, src.URL, "commit", "-qm", "upstream")
+	write(t, r.Dir, map[string]string{"local.txt": "l"})
+	base = checkpoint(t, r)
+	config := filepath.Join(t.TempDir(), "config")
+	ok(t, os.WriteFile(config, []byte("[merge]\nff = only\nverifySignatures = true\n"), 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	dir := filepath.Join(t.TempDir(), "candidate")
+	sha, err := PrepareSync(t.Context(), src, r.Dir, dir, r.Branch, "main", base, "docs/d")
+	ok(t, err)
+	ok(t, Promote(t.Context(), r.Dir, dir, r.Branch, base, sha, "docs/d"))
+	if !exists(filepath.Join(r.Dir, "upstream.txt")) || !exists(filepath.Join(r.Dir, "local.txt")) {
+		t.Error("the merge is not in the repo")
 	}
-	git(t, r.Dir, "switch", "-q", "-c", "testing")
-	if !AtCommit(t.Context(), r.Dir, base) {
-		t.Error("lost on another branch")
+}
+
+// Git may convert the design documents that a repo already has.
+func TestPromotionWithConvertedDocuments(t *testing.T) {
+	src := origin(t)
+	write(t, src, map[string]string{".gitattributes": "* text=auto eol=crlf\n", "docs/d/a.md": "a\n", "docs/d/b.md": "b\n"})
+	git(t, src, "add", "-A")
+	git(t, src, "commit", "-qm", "documents")
+	r := testRepo{Dir: filepath.Join(t.TempDir(), "repo"), Branch: "work"}
+	base, err := Import(t.Context(), Source{URL: src}, r.Dir, "main", r.Branch, "docs/d")
+	ok(t, err)
+	dir := filepath.Join(t.TempDir(), "candidate")
+	ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base, "docs/d"))
+	write(t, dir, map[string]string{"docs/d/a.md": "changed\n"})
+	sha := checkpoint(t, testRepo{Dir: dir, Branch: r.Branch})
+	ok(t, Promote(t.Context(), r.Dir, dir, r.Branch, base, sha, "docs/d"))
+	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, sha))
+}
+
+func TestPartialPromotion(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{"locked/x": "x"})
+	base := checkpoint(t, r)
+	dir := filepath.Join(t.TempDir(), "candidate")
+	ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base, "docs/d"))
+	write(t, dir, map[string]string{"a.txt": "new", "added": "new", "locked/x": "new"})
+	sha := checkpoint(t, testRepo{Dir: dir, Branch: r.Branch})
+	locked := filepath.Join(r.Dir, "locked")
+	ok(t, os.Chmod(locked, 0o555))
+	defer os.Chmod(locked, 0o755)
+	promote := func() error { return Promote(t.Context(), r.Dir, dir, r.Branch, base, sha, "docs/d") }
+	if err := promote(); err == nil || !strings.Contains(err.Error(), "only a part") {
+		t.Fatalf("got %v", err)
 	}
-	git(t, r.Dir, "commit", "-q", "--allow-empty", "-m", "x")
-	if AtCommit(t.Context(), r.Dir, base) || AtCommit(t.Context(), t.TempDir(), base) {
-		t.Error("accepted another commit or folder")
+	// What the message advises.
+	ok(t, os.Chmod(locked, 0o755))
+	git(t, r.Dir, "stash", "--include-untracked")
+	ok(t, promote())
+	if got := git(t, r.Dir, "status", "--porcelain"); got != "" {
+		t.Errorf("left: %s", got)
+	}
+}
+
+func TestSyncThatTheDiskCannotHold(t *testing.T) {
+	r, base := clone(t)
+	src := git(t, r.Dir, "config", "remote.origin.url")
+	blob := git(t, src, "hash-object", "-w", ".gitignore")
+	git(t, src, "update-index", "--add", "--cacheinfo", "100644,"+blob+",A.txt")
+	git(t, src, "commit", "-qm", "two spellings")
+	_, err := PrepareSync(t.Context(), Source{URL: src}, r.Dir, filepath.Join(t.TempDir(), "candidate"), r.Branch, "main", base, "docs/d")
+	if ignoresCase := exists(filepath.Join(r.Dir, "A.txt")); errors.Is(err, ErrMerge) != ignoresCase {
+		t.Errorf("the disk ignores case: %v, got %v", ignoresCase, err)
 	}
 }

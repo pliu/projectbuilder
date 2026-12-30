@@ -61,7 +61,7 @@ func TestBothInspections(t *testing.T) {
 func TestImprovementOwnershipAndStaleCommands(t *testing.T) {
 	w := newSession(t)
 	before := w.s.Project
-	if err := w.apply(Continue{Revision: 1, Brief: "Other changes"}); !errors.Is(err, ErrConflict) {
+	if err := w.apply(Continue{Version: w.s.Project.Version - 1, Brief: "Other changes"}); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
 	w.must(Pause{})
@@ -70,7 +70,7 @@ func TestImprovementOwnershipAndStaleCommands(t *testing.T) {
 	}
 	w.must(Resume{})
 	w.must(Improve{Operation: "discard", Version: w.s.Project.Version})
-	w.must(Continue{Revision: 1, Brief: "New work"})
+	w.must(Continue{Version: w.s.Project.Version, Brief: "New work"})
 	if w.s.Project.BaseSHA != "good" {
 		t.Fatal("lost baseline")
 	}

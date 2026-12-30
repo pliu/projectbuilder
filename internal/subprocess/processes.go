@@ -32,8 +32,8 @@ func marker(dir string) string {
 
 // StopLeftovers stops what a server that was killed has left running in the projects
 // below a folder. None of their turns may be running.
-func StopLeftovers(projects string, checkouts []string) {
-	s := search{marker: marker(projects), checkouts: checkouts}
+func StopLeftovers(projects string) {
+	s := search{marker: marker(projects)}
 	s.stop()
 }
 
@@ -96,16 +96,14 @@ func (s *search) owns(entry string) bool {
 	}
 	rest, ok := strings.CutPrefix(entry, s.marker)
 	parts := strings.Split(rest, "/")
-	return ok && filepath.IsLocal(rest) && filepath.Clean(rest) == rest && len(parts) == 3 &&
-		slices.Contains(s.checkouts, parts[1]) && len(parts[2]) == 36 && uuid.Validate(parts[2]) == nil
+	return ok && filepath.IsLocal(rest) && filepath.Clean(rest) == rest && len(parts) == 3 && len(parts[2]) == 36 && uuid.Validate(parts[2]) == nil
 }
 
 // search finds the processes of a turn.
 type search struct {
-	checkouts []string
-	marker    string
-	mu        sync.Mutex
-	groups    []int // of the turn's processes when they were last seen
+	marker string
+	mu     sync.Mutex
+	groups []int // of the turn's processes when they were last seen
 }
 
 // add tells it about a group of the turn.

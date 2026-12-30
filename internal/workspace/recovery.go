@@ -19,15 +19,6 @@ const (
 	resetNote     = "reset-candidate"
 )
 
-// Checkouts gives startup cleanup the root and names of turn working directories.
-func (d Disk) Checkouts(reviewers []string) (string, []string) {
-	names := []string{repoName, plannerName, candidateName}
-	for _, reviewer := range reviewers {
-		names = append(names, reviewPrefix+reviewer)
-	}
-	return d.dir, names
-}
-
 // TurnDir gives concurrent build reviewers separate disposable checkouts.
 func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(keep bool), error) {
 	name := plannerName
@@ -69,8 +60,8 @@ func (d Disk) DropTurnDirs(p project.Project) error {
 }
 
 // DropPartial removes what copies that were being made when the server was killed have
-// left in the project folders. Nothing else may be working there. It keeps those with a
-// previous folder, which can be the only copy.
+// left in the project folders. Nothing else may be working there. It keeps those with a new
+// and a previous folder, since that one can be the only copy.
 func (d Disk) DropPartial() error {
 	projects, err := os.ReadDir(d.dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -95,9 +86,15 @@ func dropPartial(dir string) error {
 		if !e.IsDir() || !safefile.IsPartial(e.Name()) {
 			continue
 		}
-		if _, statErr := root.Lstat(e.Name() + "/old"); !errors.Is(statErr, fs.ErrNotExist) {
-			err = errors.Join(err, statErr)
+		_, oldErr := root.Lstat(e.Name() + "/old")
+		_, newErr := root.Lstat(e.Name() + "/new")
+		if oldErr == nil && newErr == nil {
 			continue
+		}
+		for _, statErr := range []error{oldErr, newErr} {
+			if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
+				return errors.Join(err, statErr)
+			}
 		}
 		err = errors.Join(err, safefile.RemoveAll(root.Root, e.Name()))
 	}

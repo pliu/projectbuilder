@@ -52,7 +52,7 @@ func newSummary(p project.Summary) ProjectSummary {
 
 func newProject(p control.Project) Project {
 	out := Project{BuildReviewers: p.BuildReviewers, Version: p.Version, Improvement: maybe(p.Improvement, newImprovement), Spent: p.Spent, Unknown: p.Unknown, Accepted: p.Accepted,
-		RecoveryPending: p.RecoveryPending, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
+		Stopping: p.Stopping, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
 		Builds: each(p.Builds, func(b project.Build) Build {
 			return Build{ProductReview: (*ProductReview)(b.ProductReview), Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
 				Revision: b.Revision, LastTask: b.LastTask, PRURL: b.PRURL, FinishedAt: optional(b.FinishedAt)}

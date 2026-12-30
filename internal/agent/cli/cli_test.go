@@ -150,7 +150,7 @@ func TestCleanEnvironment(t *testing.T) {
 func TestStopLeftovers(t *testing.T) {
 	needPS(t)
 	data, file := t.TempDir(), filepath.Join(t.TempDir(), "pid")
-	work := filepath.Join(data, "projects", "x", "repo")
+	work := filepath.Join(data, "projects", "x", "candidate")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -162,8 +162,8 @@ func TestStopLeftovers(t *testing.T) {
 	pid := pidIn(t, file)
 	_ = server.Process.Kill()
 	_ = server.Wait()
-	subprocess.StopLeftovers(filepath.Join(data, "proj"), []string{"repo", "planner"}) // another server's
-	subprocess.StopLeftovers(filepath.Dir(data)+"/projects", []string{"repo", "planner"})
+	subprocess.StopLeftovers(filepath.Join(data, "proj")) // another server's
+	subprocess.StopLeftovers(filepath.Dir(data) + "/projects")
 	if !running(pid) {
 		t.Fatal("the agent of another server was stopped")
 	}
@@ -171,7 +171,7 @@ func TestStopLeftovers(t *testing.T) {
 	if err := os.Symlink(data, link); err != nil {
 		t.Fatal(err)
 	}
-	subprocess.StopLeftovers(filepath.Join(link, "projects"), []string{"repo", "planner"})
+	subprocess.StopLeftovers(filepath.Join(link, "projects"))
 	eventually(t, "the leftover ends", func() bool { return !running(pid) })
 }
 

@@ -68,7 +68,8 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	case project.ReviewFeedback, project.RunPlanner, project.DoBreakdown, project.InspectProduct:
 		result, err = a.turn(ctx)
 	case project.StartTask:
-		result, err = a.startTask(ctx)
+		// Its first turn resets the candidate to where the last task or the design ended.
+		result = project.TaskStarted{BaseSHA: a.snapshot.SavedCommit()}
 	case project.DoImplement:
 		result, err = a.implement(ctx)
 	case project.DoReview:
@@ -77,6 +78,8 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.finalizeTask(ctx)
 	case project.EvaluateProduct, project.EvaluateCandidate:
 		result, err = a.evaluate(ctx)
+	case project.PromoteBuild:
+		result, err = a.promoteBuild(ctx)
 	case project.Deliver:
 		result, err = a.deliver(ctx)
 	}
@@ -155,10 +158,7 @@ func (a *action) prepareRepo(ctx context.Context) (project.Result, error) {
 		sha, err = gitops.Init(ctx, repo)
 	} else {
 		src := gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}
-		sha, err = gitops.Clone(ctx, src, repo, p.BaseBranch, p.WorkBranch)
-	}
-	if err == nil {
-		err = gitops.CheckDesignRoom(repo, p.DocsDir())
+		sha, err = gitops.Import(ctx, src, repo, p.BaseBranch, p.WorkBranch, p.DocsDir())
 	}
 	return project.RepoPrepared{BaseSHA: sha}, err
 }

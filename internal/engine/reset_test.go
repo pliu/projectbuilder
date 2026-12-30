@@ -9,43 +9,13 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/store"
 )
-
-// cancellingStore calls a function when the engine has finished its recovery and is
-// about to start the workers.
-type cancellingStore struct {
-	store.Store
-	before func()
-}
-
-func (c cancellingStore) ActiveProjectIDs(ctx context.Context) ([]string, error) {
-	c.before()
-	return c.Store.ActiveProjectIDs(ctx)
-}
-
-// A human can stop an active project before its worker resets the repo.
-func TestCancelDuringStart(t *testing.T) {
-	b, id := stoppedReview(t, project.Pause{})
-	if err := b.commitCommand(t.Context(), id, project.Resume{}); err != nil {
-		t.Fatal(err)
-	}
-	b.restart(func(e *Engine) {
-		e.Store = cancellingStore{e.Store, func() {
-			if err := b.commitCommand(t.Context(), id, project.Cancel{Build: 1}); err != nil {
-				t.Error(err)
-			}
-		}}
-	})
-	b.start()
-	b.stop()
-	b.expectCleanRepo(id)
-}
 
 // If the server dies while the design is being restored, its files are gone from the
 // index.
@@ -68,7 +38,7 @@ func TestDesignIsRestoredAfterACrash(t *testing.T) {
 	}
 	b.restart()
 	b.start()
-	b.expectCleanRepo(id)
+	b.expectClean(id)
 }
 
 // If the server dies while the design is being published, the build starts with a new copy,
@@ -82,12 +52,12 @@ func TestPublishingStartsOverAfterACrash(t *testing.T) {
 	s := b.untilDesign(id)
 	p := s.Project
 	b.stop()
-	if err := gitops.Candidate(t.Context(), b.accepted(id), b.workspace.CandidateDir(p), p.WorkBranch, p.BaseSHA); err != nil {
+	if err := gitops.Candidate(t.Context(), b.repoDir(id), b.workspace.CandidateDir(p), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
 		t.Fatal(err)
 	}
 	err := b.engine.whole(t.Context(), p, func(ctx context.Context, dir string) error {
 		return cmp.Or(b.workspace.PublishDesign(p, *s.Revision), os.WriteFile(filepath.Join(dir, "docs/left"), nil, 0o600), // ignored, so a reset would keep it
-			gitops.Stage(ctx, dir, p.DocsDir()), os.ErrClosed)
+			os.ErrClosed)
 	})
 	if !errors.Is(err, os.ErrClosed) {
 		t.Fatal(err)
@@ -98,42 +68,6 @@ func TestPublishingStartsOverAfterACrash(t *testing.T) {
 	b.completed(b.settle(id), done)
 	if _, err := os.Stat(filepath.Join(b.workspace.CandidateDir(p), "docs/left")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the build began with what was left: %v", err)
-	}
-}
-
-// The note only says that there is something to undo. What to return to is stored.
-func TestChangedResetFile(t *testing.T) {
-	b, id := stoppedReview(t, project.Cancel{Build: 1})
-	s := b.snapshot(id)
-	for _, note := range []string{"", "nonsense", s.Project.BaseSHA} {
-		if err := os.WriteFile(filepath.Join(b.workspace.ProjectDir(s.Project), "reset-candidate"), []byte(note), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		b.restart()
-		b.start()
-		b.stop()
-		b.expectCleanRepo(id)
-		if got := b.git(id, "rev-parse", "HEAD"); got != s.Tasks[0].CheckpointSHA {
-			t.Errorf("note %q: the repo is at %s", note, got)
-		}
-	}
-}
-
-// Once a project is completed, nothing is undone any more.
-func TestNoteInCompletedProject(t *testing.T) {
-	b := newBench(t)
-	id, s := b.build(scratch, "x")
-	b.completed(s, done, done, done)
-	b.stop()
-	mine := filepath.Join(b.repo(id), "mine.txt")
-	err := cmp.Or(os.WriteFile(mine, nil, 0o644), os.WriteFile(filepath.Join(b.workspace.ProjectDir(s.Project), "reset-candidate"), nil, 0o644))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.restart()
-	b.start()
-	if _, err := os.Stat(mine); err != nil {
-		t.Errorf("the human's file: %v", err)
 	}
 }
 
@@ -165,9 +99,9 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 	b.command(id, project.Cancel{Build: 1})
 	b.eventually("the review is undone", func() bool { return !b.engine.Busy(id) })
 	b.stop()
-	b.expectCleanRepo(id)
+	b.expectClean(id)
 	for _, name := range []string{extra, "new"} {
-		if _, err := os.Stat(filepath.Join(b.repo(id), name)); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(b.savedDir(id), name)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s is still there: %v", name, err)
 		}
 	}
@@ -189,8 +123,8 @@ func TestHumanGoesOnAfterFailure(t *testing.T) {
 	if s.Project.State != project.StateFailed {
 		t.Fatalf("the project is %s", s.Project.State)
 	}
-	b.expectCleanRepo(id)
-	mine := filepath.Join(b.repo(id), "mine.txt")
+	b.expectClean(id)
+	mine := filepath.Join(b.savedDir(id), "mine.txt")
 	if err := os.WriteFile(mine, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -210,14 +144,14 @@ func TestDesignBesideSimilarFolder(t *testing.T) {
 			b := newBench(t)
 			_, d := remote(t)
 			addFile(t, d, name, "mine")
-			id, s := b.build(d, "x")
-			b.completed(s, done, done, done)
-			b.expectCleanRepo(id)
+			id, s := b.build(d, "[sim:one-task]")
+			b.completed(s, done)
+			b.expectClean(id)
 			if got := b.git(id, "show", "HEAD:"+name); got != "mine" {
 				t.Errorf("the user's file is %q", got)
 			}
 			b.git(id, "cat-file", "-e", s.Project.DesignCommit+":"+s.Project.DocsDir()+"/overview.md")
-			if got := b.git(id, "diff", "--name-only", s.Project.DesignCommit, "HEAD"); got != "simulated/task-1.md\nsimulated/task-2.md\nsimulated/task-3.md" {
+			if got := b.git(id, "diff", "--name-only", s.Project.DesignCommit, "HEAD"); got != "simulated/task-1.md" {
 				t.Errorf("changed since the design: %s", got)
 			}
 		})
@@ -250,7 +184,7 @@ func TestCancelWhileCommitting(t *testing.T) {
 			bin := t.TempDir()
 			script := `#!/bin/sh
 case "$*" in
-*commit-tree*"$SLOW_COMMIT"*) touch "$SLOW_DIR/started"; sleep 1; "$REAL_GIT" "$@"; code=$?; touch "$SLOW_DIR/finished"; exit $code;;
+*commit-tree*"$SLOW_COMMIT"*) touch "$SLOW_DIR/started"; while [ ! -e "$SLOW_DIR/go" ]; do sleep 0.05; done; "$REAL_GIT" "$@"; code=$?; touch "$SLOW_DIR/finished"; exit $code;;
 esac
 exec "$REAL_GIT" "$@"
 `
@@ -266,6 +200,10 @@ exec "$REAL_GIT" "$@"
 			exists := func(name string) bool { _, err := os.Stat(filepath.Join(bin, name)); return err == nil }
 			b.eventually("git commits", func() bool { return exists("started") })
 			b.command(id, project.Cancel{Build: 1})
+			time.Sleep(200 * time.Millisecond) // for git to be killed, if the cancel does that
+			if err := os.WriteFile(filepath.Join(bin, "go"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
 			b.stop()
 			if !exists("finished") {
 				t.Error("git was killed")
@@ -310,7 +248,7 @@ func TestPlantedResetFile(t *testing.T) {
 		b.restart()
 		b.start() // does not wait for the pipe
 		b.stop()
-		b.expectCleanRepo(id)
+		b.expectClean(id)
 		if err := b.workspace.MarkReset(b.snapshot(id).Project); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

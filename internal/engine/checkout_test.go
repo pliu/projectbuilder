@@ -33,7 +33,7 @@ func TestCancelImplement(t *testing.T) {
 	b.command(id, project.Cancel{Build: 1})
 	b.eventually("turn stops", func() bool { return b.lastRun(id).Ended() })
 	b.stopAndRestart()
-	b.expectCleanRepo(id)
+	b.expectClean(id)
 }
 
 // Model an existing PR on the work branch with a different base. The provider
@@ -44,7 +44,7 @@ func TestTargetConflict(t *testing.T) {
 	b := newBench(t)
 	b.hosting.targetErr = hosting.ErrRejected
 	b.start()
-	id := b.createFrom(d, "x")
+	id := b.createFrom(d, "[sim:one-task]")
 	p := b.untilDesign(id).Project
 	runGit(t, dir, "branch", p.WorkBranch, p.BaseSHA)
 	b.command(id, project.Approve{Revision: p.CurrentRevision})
@@ -60,9 +60,9 @@ func TestFollowupPublication(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
 	d.Delivery = project.DeliveryPullRequest
-	id, first := b.build(d, "first")
-	b.completed(first, done, done, done)
-	b.command(id, project.Continue{Revision: 1, Brief: "follow-up [sim:never-pass]"})
+	id, first := b.build(d, "first [sim:one-task]")
+	b.completed(first, done)
+	b.command(id, project.Continue{Brief: "follow-up [sim:never-pass]"})
 	s := b.untilDesign(id)
 	b.stop()
 	b.command(id, project.Approve{Revision: 2})
@@ -70,7 +70,7 @@ func TestFollowupPublication(t *testing.T) {
 	if err := os.WriteFile(draft, []byte("later edit"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	local := filepath.Join(b.repo(id), "local.txt")
+	local := filepath.Join(b.savedDir(id), "local.txt")
 	if err := os.WriteFile(local, []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -100,51 +100,37 @@ func TestFollowupPublication(t *testing.T) {
 	}
 }
 
-func TestProtectOwnerEditsOnResumeAndRetry(t *testing.T) {
-	b, id := stoppedReview(t, project.Pause{})
-	b.restart()
-	b.start()
-	b.expectCleanRepo(id)
-	s := b.snapshot(id)
-	tracked := filepath.Join(b.repo(id), "simulated/task-1.md")
-	added := filepath.Join(b.repo(id), "owner-notes.txt")
-	original, err := os.ReadFile(tracked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service := b.control()
-	write := func(file string, data []byte) {
-		t.Helper()
-		if err := os.WriteFile(file, data, 0600); err != nil {
+// The owner may try out a build that waits for them. What that leaves in the candidate is
+// not kept, and blocks nothing.
+func TestStrayFilesInCandidate(t *testing.T) {
+	stray := func(b *bench, id string) {
+		dir := b.workspace.CandidateDir(b.snapshot(id).Project)
+		if err := errors.Join(os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("x"), 0o600), os.WriteFile(filepath.Join(dir, "simulated/task-1.md"), []byte("x"), 0o600)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write(tracked, []byte("owner"))
-	if err := service.Do(t.Context(), id, project.Resume{}); !errors.Is(err, project.ErrConflict) {
-		t.Fatalf("resume: %v", err)
+	check := func(b *bench, id string) {
+		s := b.expect(id, project.PhaseCompleted, project.StateFinished)
+		if got := b.git(id, "log", "--format=", "--name-only", s.Project.BaseSHA+"..HEAD", "--", "stray.txt"); got != "" {
+			t.Error("the build took it over")
+		}
+		if got := b.git(id, "show", "HEAD:simulated/task-1.md"); got == "x" {
+			t.Error("the build took over the edit")
+		}
 	}
-	write(tracked, original)
-	// The owner can edit again after the controller checks but before the worker wakes.
-	write(added, []byte("owner"))
-	if err := b.commitCommand(t.Context(), id, project.Resume{}); err != nil {
-		t.Fatal(err)
-	}
-	b.engine.Wake(id)
-	failed := b.expect(id, project.PhaseImplementation, project.StateFailed)
-	if !strings.Contains(failed.Project.Error, s.SavedCommit()) {
-		t.Fatal(failed.Project.Error)
-	}
-	if err := service.Do(t.Context(), id, project.Retry{Guidance: ""}); !errors.Is(err, project.ErrConflict) {
-		t.Fatalf("retry: %v", err)
-	}
-	if data, err := os.ReadFile(added); err != nil || string(data) != "owner" {
-		t.Fatalf("lost edits %q %v", data, err)
-	}
-	if err := os.Remove(added); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.Do(t.Context(), id, project.Retry{Guidance: ""}); err != nil {
-		t.Fatal(err)
-	}
-	b.completed(b.settle(id), done)
+	t.Run("resume", func(t *testing.T) {
+		b, id := stoppedReview(t, project.Pause{})
+		b.restart()
+		b.start()
+		stray(b, id)
+		b.command(id, project.Resume{})
+		check(b, id)
+	})
+	t.Run("request fixes", func(t *testing.T) {
+		b := newBench(t)
+		id, s := b.build(scratch, "[sim:one-task] [sim:product-fail]")
+		stray(b, id)
+		b.command(id, project.DecideProductReview{Version: s.Project.Version, Decision: project.RequestProductFix})
+		check(b, id)
+	})
 }

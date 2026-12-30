@@ -154,7 +154,7 @@ func TestWholeProject(t *testing.T) {
 		t.Errorf("findings by task and round: %v, want %v", found, want)
 	}
 	b.expectCommitSubjects(id, "main", allCommits)
-	b.expectCleanRepo(id)
+	b.expectClean(id)
 	for _, task := range s.Tasks {
 		if got := b.git(id, "show", "--format=", "--name-only", task.CommitSHA); got != fmt.Sprintf("simulated/task-%d.md", task.Number) {
 			t.Errorf("task %d changed %s", task.Number, got)
@@ -298,8 +298,8 @@ func TestDelivery(t *testing.T) {
 	t.Run("local branch", func(t *testing.T) {
 		b := newBench(t)
 		dir, d := remote(t)
-		_, s := b.build(d, "x")
-		b.completed(s, done, done, done)
+		_, s := b.build(d, "[sim:one-task]")
+		b.completed(s, done)
 		if got := branches(t, dir); got != untouched || len(b.hosting.open) > 0 || s.Project.PRTitle != "" {
 			t.Errorf("branches %s, pull requests %v", got, b.hosting.open)
 		}
@@ -308,8 +308,8 @@ func TestDelivery(t *testing.T) {
 		b := newBench(t)
 		dir, d := remote(t)
 		d.Delivery = project.DeliveryDryRun
-		_, s := b.build(d, "[sim:never-pass]")
-		b.completed(s, done, done, done)
+		_, s := b.build(d, "[sim:one-task] [sim:never-pass]")
+		b.completed(s, done)
 		if got := branches(t, dir); got != untouched || len(b.hosting.open) > 0 {
 			t.Errorf("branches %s, pull requests %v", got, b.hosting.open)
 		}
@@ -330,13 +330,19 @@ func TestDelivery(t *testing.T) {
 	} {
 		t.Run("pull request "+c.brief, func(t *testing.T) {
 			b := newBench(t)
-			b.hosting.nextErr = errors.New("connection reset")
 			dir, d := remote(t)
 			d.Delivery = project.DeliveryPullRequest
-			id, s := b.build(d, c.brief)
-			b.completed(s, done, done, done)
+			// Only here do the task's own reviews matter.
+			brief, tasks, tip := c.brief+" [sim:one-task]", []project.TaskStatus{done}, "Task 1: Storage"
+			if c.brief == "[sim:never-pass]" {
+				brief, tasks, tip = c.brief, []project.TaskStatus{done, done, done}, "Task 3: Finishing touches"
+			}
+			if c.brief == "x" {
+				b.hosting.nextErr = errors.New("connection reset")
+			}
+			id, s := b.build(d, brief)
+			b.completed(s, tasks...)
 			p := s.Project
-			tip := "Task 3: Finishing touches"
 			if c.brief == "[sim:cleanup-breaks]" {
 				tip = "Address review findings for build 1"
 			}
@@ -352,7 +358,7 @@ func TestDelivery(t *testing.T) {
 			}
 
 			// Each loop ends with a response, also at its limit.
-			review := s.ReviewAfter(3)
+			review := s.ReviewAfter(len(tasks))
 			b.expectReviews(review, c.reviews[0], c.reviews[1])
 			fixes := func(taskID string) (iterations []int) {
 				for _, run := range b.runs(id) {
@@ -504,19 +510,30 @@ func (b *bench) rename(from, to string) {
 	}
 }
 
-// expectCleanRepo checks that nothing is left to commit.
-func (b *bench) expectCleanRepo(id string) {
+// expectClean checks that nothing is left to commit.
+func (b *bench) expectClean(id string) {
 	b.Helper()
 	if got := b.git(id, "status", "--porcelain"); got != "" {
-		b.Errorf("left in the repo: %s", got)
+		b.Errorf("left in the checkout: %s", got)
 	}
 }
 
-// repo is the checkout with the project's saved commit.
-func (b *bench) repo(id string) string { return b.workspace.SavedDir(b.snapshot(id).Project) }
+// expectNowhere checks that a file is in neither of the project's lasting checkouts.
+func (b *bench) expectNowhere(id, name string) {
+	b.Helper()
+	p := b.snapshot(id).Project
+	for _, dir := range []string{b.workspace.CandidateDir(p), b.workspace.RepoDir(p)} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			b.Errorf("%s in %s: %v", name, dir, err)
+		}
+	}
+}
 
-// accepted is the owner's checkout.
-func (b *bench) accepted(id string) string { return b.workspace.RepoDir(b.snapshot(id).Project) }
+// savedDir is the checkout with the project's saved commit.
+func (b *bench) savedDir(id string) string { return b.workspace.SavedDir(b.snapshot(id).Project) }
+
+// repoDir is the owner's checkout.
+func (b *bench) repoDir(id string) string { return b.workspace.RepoDir(b.snapshot(id).Project) }
 
 func (b *bench) lastRun(id string) project.Run {
 	b.Helper()
@@ -527,7 +544,7 @@ func (b *bench) lastRun(id string) project.Run {
 // startWithout starts the engine while the project's checkout is not there.
 func (b *bench) startWithout(id string) {
 	b.Helper()
-	dir := b.repo(id)
+	dir := b.savedDir(id)
 	b.rename(dir, dir+".away")
 	b.restart()
 	b.start()
@@ -544,9 +561,9 @@ func TestReviewIsUndoneLater(t *testing.T) {
 				t.Errorf("the review is %s", r.Status)
 			}
 			b.stopAndRestart()
-			b.expectCleanRepo(id)
+			b.expectClean(id)
 			// Nothing is undone twice, whoever has worked there since.
-			if err := os.WriteFile(filepath.Join(b.repo(id), "mine.txt"), nil, 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(b.savedDir(id), "mine.txt"), nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
 			b.stopAndRestart()
@@ -748,9 +765,9 @@ func TestRepoIsTheOwners(t *testing.T) {
 	_, d := remote(t)
 	addFile(t, d, ".gitignore", ".env\n")
 	b.start()
-	id := b.createFrom(d, "x")
+	id := b.createFrom(d, "[sim:one-task]")
 	base := b.untilDesign(id).Project.BaseSHA
-	repo := b.accepted(id)
+	repo := b.repoDir(id)
 	write := func(name, text string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o600); err != nil {
@@ -780,7 +797,7 @@ func TestRepoIsTheOwners(t *testing.T) {
 	}
 	b.command(id, project.Retry{})
 	s := b.expect(id, project.PhaseCompleted, project.StateFinished)
-	b.completed(s, done, done, done)
+	b.completed(s, done)
 	if got := runGit(t, repo, "rev-parse", "HEAD"); got != s.Accepted().EndSHA || got == base {
 		t.Errorf("the repo is at %s", got)
 	}
@@ -879,7 +896,7 @@ func TestInterruptedTurnContinues(t *testing.T) {
 					b.stop()
 				case "product":
 					b.completed(b.settle(id), done)
-					b.expectCleanRepo(id)
+					b.expectClean(id)
 				default:
 					task := b.untilFirstTask(id)
 					files := b.git(id, "show", "--name-only", "--format=", task.CommitSHA)
@@ -920,7 +937,7 @@ func interruptedImplementer(t *testing.T, next func(call int, turn agent.Turn)) 
 }
 
 func (b *bench) hasPartialWork(id string) bool {
-	_, err := os.Stat(filepath.Join(b.repo(id), "partial.txt"))
+	_, err := os.Stat(filepath.Join(b.savedDir(id), "partial.txt"))
 	return err == nil
 }
 
@@ -943,7 +960,7 @@ func TestDiscardWork(t *testing.T) {
 				t.Error("the pause discarded unfinished work")
 			}
 			b.discard(id)
-			b.expectCleanRepo(id)
+			b.expectClean(id)
 			if s := b.snapshot(id).Project.State; s != project.StatePaused {
 				t.Errorf("the project is %s", s)
 			}
@@ -965,7 +982,7 @@ func TestCancelDiscardsPausedWork(t *testing.T) {
 	b.eventually("paused", func() bool { return !b.engine.Busy(id) })
 	b.command(id, project.Cancel{Build: 1})
 	b.eventually("cancelled", func() bool { return !b.engine.Busy(id) })
-	b.expectCleanRepo(id)
+	b.expectClean(id)
 }
 
 // A killed server leaves no end of the turn. Something that it started could still be

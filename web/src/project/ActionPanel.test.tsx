@@ -229,7 +229,7 @@ test("answers survive a reload and a failure", async () => {
   expect(screen.getByLabelText("Where does it run?")).toHaveValue("At home");
 });
 
-test("continuing requires a new brief, survives a reload and names the latest revision", async () => {
+test("continuing requires a new brief, survives a reload and names the version that is shown", async () => {
   const props = project({
     ...finished, allowed_actions: ["continue"], revisions: [revision({ number: 3, decision: "approved" })],
     delivery: { kind: "pull_request", pr_url: "https://example.com/pr/1", pr_title: "Example", pr_body: "" },
@@ -244,11 +244,11 @@ test("continuing requires a new brief, survives a reload and names the latest re
   fireEvent.change(field, { target: { value: "Add reminders" } });
   first.unmount();
   // A discarded batch can add a revision, but the brief is still for the accepted build.
-  const second = show({ ...props, revisions: [...props.revisions, revision({ number: 4, decision: "approved" })] }, false);
+  const second = show({ ...props, revisions: [...props.revisions, revision({ number: 4, decision: "approved" })], version: 7 }, false);
   const next = screen.getByLabelText("What should change next?");
   expect(next).toHaveValue("Add reminders");
   fireEvent.click(screen.getByRole("button", { name: "Start next build" }));
-  await waitFor(() => expect(second.actions.run).toHaveBeenCalledWith("continue", { revision: 4, brief: "Add reminders" }));
+  await waitFor(() => expect(second.actions.run).toHaveBeenCalledWith("continue", { version: 7, brief: "Add reminders" }));
   expect(next).toHaveValue("Add reminders");
 });
 

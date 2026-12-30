@@ -230,8 +230,8 @@ func TestWholeProject(t *testing.T) {
 	w.advance(TaskFinalized{"f"})
 	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
 	w.advance(ProductReview{Verdict: VerdictPass, Summary: "Ready", Evidence: []string{"Verified both tasks together"}})
-	w.expect(PhaseDelivery, StateActive, Deliver)
-	w.advance(Delivered{})
+	w.expect(PhaseDelivery, StateActive, PromoteBuild)
+	w.advance(BuildPromoted{})
 	w.expect(PhaseCompleted, StateFinished, Wait)
 	if w.s.Project.FinishedAt.IsZero() || w.s.Tasks[0].Status != TaskDone {
 		t.Fatalf("project %+v", w.s.Project)
@@ -246,7 +246,7 @@ func TestWholeProject(t *testing.T) {
 func TestNextCoversEveryState(t *testing.T) {
 	active := map[Phase]ActionKind{
 		PhaseSetup: PrepareRepo, PhasePlanning: RunPlanner, PhaseApproval: Wait, PhaseBreakdown: PublishDesign,
-		PhaseImplementation: EvaluateProduct, PhaseDelivery: Deliver, PhaseCompleted: Wait, PhaseCancelled: Wait,
+		PhaseImplementation: EvaluateProduct, PhaseDelivery: PromoteBuild, PhaseCompleted: Wait, PhaseCancelled: Wait,
 	}
 	for _, p := range phases {
 		for _, st := range states {
@@ -279,7 +279,7 @@ var (
 
 func TestApplyInEveryState(t *testing.T) {
 	requests := []Request{
-		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, DiscardWork{Runs: []string{"r"}}, Retry{}, Cancel{Build: 1}, Continue{Revision: 1, Brief: "next"},
+		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, DiscardWork{Runs: []string{"r"}}, Retry{}, Cancel{Build: 1}, FinishLocal{Build: 1}, Continue{Brief: "next"},
 	}
 	want := func(a ActionName, p Phase, s RunState) bool {
 		switch a {
@@ -295,6 +295,10 @@ func TestApplyInEveryState(t *testing.T) {
 			return s == StatePaused
 		case ActionRetry:
 			return s == StateFailed
+		case ActionFinishLocal:
+			return false // the repo doesn't have the build yet
+		case ActionCancel:
+			return s != StateFinished && (p != PhaseDelivery || s != StateActive)
 		default:
 			return s != StateFinished
 		}
@@ -302,7 +306,7 @@ func TestApplyInEveryState(t *testing.T) {
 	for _, p := range phases {
 		for _, st := range states {
 			s := Snapshot{
-				Project:      Project{Phase: p, State: st, CurrentRevision: 1, AcceptedBuild: 1, AcceptedSHA: "done"},
+				Project:      Project{Phase: p, State: st, CurrentRevision: 1, AcceptedBuild: 1, AcceptedSHA: "done", BaseSHA: "done"},
 				Tasks:        []Task{{Number: 1, Status: TaskDone, CommitSHA: "task"}},
 				BuildReviews: []Task{{AfterTask: 1, Status: TaskDone, CommitSHA: "done"}},
 				Round:        &QuestionRound{Number: 1},
@@ -669,7 +673,7 @@ func TestDeliveredMustFitTheKind(t *testing.T) {
 		DeliveryNone: none, DeliveryLocalBranch: none, DeliveryDryRun: text, DeliveryPullRequest: full,
 	} {
 		for _, r := range []Delivered{none, text, full, blank, blankURL} {
-			s := Snapshot{Project: Project{Phase: PhaseDelivery, State: StateActive, Delivery: kind}}
+			s := Snapshot{Project: Project{Phase: PhaseDelivery, State: StateActive, Delivery: kind, AcceptedSHA: "promoted"}}
 			c, err := Advance(s, Next(s), Outcome{Result: r})
 			if (err == nil) != (r == want) {
 				t.Errorf("%s with %+v: %v", kind, r, err)

@@ -55,9 +55,9 @@ func (b *bench) checkInspections(id string, count int) {
 
 func TestAssistedImprovement(t *testing.T) {
 	b := newBench(t)
-	id, s := b.build(scratch, "Todo")
-	dir := b.repo(id)
-	b.command(id, project.Improve{Operation: "start", Version: s.Project.Version, Settings: project.ImprovementSettings{Mission: "Simplify", Scope: "User journeys"}})
+	id, s := b.build(scratch, "Todo [sim:one-task]")
+	dir := b.savedDir(id)
+	b.command(id, project.Improve{Operation: "start", Version: s.Project.Version, Settings: project.ImprovementSettings{Mission: "Simplify [sim:one-task]", Scope: "User journeys"}})
 	b.expect(id, project.PhaseCompleted, project.StateWaiting)
 	b.stopAndRestart()
 	design := b.improve(id, "select")
@@ -76,12 +76,12 @@ func TestImprovementPublication(t *testing.T) {
 	b := newBench(t)
 	remoteDir, d := remote(t)
 	d.Delivery = project.DeliveryPullRequest
-	id, s := b.build(d, "Todo")
+	id, s := b.build(d, "Todo [sim:one-task]")
 	head := func() string { return runGit(t, remoteDir, "rev-parse", s.Project.WorkBranch) }
 	original := head()
 	session := project.Improve{Operation: project.StartImprovement, Version: s.Project.Version, Settings: project.ImprovementSettings{
-		Mission: "Improve input", Scope: "Input only",
-		Delegated: true, Check: "test -f simulated/task-3.md",
+		Mission: "Improve input [sim:one-task]", Scope: "Input only",
+		Delegated: true, Check: "test -f simulated/task-1.md",
 	}}
 	b.command(id, session)
 	b.expect(id, project.PhaseCompleted, project.StateWaiting)
@@ -91,8 +91,8 @@ func TestImprovementPublication(t *testing.T) {
 	if head() != original || len(b.hosting.open) != 1 || done.Accepted().Number != 2 {
 		t.Fatal("unexpected publication or failed candidate")
 	}
-	session.Settings.Mission = "New check"
-	session.Settings.Check = "test ! -f simulated/task-7.md"
+	session.Settings.Mission = "New check [sim:one-task]"
+	session.Settings.Check = "test ! -f simulated/task-3.md"
 	session.Version = done.Project.Version
 	b.command(id, session)
 	b.expect(id, project.PhaseCompleted, project.StateWaiting)
@@ -124,7 +124,7 @@ func TestImprovementPublication(t *testing.T) {
 	}
 	// The latest attempt was rejected. Continuation must use the published
 	// commit while still counting the rejected build in the history.
-	b.command(id, project.Continue{Revision: published.Project.CurrentRevision, Brief: "More changes"})
+	b.command(id, project.Continue{Brief: "More changes"})
 	next := b.untilDesign(id)
 	if next.Project.BaseSHA != synced.EndSHA || next.BuildNumber() != 4 || next.LastPublication().Number != 2 || next.Previous().PRURL != "" {
 		t.Fatal("continued the wrong build")
@@ -133,7 +133,7 @@ func TestImprovementPublication(t *testing.T) {
 
 func TestAssessmentStopsBeforeBuilding(t *testing.T) {
 	b := newBench(t)
-	id, baseline := b.build(scratch, "Todo")
+	id, baseline := b.build(scratch, "Todo [sim:one-task]")
 	settings := project.ImprovementSettings{Scope: "Input"}
 	start := func(mission string) project.Snapshot {
 		t.Helper()
@@ -264,7 +264,7 @@ func TestImproveImportedRepository(t *testing.T) {
 	const decision = "docs/architecture/todo-app/adr/storage.md"
 	addFile(t, d, decision, "Keep existing storage")
 	d.Delivery = project.DeliveryPullRequest
-	d.Improvement = &project.ImprovementSettings{Delegated: true, Mission: "Improve usability [sim:backlog]", Scope: "Input only", Check: "git rev-parse HEAD"}
+	d.Improvement = &project.ImprovementSettings{Delegated: true, Mission: "Improve usability [sim:backlog] [sim:one-task]", Scope: "Input only", Check: "git rev-parse HEAD"}
 	b.start()
 	id := b.createFrom(d, "")
 	s := b.expect(id, project.PhaseCompleted, project.StateWaiting)
@@ -346,7 +346,7 @@ func TestPromotionRecovery(t *testing.T) {
 			b.start()
 			id := b.createFrom(d, "")
 			b.expect(id, project.PhaseCompleted, project.StateWaiting)
-			dir := b.repo(id)
+			dir := b.savedDir(id)
 			b.improve(id, "select")
 			s := b.expect(id, project.PhaseImplementation, project.StateWaiting)
 			note := filepath.Join(dir, "owner-note")
@@ -367,7 +367,7 @@ func TestPromotionRecovery(t *testing.T) {
 				if err := os.Remove(note); err != nil {
 					t.Fatal(err)
 				}
-				if err := gitops.Promote(t.Context(), dir, b.repo(id), p.WorkBranch, c.Base, c.Candidate, p.DocsDir()); err != nil {
+				if err := gitops.Promote(t.Context(), dir, b.savedDir(id), p.WorkBranch, c.Base, c.Candidate, p.DocsDir()); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -630,7 +630,7 @@ func TestBatchDesignRevisionPreservesOriginalApproval(t *testing.T) {
 func TestManualSyncConflictPreservesAcceptedWork(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
-	id, s := b.build(d, "Tasks")
+	id, s := b.build(d, "Tasks [sim:one-task]")
 	addFile(t, d, "simulated/task-1.md", "Conflicting upstream addition")
 	b.command(id, project.Improve{Version: s.Project.Version, Operation: project.SyncUpstream})
 	failed := b.expect(id, project.PhaseCompleted, project.StateFailed)

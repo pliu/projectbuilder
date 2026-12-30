@@ -92,13 +92,7 @@ func (e *Engine) Start(ctx context.Context) error {
 			g.hold(until)
 		}
 	}
-	deferred := make(map[string]bool)
 	for _, p := range projects {
-		// The worker must check for suspended work before undoing edits.
-		if p.State == project.StateActive && p.Phase == project.PhaseImplementation {
-			deferred[p.ID] = true
-			continue
-		}
 		e.tidyStored(ctx, p.ID)
 	}
 	// Projects that are woken from here on are not missed.
@@ -110,12 +104,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		return err
 	}
 	for _, id := range ids {
-		delete(deferred, id)
 		e.Wake(id)
-	}
-	// If a project stopped during recovery, no worker will finish its reset.
-	for id := range deferred {
-		e.tidyStored(ctx, id)
 	}
 	return nil
 }
@@ -190,16 +179,14 @@ func (e *Engine) Stop(ctx context.Context) error {
 
 // work performs a project's actions until there is nothing to do.
 func (e *Engine) work(id string, w *worker) {
-	checkCheckout := true
 	for {
 		// An interrupt concerns the state before it. The context is therefore
 		// created before the state is read.
 		ctx, cancel := context.WithCancel(e.ctx)
 		e.mu.Lock()
-		checkCheckout = checkCheckout || w.wake
 		w.wake, w.interrupt = false, cancel
 		e.mu.Unlock()
-		more := e.step(ctx, id, &checkCheckout)
+		more := e.step(ctx, id)
 		cancel()
 
 		e.mu.Lock()
@@ -214,7 +201,7 @@ func (e *Engine) work(id string, w *worker) {
 
 // step performs one action and saves what came of it. It returns whether there
 // may be more to do.
-func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more bool) {
+func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	log := e.Log.With("project", id)
 	defer func() {
 		// A panic in an action is handled in perform. This one comes from the
@@ -244,28 +231,7 @@ func (e *Engine) step(ctx context.Context, id string, checkCheckout *bool) (more
 	act := &action{Engine: e, Action: a, log: log.With("action", a.Kind), snapshot: s, rounds: records.Rounds, revisions: records.Revisions, runs: records.Runs,
 		suspended: len(records.Suspended()) > 0}
 	defer act.leaveCheckout()
-	var result project.Result
-	if *checkCheckout && s.Project.Phase == project.PhaseImplementation {
-		// With a pending reset we still own the checkout. A turn that works in it decides
-		// whether to keep it after matching the saved session and checkpoint.
-		var pending bool
-		if act.usesCandidate() {
-			pending, err = e.Workspace.PendingReset(s.Project)
-		} else {
-			err = e.finishReset(ctx, s.Project)
-		}
-		if err == nil && !pending && a.TaskID != "" {
-			err = act.requireClean(ctx, s.SavedCommit())
-		}
-		if err != nil {
-			result = project.Failed{Kind: failureKind(err), Message: err.Error()}
-		} else {
-			*checkCheckout = false
-		}
-	}
-	if result == nil {
-		result = act.perform(ctx)
-	}
+	result := act.perform(ctx)
 	saveCtx := context.WithoutCancel(ctx)
 	if ctx.Err() != nil {
 		// The result may be incomplete, even if it looks like a success.

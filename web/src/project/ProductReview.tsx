@@ -36,7 +36,8 @@ export function ProductReviewDecision({ project, review, actions }: Props) {
         The reviewer will check the whole product again after the fixes.
       </p>
       <p>
-        To try it yourself, open <code>{project.folder}/candidate</code>. Your own copy in <code>repo</code> is
+        To try it yourself, open <code>{project.folder}/candidate</code>. Changes that you
+        make there are not kept. Your own copy in <code>repo</code> is
         updated once the build is finished.
       </p>
       <fieldset disabled={actions.pending} className="form">

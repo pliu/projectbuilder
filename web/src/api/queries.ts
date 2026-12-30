@@ -11,7 +11,7 @@ import type {
   ActionName,
   AnswersRequest,
   ApproveRequest,
-  CancelRequest,
+  BuildRequest,
   ContinueRequest,
   DiscardWorkRequest,
   FeedbackRequest,
@@ -73,7 +73,7 @@ export const useProject = (id: string) =>
     queryFn: ({ signal }) => getJSON<Project>(projectPath(id), signal),
     refetchInterval: ({ state }) => {
       const project = state.data;
-      if (project?.recovery_pending) return 1000;
+      if (project?.stopping) return 1000;
       return false;
     },
   });
@@ -207,10 +207,11 @@ export type ImproveFields = Omit<Improve, "version" | "operation">;
 type ActionBodies = {
   answers: AnswersRequest;
   approve: ApproveRequest;
-  cancel: CancelRequest;
+  cancel: BuildRequest;
   continue: ContinueRequest;
   discard_work: DiscardWorkRequest;
   feedback: FeedbackRequest;
+  finish_local: BuildRequest;
   improve: Improve;
   pause: undefined;
   product_review: ProductReviewRequest;

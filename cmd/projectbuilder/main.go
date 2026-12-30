@@ -21,7 +21,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/agy"
 	"github.com/pliu/projectbuilder/internal/agent/claude"
 	"github.com/pliu/projectbuilder/internal/agent/codex"
-	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/config"
 	"github.com/pliu/projectbuilder/internal/control"
@@ -76,7 +75,7 @@ func run(ctx context.Context) error {
 	}
 	defer lock.Close()
 	disk := workspace.NewDisk(cfg.DataDir)
-	subprocess.StopLeftovers(disk.Checkouts(routing.RealBuildReviewers()))
+	subprocess.StopLeftovers(disk.Projects())
 
 	db, err := sqlite.Open(ctx, filepath.Join(cfg.DataDir, "projectbuilder.db"))
 	if err != nil {

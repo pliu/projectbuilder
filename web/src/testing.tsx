@@ -246,7 +246,7 @@ export const project = (change: Partial<Project> = {}): Project => ({
   ...common(),
   error: "",
   builds: [],
-  recovery_pending: false,
+  stopping: false,
   tasks_total: change.tasks?.length ?? 0,
   tasks_finished: change.tasks?.filter((t) => t.status.startsWith("done")).length ?? 0,
   has_issues: change.build_reviews?.some((t) => t.status === "done_with_issues") ?? false,

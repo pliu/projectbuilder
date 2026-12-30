@@ -34,6 +34,9 @@ type Disk struct {
 // NewDisk returns a workspace that keeps projects in a data directory.
 func NewDisk(dataDir string) Disk { return Disk{dir: filepath.Join(dataDir, "projects")} }
 
+// Projects is the folder that holds the project folders.
+func (d Disk) Projects() string { return d.dir }
+
 func (d Disk) ProjectDir(p project.Project) string { return filepath.Join(d.dir, p.DirName) }
 
 func (d Disk) Create(p project.Project) error {

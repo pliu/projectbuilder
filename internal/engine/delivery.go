@@ -10,22 +10,28 @@ import (
 	"github.com/pliu/projectbuilder/internal/roles"
 )
 
-// deliver promotes a finished build to the repo first. If the push then fails, a retry goes on
-// from there.
+// promoteBuild moves the repo to a finished build.
+func (a *action) promoteBuild(ctx context.Context) (project.Result, error) {
+	return project.BuildPromoted{}, a.promote(ctx, a.snapshot.Project.BaseSHA, a.snapshot.SavedCommit())
+}
+
+// promote moves the repo from the accepted commit to one that was made in the candidate. A
+// human can't interrupt it.
+func (a *action) promote(ctx context.Context, base, sha string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p := a.snapshot.Project
+	err := gitops.Promote(context.WithoutCancel(ctx), a.Workspace.RepoDir(p), a.Workspace.CandidateDir(p), p.WorkBranch, base, sha, p.DocsDir())
+	if err != nil {
+		return fmt.Errorf("%w: %v", errCheckout, err)
+	}
+	return nil
+}
+
+// deliver publishes what the owner's repo has.
 func (a *action) deliver(ctx context.Context) (project.Delivered, error) {
 	p := a.snapshot.Project
-	if p.BuildsBatch() {
-		return project.Delivered{}, fmt.Errorf("unaccepted improvement cannot be delivered")
-	}
-	sha := a.snapshot.SavedCommit()
-	if p.Improvement.Publishing() {
-		sha = a.snapshot.Accepted().EndSHA // was promoted when it was accepted
-	} else if err := a.promote(ctx, p.BaseSHA, sha); err != nil {
-		return project.Delivered{}, err
-	}
-	if p.StaysLocal() || p.Delivery != project.DeliveryDryRun && p.Delivery != project.DeliveryPullRequest {
-		return project.Delivered{}, nil
-	}
 	text := roles.DescribePullRequest(a.snapshot)
 	result := project.Delivered{PRTitle: text.Title, PRBody: text.Body}
 	if p.Delivery == project.DeliveryDryRun {
@@ -40,7 +46,7 @@ func (a *action) deliver(ctx context.Context) (project.Delivered, error) {
 		Title: text.Title, Body: text.Body, Head: p.WorkBranch, Base: p.BaseBranch, Draft: text.HasDefects,
 		PreviousTitle: previous.PRTitle, PreviousBody: previous.PRBody,
 	}
-	url, err := a.publish(ctx, repo, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, sha, pr)
+	url, err := a.publish(ctx, repo, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.snapshot.Accepted().EndSHA, pr)
 	if err != nil {
 		return project.Delivered{}, err
 	}

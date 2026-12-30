@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -101,16 +102,27 @@ func origin(t *testing.T) string {
 func clone(t *testing.T) (testRepo, string) {
 	t.Helper()
 	r := testRepo{Dir: filepath.Join(t.TempDir(), "repo"), Branch: "work/x"}
-	sha, err := Clone(t.Context(), Source{URL: origin(t)}, r.Dir, "main", r.Branch)
+	sha, err := Import(t.Context(), Source{URL: origin(t)}, r.Dir, "main", r.Branch, "docs/d")
 	ok(t, err)
 	return r, sha
 }
 
 func checkpoint(t *testing.T, r testRepo) string {
 	t.Helper()
-	sha, err := Checkpoint(t.Context(), r.Dir, "checkpoint")
+	opened, err := open(t.Context(), r.Dir, "docs/d")
+	ok(t, err)
+	sha, err := opened.commitWorkingTree(t.Context(), "checkpoint", false)
 	ok(t, err)
 	return sha
+}
+
+func restoreDesign(t *testing.T, r testRepo, sha, docs string) error {
+	t.Helper()
+	opened, err := open(t.Context(), r.Dir, docs)
+	if err != nil {
+		return err
+	}
+	return opened.restoreDesign(t.Context(), sha, docs)
 }
 
 func TestSourceValidation(t *testing.T) {
@@ -172,7 +184,7 @@ func TestInit(t *testing.T) {
 	}
 }
 
-func TestClone(t *testing.T) {
+func TestImport(t *testing.T) {
 	src := origin(t)
 	write(t, src, map[string]string{"dev.txt": "d"})
 	git(t, src, "switch", "-q", "dev")
@@ -181,15 +193,18 @@ func TestClone(t *testing.T) {
 	git(t, src, "switch", "-q", "main")
 	dir := filepath.Join(t.TempDir(), "repo")
 	write(t, dir, map[string]string{"left": "over"})
-	sha, err := Clone(t.Context(), Source{URL: src}, dir, "dev", "work")
+	sha, err := Import(t.Context(), Source{URL: src}, dir, "dev", "work", "docs/d")
 	ok(t, err)
 	if sha != git(t, src, "rev-parse", "dev") || git(t, dir, "branch", "--show-current") != "work" || exists(filepath.Join(dir, "left")) {
 		t.Errorf("wrong state after cloning")
 	}
 	same(t, files(t, dir, "HEAD"), map[string]string{".gitignore": "ignored/", "a.txt": "a", "dev.txt": "d"})
+	if _, err := Import(t.Context(), Source{URL: src}, dir, "dev", "work", "a.txt"); !errors.Is(err, ErrNoRoom) {
+		t.Errorf("no room for the design: %v", err)
+	}
 	git(t, src, "tag", "release")
 	for _, base := range []string{"nope", "release"} {
-		if _, err := Clone(t.Context(), Source{URL: src}, dir, base, "work"); !errors.Is(err, ErrNotFound) {
+		if _, err := Import(t.Context(), Source{URL: src}, dir, base, "work", "docs/d"); !errors.Is(err, ErrNotFound) {
 			t.Errorf("missing branch %s: %v", base, err)
 		}
 	}
@@ -202,10 +217,10 @@ func TestClone(t *testing.T) {
 	// The destination may be relative or end in a slash.
 	t.Chdir(filepath.Dir(dir))
 	for _, d := range []string{"repo/", "./repo"} {
-		if _, err := Clone(t.Context(), Source{URL: src}, d, "dev", "work"); err != nil || git(t, dir, "rev-parse", "work") != sha {
+		if _, err := Import(t.Context(), Source{URL: src}, d, "dev", "work", "docs/d"); err != nil || git(t, dir, "rev-parse", "work") != sha {
 			t.Errorf("clone into %s: %v", d, err)
 		}
-		if got, err := Checkpoint(t.Context(), d, "m"); err != nil || got != sha {
+		if got, err := Checkpoint(t.Context(), d, sha, "docs/d", "m"); err != nil || got != sha {
 			t.Errorf("checkpoint of %s: %v", d, err)
 		}
 	}
@@ -296,7 +311,7 @@ func TestDeletedRepoDoesNotAffectItsParent(t *testing.T) {
 	ok(t, err)
 	ok(t, os.RemoveAll(filepath.Join(r.Dir, ".git")))
 	write(t, parent, map[string]string{"precious": "p"})
-	if _, err := Checkpoint(t.Context(), r.Dir, "m"); err == nil {
+	if _, err := Checkpoint(t.Context(), r.Dir, base, "docs/d", "m"); err == nil {
 		t.Error("a checkpoint without a repo succeeded")
 	}
 	if err := ResetTo(t.Context(), r.Dir, base, "docs/d"); err == nil {
@@ -480,7 +495,7 @@ func TestReadOnlyFolders(t *testing.T) {
 		}
 	}
 	lock("cache", "docs/d")
-	ok(t, RestoreDesign(t.Context(), r.Dir, base, "docs/d"))
+	ok(t, restoreDesign(t, r, base, "docs/d"))
 	info, err := os.Stat(filepath.Join(r.Dir, "cache/inner"))
 	if exists(filepath.Join(r.Dir, "docs/d")) || err != nil || info.Mode().Perm() != 0o555 {
 		t.Errorf("the path must be gone, and nothing else changed: %v, %v", info, err)
@@ -499,7 +514,7 @@ func TestRestoreDesignInNestedRepo(t *testing.T) {
 	base := checkpoint(t, r)
 	write(t, r.Dir, map[string]string{"docs/d/x.md": "x"})
 	git(t, filepath.Join(r.Dir, "docs"), "init", "-q")
-	ok(t, RestoreDesign(t.Context(), r.Dir, base, "docs/d"))
+	ok(t, restoreDesign(t, r, base, "docs/d"))
 	if exists(filepath.Join(r.Dir, "docs/d")) {
 		t.Error("the path is still there")
 	}
@@ -515,7 +530,7 @@ func TestRestoreDesignBelowLink(t *testing.T) {
 		if tracked {
 			base = checkpoint(t, r)
 		}
-		ok(t, RestoreDesign(t.Context(), r.Dir, base, "docs/d"))
+		ok(t, restoreDesign(t, r, base, "docs/d"))
 		if exists(link) != tracked || !exists(filepath.Join(outside, "d/x.md")) {
 			t.Errorf("tracked %v: the link exists: %v", tracked, exists(link))
 		}
@@ -525,7 +540,7 @@ func TestRestoreDesignBelowLink(t *testing.T) {
 func TestRestoreDesignRefusesOtherPaths(t *testing.T) {
 	r, base := clone(t)
 	for _, path := range []string{".git", ".GIT/refs", "x/../.git", ".", "", r.Dir + "/a.txt"} {
-		if err := RestoreDesign(t.Context(), r.Dir, base, path); err == nil {
+		if err := restoreDesign(t, r, base, path); err == nil {
 			t.Errorf("%q: accepted", path)
 		}
 	}
@@ -553,7 +568,7 @@ func TestRestoreDesignThatDidNotExist(t *testing.T) {
 		if staged {
 			git(t, r.Dir, "add", "-A")
 		}
-		ok(t, RestoreDesign(t.Context(), r.Dir, base, "docs/d"))
+		ok(t, restoreDesign(t, r, base, "docs/d"))
 		same(t, files(t, r.Dir, checkpoint(t, r)), map[string]string{".gitignore": "ignored/", "a.txt": "a", "docs/keep": "k"})
 	}
 }
@@ -583,7 +598,7 @@ func TestRestoreDesign(t *testing.T) {
 			ok(t, ResetTo(t.Context(), r.Dir, sha, "docs/d"))
 			tamper()
 			write(t, r.Dir, map[string]string{"work.txt": "w"})
-			ok(t, RestoreDesign(t.Context(), r.Dir, sha, "docs/d"))
+			ok(t, restoreDesign(t, r, sha, "docs/d"))
 			after := files(t, r.Dir, checkpoint(t, r))
 			got := map[string]string{}
 			for k, v := range after {
@@ -610,20 +625,19 @@ func TestPathIsExact(t *testing.T) {
 			ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 			const text = "a\r\nb\n$Id$\n"
 			write(t, r.Dir, map[string]string{".gitignore": "docs", "docs/d/a.md": text})
-			ok(t, Stage(t.Context(), r.Dir, "docs/d"))
-			sha := checkpoint(t, r)
+			sha, err := CommitDesign(t.Context(), r.Dir, "docs/d", "design")
+			ok(t, err)
 			write(t, r.Dir, map[string]string{".gitattributes": "docs/** " + attributes + "\n", "docs/d/a.md": "changed", "work.txt": "w"})
-			ok(t, RestoreDesign(t.Context(), r.Dir, sha, "docs/d"))
-			got := checkpoint(t, r)
+			got, err := Checkpoint(t.Context(), r.Dir, sha, "docs/d", "task")
+			ok(t, err)
 			if git(t, r.Dir, "rev-parse", got+":docs/d") != git(t, r.Dir, "rev-parse", sha+":docs/d") {
 				t.Error("the commit has other files")
 			}
 			// An agent removes the protection and checks the file out again.
 			ok(t, os.RemoveAll(filepath.Join(r.Dir, ".git/info")))
-			ok(t, os.Remove(filepath.Join(r.Dir, ".git", exactFile)))
 			ok(t, os.Remove(filepath.Join(r.Dir, "docs/d/a.md")))
 			git(t, r.Dir, "checkout", "--", "docs/d/a.md")
-			ok(t, syscall.Mkfifo(filepath.Join(r.Dir, ".git", exactFile), 0o644))
+			ok(t, syscall.Mkfifo(filepath.Join(r.Dir, ".git/info"), 0o644))
 			ok(t, ResetTo(t.Context(), r.Dir, got, "docs/d"))
 			if b, err := os.ReadFile(filepath.Join(r.Dir, "docs/d/a.md")); err != nil || string(b) != text {
 				t.Errorf("checked out %q, %v", b, err)
@@ -652,7 +666,7 @@ func TestSquash(t *testing.T) {
 	// The second time is for being stopped after moving the branch, but before
 	// the result was saved.
 	for range 2 {
-		sha, err := Squash(t.Context(), r.Dir, base, "task")
+		sha, err := Squash(t.Context(), r.Dir, "docs/d", base, "task")
 		ok(t, err)
 		same(t, files(t, r.Dir, sha), want)
 		if git(t, r.Dir, "rev-parse", r.Branch) != sha || git(t, r.Dir, "rev-parse", sha+"^") != base || git(t, r.Dir, "status", "--porcelain") != "" {
@@ -671,7 +685,7 @@ func TestSquashWithoutChanges(t *testing.T) {
 	ok(t, os.Remove(filepath.Join(r.Dir, "x")))
 	checkpoint(t, r)
 	for range 2 {
-		sha, err := Squash(t.Context(), r.Dir, base, "task")
+		sha, err := Squash(t.Context(), r.Dir, "docs/d", base, "task")
 		ok(t, err)
 		if sha != base || git(t, r.Dir, "rev-parse", r.Branch) != base {
 			t.Errorf("got %s, want the base commit", sha)
@@ -731,9 +745,9 @@ func TestPlantedHooksAndConfig(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "secret-token")
 	checkpoint(t, r)
 	plant()
-	ok(t, RestoreDesign(t.Context(), r.Dir, base, "a.txt"))
+	ok(t, restoreDesign(t, r, base, "a.txt"))
 	plant()
-	sha, err := Squash(t.Context(), r.Dir, base, "task")
+	sha, err := Squash(t.Context(), r.Dir, "docs/d", base, "task")
 	ok(t, err)
 	plant()
 	ok(t, ResetTo(t.Context(), r.Dir, sha, "docs/d"))
@@ -817,7 +831,7 @@ func TestMovedRepo(t *testing.T) {
 	_, err := Probe(t.Context(), src)
 	ok(t, err)
 	r := testRepo{Dir: filepath.Join(t.TempDir(), "repo"), Branch: "work"}
-	_, err = Clone(t.Context(), src, r.Dir, "main", r.Branch)
+	_, err = Import(t.Context(), src, r.Dir, "main", r.Branch, "docs/d")
 	ok(t, err)
 	write(t, r.Dir, map[string]string{"new": "n"})
 	sha := checkpoint(t, r)
@@ -844,7 +858,7 @@ func TestUsersGitConfig(t *testing.T) {
 		_, err := Probe(t.Context(), src)
 		ok(t, err)
 		r := testRepo{Dir: filepath.Join(t.TempDir(), "repo"), Branch: key}
-		_, err = Clone(t.Context(), src, r.Dir, "main", r.Branch)
+		_, err = Import(t.Context(), src, r.Dir, "main", r.Branch, "docs/d")
 		ok(t, err)
 		ok(t, Push(t.Context(), r.Dir, src, r.Branch, git(t, r.Dir, "rev-parse", r.Branch)))
 		git(t, filepath.Join(root, "x.git"), "rev-parse", "--verify", key)
@@ -925,7 +939,7 @@ func TestTokenIsSentOnlyToItsHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := testRepo{Dir: filepath.Join(t.TempDir(), "repo"), Branch: "work"}
-	_, err := Clone(t.Context(), src, r.Dir, "main", r.Branch)
+	_, err := Import(t.Context(), src, r.Dir, "main", r.Branch, "docs/d")
 	ok(t, err)
 	write(t, r.Dir, map[string]string{"new": "n"})
 	sha := checkpoint(t, r)
@@ -1107,7 +1121,7 @@ func TestPlannerCheckout(t *testing.T) {
 	write(t, r.Dir, map[string]string{"docs/a.md": "approved"})
 	design := checkpoint(t, r)
 	write(t, r.Dir, map[string]string{"docs/a.md": "user edit"})
-	ok(t, PlannerCheckout(t.Context(), r.Dir, dir, base, ""))
+	ok(t, PlannerCheckout(t.Context(), r.Dir, dir, base, "docs"))
 	if got := git(t, dir, "rev-parse", "HEAD"); got != base {
 		t.Fatalf("planning started at %s", got)
 	}
@@ -1151,6 +1165,20 @@ func TestContinuationKeepsLocalWork(t *testing.T) {
 	}
 }
 
+func TestContinuationWithOldSubmodule(t *testing.T) {
+	r, _ := clone(t)
+	src := git(t, r.Dir, "config", "remote.origin.url")
+	git(t, r.Dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", src, "lib")
+	git(t, r.Dir, "commit", "-qm", "lib")
+	git(t, filepath.Join(r.Dir, "lib"), "commit", "-q", "--allow-empty", "-m", "newer")
+	head := git(t, r.Dir, "rev-parse", "HEAD")
+	if err := CheckContinuation(t.Context(), r.Dir, r.Branch, head); err == nil || !strings.Contains(err.Error(), "git submodule update") {
+		t.Errorf("got %v", err)
+	}
+	git(t, r.Dir, "submodule", "--quiet", "update")
+	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, head))
+}
+
 // Git doesn't look into a nested repo, which can have installed dependencies.
 func TestResetKeepsIgnoredFilesInNestedRepos(t *testing.T) {
 	r, _ := clone(t)
@@ -1168,10 +1196,116 @@ func TestResetKeepsIgnoredFilesInNestedRepos(t *testing.T) {
 }
 
 func TestBuildCommitWithUnchangedDesign(t *testing.T) {
-	r, base := clone(t)
-	sha, err := CommitDesign(t.Context(), r.Dir, "Build 2")
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{"docs/d/plan.md": "x"})
+	base := checkpoint(t, r)
+	sha, err := CommitDesign(t.Context(), r.Dir, "docs/d", "Build 2")
 	ok(t, err)
 	if sha == base || git(t, r.Dir, "rev-parse", "HEAD^") != base || git(t, r.Dir, "diff", base, sha) != "" {
 		t.Errorf("no distinct build commit above %s: %s", base, sha)
+	}
+}
+
+func TestPushPreservesCheckout(t *testing.T) {
+	r, base := clone(t)
+	dst := t.TempDir()
+	git(t, dst, "init", "-q", "--bare")
+	git(t, r.Dir, "switch", "-c", "experiment")
+	write(t, r.Dir, map[string]string{"try.txt": "experiment"})
+	git(t, r.Dir, "add", "try.txt")
+	git(t, r.Dir, "commit", "-qm", "experiment")
+	write(t, r.Dir, map[string]string{"staged.txt": "initial"})
+	git(t, r.Dir, "add", "staged.txt")
+	write(t, r.Dir, map[string]string{"staged.txt": "working"})
+	before := git(t, r.Dir, "status", "--porcelain")
+	head := git(t, r.Dir, "rev-parse", "HEAD")
+	ok(t, Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch, base))
+	if git(t, r.Dir, "status", "--porcelain") != before || git(t, r.Dir, "rev-parse", "HEAD") != head || git(t, r.Dir, "show", ":staged.txt") != "initial" {
+		t.Fatal("push modified the checkout")
+	}
+	if git(t, dst, "rev-parse", r.Branch) != base {
+		t.Fatal("unexpected push")
+	}
+	if got := git(t, r.Dir, "branch", "--show-current"); got != "experiment" {
+		t.Fatalf("now on %s with status %s", got, git(t, r.Dir, "status", "--porcelain"))
+	}
+}
+
+func TestOtherHostRedirectPolicy(t *testing.T) {
+	src := Source{URL: "https://other.example/repo", Token: "fixture"}
+	got, err := src.run(t.Context(), command{settings: []setting{{"http.followRedirects", "initial"}}}, func(string) []string {
+		return []string{"config", "--get", "http.followRedirects"}
+	})
+	ok(t, err)
+	if got != "initial" {
+		t.Errorf("non-GitHub redirect setting changed to %q", got)
+	}
+}
+
+func TestDesignDirectoryAliases(t *testing.T) {
+	const docs = "docs/architecture/todo-app"
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	actual := filepath.Join(root, "docs/architecture/Todo-App")
+	if err := cmp.Or(os.MkdirAll(actual, 0o755), os.WriteFile(filepath.Join(actual, "notes.md"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	_, statErr := os.Stat(filepath.Join(root, docs))
+	if err := CheckDesignRoom(t.Context(), root, docs); errors.Is(err, ErrNoRoom) != (statErr == nil) {
+		t.Fatalf("case alias: %v, stat: %v", err, statErr)
+	}
+	link := "docs/architecture/linked"
+	if err := os.Symlink("Todo-App", filepath.Join(root, link)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckDesignRoom(t.Context(), root, link); !errors.Is(err, ErrNoRoom) {
+		t.Fatalf("linked design: %v", err)
+	}
+}
+
+// The first build adds docs/ next to it, and the disk may show both as one folder.
+func TestDesignBesideOtherSpelling(t *testing.T) {
+	r, _ := clone(t)
+	const docs = "docs/architecture/app"
+	write(t, r.Dir, map[string]string{"Docs/README.md": "x"})
+	checkpoint(t, r)
+	ok(t, CheckDesignRoom(t.Context(), r.Dir, docs))
+	write(t, r.Dir, map[string]string{docs + "/plan.md": "x"})
+	_, err := CommitDesign(t.Context(), r.Dir, docs, "design")
+	ok(t, err)
+	ok(t, CheckDesignRoom(t.Context(), r.Dir, docs))
+}
+
+func TestNoRoomForDesign(t *testing.T) {
+	const docs = "docs/architecture/todo-app"
+	for _, dir := range []string{"docs", "docs/architecture", docs} {
+		root := t.TempDir()
+		write(t, root, map[string]string{dir: "mine"})
+		if err := CheckDesignRoom(t.Context(), root, docs); !errors.Is(err, ErrNoRoom) || !strings.Contains(err.Error(), dir+" in the repository is not a folder") {
+			t.Errorf("%s: %v", dir, err)
+		}
+		r, _ := clone(t)
+		git(t, r.Dir, "update-index", "--add", "--cacheinfo", "160000,"+git(t, r.Dir, "rev-parse", "HEAD")+","+dir)
+		git(t, r.Dir, "commit", "-qm", "submodule")
+		ok(t, ResetTo(t.Context(), r.Dir, git(t, r.Dir, "rev-parse", "HEAD"), "docs/d"))
+		if err := CheckDesignRoom(t.Context(), r.Dir, docs); !errors.Is(err, ErrNoRoom) || !strings.Contains(err.Error(), dir+" in the repository is a submodule") {
+			t.Errorf("submodule at %s: %v", dir, err)
+		}
+	}
+}
+
+// An agent may name a branch in its disposable checkout.
+func TestAtCommit(t *testing.T) {
+	r, base := clone(t)
+	if !AtCommit(t.Context(), r.Dir, base) || AtCommit(t.Context(), r.Dir, "") {
+		t.Error("wrong at the start")
+	}
+	git(t, r.Dir, "switch", "-q", "-c", "testing")
+	if !AtCommit(t.Context(), r.Dir, base) {
+		t.Error("lost on another branch")
+	}
+	git(t, r.Dir, "commit", "-q", "--allow-empty", "-m", "x")
+	if AtCommit(t.Context(), r.Dir, base) || AtCommit(t.Context(), t.TempDir(), base) {
+		t.Error("accepted another commit or folder")
 	}
 }

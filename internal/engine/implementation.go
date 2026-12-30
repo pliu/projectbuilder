@@ -9,17 +9,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-// startTask starts from the last finished task, or the design.
-func (a *action) startTask(ctx context.Context) (project.Result, error) {
-	base := a.snapshot.SavedCommit()
-	if a.task().IsRepair() {
-		if err := a.requireClean(ctx, base); err != nil {
-			return nil, err
-		}
-	}
-	return project.TaskStarted{BaseSHA: base}, a.reset(ctx, a.snapshot.Project, base)
-}
-
 func (a *action) implement(ctx context.Context) (project.Result, error) {
 	t := a.task()
 	result, err := a.turn(ctx)
@@ -29,15 +18,12 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 	}
 	p := a.snapshot.Project
 	err = a.whole(ctx, p, func(ctx context.Context, dir string) error {
-		if err := gitops.RestoreDesign(ctx, dir, p.DesignCommit, p.DocsDir()); err != nil {
-			return err
-		}
 		label := fmt.Sprintf("Task %d", t.Number)
 		if t.IsBuildReview() {
 			label = "Review of " + t.Label()
 		}
 		var err error
-		done.CheckpointSHA, err = gitops.Checkpoint(ctx, dir, fmt.Sprintf("%s: %s iteration %d", label, t.Stage, t.Iteration))
+		done.CheckpointSHA, err = gitops.Checkpoint(ctx, dir, p.DesignCommit, p.DocsDir(), fmt.Sprintf("%s: %s iteration %d", label, t.Stage, t.Iteration))
 		return err
 	})
 	return done, err
@@ -48,15 +34,6 @@ func (a *action) review(ctx context.Context) (project.Result, error) {
 		return a.buildReview(ctx, routing.BuildReviewers(a.Agents, a.snapshot.Project.Agents.Reviewer))
 	}
 	return a.turn(ctx)
-}
-
-// A fresh turn starts from the checkpoint and leaves a marker until accepted.
-func (a *action) prepareCandidateTurn(ctx context.Context) error {
-	p, sha := a.snapshot.Project, a.task().CheckpointSHA
-	if err := a.reset(ctx, p, sha); err != nil {
-		return err
-	}
-	return a.Workspace.MarkReset(p)
 }
 
 func (a *action) finalizeTask(ctx context.Context) (project.Result, error) {
@@ -70,7 +47,7 @@ func (a *action) finalizeTask(ctx context.Context) (project.Result, error) {
 		if t.IsBuildReview() {
 			message = "Address review findings for " + t.Label()
 		}
-		done.Commit, err = gitops.Squash(ctx, dir, t.BaseSHA, message)
+		done.Commit, err = gitops.Squash(ctx, dir, p.DocsDir(), t.BaseSHA, message)
 		return err
 	})
 	return done, err

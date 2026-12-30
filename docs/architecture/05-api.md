@@ -54,7 +54,7 @@ Each action returns the updated project. [01-workflow.md](01-workflow.md#human-a
 |---|---|
 | `POST /api/projects/{id}/product_review` | Current `version`, `decision` and optional `guidance` for a [product review](#product-review) |
 | `POST /api/projects/{id}/improve` | Current project `version`, an `operation` and its [inputs](#improvement-commands) |
-| `POST /api/projects/{id}/continue` | `revision` of the completed build and a new `brief` |
+| `POST /api/projects/{id}/continue` | Current project `version` and a new `brief` |
 | `POST /api/projects/{id}/answers` | `round`, `answers` (question id to text) |
 | `POST /api/projects/{id}/approve` | `revision`, `hashes` from that revision in document order |
 | `POST /api/projects/{id}/feedback` | `revision`, `comments` (at least one; see below) |
@@ -63,8 +63,9 @@ Each action returns the updated project. [01-workflow.md](01-workflow.md#human-a
 | `POST /api/projects/{id}/discard_work` | `version` of the project from the confirmation. An outdated one returns HTTP 409 |
 | `POST /api/projects/{id}/retry` | `guidance` (optional) |
 | `POST /api/projects/{id}/cancel` | `build` number from the confirmation |
+| `POST /api/projects/{id}/finish_local` | `build` number from the confirmation |
 
-Cancel requires the current `build` number. A missing or stale number returns HTTP 409. If `recovery_pending` is true, wait before editing files. The UI polls the project until the worker exits and cleanup has finished.
+Cancel and finishing without publishing require the current `build` number. A missing or stale number returns HTTP 409. So does a cancel once the repo has the build. While `stopping` is true, the current step has not ended yet, and the UI polls the project until it has.
 
 Feedback is sent as one batch
 
@@ -119,7 +120,7 @@ For a Git project, replace `brief` with `improvement` to assess the selected bra
 
 Read `builds[].product_review` for the reviewed commit, verdict, summary and evidence. The field is null when no report is available. The turn that wrote it has the kind `product`. The evaluation of a batch has the kind `evaluate`.
 
-When `allowed_actions` includes `product_review`, send the current project `version` and one `decision` to `POST /api/projects/{id}/product_review`. Use `fix` to add a repair task, `rerun` to evaluate the same commit again, or `deliver` to approve an inconclusive result. The first two can include `guidance` of up to 16000 bytes. A stale version, a request to deliver a failed result or a changed checkout before repair returns HTTP 409.
+When `allowed_actions` includes `product_review`, send the current project `version` and one `decision` to `POST /api/projects/{id}/product_review`. Use `fix` to add a repair task, `rerun` to evaluate the same commit again, or `deliver` to approve an inconclusive result. The first two can include `guidance` of up to 16000 bytes. A stale version or a request to deliver a failed result returns HTTP 409.
 
 ## Improvement commands
 
@@ -157,9 +158,9 @@ Once locked, the batch accepts no selection edits. Use `changes` with item IDs a
 
 ## Continuing a project
 
-When `allowed_actions` includes `continue`, send the completed revision and a nonblank brief to `POST /api/projects/{id}/continue`. The response contains the same project in its new build. A stale revision, non-completed project, or changed checkout returns HTTP 409. A blank brief returns HTTP 400.
+When `allowed_actions` includes `continue`, send the current project `version` and a nonblank brief to `POST /api/projects/{id}/continue`. The response contains the same project in its new build. A stale version, non-completed project, or changed checkout returns HTTP 409. A blank brief returns HTTP 400.
 
-The project’s `builds` array is ordered oldest first and includes the current build. Each entry has a `number`, `brief`, `start_sha`, `end_sha`, `revision`, `last_task`, `pr_url` and `finished_at`. A candidate can have an end commit even after rejection. Use the project's `accepted` build number to identify the baseline. A new import starts with an empty `builds` array and `accepted` set to zero. Use revision zero to continue manually after an assessment with no design. Revision and task numbers are cumulative boundaries. The list and project detail report `tasks_total`, `tasks_finished` and `has_issues` for the active build while work is underway and for the accepted baseline between builds. An imported baseline has no tasks. Usage spans every build. PR details belong to the published build even if a later candidate was rejected. A run's `build` is zero for assessments before selection. Each task identifies its `build` and includes a `defects` list containing the ID, title, file and line of each open defect. History entries for rounds and revisions include the corresponding `planner` run when available.
+The project’s `builds` array is ordered oldest first and includes the current build. Each entry has a `number`, `brief`, `start_sha`, `end_sha`, `revision`, `last_task`, `pr_url` and `finished_at`. A candidate can have an end commit even after rejection. Use the project's `accepted` build number to identify the baseline. A new import starts with an empty `builds` array and `accepted` set to zero. Revision and task numbers are cumulative boundaries. The list and project detail report `tasks_total`, `tasks_finished` and `has_issues` for the active build while work is underway and for the accepted baseline between builds. An imported baseline has no tasks. Usage spans every build. PR details belong to the published build even if a later candidate was rejected. A run's `build` is zero for assessments before selection. Each task identifies its `build` and includes a `defects` list containing the ID, title, file and line of each open defect. History entries for rounds and revisions include the corresponding `planner` run when available.
 
 ## Project response
 
@@ -177,7 +178,7 @@ An excerpt; `web/src/api/types.ts` has every field:
   "run_state": "active",
   "error": "",
   "allowed_actions": ["pause", "cancel"],
-  "recovery_pending": false,
+  "stopping": false,
   "tasks_total": 2,
   "tasks_finished": 1,
   "has_issues": false,

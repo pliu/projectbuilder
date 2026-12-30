@@ -18,7 +18,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestUnrelatedProcessesAreLeft(t *testing.T) {
-	s := search{marker: marker(t.TempDir()), checkouts: []string{"repo", "planner"}}
+	s := search{marker: marker(t.TempDir())}
 	grp := syscall.Getpgrp() + 123
 	targets := s.look([]process{{123401, 1, grp, "grep " + s.marker + " log.txt"}, {123402, 1, grp, "editor report.txt"}, {123403, 123402, grp + 5, "worker"}})
 	if len(targets) > 0 {
@@ -27,8 +27,8 @@ func TestUnrelatedProcessesAreLeft(t *testing.T) {
 }
 
 func TestMarkerInArgumentIsIgnored(t *testing.T) {
-	s := search{marker: marker(t.TempDir()), checkouts: []string{"repo", "planner"}}
-	cmd := exec.Command(os.Args[0], s.marker+"todo-app-12345678/repo/fe2f344a-a944-4c22-8d50-ab9b987130f2")
+	s := search{marker: marker(t.TempDir())}
+	cmd := exec.Command(os.Args[0], s.marker+"todo-app-12345678/candidate/fe2f344a-a944-4c22-8d50-ab9b987130f2")
 	cmd.Env = append(os.Environ(), "TEST_ROLE=leftover")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -45,20 +45,20 @@ func TestMarkerInArgumentIsIgnored(t *testing.T) {
 }
 
 func TestStartupMarker(t *testing.T) {
-	s := search{marker: marker(t.TempDir()), checkouts: []string{"repo", "planner"}}
+	s := search{marker: marker(t.TempDir())}
 	const id = "fe2f344a-a944-4c22-8d50-ab9b987130f2"
-	for _, folder := range []string{"project/repo/", "project/planner/"} {
+	for _, folder := range []string{"project/candidate/", "project/planner/"} {
 		env := []byte("OTHER=1\x00" + s.marker + folder + id + "\x00PATH=/bin\x00")
 		if !s.owns(turnEntry(env)) {
 			t.Errorf("missed %s", folder)
 		}
 	}
-	for _, suffix := range []string{"project/repo/not-a-turn", "../repo/" + id, "project/subdir/repo/" + id, "project/repo/" + id + " trailing"} {
+	for _, suffix := range []string{"project/candidate/not-a-turn", "../candidate/" + id, "project/subdir/candidate/" + id, "project/candidate/" + id + " trailing"} {
 		if s.owns(s.marker + suffix) {
 			t.Errorf("accepted %q", suffix)
 		}
 	}
-	if s.owns(turnEntry([]byte("OTHER=" + s.marker + "project/repo/" + id))) {
+	if s.owns(turnEntry([]byte("OTHER=" + s.marker + "project/candidate/" + id))) {
 		t.Error("marker in another variable")
 	}
 }

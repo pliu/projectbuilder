@@ -170,13 +170,17 @@ func (b *bench) createFrom(d project.Draft, brief string) string {
 func (b *bench) command(id string, r project.Request) {
 	b.Helper()
 	s := b.control()
-	if approval, ok := r.(project.Approve); ok {
-		p, err := s.Project(b.Context(), id)
-		if err != nil {
-			b.Fatal(err)
-		}
-		approval.Hashes = p.Revisions[len(p.Revisions)-1].Hashes
-		r = approval
+	p, err := s.Project(b.Context(), id)
+	if err != nil {
+		b.Fatal(err)
+	}
+	switch v := r.(type) {
+	case project.Approve:
+		v.Hashes = p.Revisions[len(p.Revisions)-1].Hashes
+		r = v
+	case project.Continue:
+		v.Version = p.Version
+		r = v
 	}
 	if err := s.Do(b.Context(), id, r); err != nil {
 		b.Fatal(err)
@@ -263,7 +267,7 @@ func (b *bench) untilTasks(id string) {
 
 func (b *bench) git(id string, args ...string) string {
 	b.Helper()
-	return runGit(b.T, b.repo(id), args...)
+	return runGit(b.T, b.savedDir(id), args...)
 }
 
 // expectCommitSubjects compares the first lines of all commits, newest first.
@@ -569,11 +573,10 @@ func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
 }
 
 func TestLimit(t *testing.T) {
-	// The second project must finish Git setup within the hold. Keep this
-	// wall-clock test out of the parallel builds, especially under -race.
+	// Keep this wall-clock test out of the parallel builds, especially under -race.
 	b := newSerialBench(t)
 	var first atomic.Bool
-	const wait = 3 * time.Second
+	const wait = 1500 * time.Millisecond
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
 		if first.CompareAndSwap(false, true) {
 			r, _ := run(ctx, turn)
@@ -582,10 +585,23 @@ func TestLimit(t *testing.T) {
 		return run(ctx, turn)
 	}
 	b.start()
+	// The second project finishes its Git setup before the hold.
+	hook := b.agent.hook
+	ready := make(chan struct{})
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, _ runFunc) (*agent.Result, error) {
+		close(ready)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	two := b.create("two")
+	<-ready
+	b.command(two, project.Pause{})
+	b.settle(two)
+	b.agent.hook = hook
 	one := b.create("one")
 	b.eventually("the limit is hit", func() bool { r := b.runs(one); return len(r) > 0 && r[0].Status == limited })
 	until := b.runs(one)[0].NotBefore
-	two := b.create("two")
+	b.command(two, project.Resume{})
 	for _, id := range []string{one, two} {
 		b.eventually("the next turn is held", func() bool {
 			r := b.runs(id)
@@ -605,7 +621,7 @@ func TestLimit(t *testing.T) {
 		}
 	}
 	b.equal("one", b.statuses(one, project.RunPlan), []project.RunStatus{limited, interrupted, succeeded})
-	b.equal("two", b.statuses(two, project.RunPlan), []project.RunStatus{interrupted, succeeded})
+	b.equal("two", b.statuses(two, project.RunPlan), []project.RunStatus{interrupted, interrupted, succeeded})
 }
 
 // The user can end a hold early, for all projects and also for later starts.
@@ -1167,7 +1183,7 @@ func TestImportWithExistingDesign(t *testing.T) {
 	runGit(t, work, "-c", "user.name=x", "-c", "user.email=x", "commit", "-q", "-m", "Remove a file")
 	runGit(t, work, "push", "-q")
 	b.improve(id, project.SyncUpstream)
-	b.command(id, project.Continue{Brief: "second change", Revision: 1})
+	b.command(id, project.Continue{Brief: "second change"})
 	b.untilDesign(id)
 	b.command(id, project.Approve{Revision: 2})
 	b.expect(id, project.PhaseCompleted, project.StateFinished)
@@ -1183,7 +1199,7 @@ func TestImportWithExistingDesign(t *testing.T) {
 			t.Errorf("missing %q in %s", want, got)
 		}
 	}
-	b.expectCleanRepo(id)
+	b.expectClean(id)
 }
 
 // A repo in which the design has no place is refused before any agent works on it.

@@ -197,9 +197,7 @@ func TestParallelBuildReviews(t *testing.T) {
 	id, s := b.build(project.Draft{Source: project.SourceGit, Delivery: project.DeliveryLocalBranch, RepoURL: source, BaseBranch: "trunk"}, "Three reviewers")
 	b.completed(s, done, done, done)
 	r := s.ReviewAfter(3)
-	if _, err := os.Stat(filepath.Join(b.repo(id), "review-only")); !os.IsNotExist(err) {
-		t.Error("reviewer edits leaked")
-	}
+	b.expectNowhere(id, "review-only")
 	records, err := b.store.Records(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +253,7 @@ func TestParallelReviewPause(t *testing.T) {
 			return nil, ctx.Err()
 		}
 	}
-	id := b.approved(scratch, "Pause three reviews")
+	id := b.approved(scratch, "Pause three reviews [sim:one-task]")
 	for range 3 {
 		select {
 		case <-started:
@@ -267,7 +265,7 @@ func TestParallelReviewPause(t *testing.T) {
 	s := b.expect(id, project.PhaseImplementation, project.StatePaused)
 	n := 0
 	for _, r := range b.runs(id) {
-		if r.TaskID == s.ReviewAfter(3).ID {
+		if r.TaskID == s.ReviewAfter(1).ID {
 			if r.Status != project.RunInterrupted {
 				t.Fatal(r)
 			}

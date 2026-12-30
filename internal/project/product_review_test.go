@@ -47,9 +47,9 @@ func TestProductReviewGate(t *testing.T) {
 		t.Fatal("accepted stale decision")
 	}
 	w.must(DecideProductReview{Version: p.Version, Decision: ApproveDelivery})
-	w.expect(PhaseDelivery, StateActive, Deliver)
-	w.advance(Delivered{})
-	w.must(Continue{Revision: p.CurrentRevision, Brief: "New brief"})
+	w.expect(PhaseDelivery, StateActive, PromoteBuild)
+	w.advance(BuildPromoted{})
+	w.must(Continue{Version: w.s.Project.Version, Brief: "New brief"})
 	if p.ProductReview != nil {
 		t.Fatal("new build inherited an earlier verdict")
 	}
@@ -81,7 +81,7 @@ func TestProductReviewFix(t *testing.T) {
 	if w.s.Project.ProductReview.Commit != "repaired" {
 		t.Fatal("review associated with stale commit")
 	}
-	w.expect(PhaseDelivery, StateActive, Deliver)
+	w.expect(PhaseDelivery, StateActive, PromoteBuild)
 }
 
 // After a repair, only the correctness stage of the build review runs. Its last
@@ -128,7 +128,7 @@ func TestRepairSkipsCleanupReview(t *testing.T) {
 
 func TestRepairReviewScope(t *testing.T) {
 	repair := func(n int) Task { return Task{Number: n, RepairBrief: "Fix it"} }
-	first := Task{ID: "r1", AfterTask: 1, Status: TaskDone, Stage: StageCleanup, Iteration: 3, BaseSHA: "tasks", CommitSHA: "fixed"}
+	first := Task{ID: "r1", AfterTask: 1, Status: TaskDone, Stage: StageCleanup, Iteration: 3, FinalCorrectnessRound: 3, BaseSHA: "tasks", CommitSHA: "fixed"}
 	second := Task{ID: "r2", AfterTask: 2, Status: TaskDone, Stage: StageCleanup, Iteration: 1, BaseSHA: "repair", CommitSHA: "repaired"}
 	unfinished := first
 	unfinished.Status = TaskReviewing
@@ -139,13 +139,14 @@ func TestRepairReviewScope(t *testing.T) {
 		review   Task
 		want     ReviewScope
 	}{
-		"after a clean round":     {[]Task{{Number: 1}, repair(2)}, []Task{first}, []Finding{{TaskID: "r1", Stage: StageCleanup, Iteration: 2}, {TaskID: "r1", Stage: StageCorrectness, Iteration: 3}}, Task{AfterTask: 2, Iteration: 2}, ReviewScope{Base: "fixed"}},
-		"after unreviewed fixes":  {[]Task{{Number: 1}, repair(2)}, []Task{first}, []Finding{{TaskID: "r1", Stage: StageCleanup, Iteration: 3, ResponseAction: ResponseFixed}}, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "tasks"}},
-		"second repair":           {[]Task{{Number: 1}, repair(2), repair(3)}, []Task{first, second}, nil, Task{AfterTask: 3, Iteration: 1}, ReviewScope{Base: "repaired"}},
-		"last round":              {[]Task{{Number: 1}, repair(2)}, []Task{first}, nil, Task{AfterTask: 2, Iteration: 3, PreviousCheckpointSHA: "seen"}, ReviewScope{Base: "seen", Fixes: true}},
-		"tasks of a new design":   {[]Task{{Number: 1}, {Number: 2}}, []Task{first}, nil, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "design", Whole: true}},
-		"without earlier review":  {[]Task{{Number: 1}, repair(2)}, nil, nil, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "design", Whole: true}},
-		"earlier review not done": {[]Task{{Number: 1}, repair(2)}, []Task{unfinished}, nil, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "design", Whole: true}},
+		"after a clean round":                  {[]Task{{Number: 1}, repair(2)}, []Task{first}, []Finding{{TaskID: "r1", Stage: StageCleanup, Iteration: 2}, {TaskID: "r1", Stage: StageCorrectness, Iteration: 2}}, Task{AfterTask: 2, Iteration: 2}, ReviewScope{Base: "fixed"}},
+		"after unreviewed fixes":               {[]Task{{Number: 1}, repair(2)}, []Task{first}, []Finding{{TaskID: "r1", Stage: StageCleanup, Iteration: 3, ResponseAction: ResponseFixed}}, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "tasks"}},
+		"unreviewed fixes, then clean cleanup": {[]Task{{Number: 1}, repair(2)}, []Task{first}, []Finding{{TaskID: "r1", Stage: StageCorrectness, Iteration: 3, ResponseAction: ResponseFixed}}, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "tasks"}},
+		"second repair":                        {[]Task{{Number: 1}, repair(2), repair(3)}, []Task{first, second}, nil, Task{AfterTask: 3, Iteration: 1}, ReviewScope{Base: "repaired"}},
+		"last round":                           {[]Task{{Number: 1}, repair(2)}, []Task{first}, nil, Task{AfterTask: 2, Iteration: 3, PreviousCheckpointSHA: "seen"}, ReviewScope{Base: "seen", Fixes: true}},
+		"tasks of a new design":                {[]Task{{Number: 1}, {Number: 2}}, []Task{first}, nil, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "design", Whole: true}},
+		"without earlier review":               {[]Task{{Number: 1}, repair(2)}, nil, nil, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "design", Whole: true}},
+		"earlier review not done":              {[]Task{{Number: 1}, repair(2)}, []Task{unfinished}, nil, Task{AfterTask: 2, Iteration: 1}, ReviewScope{Base: "design", Whole: true}},
 	} {
 		s := Snapshot{Project: Project{DesignCommit: "design"}, Tasks: c.tasks, BuildReviews: c.reviews, Findings: c.findings}
 		if got := s.ReviewScope(c.review); got != c.want {
@@ -158,6 +159,7 @@ func TestDeliveryGuidanceEndsWithDelivery(t *testing.T) {
 	w := productReady(t)
 	w.s.Project.Delivery = DeliveryPullRequest
 	w.advance(ProductReview{Verdict: VerdictPass, Summary: "ok", Evidence: []string{"works"}})
+	w.advance(BuildPromoted{})
 	w.advance(Failed{Kind: FailureFatal, Message: "Push failed"})
 	w.must(Retry{Guidance: "Only retry the push"})
 	w.advance(Delivered{PRURL: "https://example.com/pr", PRTitle: "title", PRBody: "body"})
@@ -177,13 +179,46 @@ func TestContinuationDoesNotImplicitlyPublishLocalBatches(t *testing.T) {
 	w.s.PreviousBuilds = []Build{{Number: 1}}
 	w.s.Project.Delivery = DeliveryPullRequest
 	w.advance(ProductReview{Verdict: VerdictPass, Summary: "OK", Evidence: []string{"Verified"}})
-	w.expect(PhaseDelivery, StateActive, Deliver) // it still has to be promoted
-	if _, err := Advance(w.s, Next(w.s), Outcome{Result: Delivered{PRURL: "https://example.com/pr"}}); err == nil {
-		t.Fatal("published a build that stays local")
-	}
-	w.advance(Delivered{})
+	w.expect(PhaseDelivery, StateActive, PromoteBuild)
+	w.advance(BuildPromoted{})
 	w.expect(PhaseCompleted, StateFinished, Wait)
 	if !slices.Equal(w.s.Project.Improvement.Unpublished, []int{1, 2}) || !slices.Contains(w.s.AllowedImprovements(), PublishImprovements) {
 		t.Fatal("manual build did not preserve publication choice")
+	}
+}
+
+// A build can be cancelled until the repo has it. After that, only its publication is left out.
+func TestFinishWithoutPublishing(t *testing.T) {
+	w := productReady(t)
+	w.s.Project.Delivery = DeliveryPullRequest
+	w.advance(ProductReview{Verdict: VerdictPass, Summary: "ok", Evidence: []string{"works"}})
+	allowed := func() []ActionName { return AllowedActions(w.s) }
+	if slices.Contains(allowed(), ActionCancel) || slices.Contains(allowed(), ActionFinishLocal) {
+		t.Fatalf("while the repo is updated: %v", allowed())
+	}
+	w.advance(Failed{Kind: FailureFatal, Message: "Local changes"})
+	if g := w.s.RepoGuard(Cancel{}); !slices.Contains(allowed(), ActionCancel) || slices.Contains(allowed(), ActionFinishLocal) || g != (RepoGuard{Before: "saved"}) {
+		t.Fatalf("before the repo has the build: %v, %+v", allowed(), g)
+	}
+	w.must(Retry{})
+	w.advance(BuildPromoted{})
+	w.expect(PhaseDelivery, StateActive, Deliver)
+	w.advance(Failed{Kind: FailureFatal, Message: "Bad token"})
+	if slices.Contains(allowed(), ActionCancel) || w.s.Accepted().EndSHA != "saved" {
+		t.Fatalf("after the repo has the build: %v, accepted %+v", allowed(), w.s.Accepted())
+	}
+	if err := w.apply(FinishLocal{Build: 2}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("another build: %v", err)
+	}
+	w.must(FinishLocal{Build: 1})
+	w.expect(PhaseCompleted, StateFinished, Wait)
+	if w.s.Project.Error != "" || !slices.Contains(allowed(), ActionContinue) || !slices.Contains(w.s.AllowedImprovements(), PublishImprovements) {
+		t.Fatalf("finished: %+v, %v", w.s.Project, w.s.AllowedImprovements())
+	}
+	w.must(Improve{Version: w.s.Project.Version, Operation: PublishImprovements})
+	w.advance(Delivered{PRURL: "u", PRTitle: "t", PRBody: "b"})
+	w.expect(PhaseCompleted, StateFinished, Wait)
+	if w.s.Project.PRURL != "u" || len(w.s.Project.Improvement.Unpublished) != 0 {
+		t.Fatalf("published: %+v", w.s.Project)
 	}
 }

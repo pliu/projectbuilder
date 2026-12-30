@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"slices"
 	"time"
 )
@@ -133,4 +134,53 @@ func (s Snapshot) LastPublication() Build {
 		}
 	}
 	return Build{}
+}
+
+// SavedCommit returns the commit that the project's next work starts from.
+func (s Snapshot) SavedCommit() string {
+	sha := cmp.Or(s.Project.DesignCommit, s.Project.BaseSHA)
+	for _, t := range s.BuildTasks() {
+		if !t.Finished() {
+			return cmp.Or(t.CheckpointSHA, sha)
+		}
+		sha = t.CommitSHA
+		if r := s.ReviewAfter(t.Number); r.IsBuildReview() {
+			sha = cmp.Or(r.CommitSHA, r.CheckpointSHA)
+		}
+	}
+	return sha
+}
+
+// DesignBase returns the commit that the design is added to.
+func (p Project) DesignBase() string {
+	if p.BuildsBatch() && p.Improvement.Current().RevisionBase != "" {
+		return p.Improvement.Current().RevisionBase
+	}
+	return p.BaseSHA
+}
+
+// InCandidate reports whether the project's saved commit is only in the candidate. A build
+// moves there when its design is committed, and its result is promoted when it is accepted.
+func (p Project) InCandidate() bool {
+	return p.Phase != PhaseCompleted && (p.DesignCommit != "" || p.DesignBase() != p.BaseSHA)
+}
+
+// awaitsPromotion reports whether a finished build is still to be moved to the repo. Every
+// build starts from the accepted commit, and accepting its result changes that.
+func (p Project) awaitsPromotion() bool {
+	return p.Phase == PhaseDelivery && p.AcceptedSHA == p.BaseSHA
+}
+
+// published reports whether finished builds go out as a pull request, if only as a dry run.
+func (p Project) published() bool {
+	return p.Delivery == DeliveryPullRequest || p.Delivery == DeliveryDryRun
+}
+
+// hold keeps an accepted build local until the owner publishes it. Later builds then wait
+// too, since pushing them would publish it.
+func (p *Project) hold(build int) {
+	if p.Improvement == nil {
+		p.Improvement = &Improvement{Stage: ImprovementFinished}
+	}
+	p.Improvement.Unpublished = append(p.Improvement.Unpublished, build)
 }

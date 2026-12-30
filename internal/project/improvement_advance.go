@@ -270,8 +270,8 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 	if decision == BatchAccepted {
 		base = c.Candidate
 		p.AcceptedBuild, p.AcceptedSHA = c.Build, c.Candidate
-		if p.Delivery == DeliveryPullRequest || p.Delivery == DeliveryDryRun {
-			i.Unpublished = append(i.Unpublished, c.Build)
+		if p.published() {
+			p.hold(c.Build)
 		}
 	}
 	message := fmt.Sprintf("Batch %d %s", c.Number, decision)

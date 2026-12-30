@@ -237,26 +237,6 @@ func (c *Batch) proposal(id string) *Proposal {
 	return nil
 }
 
-// DesignBase returns the commit that the design is added to.
-func (p Project) DesignBase() string {
-	if p.BuildsBatch() && p.Improvement.Current().RevisionBase != "" {
-		return p.Improvement.Current().RevisionBase
-	}
-	return p.BaseSHA
-}
-
-// InCandidate reports whether the project's saved commit is only in the candidate. A build
-// moves there when its design is committed, and its result is promoted when it is accepted.
-func (p Project) InCandidate() bool {
-	return p.Phase != PhaseCompleted && (p.DesignCommit != "" || p.DesignBase() != p.BaseSHA)
-}
-
-// StaysLocal reports whether a finished build waits with earlier batches for explicit
-// publication. Pushing it would publish them too.
-func (p Project) StaysLocal() bool {
-	return p.Phase == PhaseDelivery && p.Improvement != nil && len(p.Improvement.Unpublished) > 0
-}
-
 // Assessments assign fresh IDs. New evidence can justify revisiting the same title.
 func (v Proposal) SameSuggestion(other Proposal) bool {
 	return strings.TrimSpace(v.Evidence) == strings.TrimSpace(other.Evidence) &&

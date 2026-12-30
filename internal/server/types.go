@@ -65,7 +65,7 @@ type Project struct {
 	Spent               float64                        `json:"spent"`
 	Unknown             bool                           `json:"unknown"`
 	Accepted            int                            `json:"accepted"`
-	RecoveryPending     bool                           `json:"recovery_pending"`
+	Stopping            bool                           `json:"stopping"`
 	TasksTotal          int                            `json:"tasks_total"`
 	TasksFinished       int                            `json:"tasks_finished"`
 	HasIssues           bool                           `json:"has_issues"`

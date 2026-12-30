@@ -33,7 +33,7 @@ func TestProductReviewBeforePush(t *testing.T) {
 		}
 		return run(ctx, turn)
 	}
-	id, s := b.build(d, "Save notes [sim:product-fail]")
+	id, s := b.build(d, "Save notes [sim:one-task] [sim:product-fail]")
 	if s.Project.State != project.StateWaiting || s.Project.ProductReview == nil || s.Project.ProductReview.Verdict != project.VerdictFail || len(b.hosting.open) != 0 || branches(t, dir) != "trunk Theirs" {
 		t.Fatalf("review did not block delivery: %+v", s.Project)
 	}
@@ -50,13 +50,11 @@ func TestProductReviewBeforePush(t *testing.T) {
 	}
 	s = b.expect(id, project.PhaseCompleted, project.StateFinished)
 	b.stop()
-	if len(copies) != 2 || copies[0] == b.repo(id) || len(s.Tasks) != 4 || s.Project.ProductReview.Verdict != project.VerdictPass || s.Project.ProductReview.Commit != s.Build().EndSHA || len(b.hosting.open) != 1 {
+	if len(copies) != 2 || copies[0] == b.workspace.CandidateDir(s.Project) || copies[0] == b.repoDir(id) || len(s.Tasks) != 2 || s.Project.ProductReview.Verdict != project.VerdictPass || s.Project.ProductReview.Commit != s.Build().EndSHA || len(b.hosting.open) != 1 {
 		t.Fatal("repair did not go through a fresh product review and delivery")
 	}
-	if _, err := os.Stat(filepath.Join(b.repo(id), "review-scratch")); !os.IsNotExist(err) {
-		t.Fatal("review affected product checkout")
-	}
-	task, err := service.Task(t.Context(), id, 4)
+	b.expectNowhere(id, "review-scratch")
+	task, err := service.Task(t.Context(), id, 2)
 	if err != nil || !strings.Contains(task.Document, "Test on reload") || !strings.Contains(task.Document, "reopened") {
 		t.Fatal("missing repair task", err)
 	}
@@ -101,8 +99,9 @@ func TestBuildReviewDiffs(t *testing.T) {
 		"correctness 2: fix-1-false.txt " + tasks,
 		"correctness 3: fix-2-false.txt",
 		"cleanup 1: fix-1-false.txt fix-2-false.txt fix-3-false.txt " + tasks,
-		"correctness 1: simulated/task-4.md",
-		"correctness 2: fix-1-true.txt simulated/task-4.md",
+		// No correctness reviewer has seen the response to the third round.
+		"correctness 1: fix-1-false.txt fix-2-false.txt fix-3-false.txt simulated/task-4.md",
+		"correctness 2: fix-1-false.txt fix-1-true.txt fix-2-false.txt fix-3-false.txt simulated/task-4.md",
 		"correctness 3: fix-2-true.txt",
 	}
 	if !slices.Equal(got, want) {
@@ -112,8 +111,8 @@ func TestBuildReviewDiffs(t *testing.T) {
 
 func TestProductReviewContinuedBuild(t *testing.T) {
 	b := newBench(t)
-	id, first := b.build(scratch, "First")
-	b.command(id, project.Continue{Revision: first.Project.CurrentRevision, Brief: "Second [sim:product-inconclusive]"})
+	id, first := b.build(scratch, "First [sim:one-task]")
+	b.command(id, project.Continue{Brief: "Second [sim:one-task] [sim:product-inconclusive]"})
 	design := b.untilDesign(id)
 	b.command(id, project.Approve{Revision: design.Project.CurrentRevision})
 	s := b.expect(id, project.PhaseImplementation, project.StateWaiting)

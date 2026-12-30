@@ -92,7 +92,7 @@ export function ActionPanel({ project: p, actions }: Props) {
         <Panel title="Paused">
           {can("discard_work") ? (
             <>
-              <p>The agent’s unfinished work is kept. When you resume, it continues where it stopped. Don’t change files in the checkout meanwhile.</p>
+              <p>The agent’s unfinished work is kept. When you resume, it continues where it stopped. Don’t change files in <code>candidate</code> meanwhile.</p>
               <ConfirmButton
                 key={p.version}
                 label="Discard unfinished work"
@@ -213,7 +213,6 @@ function Completed({ project: p, actions }: Props) {
 }
 
 function ContinueBuild({ project: p, actions }: Props) {
-  const revision = p.revisions.at(-1)?.number ?? 0;
   const [brief, setBrief, clear] = useDraft(`draft:continue:${p.id}:${p.accepted}`, "");
   const [open, setOpen] = useState(Boolean(brief));
   if (!open) {
@@ -227,7 +226,7 @@ function ContinueBuild({ project: p, actions }: Props) {
     <form
       onSubmit={async (event) => {
         event.preventDefault();
-        if (brief.trim() && (await actions.run("continue", { revision, brief }))) clear();
+        if (brief.trim() && (await actions.run("continue", { version: p.version, brief }))) clear();
       }}
     >
       <fieldset className="form" disabled={actions.pending}>

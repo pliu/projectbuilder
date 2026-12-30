@@ -28,13 +28,17 @@ func (e *Engine) whole(ctx context.Context, p project.Project, change func(ctx c
 
 // reset returns the candidate to a commit.
 func (e *Engine) reset(ctx context.Context, p project.Project, sha string) error {
-	err := e.whole(ctx, p, func(ctx context.Context, dir string) error {
-		return gitops.ResetTo(ctx, dir, sha, p.DocsDir())
-	})
-	if err != nil {
+	if err := e.beginReset(ctx, p, sha); err != nil {
 		return err
 	}
 	return e.Workspace.ClearReset(p)
+}
+
+// beginReset returns the candidate to a commit for changes that must not last yet.
+func (e *Engine) beginReset(ctx context.Context, p project.Project, sha string) error {
+	return e.whole(ctx, p, func(ctx context.Context, dir string) error {
+		return gitops.ResetTo(ctx, dir, sha, p.DocsDir())
+	})
 }
 
 // tidyStored tidies up after the last shutdown or crash.
@@ -64,14 +68,14 @@ func (e *Engine) tidy(ctx context.Context, r project.Records) {
 	e.tryReset(ctx, p)
 }
 
-// tryReset finishes a reset. If that fails, a later turn or start tries again.
+// tryReset resets the candidate if that is still to be done. If that fails, a later turn or
+// start tries again.
 func (e *Engine) tryReset(ctx context.Context, p project.Project) {
 	if err := e.finishReset(ctx, p); err != nil && ctx.Err() == nil {
 		e.Log.Error("cannot reset the candidate", "project", p.ID, "error", err)
 	}
 }
 
-// finishReset resets the candidate if that is still to be done.
 func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
 	if pending, err := e.Workspace.PendingReset(p); err != nil || !pending {
 		return err
@@ -87,11 +91,11 @@ func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
 	return e.reset(ctx, p, sha)
 }
 
-// Recheck just before using a checkout. The owner decision can precede
+// requireClean checks the owner's repo again just before using it. Their decision can precede
 // the worker by a pause, a restart or a long-running baseline check.
 func (a *action) requireClean(ctx context.Context, commit string) error {
 	p := a.snapshot.Project
-	dir := a.Workspace.SavedDir(p)
+	dir := a.Workspace.RepoDir(p)
 	if err := gitops.CheckContinuation(ctx, dir, p.WorkBranch, commit); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err() // the check was only stopped

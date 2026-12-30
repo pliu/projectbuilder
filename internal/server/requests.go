@@ -35,9 +35,10 @@ type AnswersRequest struct {
 	Answers map[string]string `json:"answers"`
 }
 
+// ContinueRequest names the version of the project that the owner has seen.
 type ContinueRequest struct {
-	Revision int    `json:"revision"`
-	Brief    string `json:"brief"`
+	Version int    `json:"version"`
+	Brief   string `json:"brief"`
 }
 
 type ApproveRequest struct {
@@ -56,7 +57,8 @@ type CommentRequest struct {
 	Body     string `json:"body"`
 }
 
-type CancelRequest struct {
+// BuildRequest names the current build.
+type BuildRequest struct {
 	Build int `json:"build"`
 }
 

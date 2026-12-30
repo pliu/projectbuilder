@@ -24,20 +24,16 @@ func (a *action) replacedDocuments() (files []string) {
 // publishDesign commits the approved design as the only change since the start.
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
-	if err := a.finishReset(ctx, p); err != nil {
-		return nil, err
-	}
-	// Approval and publication can be separated by a pause or shutdown.
-	if err := a.requireClean(ctx, p.DesignBase()); err != nil {
-		return nil, err
-	}
 	// From here on, the build has a checkout of its own. A revised design continues in it.
 	if !p.InCandidate() {
-		if err := gitops.Candidate(ctx, a.Workspace.RepoDir(p), a.Workspace.CandidateDir(p), p.WorkBranch, p.BaseSHA); err != nil {
+		// Approval and publication can be separated by a pause or shutdown.
+		if err := a.requireClean(ctx, p.BaseSHA); err != nil {
+			return nil, err
+		}
+		if err := gitops.Candidate(ctx, a.Workspace.RepoDir(p), a.Workspace.CandidateDir(p), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
 			return nil, err
 		}
 	}
-	// This also keeps git from converting the design.
 	if err := a.reset(ctx, p, p.DesignBase()); err != nil {
 		return nil, err
 	}
@@ -56,14 +52,11 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 			return err
 		}
 		files = append(files, kept...)
-		if err := gitops.Stage(ctx, dir, p.DocsDir()); err != nil {
-			return err
-		}
 		message := "Add the architecture of " + p.Name
 		if a.snapshot.Accepted().Number > 0 {
 			message = fmt.Sprintf("Update the architecture of %s for build %d", p.Name, a.snapshot.BuildNumber())
 		}
-		done.Commit, err = gitops.CommitDesign(ctx, dir, message)
+		done.Commit, err = gitops.CommitDesign(ctx, dir, p.DocsDir(), message)
 		if err != nil {
 			return err
 		}

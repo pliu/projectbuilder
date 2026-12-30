@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
-	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
@@ -23,35 +22,25 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	run.Agent = cmp.Or(a.reviewer, run.Agent)
 	a.log = a.log.With("run", run.ID)
 	conversation, last := a.conversation(&run)
-	retained := last != nil && run.OutputRunID != "" && a.Workspace.RunDir(p, run.OutputRunID).HasOutput()
 	work := a.Workspace.CandidateDir(p)
 	if !a.usesCandidate() {
-		dir, cleanup, e := a.Workspace.TurnDir(p, a.reviewer)
-		if e != nil {
-			return nil, e
+		dir, cleanup, err := a.Workspace.TurnDir(p, a.reviewer)
+		if err != nil {
+			return nil, err
 		}
-		a.cleanup = cleanup
-		work = dir
-		retained = retained && gitops.AtCommit(ctx, dir, a.turnCommit()) && gitops.ClearLocks(dir) == nil
-		a.suspended = retained
-		if !retained {
-			if err := a.checkoutTurn(ctx, dir); err != nil {
-				return nil, err
-			}
+		work, a.cleanup = dir, cleanup
+	}
+	retained := last != nil && run.OutputRunID != "" && a.Workspace.RunDir(p, run.OutputRunID).HasOutput()
+	if retained {
+		var err error
+		if retained, err = a.keepsWork(ctx, work); err != nil {
+			return nil, err
 		}
-	} else {
-		if retained {
-			pending, e := a.Workspace.PendingReset(p)
-			if e != nil {
-				return nil, e
-			}
-			retained = pending && gitops.CheckUnfinished(ctx, work, p.WorkBranch, a.turnCommit()) == nil && gitops.ClearLocks(work) == nil
-		}
-		a.suspended = retained
-		if !retained {
-			if err := a.prepareCandidateTurn(ctx); err != nil {
-				return nil, err
-			}
+	}
+	a.suspended = retained
+	if !retained {
+		if err := a.prepareCheckout(ctx, work); err != nil {
+			return nil, err
 		}
 	}
 	if !retained {

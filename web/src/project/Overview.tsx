@@ -17,6 +17,12 @@ function briefHeading(p: Project) {
   return p.builds.length > 1 ? "Current brief" : "Brief";
 }
 
+/** Whether the project's repo has the commits of a build. A rejected batch was only in the candidate. */
+function inRepo(p: Project, build: Project["builds"][number]) {
+  const decision = p.improvement?.batches.find(c => c.build === build.number)?.decision;
+  return !!build.end_sha && decision !== "rejected" && decision !== "discarded";
+}
+
 export function Overview({ project: p }: { project: Project }) {
   const latest = p.builds.at(-1);
   return (
@@ -24,7 +30,7 @@ export function Overview({ project: p }: { project: Project }) {
       <section>
         <h2>{briefHeading(p)}</h2>
         <p className="text">{latest?.brief || p.improvement?.batches.at(-1)?.settings.mission}</p>
-        {latest?.end_sha && <CommitRange build={latest} />}
+        {latest && inRepo(p, latest) && <CommitRange build={latest} />}
         {latest?.product_review && !p.allowed_actions.includes("product_review") && (
           <ReviewReport review={latest.product_review} />
         )}
@@ -41,7 +47,7 @@ export function Overview({ project: p }: { project: Project }) {
                   Build {build.number} · {formatTime(build.finished_at!)} {p.improvement?.batches.find(c => c.build === build.number)?.decision}
                 </summary>
                 <p className="text">{build.brief}</p>
-                {build.end_sha && <CommitRange build={build} />}
+                {inRepo(p, build) && <CommitRange build={build} />}
                 {build.product_review && <ReviewReport review={build.product_review} />}
                 <div className="buttons">
                   {build.revision > (p.builds[build.number - 2]?.revision ?? 0) && <Link to={`/projects/${p.id}/design?revision=${build.revision}`}>Design revision {build.revision}</Link>}

@@ -31,6 +31,7 @@ const (
 	ActionDiscardWork   ActionName = "discard_work"
 	ActionRetry         ActionName = "retry"
 	ActionCancel        ActionName = "cancel"
+	ActionFinishLocal   ActionName = "finish_local"
 	ActionContinue      ActionName = "continue"
 )
 
@@ -56,11 +57,13 @@ type (
 		Version int
 		Runs    []string // from Records.Suspended
 	}
-	Retry    struct{ Guidance string }
-	Cancel   struct{ Build int }
-	Continue struct {
-		Revision int
-		Brief    string
+	Retry  struct{ Guidance string }
+	Cancel struct{ Build int }
+	// FinishLocal accepts a build that is in the repo without publishing it.
+	FinishLocal struct{ Build int }
+	Continue    struct {
+		Version int
+		Brief   string
 	}
 )
 
@@ -81,42 +84,45 @@ func (Retry) name() ActionName          { return ActionRetry }
 func (Improve) name() ActionName        { return ActionImprove }
 func (Continue) name() ActionName       { return ActionContinue }
 func (Cancel) name() ActionName         { return ActionCancel }
+func (FinishLocal) name() ActionName    { return ActionFinishLocal }
 
-// CheckoutGuard identifies the commit a command relies on. Discarding a
-// failed promotion checks the accepted branch but must allow local edits.
-type CheckoutGuard struct {
-	Commit     string
-	BranchOnly bool
+// RepoGuard says what a command requires of the owner's repo.
+type RepoGuard struct {
+	Clean  string // the commit at which it must be, without local changes
+	Before string // the commit that it must not have yet, since the command gives that up
 }
 
-func (s Snapshot) CheckoutGuard(r Request) *CheckoutGuard {
+// RepoGuard returns nothing if the command doesn't depend on the repo.
+func (s Snapshot) RepoGuard(r Request) (g RepoGuard) {
 	p := s.Project
 	switch cmd := r.(type) {
 	case Resume, Retry:
-		// Planning uses a disposable clone. Check the managed checkout again
-		// before publishing the design or resuming work on a checkpoint.
-		if p.Phase == PhaseBreakdown || (p.Phase == PhaseImplementation && (!p.Improvement.Live() || p.Improvement.Stage == ImprovementBuild)) {
-			return &CheckoutGuard{Commit: s.SavedCommit()}
+		// Planning uses a disposable clone. The build is about to be cloned from the repo.
+		if p.Phase == PhaseBreakdown && !p.InCandidate() {
+			g.Clean = p.BaseSHA
 		}
 	case Continue:
-		return &CheckoutGuard{Commit: s.Accepted().EndSHA}
+		g.Clean = s.Accepted().EndSHA
 	case Approve:
-		if s.BuildNumber() > 1 || p.Improvement != nil {
-			return &CheckoutGuard{Commit: p.DesignBase()}
+		// A revised design continues in the candidate.
+		if !p.InCandidate() && (s.BuildNumber() > 1 || p.Improvement != nil) {
+			g.Clean = p.BaseSHA
 		}
-	case DecideProductReview:
-		if cmd.Decision == RequestProductFix && p.ProductReview != nil {
-			return &CheckoutGuard{Commit: p.ProductReview.Commit}
+	case Cancel:
+		if p.awaitsPromotion() {
+			g.Before = s.SavedCommit()
 		}
 	case Improve:
-		if cmd.Operation == DiscardImprovement && p.Improvement != nil && p.Improvement.SyncTarget != "" {
-			return &CheckoutGuard{Commit: s.Accepted().EndSHA, BranchOnly: true}
+		if cmd.Operation != DiscardImprovement || p.Improvement == nil {
+			break
 		}
-		if cmd.Operation == DiscardImprovement && p.Improvement.Live() && p.Improvement.Stage == ImprovementPromote {
-			return &CheckoutGuard{Commit: p.Improvement.Current().Base, BranchOnly: true}
+		if p.Improvement.SyncTarget != "" {
+			g.Before = p.Improvement.SyncTarget
+		} else if p.Improvement.Stage == ImprovementPromote {
+			g.Before = p.Improvement.Current().Candidate
 		}
 	}
-	return nil
+	return g
 }
 
 type rule struct {
@@ -138,7 +144,13 @@ var rules = []rule{
 	{ActionResume, "resume", func(p Project) bool { return p.State == StatePaused }},
 	{ActionDiscardWork, "discard the unfinished work of", func(p Project) bool { return p.State == StatePaused }},
 	{ActionRetry, "retry", func(p Project) bool { return p.State == StateFailed }},
-	{ActionCancel, "cancel", func(p Project) bool { return p.State != StateFinished }},
+	// Once the repo has the build, the owner can only leave out its publication.
+	{ActionCancel, "cancel", func(p Project) bool {
+		return p.State != StateFinished && (p.Phase != PhaseDelivery || p.awaitsPromotion() && p.State != StateActive)
+	}},
+	{ActionFinishLocal, "finish without publishing", func(p Project) bool {
+		return p.Phase == PhaseDelivery && p.State != StateFinished && !p.awaitsPromotion()
+	}},
 }
 
 func awaitingApproval(p Project) bool { return p.Phase == PhaseApproval && p.State == StateWaiting }
@@ -174,8 +186,8 @@ func Apply(s Snapshot, c Command) (Change, error) {
 			return Change{}, err
 		}
 	case Continue:
-		if r.Revision != p.CurrentRevision {
-			return Change{}, fmt.Errorf("%w: this build has already been continued", ErrConflict)
+		if r.Version != s.Project.Version {
+			return Change{}, fmt.Errorf("%w: the project has changed. Check it again before you start a build", ErrConflict)
 		}
 		if strings.TrimSpace(r.Brief) == "" {
 			return Change{}, &InvalidError{Fields: map[string]string{"brief": "describe what to change next"}}
@@ -235,8 +247,14 @@ func Apply(s Snapshot, c Command) (Change, error) {
 			return Change{}, fmt.Errorf("%w: build %d is not current", ErrConflict, r.Build)
 		}
 		b.event(EventCancelled, "Cancelled during %s", p.Phase)
-		p.Error = ""
 		b.finish(PhaseCancelled)
+	case FinishLocal:
+		if r.Build != s.BuildNumber() {
+			return Change{}, fmt.Errorf("%w: build %d is not current", ErrConflict, r.Build)
+		}
+		p.hold(r.Build)
+		b.finish(PhaseCompleted)
+		b.event(EventCompleted, "Kept build %d local until explicit publication", r.Build)
 	}
 	return b.Change, nil
 }
@@ -338,13 +356,8 @@ func (p *Project) clearAttempt() {
 }
 
 func (b *builder) finish(p Phase) {
+	b.Project.clearAttempt()
 	b.Project.Phase, b.Project.State, b.Project.FinishedAt = p, StateFinished, b.now
-}
-
-// complete accepts the product of the current build.
-func (b *builder) complete(s Snapshot) {
-	b.finish(PhaseCompleted)
-	b.Project.AcceptedBuild, b.Project.AcceptedSHA = s.BuildNumber(), s.SavedCommit()
 }
 
 func (b *builder) continueBuild(s Snapshot, brief string) error {

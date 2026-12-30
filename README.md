@@ -20,7 +20,7 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 1. Choose **New project** and enter a name. Start from scratch or choose **Existing git repo** and supply a URL or folder. Describe what should be built, or [start by assessing an existing project](#improve-an-existing-repository).
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
-4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing stops the agent and keeps its unfinished work. When you resume, it continues in the same session. To start the turn over instead, choose **Discard unfinished work** while the project is paused. Cancelling restores the last saved checkpoint. Agents work in `candidate/`, so don't edit that folder while a turn is unfinished. `repo/` stays as it is until the build is finished. If the project stops on a problem, you can retry it with guidance.
+4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the finished build is added to `repo/`. Pausing stops the agent and keeps its unfinished work. When you resume, it continues in the same session. To start the turn over instead, choose **Discard unfinished work** while the project is paused. Cancelling restores the last saved checkpoint. Agents work in `candidate/`, so don't edit that folder while a turn is unfinished. You can look at a build and try it there, but your own changes in it are not kept. `repo/` stays as it is until the build is finished. If the project stops on a problem, you can retry it with guidance.
 5. Each task gets up to three rounds of implementation followed by correctness review. The first review covers the task. Follow-ups check the latest changes, findings, disputes and any regressions. If the third review has findings, the implementer responds once more. The server commits the task and continues.
 6. After all tasks, reviewers audit the entire repository for correctness, then for architecture and cleanup, with up to three rounds each. The first two rounds of each include unchanged modules and pre-existing issues, even outside the build diff. The third checks only the latest fixes. The implementer responds to every round with findings, including round three. A clean review ends the stage immediately. The server commits any resulting fixes together.
 7. The reviewer then evaluates the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
@@ -84,15 +84,17 @@ candidate, the next attempt still starts from the imported commit.
 Accepted batches stay local until explicit publication.
 The original local folder stays untouched.
 
+If publishing fails, for example because of an expired token, fix the cause and choose **Retry**. You can also choose **Finish without publishing**. The build is already in `repo/`, so you can keep building and select **Publish accepted changes** later. Later builds stay local until you do.
+
 ## Continue building
 
 Open a completed project, choose **Continue building**, describe the next change, and choose **Start next build**. For example, after building a todo list, ask for email reminders. The planner reads the existing code and approved design. Review the updated design before implementation starts.
 
 Each build starts at the latest accepted commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local changes elsewhere before continuing, including untracked files. Ignored files such as `.env` can stay. Changes made upstream are never pulled automatically.
 
-**Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files and a separate commit if build review fixes change files. Questions, revisions and tasks keep their numbers across builds.
+**Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. The commits of a rejected or discarded batch are not there, so they are not shown. Each approval adds a design commit, followed by one commit per task that changes files and a separate commit if build review fixes change files. Questions, revisions and tasks keep their numbers across builds.
 
-If you have unpublished improvements, the manual build stays local with them until explicit publication. Otherwise, with pull requests enabled, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
+If you have unpublished changes, the manual build stays local with them until explicit publication. Otherwise, with pull requests enabled, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
 
 ## Improve a completed project
 
@@ -137,11 +139,10 @@ your account's permissions, even in a disposable checkout.
 
 Each batch works in `candidate/`, like every build, and your accepted
 version stays in `repo/`. Promotion checks the branch and working tree
-before a fast-forward. If promotion fails while the branch still points at
-the baseline, **Discard and stop** leaves local edits in place. If the
-branch already has the candidate, choose **Retry** to record acceptance. If
-it points elsewhere, preserve that work before restoring either recorded
-commit.
+before a fast-forward. If promotion fails, save your local work elsewhere
+and choose **Retry**, or choose **Discard and stop**, which leaves local
+edits in place. If the branch already has the candidate, only **Retry** is
+possible. It records the acceptance.
 
 Rejected work stays in the history with its comparison and never
 becomes the next baseline. A later manual build also starts from the last

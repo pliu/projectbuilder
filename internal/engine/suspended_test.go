@@ -80,7 +80,7 @@ func TestUnavailableAgentKeepsWork(t *testing.T) {
 				if _, err := os.Stat(file); err != nil {
 					t.Error("the work is gone")
 				}
-				if p, err := b.control().Project(t.Context(), id); err != nil || p.RecoveryPending {
+				if p, err := b.control().Project(t.Context(), id); err != nil || p.Stopping {
 					t.Errorf("a reset is announced: %v", err)
 				}
 				b.agent.unavailable.Store(false)
@@ -155,7 +155,7 @@ func TestPauseBeforeResultIsSaved(t *testing.T) {
 				return run(ctx, turn)
 			}
 			b.start()
-			id = b.create("Pause late")
+			id = b.create("Pause late" + map[bool]string{true: " [sim:one-task]"}[kind == "product"])
 			if kind != "plan" {
 				b.untilDesign(id)
 				b.command(id, project.Approve{Revision: 1})
@@ -232,7 +232,7 @@ func TestPauseBeforeFailureIsSaved(t *testing.T) {
 				if r := b.lastRun(id); r.Status != failed || r.Error == "" {
 					t.Errorf("the turn is %s: %q", r.Status, r.Error)
 				}
-				b.expectCleanRepo(id)
+				b.expectClean(id)
 				b.command(id, project.Resume{})
 				if build {
 					b.completed(b.settle(id), done)
@@ -414,5 +414,58 @@ func TestStoppedCheckoutCheck(t *testing.T) {
 	a := action{Engine: b.engine, snapshot: b.snapshot(id), log: b.engine.Log}
 	if err := a.requireClean(ctx, "commit"); !errors.Is(err, context.Canceled) || errors.Is(err, errCheckout) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// stoppingStore stops the work right after the project has been read.
+type stoppingStore struct {
+	store.Store
+	stop func()
+}
+
+func (s stoppingStore) Records(ctx context.Context, id string) (project.Records, error) {
+	defer s.stop()
+	return s.Store.Records(ctx, id)
+}
+
+// A second pause can arrive before a stopped turn has gone on.
+func TestSecondPauseKeepsWork(t *testing.T) {
+	for _, kind := range []string{"plan", "implement"} {
+		t.Run(kind, func(t *testing.T) {
+			b := newBench(t)
+			working := make(chan string, 1)
+			b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+				if h.Kind != kind {
+					return run(ctx, turn)
+				}
+				file := filepath.Join(turn.WorkDir, "partial.txt")
+				err := os.WriteFile(file, nil, 0o600)
+				if err == nil {
+					_, err = run(ctx, turn)
+				}
+				working <- file
+				<-ctx.Done()
+				return &agent.Result{SessionID: "s"}, errors.Join(err, ctx.Err())
+			}
+			b.start()
+			id := b.create("Pause twice")
+			if kind != "plan" {
+				b.untilDesign(id)
+				b.command(id, project.Approve{Revision: 1})
+			}
+			file := <-working
+			b.command(id, project.Pause{})
+			b.settle(id)
+			b.stop()
+			if err := b.commitCommand(t.Context(), id, project.Resume{}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			b.restart(func(e *Engine) { e.Store = stoppingStore{e.Store, cancel} })
+			b.engine.step(ctx, id)
+			if _, err := os.Stat(file); err != nil {
+				t.Errorf("the work is gone: %v", err)
+			}
+		})
 	}
 }

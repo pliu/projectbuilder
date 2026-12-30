@@ -1,7 +1,6 @@
 package project
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 )
@@ -63,10 +62,15 @@ func (s Snapshot) repairBase(review Task) string {
 		return ""
 	}
 	last := s.LastReview(tasks[:i])
-	if slices.ContainsFunc(s.Findings, func(f Finding) bool {
-		return f.TaskID == last.ID && f.Stage == last.Stage && f.Iteration == last.Iteration
-	}) {
-		return last.BaseSHA // no reviewer has seen the response to its last round
+	hasFindings := func(stage Stage, iteration int) bool {
+		return slices.ContainsFunc(s.Findings, func(f Finding) bool {
+			return f.TaskID == last.ID && f.Stage == stage && f.Iteration == iteration
+		})
+	}
+	// No reviewer has seen the response to the last round of the review, and none has
+	// checked the response to the last correctness round for defects.
+	if hasFindings(last.Stage, last.Iteration) || hasFindings(StageCorrectness, last.FinalCorrectnessRound) {
+		return last.BaseSHA
 	}
 	return last.CommitSHA
 }
@@ -152,19 +156,4 @@ func (b *builder) startBuildReview(s Snapshot, last Task) {
 		scope = "review of the repair"
 	}
 	b.event(EventTaskStarted, "Started %s of %s", scope, r.Label())
-}
-
-// SavedCommit returns the commit that the project's next work starts from.
-func (s Snapshot) SavedCommit() string {
-	sha := cmp.Or(s.Project.DesignCommit, s.Project.BaseSHA)
-	for _, t := range s.BuildTasks() {
-		if !t.Finished() {
-			return cmp.Or(t.CheckpointSHA, sha)
-		}
-		sha = t.CommitSHA
-		if r := s.ReviewAfter(t.Number); r.IsBuildReview() {
-			sha = cmp.Or(r.CommitSHA, r.CheckpointSHA)
-		}
-	}
-	return sha
 }

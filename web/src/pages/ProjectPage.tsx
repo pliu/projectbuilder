@@ -44,7 +44,7 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
   const design = !!useMatch("/projects/:id/design");
   const build = p.builds.at(-1);
   const batch = p.improvement?.batches.at(-1);
-  const session = batch && p.improvement?.stage !== "finished";
+  const session = batch && p.improvement?.stage !== "finished" && p.improvement?.stage !== "setup";
   const choosing = p.allowed_improvements.some(op => op === "select" || op === "reject" || op === "start");
   const improvements = <Improvements project={p} actions={actions} />;
   useDropAnswered(p);
@@ -66,13 +66,7 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
           <NavLink key={path} to={`/projects/${p.id}/${path}`}>{name}</NavLink>
         ))}
       </nav>
-      {p.recovery_pending && (
-        <div className="notice" role="status">
-          {p.run_state === "paused"
-            ? "Work is still stopping. Wait until this finishes before changing files."
-            : "Checkout recovery is pending. Unsaved turn changes will be discarded. Wait until recovery finishes. Save any local edits elsewhere before resuming."}
-        </div>
-      )}
+      {p.stopping && <div className="notice" role="status">The current step is still stopping.</div>}
       {actions.error && (
         <ErrorNotice>
           {actions.error.message}{" "}
@@ -159,6 +153,17 @@ function Controls({ project: p, actions }: { project: Project; actions: ProjectA
           confirm="Cancel the project"
           refuse="Keep it"
           onConfirm={() => void actions.run("cancel", { build })}
+        />
+      )}
+      {p.allowed_actions.includes("finish_local") && (
+        <ConfirmButton
+          key={build}
+          label="Finish without publishing"
+          disabled={actions.pending}
+          question="The build is already in your repo folder. Finish without waiting for the pull request? You can publish later. If the push had already begun, the branch or pull request may exist."
+          confirm="Finish the build"
+          refuse="Keep trying"
+          onConfirm={() => void actions.run("finish_local", { build })}
         />
       )}
     </div>

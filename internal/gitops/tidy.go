@@ -22,8 +22,9 @@ var unfinished = []string{
 
 // open prepares a repo for use after an agent has worked in it. It points HEAD
 // at the work branch and removes whatever could make git refuse to work, miss
-// changes or run a program. It touches no project files.
-func open(ctx context.Context, dir string) (r repo, err error) {
+// changes or run a program. It touches no project files. From then on, git stores and
+// checks out the design's folder docs byte for byte, whatever attributes the repo has.
+func open(ctx context.Context, dir, docs string) (r repo, err error) {
 	if r.dir, err = filepath.Abs(dir); err != nil {
 		return r, err
 	}
@@ -55,7 +56,7 @@ func open(ctx context.Context, dir string) (r repo, err error) {
 	if _, err := r.git(ctx, "init", "--quiet", "--template="); err != nil {
 		return r, err
 	}
-	if err := r.applyExact(); err != nil {
+	if err := r.keepExact(docs); err != nil {
 		return r, err
 	}
 	if r.ref, err = r.git(ctx, "symbolic-ref", workRef); err != nil {
@@ -326,39 +327,23 @@ func (r repo) ignored(ctx context.Context, folders []string) (map[string]bool, e
 	return ignored, err
 }
 
-// exactFile is in the repo's data and names the path that git must not convert.
-const exactFile = "projectbuilder-exact"
-
 // plainPath has no characters with a meaning in an attributes file.
 var plainPath = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
 
-// configureExact installs the design rules before checkout or fast-forward.
-// It leaves the index and working tree alone.
-func (r repo) configureExact(path string) error {
-	if !plainPath.MatchString(path) || !fs.ValidPath(path) {
-		return fmt.Errorf("unsupported path %q", path)
+// keepExact stops git from converting the files in the design's folder. The rules are in the
+// repo's data, where they override all others. It leaves the index and working tree alone.
+func (r repo) keepExact(docs string) error {
+	if !plainPath.MatchString(docs) || !fs.ValidPath(docs) {
+		return fmt.Errorf("unsupported path %q", docs)
 	}
-	file := filepath.Join(r.dir, ".git", exactFile)
-	if err := os.WriteFile(file, []byte(path), 0644); err != nil {
-		return err
-	}
-	return r.applyExact()
-}
-
-// applyExact writes the attributes for configureExact where they override all others.
-func (r repo) applyExact() error {
-	gitDir := filepath.Join(r.dir, ".git")
-	path, err := os.ReadFile(filepath.Join(gitDir, exactFile))
-	if err != nil || !plainPath.Match(path) {
-		return nil // not set, or an agent has damaged it
-	}
-	if err := os.MkdirAll(filepath.Join(gitDir, "info"), 0o755); err != nil {
+	info := filepath.Join(r.dir, ".git", "info")
+	if err := os.MkdirAll(info, 0o755); err != nil {
 		return err
 	}
 	const exact = "-text -ident -filter !working-tree-encoding"
-	file := filepath.Join(gitDir, "info", "attributes")
-	rules := fmt.Sprintf("/%s %s\n/%[1]s/** %[2]s\n", path, exact)
-	// Promotion can run in a checkout with additional local attributes.
+	file := filepath.Join(info, "attributes")
+	rules := fmt.Sprintf("/%s %s\n/%[1]s/** %[2]s\n", docs, exact)
+	// The owner's checkout can have rules of its own.
 	existing, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -369,7 +354,7 @@ func (r repo) applyExact() error {
 	if len(existing) > 0 {
 		rules = string(existing) + "\n" + rules
 	}
-	return os.WriteFile(file, []byte(rules), 0644)
+	return os.WriteFile(file, []byte(rules), 0o644)
 }
 
 // unhide clears the marks that tell git to ignore changes to a tracked file.

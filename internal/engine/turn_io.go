@@ -21,13 +21,29 @@ func (a *action) turnCommit() string {
 	return a.snapshot.SavedCommit()
 }
 
-func (a *action) checkoutTurn(ctx context.Context, dir string) error {
+// prepareCheckout makes the turn's checkout what its commit says.
+func (a *action) prepareCheckout(ctx context.Context, dir string) error {
 	p := a.snapshot.Project
-	docs := ""
-	if p.DesignCommit != "" || len(a.snapshot.PreviousBuilds) > 0 || a.Kind == project.InspectProduct {
-		docs = p.DocsDir()
+	if a.usesCandidate() {
+		return a.beginReset(ctx, p, a.turnCommit())
 	}
-	return gitops.PlannerCheckout(ctx, a.Workspace.SavedDir(a.snapshot.Project), dir, a.turnCommit(), docs)
+	return gitops.PlannerCheckout(ctx, a.Workspace.SavedDir(p), dir, a.turnCommit(), p.DocsDir())
+}
+
+// keepsWork reports whether a checkout still has what a suspended turn did there.
+func (a *action) keepsWork(ctx context.Context, dir string) (bool, error) {
+	p, keeps := a.snapshot.Project, false
+	if a.usesCandidate() {
+		pending, err := a.Workspace.PendingReset(p)
+		if err != nil {
+			return false, err
+		}
+		keeps = pending && gitops.CheckUnfinished(ctx, dir, p.WorkBranch, a.turnCommit()) == nil
+	} else {
+		keeps = gitops.AtCommit(ctx, dir, a.turnCommit())
+	}
+	keeps = keeps && gitops.ClearLocks(dir) == nil
+	return keeps, ctx.Err() // a check that was stopped says nothing about the work
 }
 
 // promptInput collects what the prompt is made from.

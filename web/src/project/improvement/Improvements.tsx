@@ -63,7 +63,7 @@ export function Improvements({ project: p, actions }: Props) {
         <p>{batch.settings.mission}</p><p>{batch.settings.scope || "Project-wide for selected improvements"}</p>
         <p className="quiet">Baseline <code>{batch.base.slice(0,10)}</code></p>
       </details>
-      {i.stage === "promote" && can("discard") && <p>Retry if the branch already moved to the candidate. You can discard while the branch is still at the baseline.</p>}
+      {i.stage === "promote" && can("discard") && <p>If your repo already has the candidate, retry to record that. Otherwise you can also discard it.</p>}
       <fieldset key={batch.session + "/" + batch.number} disabled={actions.pending} className="form">
         {error && <ErrorNotice>{error}</ErrorNotice>}
         {selecting && <ProposalSelection project={p} batch={batch} send={send} />}

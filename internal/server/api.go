@@ -103,8 +103,11 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("POST /api/projects/{id}/retry", action(a, func(ctx context.Context, id string, b RetryRequest) error {
 		return a.Control.Do(ctx, id, project.Retry(b))
 	}))
-	handle("POST /api/projects/{id}/cancel", action(a, func(ctx context.Context, id string, b CancelRequest) error {
+	handle("POST /api/projects/{id}/cancel", action(a, func(ctx context.Context, id string, b BuildRequest) error {
 		return a.Control.Do(ctx, id, project.Cancel(b))
+	}))
+	handle("POST /api/projects/{id}/finish_local", action(a, func(ctx context.Context, id string, b BuildRequest) error {
+		return a.Control.Do(ctx, id, project.FinishLocal(b))
 	}))
 	handle("GET /api/projects/{id}/designs/{revision}/{path...}", a.design)
 	handle("GET /api/projects/{id}/tasks/{number}", a.task)

@@ -313,10 +313,40 @@ test("the tabs are in the address", async () => {
   expect(screen.getByRole("heading", { name: "Brief" })).toBeInTheDocument();
 });
 
-test("rechecks the checkout after cancellation even without another workflow event", async () => {
+test("rechecks a step that is still stopping even without another workflow event", async () => {
   const stopped = { phase: "cancelled", run_state: "finished", allowed_actions: [] } satisfies Partial<Project>;
-  const server = await open({ ...stopped, recovery_pending: true });
-  expect(screen.getByText(/Checkout recovery is pending/)).toBeInTheDocument();
+  const server = await open({ ...stopped, stopping: true });
+  expect(screen.getByText(/still stopping/)).toBeInTheDocument();
   server.handlers["GET /projects/p1"] = () => project(stopped);
-  await waitFor(() => expect(screen.queryByText(/Checkout recovery is pending/)).toBeNull(), { timeout: 3000 });
+  await waitFor(() => expect(screen.queryByText(/still stopping/)).toBeNull(), { timeout: 3000 });
+});
+
+test("a build that is in the repo can finish without its pull request", async () => {
+  const { sent } = await open({ phase: "delivery", run_state: "failed", allowed_actions: ["retry", "finish_local"] },
+    { finish_local: { phase: "completed", run_state: "finished", allowed_actions: ["continue"] } });
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Finish without publishing" }));
+  expect(sent()).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Finish the build" }));
+  await waitFor(() => expect(sent()).toEqual([["/projects/p1/finish_local", { build: 1 }]]));
+});
+
+const emptyBatch = { session: "s", number: 0, build: 0, settings: { mission: "x", scope: "x", check: "" }, items: [], proposals: [], feedback: [], evidence: [], checks: [],
+  before: null, after: null, base: "", candidate: "", verify: "", critique: "", diff: "", verdict: "", evaluation: "", decision: "", reason: "" };
+
+test("shows commits only for builds that are in the repo", async () => {
+  const build = (number: number) => ({ number, brief: "x", start_sha: "a".repeat(40), end_sha: String(number).repeat(40), revision: number, last_task: number,
+    pr_url: "", finished_at: "2026-12-03T10:00:00Z" });
+  const batch = (number: number, decision: string) => ({ ...emptyBatch, number, build: number, decision });
+  await open({
+    phase: "completed", run_state: "finished", accepted: 1, builds: [build(1), build(2), build(3)] as unknown as Project["builds"],
+    improvement: { stage: "finished", unpublished: [], batches: [batch(1, "accepted"), batch(2, "rejected"), batch(3, "discarded")] } as unknown as Project["improvement"],
+  });
+  expect(screen.getByText(`${"a".repeat(10)}..${"1".repeat(10)}`)).toBeInTheDocument();
+  expect(screen.queryByText(/\.\.[23]/)).toBeNull();
+});
+
+test("an import has no batch yet", async () => {
+  await open({ phase: "setup", improvement: { stage: "setup", batches: [emptyBatch], unpublished: [] } as unknown as Project["improvement"] });
+  expect(screen.queryByText(/^Batch/)).toBeNull();
 });

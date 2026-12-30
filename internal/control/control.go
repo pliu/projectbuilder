@@ -67,8 +67,8 @@ func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 		var err error
 		if discard, ok := r.(project.DiscardWork); ok {
 			// The end of a turn that is still stopping would restore its session.
-			if s.Busy != nil && s.Busy(id) {
-				return fmt.Errorf("%w: the agent is still stopping. Try again in a moment", project.ErrConflict)
+			if err := s.checkStopped(id); err != nil {
+				return err
 			}
 			var records project.Records
 			records, err = s.Store.Records(ctx, id)
@@ -84,30 +84,8 @@ func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 		if err != nil {
 			return err
 		}
-		guard := snapshot.CheckoutGuard(r)
-		switch r.(type) {
-		case project.Resume, project.Retry:
-			// A quick resume can race rollback. The worker completes recovery
-			// and checks the clean checkpoint before continuing.
-			if guard != nil {
-				pending, err := s.Workspace.PendingReset(snapshot.Project)
-				if err != nil {
-					return err
-				}
-				if pending {
-					guard = nil
-				}
-			}
-		}
-		if guard != nil {
-			p := snapshot.Project
-			if guard.BranchOnly {
-				if err := gitops.CheckBranch(ctx, s.Workspace.RepoDir(p), p.WorkBranch, guard.Commit); err != nil {
-					return fmt.Errorf("%w: discard requires branch %s at %s. If the candidate was promoted, save any local edits and retry to record acceptance", project.ErrConflict, p.WorkBranch, guard.Commit)
-				}
-			} else if err := gitops.CheckContinuation(ctx, s.Workspace.SavedDir(p), p.WorkBranch, guard.Commit); err != nil {
-				return fmt.Errorf("%w: %s (expected %s): %v", project.ErrConflict, s.Workspace.SavedDir(p), guard.Commit, err)
-			}
+		if err := s.guardRepo(ctx, snapshot.Project, snapshot.RepoGuard(r)); err != nil {
+			return err
 		}
 		// The lock covers the frozen copy and the decision. A crash before
 		// commit leaves a copy that the next approval can safely replace.
@@ -129,6 +107,33 @@ func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 		s.Wake(id)
 		return nil
 	}
+}
+
+// guardRepo makes sure that the owner's repo is as a command needs it.
+func (s *Service) guardRepo(ctx context.Context, p project.Project, g project.RepoGuard) error {
+	dir := s.Workspace.RepoDir(p)
+	if g.Before != "" {
+		// The engine may still be updating the repo.
+		if err := s.checkStopped(p.ID); err != nil {
+			return err
+		}
+		if gitops.Contains(ctx, dir, p.WorkBranch, g.Before) {
+			return fmt.Errorf("%w: %s already has these changes. Resume or retry to record that", project.ErrConflict, dir)
+		}
+	}
+	if g.Clean != "" {
+		if err := gitops.CheckContinuation(ctx, dir, p.WorkBranch, g.Clean); err != nil {
+			return fmt.Errorf("%w: %s (expected %s): %v", project.ErrConflict, dir, g.Clean, err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) checkStopped(id string) error {
+	if s.Busy != nil && s.Busy(id) {
+		return fmt.Errorf("%w: the current step is still stopping. Try again in a moment", project.ErrConflict)
+	}
+	return nil
 }
 
 // Edit holds the details to change. A nil field stays as it is.

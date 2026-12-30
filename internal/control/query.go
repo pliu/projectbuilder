@@ -58,7 +58,7 @@ type Project struct {
 	Accepted       int
 	project.Project
 	project.Progress
-	RecoveryPending     bool
+	Stopping            bool // the current step has not ended yet
 	Folder              string
 	Builds              []project.Build
 	AllowedActions      []project.ActionName
@@ -96,12 +96,8 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 		p.Builds = append(p.Builds, snapshot.Build())
 	}
 	if p.State == project.StatePaused || p.State == project.StateFailed || p.Phase == project.PhaseCancelled {
-		busy := s.Busy != nil && s.Busy(id)
-		pending, err := s.Workspace.PendingReset(p.Project)
-		// Unfinished work that a project keeps is not waiting for a reset.
-		kept := p.Phase != project.PhaseCancelled && len(records.Suspended()) > 0
-		p.RecoveryPending = busy || pending && !kept || err != nil
-		if busy || !kept {
+		p.Stopping = s.Busy != nil && s.Busy(id)
+		if p.Stopping || len(records.Suspended()) == 0 {
 			p.AllowedActions = slices.DeleteFunc(p.AllowedActions, func(a project.ActionName) bool { return a == project.ActionDiscardWork })
 		}
 	}

@@ -49,6 +49,8 @@ type (
 		Findings []Finding
 	}
 	TaskFinalized struct{ Commit string }
+	// BuildPromoted means that the owner's repo has the finished build.
+	BuildPromoted struct{}
 	// Delivered describes the pull request, if there is one. In a dry run only
 	// the title and body are set.
 	Delivered struct{ PRURL, PRTitle, PRBody string }
@@ -96,6 +98,8 @@ func origin(r Result) ActionKind {
 		return FinalizeTask
 	case ProductReview:
 		return EvaluateProduct
+	case BuildPromoted:
+		return PromoteBuild
 	case Delivered:
 		return Deliver
 	}
@@ -228,16 +232,20 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		b.event(EventTasksReady, "Planned %s", count(len(r.Tasks), "task"))
 	case ProductReview:
 		return b.reviewProduct(s, r)
-	case Delivered:
-		if p.StaysLocal() {
-			if r != (Delivered{}) {
-				return errors.New("a build that stays local has no pull request")
-			}
-			p.Improvement.Unpublished = append(p.Improvement.Unpublished, s.BuildNumber())
-			b.complete(s)
+	case BuildPromoted:
+		p.AcceptedBuild, p.AcceptedSHA = s.BuildNumber(), s.SavedCommit()
+		switch {
+		case p.Improvement != nil && len(p.Improvement.Unpublished) > 0:
+			p.hold(s.BuildNumber())
+			b.finish(PhaseCompleted)
 			b.event(EventCompleted, "Kept build %d local with pending improvements until explicit publication", s.BuildNumber())
-			break
+		case !p.published():
+			b.finish(PhaseCompleted)
+			b.event(EventCompleted, "%s", completions[p.Delivery])
+		default:
+			b.event(EventDeliveryStarted, "Updated the project repo to build %d", s.BuildNumber())
 		}
+	case Delivered:
 		if err := p.recordDelivery(r); err != nil {
 			return err
 		}
@@ -251,7 +259,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			b.event(EventImprovement, "Delivered the accepted improvements")
 			break
 		}
-		b.complete(s)
+		b.finish(PhaseCompleted)
 		b.event(EventCompleted, "%s", completions[p.Delivery])
 	case TaskStarted, Implemented, Reviewed, TaskFinalized:
 		t, _ := s.CurrentTask() // it exists, since Next took the action from it

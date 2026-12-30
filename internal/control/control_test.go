@@ -897,32 +897,19 @@ func TestLiveReadCounts(t *testing.T) {
 	}
 }
 
-func TestCheckoutRecoveryNotice(t *testing.T) {
+func TestStoppingNotice(t *testing.T) {
 	b := newBench(t)
 	id := b.building()
 	if err := b.Do(t.Context(), id, project.Cancel{Build: 1}); err != nil {
 		t.Fatal(err)
 	}
 	p := b.get(id)
-	if p.RecoveryPending {
-		t.Fatal("clean stopped project needs recovery")
+	if p.Stopping {
+		t.Fatal("nothing is running")
 	}
 	b.Busy = func(string) bool { return true }
-	if !b.get(id).RecoveryPending {
+	if !b.get(id).Stopping {
 		t.Fatal("worker still stopping")
-	}
-	b.Busy = nil
-	if err := b.Workspace.MarkReset(p.Project); err != nil {
-		t.Fatal(err)
-	}
-	if !b.get(id).RecoveryPending {
-		t.Fatal("missing pending marker")
-	}
-	if err := b.Workspace.ClearReset(p.Project); err != nil {
-		t.Fatal(err)
-	}
-	if b.get(id).RecoveryPending {
-		t.Fatal("cleanup is complete")
 	}
 }
 
@@ -947,11 +934,11 @@ func TestDiscardWork(t *testing.T) {
 	run.Status, run.StartedAt, run.FinishedAt = project.RunInterrupted, time.Now(), time.Now()
 	if err := errors.Join(b.Store.CreateRun(t.Context(), run, event), b.Store.UpdateRun(t.Context(), run, event),
 		b.Store.RecordUsage(t.Context(), project.Run{ID: run.ID, RunUsage: project.RunUsage{Duration: new(time.Second), CostSource: project.CostUnknown}, Conversation: project.Conversation{SessionID: "s"}}),
-		b.Workspace.Create(snapshot.Project), b.Workspace.MarkReset(snapshot.Project)); err != nil {
+		b.Workspace.Create(snapshot.Project)); err != nil {
 		t.Fatal(err)
 	}
-	if p := b.get(id); !offered() || p.RecoveryPending {
-		t.Errorf("with unfinished work: actions %v, recovery %t", p.AllowedActions, p.RecoveryPending)
+	if p := b.get(id); !offered() {
+		t.Errorf("with unfinished work: actions %v", p.AllowedActions)
 	}
 	b.Busy = func(string) bool { return true }
 	if err := b.Do(t.Context(), id, project.DiscardWork{Version: b.get(id).Version}); offered() || !errors.Is(err, project.ErrConflict) {
@@ -964,8 +951,8 @@ func TestDiscardWork(t *testing.T) {
 	if err := b.Do(t.Context(), id, project.DiscardWork{Version: b.get(id).Version}); err != nil {
 		t.Fatal(err)
 	}
-	if p := b.get(id); offered() || p.State != project.StatePaused || !p.RecoveryPending {
-		t.Errorf("after discarding: %s, actions %v, recovery %t", p.State, p.AllowedActions, p.RecoveryPending)
+	if p := b.get(id); offered() || p.State != project.StatePaused {
+		t.Errorf("after discarding: %s, actions %v", p.State, p.AllowedActions)
 	}
 }
 

@@ -504,7 +504,7 @@ func TestDropPartial(t *testing.T) {
 	}
 	root := d.ProjectDir(p)
 	partial := func(c string) string { return ".projectbuilder-partial-" + strings.Repeat(c, 26) }
-	for _, name := range []string{partial("A") + "/new/locked", partial("B") + "/new", partial("C") + "/old", ".projectbuilder-partial-mine", "repo.partial-backup", "staging-notes", "repo", "review-agy"} {
+	for _, name := range []string{partial("A") + "/new/locked", partial("B") + "/new", partial("C") + "/old", partial("C") + "/new", partial("E") + "/old/locked", ".projectbuilder-partial-mine", "repo.partial-backup", "staging-notes", "repo", "review-agy"} {
 		if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
 			t.Fatal(err)
 		}

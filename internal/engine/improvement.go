@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/markdown"
@@ -55,8 +54,10 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	if !ok || err != nil || checked.Verdict != project.VerdictPass {
 		return result, err
 	}
-	if err := a.requireClean(ctx, p.DesignBase()); err != nil {
-		return nil, err
+	if !p.InCandidate() {
+		if err := a.requireClean(ctx, p.BaseSHA); err != nil {
+			return nil, err
+		}
 	}
 	checked.Hashes = rev.Hashes
 	return checked, a.Workspace.SaveApproval(p, rev)
@@ -108,11 +109,11 @@ func (a *action) syncBranch(ctx context.Context) (project.Result, error) {
 	if err := a.requireClean(ctx, base); err != nil {
 		return nil, err
 	}
-	target, err := gitops.PrepareSync(ctx, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.Workspace.RepoDir(p), dir, p.WorkBranch, p.BaseBranch, base)
+	target, err := gitops.PrepareSync(ctx, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.Workspace.RepoDir(p), dir, p.WorkBranch, p.BaseBranch, base, p.DocsDir())
 	if err != nil {
 		return nil, err
 	}
-	return project.ImprovementResult{Action: a.Kind, Candidate: target}, gitops.CheckDesignRoom(dir, p.DocsDir())
+	return project.ImprovementResult{Action: a.Kind, Candidate: target}, nil
 }
 
 func (a *action) promoteCandidate(ctx context.Context) (project.Result, error) {
@@ -121,15 +122,4 @@ func (a *action) promoteCandidate(ctx context.Context) (project.Result, error) {
 		return nil, err
 	}
 	return project.ImprovementResult{Action: a.Kind, Summary: "Promoted " + c.Candidate}, nil
-}
-
-// promote moves the repo from the accepted commit to one that was made in the candidate. A
-// human can't interrupt it.
-func (a *action) promote(ctx context.Context, base, sha string) error {
-	p := a.snapshot.Project
-	err := gitops.Promote(context.WithoutCancel(ctx), a.Workspace.RepoDir(p), a.Workspace.CandidateDir(p), p.WorkBranch, base, sha, p.DocsDir())
-	if err != nil {
-		return fmt.Errorf("%w: %v", errCheckout, err)
-	}
-	return nil
 }
