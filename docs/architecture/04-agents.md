@@ -296,7 +296,7 @@ Quota retries reuse the saved ID with `claude --resume`, `codex exec resume` or 
 
 The agy adapter keeps the requested ID on resume. On a new turn it saves the first conversation ID in the event stream and ignores any different IDs on later steps. It uses `--no-server`, stream JSON for input and output, `--disable-slash-commands` and `--dangerously-skip-permissions`. It resumes by passing the conversation ID to `--conversation`. Its model ID includes effort, defaulting to `gemini-4-neon-xhigh` for all roles.
 
-For quota errors, agy can report a countdown such as `Resets in 57m20s.` or an RFC 3339 timestamp. The adapter checks both the result error and standard error. For all real agents the engine adds one minute to the reported reset before saving the retry time. A repeated reset that has already passed its margin triggers another minute of waiting. A usage limit does not count as a failed attempt. If no reset time is available, it uses `LIMIT_COOLDOWN`.
+For quota errors, agy can report a countdown such as `Resets in 57m20s.` or an RFC 3339 timestamp. The adapter checks both the result error and standard error, and ignores the timestamps of log lines. For all real agents the engine adds one minute to the reported reset before saving the retry time. A repeated reset that has already passed its margin triggers another minute of waiting. A usage limit does not count as a failed attempt. If no reset time is available, it uses `LIMIT_COOLDOWN`.
 
 For Claude Code and Codex the engine requests `xhigh` effort for inspections, design and task breakdown and `high` for all other turns. Both adapters pass the effort on new and resumed turns. If a conversation to resume no longer exists, the same turn starts a new one.
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pliu/projectbuilder/internal/agent"
@@ -74,17 +75,6 @@ func TestCancelAfterPromotion(t *testing.T) {
 	b.completed(b.settle(id), done)
 }
 
-func TestStoppedPromotion(t *testing.T) {
-	b := newBench(t)
-	id, s := b.build(scratch, "[sim:one-task]")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	a := action{Engine: b.engine, snapshot: s}
-	if err := a.promote(ctx, s.Accepted().EndSHA, "unknown"); !errors.Is(err, context.Canceled) {
-		t.Errorf("%s: got %v", id, err)
-	}
-}
-
 func TestFinishWithoutPublishing(t *testing.T) {
 	b := newBench(t)
 	b.hosting.nextErr = hosting.ErrBadToken
@@ -100,7 +90,7 @@ func TestFinishWithoutPublishing(t *testing.T) {
 		t.Errorf("the repo is at %s, pull requests %v", got, b.hosting.open)
 	}
 	published := b.improve(id, project.PublishImprovements)
-	if len(b.hosting.open) != 1 || published.Project.PRURL == "" {
+	if len(b.hosting.open) != 1 || published.Project.PRURL == "" || !strings.Contains(b.hosting.open[0].Body, "1. Storage (done)") {
 		t.Errorf("pull requests %v", b.hosting.open)
 	}
 }

@@ -204,6 +204,9 @@ func (p PullRequest) updatedBody(old string) string {
 	// A note can start on the line after the summary.
 	end := func(body string) string { return strings.TrimRight(lf(body), "\n") }
 	old, p.Body, p.PreviousBody = end(old), end(p.Body), end(p.PreviousBody)
+	if tried := end(p.AttemptedBody); tried != "" && strings.Contains("\n"+old+"\n", "\n"+tried+"\n") {
+		p.PreviousBody = tried
+	}
 	if old == "" || old == p.PreviousBody {
 		return p.Body
 	}

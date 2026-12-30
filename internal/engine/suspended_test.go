@@ -17,6 +17,7 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/store"
+	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
 // untilFirstTask waits for the first task's commit and stops the engine.
@@ -405,18 +406,6 @@ func TestPlannerOnOwnBranchContinues(t *testing.T) {
 	b.untilDesign(id)
 }
 
-// A check that a pause stops says nothing about the checkout.
-func TestStoppedCheckoutCheck(t *testing.T) {
-	b := newBench(t)
-	id := b.create("x")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	a := action{Engine: b.engine, snapshot: b.snapshot(id), log: b.engine.Log}
-	if err := a.requireClean(ctx, "commit"); !errors.Is(err, context.Canceled) || errors.Is(err, errCheckout) {
-		t.Errorf("got %v", err)
-	}
-}
-
 // stoppingStore stops the work right after the project has been read.
 type stoppingStore struct {
 	store.Store
@@ -465,6 +454,56 @@ func TestSecondPauseKeepsWork(t *testing.T) {
 			b.engine.step(ctx, id)
 			if _, err := os.Stat(file); err != nil {
 				t.Errorf("the work is gone: %v", err)
+			}
+		})
+	}
+}
+
+// A pause that stops a check says nothing about the repo, and one that comes before the
+// promotion prevents it.
+func TestStoppedWorkOnTheRepo(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	a := action{Engine: &Engine{Deps: Deps{Workspace: workspace.NewDisk(t.TempDir())}}}
+	for name, err := range map[string]error{"check": a.requireClean(ctx, "commit"), "promotion": a.promote(ctx, "base", "commit")} {
+		if !errors.Is(err, context.Canceled) || errors.Is(err, errCheckout) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A pause can arrive when setup has made the repo but not saved that. The owner may begin to
+// work there before they resume.
+func TestPauseBeforeSetupIsSaved(t *testing.T) {
+	for _, source := range []string{"scratch", "import"} {
+		t.Run(source, func(t *testing.T) {
+			b := newBench(t)
+			d := scratch
+			if source == "import" {
+				_, d = remote(t)
+			}
+			id := b.createFrom(d, "x")
+			var armed atomic.Bool
+			armed.Store(true)
+			b.engine.Store = pausingStore{b.store, func() {
+				if err := b.commitCommand(t.Context(), id, project.Pause{}); err != nil {
+					t.Error(err)
+				}
+			}, &armed}
+			b.start()
+			if p := b.expect(id, project.PhaseSetup, project.StatePaused).Project; p.BaseSHA != "" {
+				t.Fatal("setup was saved")
+			}
+			mine := filepath.Join(b.repoDir(id), "mine.txt")
+			if err := os.WriteFile(mine, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			b.command(id, project.Resume{})
+			if p := b.untilDesign(id).Project; p.BaseSHA != runGit(t, b.repoDir(id), "rev-parse", "HEAD") {
+				t.Errorf("the project starts from %q", p.BaseSHA)
+			}
+			if _, err := os.Stat(mine); err != nil {
+				t.Errorf("the owner's file: %v", err)
 			}
 		})
 	}

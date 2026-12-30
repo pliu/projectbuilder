@@ -613,7 +613,7 @@ func testInterruptOpenRuns(t *testing.T, s store.Store) {
 
 func testRecovery(t *testing.T, s store.Store) {
 	ctx := t.Context()
-	active := create(t, s, full("active"))
+	create(t, s, full("active"))
 	done := full("done")
 	done.Phase, done.State = project.PhaseCompleted, project.StateFinished
 	create(t, s, done)
@@ -632,9 +632,9 @@ func testRecovery(t *testing.T, s store.Store) {
 		ok(t, s.CreateRun(ctx, r, event(v.id, project.EventRunChanged, 1)))
 	}
 	ok(t, s.InterruptOpenRuns(ctx))
-	projects, holds, err := s.Recovery(ctx)
+	ids, holds, err := s.Recovery(ctx)
 	ok(t, err)
-	equal(t, "reset candidates", projects, []project.Project{active})
+	equal(t, "projects to tidy up", ids, []string{"active"})
 	equal(t, "holds", holds, map[string]time.Time{"a": at(8), "b": at(5)})
 
 	ok(t, s.LiftHold(ctx, "a", at(6)))

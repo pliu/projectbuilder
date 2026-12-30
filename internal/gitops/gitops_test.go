@@ -111,7 +111,7 @@ func checkpoint(t *testing.T, r testRepo) string {
 	t.Helper()
 	opened, err := open(t.Context(), r.Dir, "docs/d")
 	ok(t, err)
-	sha, err := opened.commitWorkingTree(t.Context(), "checkpoint", false)
+	sha, err := opened.commitWorkingTree(t.Context(), "docs/d", "checkpoint", false)
 	ok(t, err)
 	return sha
 }
@@ -153,6 +153,11 @@ func TestProbe(t *testing.T) {
 	if info.DefaultBranch != "main" || !slices.Equal(info.Branches, []string{"dev", "main"}) {
 		t.Errorf("got %+v", info)
 	}
+	git(t, dir, "symbolic-ref", "refs/heads/alias", "refs/heads/dev")
+	if info, err = Probe(t.Context(), Source{URL: dir}); err != nil || info.DefaultBranch != "main" {
+		t.Errorf("with an alias of another branch: %+v, %v", info, err)
+	}
+	git(t, dir, "symbolic-ref", "--delete", "refs/heads/alias")
 	git(t, dir, "symbolic-ref", "HEAD", "refs/heads/gone")
 	if info, err = Probe(t.Context(), Source{URL: dir}); err != nil || info.DefaultBranch != "" || len(info.Branches) != 2 {
 		t.Errorf("HEAD names a missing branch: %+v, %v", info, err)
@@ -174,13 +179,17 @@ func TestProbe(t *testing.T) {
 
 func TestInit(t *testing.T) {
 	r := testRepo{Dir: filepath.Join(t.TempDir(), "repo"), Branch: "main"}
-	write(t, r.Dir, map[string]string{"left/over": "from an interrupted attempt"})
-	for range 2 {
-		sha, err := Init(t.Context(), r.Dir)
-		ok(t, err)
-		if git(t, r.Dir, "rev-parse", "main") != sha || git(t, r.Dir, "status", "--porcelain", "-b") != "## main" || len(files(t, r.Dir, sha)) != 0 {
-			t.Errorf("unexpected state: %s", git(t, r.Dir, "status"))
-		}
+	sha, err := Init(t.Context(), r.Dir)
+	ok(t, err)
+	if git(t, r.Dir, "rev-parse", "main") != sha || git(t, r.Dir, "status", "--porcelain", "-b") != "## main" || len(files(t, r.Dir, sha)) != 0 {
+		t.Errorf("unexpected state: %s", git(t, r.Dir, "status"))
+	}
+	// The owner may have begun to work there when setup is repeated.
+	write(t, r.Dir, map[string]string{"mine.txt": "x"})
+	git(t, r.Dir, "add", "-A")
+	git(t, r.Dir, "commit", "-qm", "mine")
+	if again, err := Init(t.Context(), r.Dir); err != nil || again != sha || !exists(filepath.Join(r.Dir, "mine.txt")) {
+		t.Errorf("setup again: %s, %v", again, err)
 	}
 }
 
@@ -192,13 +201,6 @@ func TestImport(t *testing.T) {
 	git(t, src, "commit", "-qm", "dev")
 	git(t, src, "switch", "-q", "main")
 	dir := filepath.Join(t.TempDir(), "repo")
-	write(t, dir, map[string]string{"left": "over"})
-	sha, err := Import(t.Context(), Source{URL: src}, dir, "dev", "work", "docs/d")
-	ok(t, err)
-	if sha != git(t, src, "rev-parse", "dev") || git(t, dir, "branch", "--show-current") != "work" || exists(filepath.Join(dir, "left")) {
-		t.Errorf("wrong state after cloning")
-	}
-	same(t, files(t, dir, "HEAD"), map[string]string{".gitignore": "ignored/", "a.txt": "a", "dev.txt": "d"})
 	if _, err := Import(t.Context(), Source{URL: src}, dir, "dev", "work", "a.txt"); !errors.Is(err, ErrNoRoom) {
 		t.Errorf("no room for the design: %v", err)
 	}
@@ -208,17 +210,32 @@ func TestImport(t *testing.T) {
 			t.Errorf("missing branch %s: %v", base, err)
 		}
 	}
-	if git(t, dir, "rev-parse", "work") != sha {
-		t.Error("a failed clone must leave what was there")
+	write(t, dir, map[string]string{"mine.txt": "x"})
+	if _, err := Import(t.Context(), Source{URL: src}, dir, "dev", "work", "docs/d"); !errors.Is(err, ErrOccupied) || !exists(filepath.Join(dir, "mine.txt")) {
+		t.Errorf("import into a folder of the owner's: %v", err)
 	}
-	if left, _ := filepath.Glob(dir + ".*"); len(left) != 0 {
-		t.Errorf("a clone left %v", left)
+	ok(t, os.RemoveAll(dir))
+	if left, _ := os.ReadDir(filepath.Dir(dir)); len(left) != 0 {
+		t.Errorf("failed imports left %v", left)
 	}
-	// The destination may be relative or end in a slash.
+	tip := git(t, src, "rev-parse", "dev")
+	sha, err := Import(t.Context(), Source{URL: src}, dir, "dev", "work", "docs/d")
+	ok(t, err)
+	if sha != tip || git(t, dir, "branch", "--show-current") != "work" {
+		t.Errorf("wrong state after cloning")
+	}
+	same(t, files(t, dir, "HEAD"), map[string]string{".gitignore": "ignored/", "a.txt": "a", "dev.txt": "d"})
+	// Repeating it keeps what the owner has done there. The destination may be relative or end
+	// in a slash.
+	write(t, dir, map[string]string{"ignored/mine.txt": "x"})
+	git(t, src, "update-ref", "refs/heads/dev", git(t, src, "rev-parse", "main"))
 	t.Chdir(filepath.Dir(dir))
 	for _, d := range []string{"repo/", "./repo"} {
 		if _, err := Import(t.Context(), Source{URL: src}, d, "dev", "work", "docs/d"); err != nil || git(t, dir, "rev-parse", "work") != sha {
 			t.Errorf("clone into %s: %v", d, err)
+		}
+		if !exists(filepath.Join(dir, "ignored/mine.txt")) {
+			t.Error("lost the owner's file")
 		}
 		if got, err := Checkpoint(t.Context(), d, sha, "docs/d", "m"); err != nil || got != sha {
 			t.Errorf("checkpoint of %s: %v", d, err)
@@ -1250,15 +1267,16 @@ func TestDesignDirectoryAliases(t *testing.T) {
 	if err := cmp.Or(os.MkdirAll(actual, 0o755), os.WriteFile(filepath.Join(actual, "notes.md"), nil, 0o644)); err != nil {
 		t.Fatal(err)
 	}
+	git(t, root, "add", "-A")
 	_, statErr := os.Stat(filepath.Join(root, docs))
-	if err := CheckDesignRoom(t.Context(), root, docs); errors.Is(err, ErrNoRoom) != (statErr == nil) {
+	if err := checkDesignRoom(t.Context(), root, docs); errors.Is(err, ErrNoRoom) != (statErr == nil) {
 		t.Fatalf("case alias: %v, stat: %v", err, statErr)
 	}
 	link := "docs/architecture/linked"
 	if err := os.Symlink("Todo-App", filepath.Join(root, link)); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckDesignRoom(t.Context(), root, link); !errors.Is(err, ErrNoRoom) {
+	if err := checkDesignRoom(t.Context(), root, link); !errors.Is(err, ErrNoRoom) {
 		t.Fatalf("linked design: %v", err)
 	}
 }
@@ -1269,11 +1287,122 @@ func TestDesignBesideOtherSpelling(t *testing.T) {
 	const docs = "docs/architecture/app"
 	write(t, r.Dir, map[string]string{"Docs/README.md": "x"})
 	checkpoint(t, r)
-	ok(t, CheckDesignRoom(t.Context(), r.Dir, docs))
+	ok(t, checkDesignRoom(t.Context(), r.Dir, docs))
 	write(t, r.Dir, map[string]string{docs + "/plan.md": "x"})
 	_, err := CommitDesign(t.Context(), r.Dir, docs, "design")
 	ok(t, err)
-	ok(t, CheckDesignRoom(t.Context(), r.Dir, docs))
+	ok(t, checkDesignRoom(t.Context(), r.Dir, docs))
+}
+
+// Files of the repo that are in the place of a document would be lost, or block the design
+// after it was approved.
+func TestDesignInPlaceOfOtherFiles(t *testing.T) {
+	const docs = "docs/architecture/app"
+	src := origin(t)
+	ignoresCase := exists(filepath.Join(src, "A.TXT"))
+	blob, first := git(t, src, "hash-object", "-w", "a.txt"), git(t, src, "rev-parse", "HEAD")
+	for _, c := range []struct {
+		names   []string
+		refused bool
+	}{
+		{[]string{docs + "/custom.md", docs + "/modules/x.md", docs + "/overview.md"}, false},
+		{[]string{"Docs/architecture/other/x.md", docs + "/custom.md"}, false},
+		{[]string{"Docs/architecture/app/custom.md", docs + "/other.md"}, ignoresCase},
+		{[]string{"Docs/architecture/app/custom.md"}, ignoresCase},
+		{[]string{docs + "/Overview.md"}, ignoresCase},
+		{[]string{docs + "/Modules/x.md"}, ignoresCase},
+		{[]string{docs + "/modules"}, true},
+		{[]string{docs + "/overview.md/x.md"}, true},
+	} {
+		git(t, src, "read-tree", first)
+		for _, name := range c.names {
+			git(t, src, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+name)
+		}
+		git(t, src, "commit", "-q", "--allow-empty", "-m", "documents")
+		_, err := Import(t.Context(), Source{URL: src}, filepath.Join(t.TempDir(), "repo"), "main", "work", docs)
+		if errors.Is(err, ErrNoRoom) != c.refused || !c.refused && err != nil {
+			t.Errorf("%v: %v", c.names, err)
+		}
+		git(t, src, "reset", "-q", first)
+	}
+}
+
+// The planner chooses the names of the other documents, after the import.
+func TestDocumentInPlaceOfOtherFile(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{"docs/d/notes.md/x.md": "x"})
+	base := checkpoint(t, r)
+	ok(t, os.RemoveAll(filepath.Join(r.Dir, "docs/d")))
+	write(t, r.Dir, map[string]string{"docs/d/notes.md": "design"})
+	if _, err := RestoreOtherFiles(t.Context(), r.Dir, base, "docs/d", []string{"notes.md"}, nil); !errors.Is(err, ErrNoRoom) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestImportThatIsNeverClean(t *testing.T) {
+	src := origin(t)
+	write(t, src, map[string]string{"dos.txt": "a\r\nb\r\n"})
+	git(t, src, "add", "-A")
+	git(t, src, "commit", "-qm", "dos")
+	write(t, src, map[string]string{".gitattributes": "*.txt text\n"})
+	git(t, src, "add", ".gitattributes")
+	git(t, src, "commit", "-qm", "attributes")
+	dir := filepath.Join(t.TempDir(), "repo")
+	if _, err := Import(t.Context(), Source{URL: src}, dir, "main", "work", "docs/d"); !errors.Is(err, ErrUnclean) || exists(dir) {
+		t.Errorf("got %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := checkFresh(ctx, src, "main", ""); errors.Is(err, ErrUnclean) {
+		t.Errorf("a stopped check: %v", err)
+	}
+}
+
+// An agent can rename a file or folder only in upper and lower case.
+func TestRenameInCaseOnly(t *testing.T) {
+	r, _ := clone(t)
+	const docs = "docs/d"
+	write(t, r.Dir, map[string]string{"button.txt": "b", "src/ui/one.txt": "1", "src/ui/two.txt": "2", "Docs/guide.md": "g", ".gitignore": "ignored/\n*.log\n"})
+	checkpoint(t, r)
+	write(t, r.Dir, map[string]string{docs + "/overview.md": "o"})
+	base, err := CommitDesign(t.Context(), r.Dir, docs, "design")
+	ok(t, err)
+	before := files(t, r.Dir, base)
+	rename := func() {
+		t.Helper()
+		for from, to := range map[string]string{"button.txt": "Button.txt", "src/ui": "src/UI", "Docs/guide.md": "Docs/Guide.md"} {
+			ok(t, os.Rename(filepath.Join(r.Dir, from), filepath.Join(r.Dir, to)))
+		}
+		write(t, r.Dir, map[string]string{"src/UI/three.txt": "3", "src/UI/x.log": "x"})
+	}
+	rename()
+	// The turn is discarded, so nothing of it may be in the next commit.
+	ok(t, ResetTo(t.Context(), r.Dir, base, docs))
+	got, err := Checkpoint(t.Context(), r.Dir, base, docs, "nothing")
+	ok(t, err)
+	if got != base {
+		t.Errorf("after a reset: %v", files(t, r.Dir, got))
+	}
+	if names, err := os.ReadDir(filepath.Join(r.Dir, "src")); err != nil || len(names) != 1 || names[0].Name() != "ui" {
+		t.Errorf("after a reset: %v, %v", names, err)
+	}
+
+	rename()
+	got, err = Checkpoint(t.Context(), r.Dir, base, docs, "rename")
+	ok(t, err)
+	want := map[string]string{"Button.txt": "b", "src/UI/one.txt": "1", "src/UI/two.txt": "2", "src/UI/three.txt": "3", "Docs/Guide.md": "g",
+		docs + "/overview.md": "o", "a.txt": "a", ".gitignore": before[".gitignore"]}
+	same(t, files(t, r.Dir, got), want)
+	if again, err := Checkpoint(t.Context(), r.Dir, base, docs, "again"); err != nil || again != got {
+		t.Errorf("another checkpoint: %s, %v", again, err)
+	}
+	// Going back and forth, as a retry and a promotion do.
+	ok(t, ResetTo(t.Context(), r.Dir, base, docs))
+	if again, err := Checkpoint(t.Context(), r.Dir, base, docs, "again"); err != nil {
+		t.Error(err)
+	} else {
+		same(t, files(t, r.Dir, again), before)
+	}
 }
 
 func TestNoRoomForDesign(t *testing.T) {
@@ -1281,14 +1410,14 @@ func TestNoRoomForDesign(t *testing.T) {
 	for _, dir := range []string{"docs", "docs/architecture", docs} {
 		root := t.TempDir()
 		write(t, root, map[string]string{dir: "mine"})
-		if err := CheckDesignRoom(t.Context(), root, docs); !errors.Is(err, ErrNoRoom) || !strings.Contains(err.Error(), dir+" in the repository is not a folder") {
+		if err := checkDesignRoom(t.Context(), root, docs); !errors.Is(err, ErrNoRoom) || !strings.Contains(err.Error(), dir+" in the repository is not a folder") {
 			t.Errorf("%s: %v", dir, err)
 		}
 		r, _ := clone(t)
 		git(t, r.Dir, "update-index", "--add", "--cacheinfo", "160000,"+git(t, r.Dir, "rev-parse", "HEAD")+","+dir)
 		git(t, r.Dir, "commit", "-qm", "submodule")
 		ok(t, ResetTo(t.Context(), r.Dir, git(t, r.Dir, "rev-parse", "HEAD"), "docs/d"))
-		if err := CheckDesignRoom(t.Context(), r.Dir, docs); !errors.Is(err, ErrNoRoom) || !strings.Contains(err.Error(), dir+" in the repository is a submodule") {
+		if err := checkDesignRoom(t.Context(), r.Dir, docs); !errors.Is(err, ErrNoRoom) || !strings.Contains(err.Error(), dir+" in the repository is a submodule") {
 			t.Errorf("submodule at %s: %v", dir, err)
 		}
 	}

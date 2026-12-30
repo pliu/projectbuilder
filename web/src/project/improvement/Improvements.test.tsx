@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 import { Failure, fakeProject, project, renderApp } from "../../testing";
 import type { Project } from "../../api/types";
@@ -118,4 +119,17 @@ test("a question about rejecting a batch closes when the batch changes", () => {
   fireEvent.click(screen.getByRole("button", { name: "Reject batch" }));
   fireEvent.click(screen.getByRole("button", { name: "Reject all" }));
   expect(actions.run).toHaveBeenCalledWith("improve", { version: 54, operation: "reject" });
+});
+
+test("a publication during a selection shows its result", () => {
+  const actions = { pending: false, error: null, dismiss: vi.fn(), run: vi.fn() };
+  const p = selection();
+  const view = render(<Improvements project={p} actions={actions} />, { wrapper: MemoryRouter });
+  expect(screen.queryByText(/The work is on the branch/)).toBeNull();
+  const url = "https://github.com/o/r/pull/7";
+  view.rerender(<Improvements project={{ ...p, delivery: { kind: "pull_request", pr_url: url, pr_title: "T", pr_body: "B" } }} actions={actions} />);
+  expect(screen.getByRole("link", { name: "Open the pull request" })).toHaveAttribute("href", url);
+  view.rerender(<Improvements project={{ ...p, delivery: { kind: "dry_run", pr_url: "", pr_title: "Preview", pr_body: "B" } }} actions={actions} />);
+  expect(screen.getByText("Preview")).toBeInTheDocument();
+  expect(screen.getByLabelText("Two")).toBeInTheDocument();
 });

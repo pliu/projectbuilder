@@ -67,11 +67,12 @@ func TestProductReviewFix(t *testing.T) {
 	if task.Number != 2 || !strings.Contains(task.RepairBrief, "Missing after reload") || !strings.Contains(task.RepairBrief, "Keep the API") {
 		t.Fatal(task)
 	}
-	w.advance(TaskStarted{BaseSHA: "saved"})
+	saved := w.s.SavedCommit()
+	w.advance(TaskStarted{})
 	w.implement()
 	w.advance(Reviewed{})
 	w.advance(TaskFinalized{Commit: "task"})
-	if review, _ := w.s.CurrentTask(); w.s.ReviewScope(review) != (ReviewScope{Base: "saved"}) {
+	if review, _ := w.s.CurrentTask(); w.s.ReviewScope(review) != (ReviewScope{Base: saved}) {
 		t.Errorf("the review of the repair covers %+v", w.s.ReviewScope(review))
 	}
 	w.advance(Reviewed{})
@@ -87,19 +88,20 @@ func TestProductReviewFix(t *testing.T) {
 // After a repair, only the correctness stage of the build review runs. Its last
 // round decides which defects remain.
 func TestRepairSkipsCleanupReview(t *testing.T) {
-	repaired := func(base string) *world {
+	repaired := func(design string) *world {
 		w := productReady(t)
 		w.s.Project.DesignCommit = "design"
 		w.advance(ProductReview{Verdict: VerdictFail, Summary: "Lost data", Evidence: []string{"Missing after reload"}})
 		w.must(DecideProductReview{Version: w.s.Project.Version, Decision: RequestProductFix})
-		w.advance(TaskStarted{BaseSHA: base})
+		w.s.Tasks[len(w.s.Tasks)-1].CheckpointSHA = design // of a revised design
+		w.advance(TaskStarted{})
 		w.implement()
 		w.advance(Reviewed{})
 		w.advance(TaskFinalized{Commit: "task"})
 		return w
 	}
 	for action, want := range map[ResponseAction]TaskStatus{ResponseFixed: TaskDone, ResponseDisputed: TaskDoneWithIssues} {
-		w := repaired("saved")
+		w := repaired("")
 		for range MaxCorrectnessIterations {
 			w.advance(Reviewed{Findings: []Finding{{Title: "Lost write"}}})
 			review, _ := w.s.CurrentTask()

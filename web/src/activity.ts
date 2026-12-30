@@ -74,7 +74,7 @@ export function activity(project: Project): string {
   if (run) return running(run);
   switch (project.improvement?.operation) {
     case "sync": return "Syncing with upstream";
-    case "publish": return "Publishing accepted improvements";
+    case "publish": return "Publishing accepted changes";
   }
   switch (project.improvement?.stage) {
     case "feedback": return "Reviewing your feedback";
@@ -86,7 +86,7 @@ export function activity(project: Project): string {
     case "setup":
       return "Preparing the repo";
     case "breakdown":
-      return "Adding the approved design to the repo";
+      return "Adding the approved design to the build";
     case "delivery":
       return "Delivering the result";
     default:

@@ -53,7 +53,7 @@ These are checked when the project is created, so mistakes surface in the form a
 - If delivery will open a real pull request, a GitHub token is configured and can push to the repo.
 - The base branch is not named `projectbuilder`, and neither is any branch of a repo that the result is pushed to. Git can't have both that branch and the work branches below its name.
 
-After cloning, `setup` accepts an existing `docs/architecture/<slug>/` directory. It stops before running any agents if that path or either parent is a file, a link or a submodule. The clone is checked before it becomes `repo/`, so a retry replaces nothing there. Git never converts the files of that directory.
+After cloning, `setup` accepts an existing `docs/architecture/<slug>/` directory. It stops before running any agents if that path, its `modules` folder or either parent is a file, a link or a submodule, or if `overview.md` there is not a regular file. The same goes for a repo that the disk can't represent, such as two names that differ only in case, and for one that has files under another spelling of the design's folder, such as `Docs/`, if the disk treats both as the same. The clone is checked before it becomes `repo/`. A repeated setup keeps a finished `repo/` with everything the owner has added since. Git never converts the files of that directory.
 
 ## Continuing a completed build
 
@@ -106,7 +106,7 @@ Both actions name the revision being reviewed. If that is no longer the current 
 
 ## Breakdown
 
-1. Clone the accepted checkout into the candidate, where the whole build works. A revision requested for an improvement batch continues in the existing candidate. Copy the frozen documents to `docs/architecture/<slug>/` in the repo. Restore every other file in that folder from the Git index, including files that came from upstream. Only documents of the accepted design, or of an earlier revision of the same build, are retired, unless they were present at import. Verify that the commit contains exactly the approved and preserved paths in this directory. Extra files in the draft folder stay out of Git. A later revision retires such a document by omitting it.
+1. Clone the accepted checkout into the candidate, where the whole build works. A revision requested for an improvement batch continues in the existing candidate. Copy the frozen documents to `docs/architecture/<slug>/` there. Restore every other file in that folder from the Git index, including files that came from upstream. Only documents of the accepted design, or of an earlier revision of the same build, are retired, unless they were present at import. Verify that the commit contains exactly the approved and preserved paths in this directory. Extra files in the draft folder stay out of Git. A later revision retires such a document by omitting it.
 2. The planner splits the design into ordered tasks, each in its own document, written for an agent that has seen nothing else.
 
 Tasks must be ordered so that each one builds on finished work. The repo should build and pass its tests after every task.
@@ -160,7 +160,7 @@ Each cleanup reviewer starts independently of the correctness conversations.
 
 - **Only material issues merit a finding.** Correctness findings identify a violated requirement or contract, a realistic trigger and the impact, supported by a reproduction, a failing test or a concrete code path. Rare serious failures still qualify. Architecture findings identify a specific maintenance cost worth the risk of changing the code. Reviewers omit cosmetic preferences and speculative concerns. They apply the same threshold to prior findings on each pass. An empty list ends the stage.
 - **The implementer may dispute a finding** with a reason. When another round follows, reviewers reassess the dispute and either drop the finding or report it again.
-- **The reviewer cannot change code.** After its turn, the candidate is reset to the checkpoint.
+- **The reviewer cannot change code.** Edits by a task reviewer are undone before the next turn in the candidate, or when the project stops.
 - **A build does not touch the owner's checkout.** `repo/` can hold the only copy of files that Git ignores, such as local settings, so agents work in `candidate/` and resets apply only there. `repo/` changes once, by a fast-forward to the finished build. Git refuses that if it would overwrite an ignored file. Agents are not sandboxed, so this prevents accidents, not deliberate access.
 - **Agents cannot change the approved design.** The design directory is restored before each checkpoint. If the design can't be implemented as written, the implementer reports that it is blocked.
 - **Conversations are scoped to a task or a build review.** Each role starts fresh for the integrated build. The task reviewer and task implementer keep their own conversations between rounds. Full build reviewers start fresh each round. The build implementer keeps its own session across fixes.
@@ -183,11 +183,11 @@ Repair instructions are saved with the task so a restart can resume it. The repa
 | GitHub repo, any simulated role | Dry run: store the title and body, push nothing. With `ALLOW_SIMULATED_DELIVERY=true`, use the same delivery choice as real agents |
 | Other git source | The work stays on its local branch |
 
-The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history.
+The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history. When several accepted builds are published together, the body lists each with its changes, and the defects that the last one left open. A single build that was finished without publishing keeps its usual text.
 
 Delivery first fast-forwards `repo/` to the finished build and records it as accepted. If its branch has moved or has local changes, the project stops with an error until the owner has saved them elsewhere and retries. Repeating the step after a crash does nothing, even if the owner has gone on working there. A build that isn't published is then completed. Publishing is a step of its own.
 
-The build can be cancelled until `repo/` has it, but not while the step runs. After that, the owner can finish without publishing. The build then waits with any others for explicit publication, as an accepted batch does.
+The build can be cancelled until `repo/` has it, but not while the step runs or if `repo/` can't be checked. After that, the owner can finish without publishing. The build then waits with any others for explicit publication, as an accepted batch does.
 
 Before pushing, the server checks for an open pull request from the same repository and work branch to a different base. It checks again after pushing and reports if the branch was already published when a conflict arose. A retry exports the saved commit without switching the local branch. When reusing a pull request, the server replaces the previous generated summary and preserves manual notes and edited titles. If the old summary itself was edited, the new one appears above it. New defects move the pull request to draft where supported. Clearing the defects leaves an existing draft for a human to mark ready.
 
@@ -246,7 +246,7 @@ Before changing the candidate, the worker records a pending reset. It clears the
 
 A usage limit, a pause and an orderly shutdown suspend the turn when the CLI supplied a session ID. The next invocation reuses its checkout, output folder and usage baseline. The worker matches the kind of turn, task, round, reviewer and checkpoint before sending `Continue.` After a pause or shutdown, the prompt first says that the turn was interrupted and its commands were stopped. If the session was started by an earlier turn, the prompt also names the file with the instructions, because the agent may not have received them. Locks that stopped git commands left behind are removed. Only the newest attempt that started counts, so one that failed because the agent was unavailable changes nothing. If a later one in the queue had already prepared a clean checkout, the turn continues there with complete instructions. A scope check starts over instead, because the draft may have changed.
 
-If the server was killed during a turn, that turn starts over from the checkpoint, because something it started may have gone on working. This also applies to a turn that had been resumed.
+If the server was killed during a turn, that turn starts over from the checkpoint in a new session, because something it started may have gone on working and the old session remembers work that is undone. This also applies to a turn that had been resumed.
 
 A pause or shutdown can also arrive after the agent has finished but before the result is saved. The checkout is therefore only cleaned up after that, and the turn continues with its finished work. If the turn had failed instead, the failure is recorded even if the pause came just before it, so that the next attempt learns what was wrong.
 

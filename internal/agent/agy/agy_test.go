@@ -169,3 +169,18 @@ func TestProseDoesNotHoldQuota(t *testing.T) {
 		t.Fatalf("expected ordinary process failure, got %v", err)
 	}
 }
+
+func TestResetTime(t *testing.T) {
+	now := time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
+	for detail, want := range map[string]time.Time{
+		"2026-05-04T10:00:00Z ERROR: Quota exceeded until 2026-05-04T16:00:00Z":        now.Add(6 * time.Hour),
+		"2026-05-04T09:59:59Z Quota exceeded, next 2026-05-04T16:00:00Z":               now.Add(6 * time.Hour),
+		"2026-05-04T09:59:59Z ERROR: Quota exceeded":                                   {},
+		"2026-05-04T10:00:00Z Quota exceeded. Resets at 2026-05-04T09:00:00Z":          now.Add(-time.Hour), // the engine tries again soon
+		"2026-05-04T10:00:00Z Quota exceeded until 2026-05-04T16:00:00Z. Resets in 5m": now.Add(5 * time.Minute),
+	} {
+		if got := resetTime(detail, now); !got.Equal(want) {
+			t.Errorf("%s: got %v", detail, got)
+		}
+	}
+}

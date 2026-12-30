@@ -33,8 +33,7 @@ func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 		if err := gitops.Candidate(ctx, a.Workspace.RepoDir(p), a.Workspace.CandidateDir(p), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
 			return nil, err
 		}
-	}
-	if err := a.reset(ctx, p, p.DesignBase()); err != nil {
+	} else if err := a.reset(ctx, p, p.DesignBase()); err != nil {
 		return nil, err
 	}
 	var done project.DesignPublished

@@ -59,8 +59,9 @@ type Store interface {
 	// transaction. Only History needs events.
 	Records(ctx context.Context, id string) (project.Records, error)
 	ActiveProjectIDs(ctx context.Context) ([]string, error)
-	// Recovery returns reset candidates and the latest hold per agent across all projects.
-	Recovery(ctx context.Context) ([]project.Project, map[string]time.Time, error)
+	// Recovery returns the IDs of the projects that a stopped server may have left untidy, and
+	// the latest hold per agent across all projects.
+	Recovery(ctx context.Context) ([]string, map[string]time.Time, error)
 
 	// Commit applies a workflow change and its events in one transaction. It
 	// returns ErrStale if the project's version is not c.BaseVersion. It does

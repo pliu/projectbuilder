@@ -146,7 +146,9 @@ func Probe(ctx context.Context, src Source) (RemoteInfo, error) {
 	for line := range strings.SplitSeq(out, "\n") {
 		value, ref, _ := strings.Cut(line, "\t")
 		if target, ok := strings.CutPrefix(value, "ref: refs/heads/"); ok {
-			info.DefaultBranch = target
+			if ref == "HEAD" { // and not an alias for a branch
+				info.DefaultBranch = target
+			}
 		} else if ref == "HEAD" {
 			hasHead = true
 		} else if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {

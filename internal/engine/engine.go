@@ -83,7 +83,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	if err := e.Store.InterruptOpenRuns(ctx); err != nil {
 		return err
 	}
-	projects, holds, err := e.Store.Recovery(ctx)
+	unfinished, holds, err := e.Store.Recovery(ctx)
 	if err != nil {
 		return err
 	}
@@ -92,8 +92,12 @@ func (e *Engine) Start(ctx context.Context) error {
 			g.hold(until)
 		}
 	}
-	for _, p := range projects {
-		e.tidyStored(ctx, p.ID)
+	for _, id := range unfinished {
+		if r, err := e.Store.Records(ctx, id); err == nil {
+			e.tidy(ctx, r)
+		} else if ctx.Err() == nil {
+			e.Log.Error("cannot read the project", "project", id, "error", err)
+		}
 	}
 	// Projects that are woken from here on are not missed.
 	e.mu.Lock()
@@ -240,15 +244,11 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	}
 	if failed, ok := result.(project.Failed); ok {
 		act.log.Warn("action failed", "kind", failed.Kind, "error", failed.Message)
-		if !act.suspended {
-			e.tryReset(ctx, s.Project) // before the project waits for the owner
-		}
 	}
 	err = act.save(ctx, result)
 	if err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {
 		// Repeating the action could fail in the same way and cost another
 		// turn each time, so a human decides.
-		e.tryReset(ctx, s.Project)
 		act.suspended = false
 		failed := project.Failed{Kind: project.FailureFatal, Message: "The result could not be saved: " + err.Error()}
 		for err != nil && !errors.Is(err, store.ErrStale) && ctx.Err() == nil {
@@ -262,8 +262,6 @@ func (e *Engine) step(ctx context.Context, id string) (more bool) {
 	if err != nil {
 		// A human changed the project meanwhile, or the engine is stopping.
 		act.notSaved(saveCtx, result)
-	} else if a.Kind == project.DoReview && act.usesCandidate() && !act.suspended {
-		e.tryReset(saveCtx, s.Project) // a task reviewer worked there
 	}
 	return true
 }

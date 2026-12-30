@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -20,6 +19,10 @@ import (
 // workRef is a symbolic ref to the work branch. It records the branch in the
 // repo, since an agent may leave HEAD anywhere.
 const workRef = "refs/projectbuilder/work"
+
+// startRef is the commit that setup made or imported. It also shows that setup got as far as
+// putting the repo in its place.
+const startRef = "refs/projectbuilder/start"
 
 // repo is a working copy that agents can write to, after open has checked it
 // and put it in order.
@@ -36,37 +39,81 @@ func (r repo) git(ctx context.Context, args ...string) (string, error) {
 	return r.command().run(ctx, args...)
 }
 
-// Init creates a repo with an empty first commit on main, replacing dir if it
-// exists.
+// ErrOccupied means that something other than the result of an earlier setup is in the place
+// of the owner's checkout.
+var ErrOccupied = errors.New("the project's repo folder already exists")
+
+// ErrUnclean means that a new checkout already differs from its commit, and always will.
+var ErrUnclean = errors.New("this computer can't check out the files as they are committed, for example because two names differ only in case, or a file's line endings don't match .gitattributes")
+
+// Init creates the owner's checkout with an empty first commit on main. Like Import, it
+// returns the first commit of a checkout that it made earlier and leaves that alone, since
+// the owner may have begun to work there before the result was saved.
 func Init(ctx context.Context, dir string) (sha string, err error) {
-	err = replace(dir, func(tmp string) error {
+	return setUp(ctx, dir, func(tmp string) (string, error) {
 		if _, err := (command{}).run(ctx, "init", "--quiet", "--template=", "--initial-branch=main", "--", tmp); err != nil {
-			return err
+			return "", err
 		}
 		r := repo{dir: tmp, ref: "refs/heads/main"}
 		tree, err := r.git(ctx, "write-tree")
 		if err != nil {
-			return err
+			return "", err
 		}
-		if sha, err = r.commit(ctx, tree, "", "Initial commit"); err != nil {
-			return err
+		sha, err := r.commit(ctx, tree, "", "Initial commit")
+		if err != nil {
+			return "", err
 		}
 		_, err = r.git(ctx, "symbolic-ref", workRef, r.ref)
+		return sha, err
+	})
+}
+
+// Import creates the owner's checkout from a source, with the work branch at the tip of base.
+// It refuses a repo in which no build could ever start or finish.
+func Import(ctx context.Context, src Source, dir, base, workBranch, docs string) (baseSHA string, err error) {
+	return setUp(ctx, dir, func(tmp string) (string, error) {
+		sha, err := cloneInto(ctx, src, tmp, base, workBranch, docs)
+		if err != nil {
+			return "", err
+		}
+		if err := checkFresh(ctx, tmp, workBranch, sha); err != nil {
+			return "", err
+		}
+		return sha, checkDesignRoom(ctx, tmp, docs)
+	})
+}
+
+func setUp(ctx context.Context, dir string, build func(tmp string) (string, error)) (sha string, err error) {
+	if dir, err = filepath.Abs(dir); err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		c, err := inspected(dir)
+		if err == nil {
+			sha, err = c.run(ctx, "rev-parse", "--verify", startRef+"^{commit}")
+		}
+		if err != nil && ctx.Err() == nil {
+			err = fmt.Errorf("%w. Move %s away before continuing: %v", ErrOccupied, dir, err)
+		}
+		return sha, err
+	}
+	err = replace(dir, func(tmp string) error {
+		if sha, err = build(tmp); err != nil {
+			return err
+		}
+		_, err = (repo{dir: tmp}).git(ctx, "update-ref", startRef, sha)
 		return err
 	})
 	return sha, err
 }
 
-// Import copies a source and creates the work branch at the tip of base, replacing dir if
-// it exists. If there is no room for the design's folder docs, it leaves dir as it was.
-func Import(ctx context.Context, src Source, dir, base, workBranch, docs string) (baseSHA string, err error) {
-	err = replace(dir, func(tmp string) error {
-		if baseSHA, err = cloneInto(ctx, src, tmp, base, workBranch, docs); err != nil {
-			return err
-		}
-		return CheckDesignRoom(ctx, tmp, docs)
-	})
-	return baseSHA, err
+// checkFresh checks a new checkout. The owner's would show the same changes and block builds.
+func checkFresh(ctx context.Context, dir, branch, sha string) error {
+	err := CheckContinuation(ctx, dir, branch, sha)
+	if err != nil && ctx.Err() == nil {
+		err = fmt.Errorf("%w: %v", ErrUnclean, err)
+	}
+	return err
 }
 
 func cloneInto(ctx context.Context, src Source, dir, base, workBranch, docs string) (baseSHA string, err error) {
@@ -119,6 +166,10 @@ func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error {
 		if err := r.keepExact(docs); err != nil {
 			return err
 		}
+		// The owner may have amended or moved the branch while the build waited for them.
+		if _, err := r.git(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", src, sha); err != nil {
+			return err
+		}
 		_, err := r.git(ctx, "checkout", "--quiet", "--detach", sha, "--")
 		return err
 	})
@@ -154,7 +205,7 @@ func Checkpoint(ctx context.Context, dir, design, docs, message string) (string,
 	if err := r.restoreDesign(ctx, design, docs); err != nil {
 		return "", err
 	}
-	return r.commitWorkingTree(ctx, message, false)
+	return r.commitWorkingTree(ctx, docs, message, false)
 }
 
 // CommitDesign commits the working copy with the design's folder docs, even if the repo
@@ -172,11 +223,14 @@ func CommitDesign(ctx context.Context, dir, docs, message string) (string, error
 	if _, err := c.run(ctx, "add", "--all", "--force", "--", docs); err != nil {
 		return "", err
 	}
-	return r.commitWorkingTree(ctx, message, true)
+	return r.commitWorkingTree(ctx, docs, message, true)
 }
 
-func (r repo) commitWorkingTree(ctx context.Context, message string, allowEmpty bool) (sha string, err error) {
+func (r repo) commitWorkingTree(ctx context.Context, docs, message string, allowEmpty bool) (sha string, err error) {
 	if err := r.absorbNestedRepos(ctx); err != nil {
+		return "", err
+	}
+	if err := r.takeSpelling(ctx, docs); err != nil {
 		return "", err
 	}
 	if _, err := r.git(ctx, "add", "--all"); err != nil {
@@ -241,6 +295,17 @@ func RestoreOtherFiles(ctx context.Context, dir, imported, prefix string, approv
 		input.WriteByte(0)
 	}
 	if len(keep) > 0 {
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return nil, err
+		}
+		defer root.Close()
+		for _, name := range keep {
+			// Only the approved documents are there now.
+			if _, err := root.Lstat(prefix + "/" + name); !errors.Is(err, fs.ErrNotExist) {
+				return nil, fmt.Errorf("%w: %s is already in the repository, in the place of one of the design's documents", ErrNoRoom, prefix+"/"+name)
+			}
+		}
 		c := r.command()
 		c.stdin = input.String()
 		if _, err := c.run(ctx, "checkout-index", "-z", "--stdin"); err != nil {
@@ -282,6 +347,9 @@ func ResetTo(ctx context.Context, dir, sha, docs string) error {
 	}
 	return r.unlocking(".", func() error {
 		if _, err := r.git(ctx, "reset", "--quiet", "--hard", sha, "--"); err != nil {
+			return err
+		}
+		if err := r.restoreSpelling(ctx, docs); err != nil {
 			return err
 		}
 		if err := r.removeUntracked(ctx); err != nil {
@@ -455,22 +523,23 @@ func identity(ctx context.Context) ([]string, error) {
 	}, nil
 }
 
-// CheckBranch inspects a checkout without running open, which would change HEAD and clean
-// up Git state before we know whose edits are there. That never happens in the human's.
-func CheckBranch(ctx context.Context, dir, branch, sha string) error {
+// checkBranch inspects a checkout without running open, which would change HEAD and clean
+// up Git state before we know whose edits are there. That never happens in the human's. It
+// returns the command for further checks.
+func checkBranch(ctx context.Context, dir, branch, sha string) (command, error) {
 	c, err := inspected(dir)
 	if err != nil {
-		return err
+		return c, err
 	}
 	for _, ref := range []string{"HEAD", workRef} {
 		if got, err := c.run(ctx, "symbolic-ref", "--quiet", ref); err != nil || got != "refs/heads/"+branch {
-			return fmt.Errorf("restore the project checkout to branch %s before continuing", branch)
+			return c, fmt.Errorf("restore the project checkout to branch %s before continuing", branch)
 		}
 	}
 	if head, err := c.run(ctx, "rev-parse", "--verify", "HEAD"); err != nil || head != sha {
-		return fmt.Errorf("the project branch has moved. Save your work elsewhere and restore %s to %s before continuing", branch, sha)
+		return c, fmt.Errorf("the project branch has moved. Save your work elsewhere and restore %s to %s before continuing", branch, sha)
 	}
-	return nil
+	return c, nil
 }
 
 // CheckUnfinished checks whether an agent can continue in the checkout of its stopped turn.
@@ -519,63 +588,64 @@ func inspected(dir string) (command, error) {
 // ErrNoRoom means that something in the repo is in the place of the design's folder.
 var ErrNoRoom = errors.New("the design can't be added")
 
-// CheckDesignRoom accepts an existing architecture directory, but no links,
-// files or submodules in its place or above it.
-func CheckDesignRoom(ctx context.Context, dir, docsDir string) error {
-	r := repo{dir: dir}
+// checkDesignRoom accepts an existing architecture directory, but nothing else in the place of
+// a folder or document that every design has. It needs a checkout with all files.
+func checkDesignRoom(ctx context.Context, dir, docs string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	dir = "."
-	// Git looks up the imported paths by exact name, even when the disk
-	// resolves another spelling to the same directory.
-	entries, err := fs.ReadDir(root.FS(), dir)
+	overview, modules := docs+"/overview.md", docs+"/modules"
+	for _, name := range append(parents(modules), modules, overview) {
+		info, err := root.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if name == overview {
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("%w: %s in the repository is not a regular file", ErrNoRoom, name)
+			}
+			continue
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is not a folder", ErrNoRoom, docs, name)
+		}
+		// Git has no empty folders, except in place of submodules.
+		if entries, err := fs.ReadDir(root.FS(), name); err != nil {
+			return err
+		} else if len(entries) == 0 {
+			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is a submodule", ErrNoRoom, docs, name)
+		}
+	}
+	// On a disk that ignores case, writing the design would also change what the repo has
+	// under another spelling, while git looks its files up by their exact names.
+	tracked, err := (repo{dir: dir}).git(ctx, "ls-files", "-z")
 	if err != nil {
 		return err
 	}
-	exact := true
-	for part := range strings.SplitSeq(docsDir, "/") {
-		exact = exact && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == part })
-		dir = path.Join(dir, part)
-		info, err := root.Lstat(dir)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+	for name := range strings.SplitSeq(tracked, "\x00") {
+		parts := strings.Split(name, "/")
+		for _, place := range []string{docs, overview, modules} {
+			n := strings.Count(place, "/") + 1
+			if len(parts) < n {
+				continue
+			}
+			if other := strings.Join(parts[:n], "/"); other != place && strings.EqualFold(other, place) && sameFile(root, other, place) {
+				return fmt.Errorf("%w: the repository has %s, and on this disk that is the same as the design's %s. Rename it in the repository first", ErrNoRoom, other, place)
+			}
 		}
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is not a folder", ErrNoRoom, docsDir, dir)
-		}
-		// Git has no empty folders, except in place of submodules.
-		entries, err = fs.ReadDir(root.FS(), dir)
-		if err != nil {
-			return err
-		}
-		if len(entries) == 0 {
-			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is a submodule", ErrNoRoom, docsDir, dir)
-		}
-	}
-	if !exact {
-		// A build can add the folder next to one with another spelling, and the disk then
-		// shows only the older spelling of both.
-		if tracked, err := r.git(ctx, "ls-files", "--", docsDir); err != nil || tracked != "" {
-			return err
-		}
-		return fmt.Errorf("%w: the repository spells %s differently on this disk", ErrNoRoom, docsDir)
 	}
 	return nil
 }
 
-// CheckContinuation additionally checks that a build leaves no work of the human's behind.
+// CheckContinuation checks that a checkout is at a commit of a branch and has no other work.
 // Ignored files can stay, since a build doesn't change them.
 func CheckContinuation(ctx context.Context, dir, branch, sha string) error {
-	if err := CheckBranch(ctx, dir, branch, sha); err != nil {
-		return err
-	}
-	c, err := inspected(dir)
+	c, err := checkBranch(ctx, dir, branch, sha)
 	if err != nil {
 		return err
 	}

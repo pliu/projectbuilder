@@ -171,9 +171,10 @@ func (d Disk) SaveApproval(p project.Project, r project.DesignRevision) error {
 // ErrFrozen identifies a permanent mismatch in an already approved copy.
 var ErrFrozen = errors.New("the frozen design changed")
 
+// PublishDesign copies the frozen documents of an approved revision into the candidate.
 func (d Disk) PublishDesign(p project.Project, r project.DesignRevision) error {
-	if r.Decision == project.DecisionApproved && len(r.Hashes) != len(r.Documents) {
-		return fmt.Errorf("%w: missing approval hashes", ErrFrozen)
+	if r.Decision != project.DecisionApproved || len(r.Hashes) != len(r.Documents) {
+		return fmt.Errorf("%w: revision %d has no approval", ErrFrozen, r.Number)
 	}
 	err := d.copyRevision(p, r, revisionDir(r), path.Join(candidateName, p.DocsDir()))
 	if errors.Is(err, project.ErrConflict) {

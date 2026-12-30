@@ -68,8 +68,7 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	case project.ReviewFeedback, project.RunPlanner, project.DoBreakdown, project.InspectProduct:
 		result, err = a.turn(ctx)
 	case project.StartTask:
-		// Its first turn resets the candidate to where the last task or the design ended.
-		result = project.TaskStarted{BaseSHA: a.snapshot.SavedCommit()}
+		result = project.TaskStarted{} // its first turn prepares the candidate
 	case project.DoImplement:
 		result, err = a.implement(ctx)
 	case project.DoReview:
@@ -114,6 +113,7 @@ func (a *action) panicked(value any) error {
 // permanent lists errors that repeating an action can't fix.
 var permanent = []error{
 	gitops.ErrInvalidSource, gitops.ErrAccess, gitops.ErrNotFound, gitops.ErrEmpty, gitops.ErrRejected, gitops.ErrMerge, gitops.ErrNoRoom,
+	gitops.ErrOccupied, gitops.ErrUnclean,
 	hosting.ErrNoToken, hosting.ErrBadToken, hosting.ErrNotFound, hosting.ErrReadOnly, hosting.ErrRejected,
 	errUnavailable, errInternal, errNotSaved, errCheckout, workspace.ErrFrozen,
 }

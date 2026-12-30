@@ -164,12 +164,18 @@ func TestMergeSettings(t *testing.T) {
 	write(t, r.Dir, map[string]string{"local.txt": "l"})
 	base = checkpoint(t, r)
 	config := filepath.Join(t.TempDir(), "config")
-	ok(t, os.WriteFile(config, []byte("[merge]\nff = only\nverifySignatures = true\n"), 0o600))
+	ok(t, os.WriteFile(config, []byte("[merge]\nff = only\nverifySignatures = true\n[branch \""+r.Branch+"\"]\nmergeoptions = --squash\n[core]\nsafecrlf = true\nautocrlf = input\n[color]\nui = always\n"), 0o600))
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	dir := filepath.Join(t.TempDir(), "candidate")
 	sha, err := PrepareSync(t.Context(), src, r.Dir, dir, r.Branch, "main", base, "docs/d")
 	ok(t, err)
 	ok(t, Promote(t.Context(), r.Dir, dir, r.Branch, base, sha, "docs/d"))
+	write(t, dir, map[string]string{"dos.txt": "a\r\n"})
+	next, err := Checkpoint(t.Context(), dir, sha, "docs/d", "dos")
+	ok(t, err)
+	if diff, err := CandidateDiff(t.Context(), dir, sha, next, "docs/d"); err != nil || strings.Contains(diff, "\x1b") {
+		t.Errorf("diff %q, %v", diff, err)
+	}
 	if !exists(filepath.Join(r.Dir, "upstream.txt")) || !exists(filepath.Join(r.Dir, "local.txt")) {
 		t.Error("the merge is not in the repo")
 	}
@@ -225,5 +231,75 @@ func TestSyncThatTheDiskCannotHold(t *testing.T) {
 	_, err := PrepareSync(t.Context(), Source{URL: src}, r.Dir, filepath.Join(t.TempDir(), "candidate"), r.Branch, "main", base, "docs/d")
 	if ignoresCase := exists(filepath.Join(r.Dir, "A.txt")); errors.Is(err, ErrMerge) != ignoresCase {
 		t.Errorf("the disk ignores case: %v, got %v", ignoresCase, err)
+	}
+}
+
+// The owner may rewrite the branch in the candidate while the build waits for them.
+func TestCheckoutAfterAmend(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{"x.txt": "x"})
+	sha := checkpoint(t, r)
+	git(t, r.Dir, "commit", "-q", "--amend", "-m", "mine")
+	dir := filepath.Join(t.TempDir(), "review")
+	ok(t, PlannerCheckout(t.Context(), r.Dir, dir, sha, "docs/d"))
+	if !AtCommit(t.Context(), dir, sha) {
+		t.Error("wrong commit")
+	}
+}
+
+func TestContains(t *testing.T) {
+	r, base := clone(t)
+	other, _ := clone(t)
+	write(t, other.Dir, map[string]string{"x.txt": "x"})
+	unknown := checkpoint(t, other)
+	check := func(name, dir, branch, sha string, want, fails bool) {
+		t.Helper()
+		if got, err := Contains(t.Context(), dir, branch, sha); got != want || (err != nil) != fails {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
+	}
+	check("the current commit", r.Dir, r.Branch, base, true, false)
+	check("a commit from elsewhere", r.Dir, r.Branch, unknown, false, false)
+	git(t, r.Dir, "commit", "-q", "--allow-empty", "-m", "later")
+	check("an earlier commit", r.Dir, r.Branch, base, true, false)
+	git(t, r.Dir, "switch", "-qc", "side")
+	git(t, r.Dir, "commit", "-q", "--allow-empty", "-m", "side")
+	check("a commit of another branch", r.Dir, r.Branch, git(t, r.Dir, "rev-parse", "HEAD"), false, false)
+	check("a missing branch", r.Dir, "gone", base, false, true)
+	check("a missing repo", r.Dir+"x", r.Branch, base, false, false)
+	ok(t, os.Symlink("config", filepath.Join(r.Dir, ".git/link")))
+	check("a repo that can't be inspected", r.Dir, r.Branch, base, false, true)
+}
+
+func TestDiffShowsIgnoredSubmodule(t *testing.T) {
+	r, _ := clone(t)
+	git(t, r.Dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", origin(t), "sub")
+	git(t, r.Dir, "config", "-f", ".gitmodules", "submodule.sub.ignore", "all")
+	base := checkpoint(t, r)
+	git(t, filepath.Join(r.Dir, "sub"), "commit", "-q", "--allow-empty", "-m", "new")
+	git(t, r.Dir, "update-index", "--cacheinfo", "160000,"+git(t, filepath.Join(r.Dir, "sub"), "rev-parse", "HEAD")+",sub")
+	git(t, r.Dir, "commit", "-qm", "update")
+	if diff, err := CandidateDiff(t.Context(), r.Dir, base, git(t, r.Dir, "rev-parse", "HEAD"), "docs/d"); err != nil || !strings.Contains(diff, "+Subproject commit") {
+		t.Errorf("%q, %v", diff, err)
+	}
+}
+
+func TestPromoteRenameInCaseOnly(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{"src/ui/button.txt": "b"})
+	base := checkpoint(t, r)
+	dir := filepath.Join(t.TempDir(), "candidate")
+	ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base, "docs/d"))
+	ok(t, os.Rename(filepath.Join(dir, "src/ui"), filepath.Join(dir, "src/UI")))
+	ok(t, os.Rename(filepath.Join(dir, "src/UI/button.txt"), filepath.Join(dir, "src/UI/Button.txt")))
+	sha, err := Checkpoint(t.Context(), dir, base, "docs/d", "rename")
+	ok(t, err)
+	ok(t, Promote(t.Context(), r.Dir, dir, r.Branch, base, sha, "docs/d"))
+	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, sha))
+	if got := files(t, r.Dir, sha); got["src/UI/Button.txt"] != "b" || got["src/ui/button.txt"] != "" {
+		t.Errorf("got %v", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(r.Dir, "src/UI/Button.txt")); err != nil || string(b) != "b" {
+		t.Errorf("the owner's file: %q, %v", b, err)
 	}
 }

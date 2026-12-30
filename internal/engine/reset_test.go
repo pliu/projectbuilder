@@ -49,9 +49,11 @@ func TestPublishingStartsOverAfterACrash(t *testing.T) {
 	addFile(t, d, ".gitignore", "docs/\n")
 	b.start()
 	id := b.createFrom(d, "[sim:one-task]")
-	s := b.untilDesign(id)
-	p := s.Project
+	b.untilDesign(id)
 	b.stop()
+	b.command(id, project.Approve{Revision: 1})
+	s := b.snapshot(id)
+	p := s.Project
 	if err := gitops.Candidate(t.Context(), b.repoDir(id), b.workspace.CandidateDir(p), p.WorkBranch, p.BaseSHA, p.DocsDir()); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +66,6 @@ func TestPublishingStartsOverAfterACrash(t *testing.T) {
 	}
 	b.restart()
 	b.start()
-	b.command(id, project.Approve{Revision: 1})
 	b.completed(b.settle(id), done)
 	if _, err := os.Stat(filepath.Join(b.workspace.CandidateDir(p), "docs/left")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the build began with what was left: %v", err)
@@ -107,9 +108,8 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 	}
 }
 
-// If work could not be saved, it is undone when the project stops and not at the next
-// start, when the human may have looked into the checkout.
-func TestHumanGoesOnAfterFailure(t *testing.T) {
+// Work that could not be saved is undone when the project stops.
+func TestFailedWorkIsUndone(t *testing.T) {
 	b := newBench(t)
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind == "implement" {
@@ -124,17 +124,6 @@ func TestHumanGoesOnAfterFailure(t *testing.T) {
 		t.Fatalf("the project is %s", s.Project.State)
 	}
 	b.expectClean(id)
-	mine := filepath.Join(b.savedDir(id), "mine.txt")
-	if err := os.WriteFile(mine, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	b.command(id, project.Cancel{Build: 1})
-	b.stop()
-	b.restart()
-	b.start()
-	if _, err := os.Stat(mine); err != nil {
-		t.Errorf("the human's file: %v", err)
-	}
 }
 
 // On a disk that ignores case, these folders of the user are also the design's.

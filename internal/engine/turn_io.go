@@ -81,7 +81,10 @@ func (a *action) conversation(run *project.Run) (c project.Conversation, suspend
 		return c, nil
 	}
 	for _, prior := range slices.Backward(a.runs) {
-		if prior.Build == run.Build && prior.Role() == run.Role() && prior.TaskID == run.TaskID && prior.Returned() {
+		if prior.Build == run.Build && prior.Role() == run.Role() && prior.TaskID == run.TaskID && !prior.StartedAt.IsZero() {
+			if !prior.Returned() {
+				break // the server was killed meanwhile, and the session remembers work that is undone
+			}
 			return prior.Conversation, nil // empty if the owner has discarded the turn
 		}
 	}

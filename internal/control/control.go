@@ -117,7 +117,9 @@ func (s *Service) guardRepo(ctx context.Context, p project.Project, g project.Re
 		if err := s.checkStopped(p.ID); err != nil {
 			return err
 		}
-		if gitops.Contains(ctx, dir, p.WorkBranch, g.Before) {
+		if has, err := gitops.Contains(ctx, dir, p.WorkBranch, g.Before); err != nil {
+			return fmt.Errorf("%w: can't tell whether %s already has these changes: %v", project.ErrConflict, dir, err)
+		} else if has {
 			return fmt.Errorf("%w: %s already has these changes. Resume or retry to record that", project.ErrConflict, dir)
 		}
 	}

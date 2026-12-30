@@ -80,12 +80,14 @@ func TestLayout(t *testing.T) {
 	f.ok(os.Mkdir(f.CandidateDir(todo), 0o755))
 	f.ok(f.ImportDesign(todo, f.run.Files(), 1, []string{"overview.md", "modules/storage.md"}))
 	f.ok(f.ImportTasks(todo, f.run.Files(), 1, []string{"001-storage.md"}))
-	f.ok(f.PublishDesign(todo, revisionWith(1, []string{"overview.md", "modules/storage.md"})))
+	f.ok(f.PublishDesign(todo, f.approve(1, []string{"overview.md", "modules/storage.md"})))
 	f.expect("", map[string]string{
 		"candidate/docs/architecture/todo-app/overview.md":        "o",
 		"candidate/docs/architecture/todo-app/modules/storage.md": "s",
 		"design/rev-001/overview.md":                              "o",
 		"design/rev-001/modules/storage.md":                       "s",
+		"design/approved-001/overview.md":                         "o",
+		"design/approved-001/modules/storage.md":                  "s",
 		"tasks-001/001-storage.md":                                "t",
 		"runs/r1/prompt.md":                                       "the prompt",
 		"runs/r1/log.txt":                                         "",
@@ -395,6 +397,20 @@ func revisionWith(number int, files []string) project.DesignRevision {
 	return r
 }
 
+// approve freezes a revision of the design, as the owner's approval does.
+func (f fixture) approve(number int, files []string) project.DesignRevision {
+	f.Helper()
+	r := revisionWith(number, files)
+	for _, file := range files {
+		b, err := f.ReadDesign(todo, r, file)
+		f.ok(err)
+		r.Hashes = append(r.Hashes, DocumentHash(file, b))
+	}
+	f.ok(f.SaveApproval(todo, r))
+	r.Decision = project.DecisionApproved
+	return r
+}
+
 func TestPublish(t *testing.T) {
 	f := setup(t)
 	f.write(f.run.Output(), map[string]string{"overview.md": "1", "modules/b.md": "1", "c.md": "2"})
@@ -409,12 +425,14 @@ func TestPublish(t *testing.T) {
 		1: {"docs/architecture/todo-app/overview.md": "1", "docs/architecture/todo-app/modules/b.md": "1"},
 		2: {"docs/architecture/todo-app/c.md": "2"},
 	} {
-		f.ok(f.PublishDesign(todo, revisionWith(revision, files[revision])))
+		f.ok(f.PublishDesign(todo, f.approve(revision, files[revision])))
 		maps.Copy(design, own)
 		f.expect("candidate", design)
 	}
-	if err := f.PublishDesign(todo, revisionWith(3, files[1])); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("missing revision: %v", err)
+	frozen := f.approve(1, files[1])
+	f.ok(os.Remove(filepath.Join(filepath.Dir(f.CandidateDir(todo)), "design/approved-001/overview.md")))
+	if err := f.PublishDesign(todo, frozen); !errors.Is(err, ErrFrozen) {
+		t.Errorf("missing document: %v", err)
 	}
 }
 
@@ -432,7 +450,7 @@ func TestPublishThroughLinks(t *testing.T) {
 			at := filepath.Join(f.CandidateDir(todo), link)
 			f.ok(os.MkdirAll(filepath.Dir(at), 0o755))
 			f.ok(os.Symlink(target, at))
-			if err := f.PublishDesign(todo, revisionWith(1, []string{"overview.md"})); err == nil || !strings.Contains(err.Error(), link) {
+			if err := f.PublishDesign(todo, f.approve(1, []string{"overview.md"})); err == nil || !strings.Contains(err.Error(), link) {
 				t.Errorf("%s: %v", link, err)
 			}
 			entries, err := os.ReadDir(target)
@@ -483,6 +501,11 @@ func TestApprovedDesignRequiresFrozenEvidence(t *testing.T) {
 	f.write(f.run.Output(), map[string]string{"overview.md": "draft"})
 	f.ok(f.ImportDesign(todo, f.run.Files(), 1, []string{"overview.md"}))
 	r := revisionWith(1, []string{"overview.md"})
+	draft := r
+	draft.Hashes = []string{DocumentHash("overview.md", []byte("draft"))}
+	if err := f.PublishDesign(todo, draft); !errors.Is(err, ErrFrozen) {
+		t.Fatalf("published a draft: %v", err)
+	}
 	r.Decision = project.DecisionApproved
 	if _, err := f.ReadDesign(todo, r, "overview.md"); err == nil {
 		t.Fatal("read an editable draft as the approved design")

@@ -24,7 +24,7 @@ type Agent interface {
 
 // Turn is what an agent is asked to do.
 type Turn struct {
-	WorkDir     string   // where the agent runs: the project's repo or a disposable copy
+	WorkDir     string   // where the agent runs: the build's checkout or a disposable copy
 	OutputDir   string   // where it must write its result; outside WorkDir
 	ReadDirs    []string // extra directories it needs to read
 	Prompt      string

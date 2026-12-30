@@ -30,7 +30,7 @@ test.each<[string, Partial<Project>]>([
   ["Evaluating the candidate", { current_run: run({ kind: "evaluate" }) }],
   ["Reviewing the finished product", { current_run: run({ kind: "product" }) }],
   ["Reviewing your feedback", { current_run: run({ kind: "feedback" }) }],
-  ["Adding the approved design to the repo", { phase: "breakdown" }],
+  ["Adding the approved design to the build", { phase: "breakdown" }],
   ["Planner is splitting the design into tasks", { phase: "breakdown", current_run: run({ kind: "breakdown" }) }],
   ["Starting the next step", { phase: "implementation" }],
   ["Implementer is working on task 2, iteration 1 of 3", turn({ kind: "implement", stage: "correctness", iteration: 1 })],

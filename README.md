@@ -78,6 +78,10 @@ proposed document in full. Approval replaces files at matching paths.
 Other files in that folder, including diagrams, decision records and what a
 sync brings from upstream, stay in place across builds.
 
+On a disk that ignores case, as on most Macs, a repository can't be imported
+if two of its names differ only in case or if it spells that folder
+differently, such as `Docs/`. Rename them in the repository first.
+
 If the assessment finds no work, you can run another assessment or choose
 **Continue building** to supply a first brief. If you reject the first
 candidate, the next attempt still starts from the imported commit.

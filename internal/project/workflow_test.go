@@ -137,7 +137,7 @@ func (w *world) startFirstTask(n int) {
 		docs = append(docs, Document{fmt.Sprintf("%03d.md", i+1), fmt.Sprintf("Task %d", i+1)})
 	}
 	w.advance(TasksWritten{Tasks: docs})
-	w.advance(TaskStarted{"s"})
+	w.advance(TaskStarted{})
 }
 
 // implement responds to every finding.
@@ -212,7 +212,10 @@ func TestWholeProject(t *testing.T) {
 
 	for n := 1; n <= 2; n++ {
 		w.expect(PhaseImplementation, StateActive, StartTask)
-		w.advance(TaskStarted{"s"})
+		w.advance(TaskStarted{})
+		if cur, _ := w.s.CurrentTask(); cur.BaseSHA != []string{"d2", "f"}[n-1] || cur.CheckpointSHA != cur.BaseSHA {
+			t.Fatalf("task %d starts at %s", n, cur.BaseSHA)
+		}
 		w.expect(PhaseImplementation, StateActive, DoImplement)
 		w.implement()
 		w.expect(PhaseImplementation, StateActive, DoReview)
@@ -644,7 +647,7 @@ func TestTransitionsAreRepeatable(t *testing.T) {
 	w.must(Approve{Revision: 2})
 	advance(DesignPublished{"d"})
 	advance(TasksWritten{Tasks: make([]Document, 2)})
-	advance(TaskStarted{"s"})
+	advance(TaskStarted{})
 	w.implement()
 	advance(Reviewed{Findings: []Finding{defect, defect}})
 	w.implement()
@@ -669,11 +672,9 @@ func TestCancellingClearsTheError(t *testing.T) {
 
 func TestDeliveredMustFitTheKind(t *testing.T) {
 	none, text, full, blank, blankURL := Delivered{}, Delivered{PRTitle: "t", PRBody: "b"}, Delivered{"u", "t", "b"}, Delivered{" ", " ", "\n"}, Delivered{" ", "t", "b"}
-	for kind, want := range map[DeliveryKind]Delivered{
-		DeliveryNone: none, DeliveryLocalBranch: none, DeliveryDryRun: text, DeliveryPullRequest: full,
-	} {
+	for kind, want := range map[DeliveryKind]Delivered{DeliveryDryRun: text, DeliveryPullRequest: full} {
 		for _, r := range []Delivered{none, text, full, blank, blankURL} {
-			s := Snapshot{Project: Project{Phase: PhaseDelivery, State: StateActive, Delivery: kind, AcceptedSHA: "promoted"}}
+			s := Snapshot{Project: Project{Phase: PhaseDelivery, State: StateActive, Delivery: kind, AcceptedBuild: 1, AcceptedSHA: "promoted"}}
 			c, err := Advance(s, Next(s), Outcome{Result: r})
 			if (err == nil) != (r == want) {
 				t.Errorf("%s with %+v: %v", kind, r, err)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 )
 
 // Candidate creates the independent repository that a build works in, and removes the
@@ -27,15 +29,15 @@ func CandidateDiff(ctx context.Context, dir, base, sha, docs string) (string, er
 	// literal, even when a component contains pattern characters.
 	cmd := (repo{dir: dir}).command()
 	cmd.env = []string{"GIT_LITERAL_PATHSPECS=0"}
-	return cmd.run(ctx, "diff", "--no-ext-diff", "--no-textconv", base, sha,
+	return cmd.run(ctx, "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", base, sha,
 		"--", ".", ":(top,exclude,literal)"+docs)
 }
 
 // Promote only moves a clean accepted checkout forward. Git refuses if that would overwrite
 // an ignored file. Repeating it does nothing, even if the human has gone on working there.
 func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string) error {
-	if Contains(ctx, dir, branch, sha) {
-		return nil
+	if done, err := Contains(ctx, dir, branch, sha); done || err != nil {
+		return err
 	}
 	if err := CheckContinuation(ctx, dir, branch, base); err != nil {
 		return err
@@ -53,7 +55,9 @@ func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string
 	if err := r.keepExact(docs); err != nil {
 		return err
 	}
-	if _, err := r.git(ctx, "merge", "--ff-only", "--no-overwrite-ignore", "--no-edit", "--no-verify-signatures", sha); err != nil {
+	c := r.command()
+	c.settings = mergeSettings(branch)
+	if _, err := c.run(ctx, "merge", "--ff-only", "--no-overwrite-ignore", "--no-edit", "--no-verify-signatures", sha); err != nil {
 		if left := CheckContinuation(ctx, dir, branch, base); left != nil {
 			// The checkout was clean before. The owner may have begun to work there since, so
 			// this is not undone here.
@@ -61,16 +65,37 @@ func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string
 		}
 		return err
 	}
-	return CheckBranch(ctx, dir, branch, sha)
+	_, err := checkBranch(ctx, dir, branch, sha)
+	return err
 }
 
-// Contains reports whether a branch of the owner's checkout has a commit.
-func Contains(ctx context.Context, dir, branch, sha string) bool {
-	c, err := inspected(dir)
-	if err == nil {
-		_, err = c.run(ctx, "merge-base", "--is-ancestor", sha, "refs/heads/"+branch)
+// mergeSettings undoes the options that the user's config gives for merges into a branch.
+func mergeSettings(branch string) []setting {
+	return []setting{{"branch." + branch + ".mergeoptions", ""}}
+}
+
+// Contains reports whether a branch of the owner's checkout has a commit. It fails if that
+// can't be determined.
+func Contains(ctx context.Context, dir, branch, sha string) (bool, error) {
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
 	}
-	return err == nil
+	c, err := inspected(dir)
+	if err != nil {
+		return false, err
+	}
+	// The repo doesn't know the commit until it is promoted. Each command fails without a
+	// message if the answer is no.
+	for _, args := range [][]string{{"cat-file", "-e", sha}, {"merge-base", "--is-ancestor", sha, "refs/heads/" + branch}} {
+		_, err := c.run(ctx, args...)
+		if ge, ok := errors.AsType[*gitError](err); ok && ge.detail == "" {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // ErrMerge means that upstream conflicts with the accepted version.
@@ -97,7 +122,7 @@ func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBra
 		return "", err
 	}
 	cmd := r.command()
-	cmd.env = ident
+	cmd.env, cmd.settings = ident, mergeSettings(branch)
 	if _, err := cmd.run(ctx, "merge", "--ff", "--no-edit", "--no-gpg-sign", "--no-verify-signatures", "--no-overwrite-ignore", "FETCH_HEAD"); err != nil {
 		return "", fmt.Errorf("%w in the disposable checkout, accepted branch unchanged: %v", ErrMerge, err)
 	}
@@ -105,12 +130,10 @@ func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBra
 	if err != nil {
 		return "", err
 	}
-	// The accepted checkout would show the same changes and block the next build.
-	if err := CheckContinuation(ctx, dir, branch, sha); err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", fmt.Errorf("%w: this disk can't hold the merged files as they are, for example because two names differ only in case. The accepted branch is unchanged: %v", ErrMerge, err)
+	if err := checkFresh(ctx, dir, branch, sha); errors.Is(err, ErrUnclean) {
+		return "", fmt.Errorf("%w, accepted branch unchanged: %w", ErrMerge, err)
+	} else if err != nil {
+		return "", err
 	}
-	return sha, CheckDesignRoom(ctx, dir, docs)
+	return sha, checkDesignRoom(ctx, dir, docs)
 }

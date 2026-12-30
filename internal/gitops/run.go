@@ -51,6 +51,8 @@ func (c command) run(ctx context.Context, args ...string) (string, error) {
 		{"core.fsmonitor", "false"},     // can name a program too
 		{"gc.auto", "0"},                // leave nothing running in the background
 		{"core.quotePath", "false"},
+		{"core.safecrlf", "false"}, // would refuse files that an agent wrote
+		{"color.ui", "false"},
 		{"advice.addEmbeddedRepo", "false"},
 		{"submodule.recurse", "false"},
 		{"credential.interactive", "false"}, // helpers must not open a sign-in window

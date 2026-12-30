@@ -212,7 +212,7 @@ func TestFailedPublicationCanBeAbandonedAndRetried(t *testing.T) {
 // Stopping a publication must not close or restart a waiting assessment.
 func TestPublicationReturnsToSelection(t *testing.T) {
 	w := newSession(t)
-	w.s.Project.Improvement.Unpublished = []int{1}
+	w.s.Project.Improvement.Unpublished, w.s.Project.Delivery = []int{1}, DeliveryDryRun
 	w.inspect(ImprovementResult{Action: InspectProduct, Proposals: []Proposal{{Title: "Simplify"}}})
 	w.expect(PhaseCompleted, StateWaiting, Wait)
 	w.must(Improve{Version: w.s.Project.Version, Operation: PublishImprovements})
@@ -224,7 +224,7 @@ func TestPublicationReturnsToSelection(t *testing.T) {
 		t.Fatalf("lost the selection: %v", ops)
 	}
 	w.must(Improve{Version: w.s.Project.Version, Operation: PublishImprovements})
-	w.advance(Delivered{})
+	w.advance(Delivered{PRTitle: "t", PRBody: "b"})
 	w.expect(PhaseCompleted, StateWaiting, Wait)
 	if i := w.s.Project.Improvement; i.Stage != ImprovementSelect || len(i.Unpublished) != 0 {
 		t.Fatalf("after publishing: %+v", i)
@@ -431,7 +431,7 @@ func batchDesign(t *testing.T) *world {
 
 func (w *world) completeBatchTask(commit string) {
 	w.t.Helper()
-	w.advance(TaskStarted{BaseSHA: w.s.SavedCommit()})
+	w.advance(TaskStarted{})
 	w.advance(Implemented{CheckpointSHA: commit})
 	w.advance(Reviewed{})
 	w.advance(TaskFinalized{Commit: commit})
@@ -474,7 +474,7 @@ func TestBatchItemsFollowTheirTasks(t *testing.T) {
 	statuses("satisfied", "passed", "queued", "queued")
 
 	// A stuck item waits for the owner.
-	w.advance(TaskStarted{BaseSHA: "changed"})
+	w.advance(TaskStarted{})
 	w.advance(Failed{Kind: FailureFatal, Message: "blocked"})
 	w.expect(PhaseImplementation, StateFailed, Wait)
 	statuses("satisfied", "passed", "building", "queued")

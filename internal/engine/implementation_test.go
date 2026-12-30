@@ -562,14 +562,6 @@ func TestReviewIsUndoneLater(t *testing.T) {
 			}
 			b.stopAndRestart()
 			b.expectClean(id)
-			// Nothing is undone twice, whoever has worked there since.
-			if err := os.WriteFile(filepath.Join(b.savedDir(id), "mine.txt"), nil, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			b.stopAndRestart()
-			if got := b.git(id, "status", "--porcelain"); got != "?? mine.txt" {
-				t.Errorf("the human's work: %q", got)
-			}
 		})
 	}
 }
@@ -1155,8 +1147,10 @@ func TestConversationLookup(t *testing.T) {
 		"reset since":                     {runs: []project.Run{limit, with(with(attempt(review, project.RunInterrupted, ""), queued), func(r *project.Run) { r.OutputRunID = "own" })}, session: "s", suspended: true},
 		"stopped":                         {runs: []project.Run{attempt(review, project.RunInterrupted, "s")}, session: "s", suspended: true, retained: true},
 		"stopped, independent":            {runs: []project.Run{attempt(review, project.RunInterrupted, "s")}, session: "s", suspended: true, retained: true, independent: true},
-		"stopped, then killed":            {runs: []project.Run{attempt(review, project.RunInterrupted, "s"), with(attempt(review, project.RunInterrupted, "s"), unreturned)}, session: "s"},
-		"limit, then killed":              {runs: []project.Run{limit, with(attempt(review, project.RunInterrupted, "s"), unreturned)}, session: "s"},
+		"stopped, then killed":            {runs: []project.Run{attempt(review, project.RunInterrupted, "s"), with(attempt(review, project.RunInterrupted, "s"), unreturned)}},
+		"limit, then killed":              {runs: []project.Run{limit, with(attempt(review, project.RunInterrupted, "s"), unreturned)}},
+		"killed in a later round":         {runs: []project.Run{with(attempt(review, project.RunSucceeded, "s"), before), with(attempt(review, project.RunInterrupted, "s"), unreturned)}},
+		"never started":                   {runs: []project.Run{with(attempt(review, project.RunSucceeded, "s"), before), with(attempt(review, project.RunInterrupted, ""), queued)}, session: "s"},
 		"killed when saving":              {runs: []project.Run{with(attempt(review, project.RunInterrupted, "s"), unfinished)}, session: "s"},
 		"discarded":                       {runs: []project.Run{with(attempt(review, project.RunSucceeded, "s"), before), attempt(review, project.RunInterrupted, "")}},
 	} {

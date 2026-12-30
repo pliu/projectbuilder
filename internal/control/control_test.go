@@ -634,7 +634,7 @@ func TestQueries(t *testing.T) {
 	b.advance(id, project.DesignPublished{Commit: "d"})
 	b.advance(id, project.TasksWritten{Tasks: []project.Document{{Path: "001.md", Title: "One"}, {Path: "002.md", Title: "Two"}}})
 	b.write(b.Workspace.TaskFile(b.get(id).Project, 1, "001.md"), "# One")
-	b.advance(id, project.TaskStarted{BaseSHA: "d"})
+	b.advance(id, project.TaskStarted{})
 	b.advance(id, project.Implemented{Summary: "I", CheckpointSHA: "c"})
 	b.advance(id, project.Reviewed{Summary: "R", Findings: []project.Finding{{Title: "F", Body: "B"}}})
 
@@ -979,5 +979,32 @@ func TestParallelActivityIsConsistent(t *testing.T) {
 		if len(detail.CurrentRuns) != 2 || list[0].CurrentRun.Agent != "working" || list[0].CurrentRun.ID != detail.CurrentRun.ID {
 			t.Fatalf("inconsistent activity: %+v, %+v", list[0].CurrentRun, detail.CurrentRun)
 		}
+	}
+}
+
+// Giving up a build that may already be in the repo would leave the project out of step.
+func TestNoCancelIfTheRepoCannotBeRead(t *testing.T) {
+	b := newBench(t)
+	p := project.Project{ID: "p", DirName: "todo", WorkBranch: "main"}
+	repo := b.Workspace.RepoDir(p)
+	if err := os.MkdirAll(filepath.Dir(repo), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	base, err := gitops.Init(t.Context(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := func(sha string) error { return b.guardRepo(t.Context(), p, project.RepoGuard{Before: sha}) }
+	if err := guard(strings.Repeat("1", 40)); err != nil {
+		t.Errorf("not promoted: %v", err)
+	}
+	if err := guard(base); !errors.Is(err, project.ErrConflict) || !strings.Contains(err.Error(), "already has") {
+		t.Errorf("promoted: %v", err)
+	}
+	if err := os.Symlink("config", filepath.Join(repo, ".git/link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := guard(strings.Repeat("1", 40)); !errors.Is(err, project.ErrConflict) || !strings.Contains(err.Error(), "can't tell") {
+		t.Errorf("unreadable: %v", err)
 	}
 }

@@ -105,17 +105,31 @@ func (a *Agent) run(ctx context.Context, t agent.Turn) (*agent.Result, error) {
 
 var quota = regexp.MustCompile(`(?i)resource_exhausted|quota (?:has been )?(?:exhausted|exceeded|limit|reached)|(?:usage|rate) limit|exhausted your (?:model )?quota|reached (?:your |the )?(?:model )?quota`)
 var timestamp = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)`)
+var named = regexp.MustCompile(`(?i)\b(?:until|resets?(?: at| on)?):?\s+(` + timestamp.String() + `)`)
 var countdown = regexp.MustCompile(`(?i)\bresets in\s+((?:\d+(?:\.\d+)?[hms])+)\b`)
 
 // Agy reports either a countdown such as "Resets in 1h6m22s." or an
-// absolute reset time. A zero time lets the engine use its default cooldown.
+// absolute reset time. Its log lines can have timestamps too, which are in the past. A zero
+// time lets the engine use its default cooldown.
 func resetTime(detail string, now time.Time) time.Time {
 	if match := countdown.FindStringSubmatch(detail); match != nil {
 		if wait, err := time.ParseDuration(strings.ToLower(match[1])); err == nil && wait > 0 {
 			return now.Add(wait)
 		}
 	}
-	reset, _ := time.Parse(time.RFC3339, timestamp.FindString(detail))
+	if match := named.FindStringSubmatch(detail); match != nil {
+		reset, _ := time.Parse(time.RFC3339, match[1])
+		return reset
+	}
+	reset := now
+	for _, text := range timestamp.FindAllString(detail, -1) {
+		if t, err := time.Parse(time.RFC3339, text); err == nil && t.After(reset) {
+			reset = t
+		}
+	}
+	if reset.Equal(now) {
+		return time.Time{}
+	}
 	return reset
 }
 

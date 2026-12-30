@@ -110,13 +110,13 @@ func loadUsage(ctx context.Context, q querier, index map[string]*project.Summary
 	return rows.Err()
 }
 
-// Recovery reads only the projects that may need a checkout reset. A provider
+// Recovery leaves out completed projects, whose checkouts are in order. A provider
 // hold survives even when the project that incurred it has completed. A run that only waited
 // for one says nothing new, and may not know that the owner has lifted it.
-func (s *Store) Recovery(ctx context.Context) (projects []project.Project, holds map[string]time.Time, err error) {
+func (s *Store) Recovery(ctx context.Context) (ids []string, holds map[string]time.Time, err error) {
 	err = s.tx(ctx, func(q querier) error {
 		var err error
-		projects, err = list(ctx, q, scanProject, `SELECT `+projectColumns+` FROM projects WHERE phase!='completed'`)
+		ids, err = list(ctx, q, scanString, `SELECT id FROM projects WHERE phase!='completed'`)
 		if err != nil {
 			return err
 		}
@@ -136,5 +136,5 @@ func (s *Store) Recovery(ctx context.Context) (projects []project.Project, holds
 		}
 		return rows.Err()
 	})
-	return projects, holds, err
+	return ids, holds, err
 }

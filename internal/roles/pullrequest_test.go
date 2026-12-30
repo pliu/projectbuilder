@@ -20,8 +20,10 @@ func finished() project.Snapshot {
 	resolved.ResponseAction = project.ResponseFixed
 	disputed := finding("Broken by cleanup", project.StageCleanup, project.KindDefect)
 	disputed.File, disputed.Line, disputed.ResponseAction, disputed.ResponseNote = "a.go", 7, project.ResponseDisputed, "It is fine."
+	p := newProject(project.PhaseDelivery)
+	p.CurrentRevision = 1
 	return project.Snapshot{
-		Project:      newProject(project.PhaseDelivery),
+		Project:      p,
 		Revision:     &project.DesignRevision{Number: 1, Summary: "A CLI and a store."},
 		Tasks:        []project.Task{task("a", 1), task("b", 2)},
 		BuildReviews: []project.Task{{ID: "review", AfterTask: 2, Status: project.TaskDoneWithIssues, Stage: project.StageCleanup, Iteration: 3, FinalCorrectnessRound: 3}},
@@ -34,8 +36,12 @@ func finished() project.Snapshot {
 	}
 }
 
+func describe(s project.Snapshot) PullRequest {
+	return DescribePullRequest(s, []project.DesignRevision{*s.Revision})
+}
+
 func TestPullRequest(t *testing.T) {
-	pr := DescribePullRequest(finished())
+	pr := describe(finished())
 	want := `> A CLI and a store.
 
 The design is in ` + "`docs/architecture/todo-app`" + `.
@@ -66,7 +72,7 @@ The reviews ended with these problems still open.
 `
 	tricky := finished()
 	tricky.Tasks[0].Title, tricky.Findings[2].Title = "<!-- Note", "*a* [b](c) `d"
-	body := DescribePullRequest(tricky).Body
+	body := describe(tricky).Body
 	for _, line := range []string{"1. \\<\\!-- Note (done)\n", "- Build 1: \\*a\\* \\[b\\](c) \\`d\n"} {
 		if !strings.Contains(body, line) {
 			t.Errorf("no line %q in %s", line, body)
@@ -77,7 +83,7 @@ The reviews ended with these problems still open.
 	}
 	s := finished()
 	s.Findings, s.BuildReviews[0].Status = s.Findings[:2], project.TaskDone
-	if pr := DescribePullRequest(s); pr.HasDefects || strings.Contains(pr.Body, "defect") || strings.Contains(pr.Body, "shorter") {
+	if pr := describe(s); pr.HasDefects || strings.Contains(pr.Body, "defect") || strings.Contains(pr.Body, "shorter") {
 		t.Errorf("without defects: %+v", pr)
 	}
 }
@@ -93,7 +99,7 @@ func TestLongPullRequest(t *testing.T) {
 		f.Body = "```go\n" + strings.Repeat("ö\n", 3000)
 		s.Findings = append(s.Findings, f)
 	}
-	pr := DescribePullRequest(s)
+	pr := describe(s)
 	if n := len([]rune(pr.Title)); n != maxTitle || strings.Contains(pr.Title, "\n") {
 		t.Errorf("title of %d characters", n)
 	}
@@ -113,7 +119,7 @@ func TestManyDefects(t *testing.T) {
 	for range 2000 {
 		s.Findings = append(s.Findings, s.Findings[2])
 	}
-	pr := DescribePullRequest(s)
+	pr := describe(s)
 	if n := strings.Count(pr.Body, "\n- Build 1: Loses"); n != 2001 || len([]rune(pr.Body)) > maxBody {
 		t.Errorf("%d defects in %d characters", n, len([]rune(pr.Body)))
 	}
@@ -128,7 +134,7 @@ func TestManyTasks(t *testing.T) {
 		s.Tasks = append(s.Tasks, project.Task{ID: id, Number: n + 1, Document: project.Document{Title: "A task"}, Status: project.TaskDone, Stage: project.StageCorrectness, Iteration: 1})
 		s.Findings = append(s.Findings, project.Finding{TaskID: "review", Title: "A defect", Body: "B", Stage: project.StageCorrectness, Iteration: project.MaxCorrectnessIterations, Kind: project.KindDefect})
 	}
-	body := DescribePullRequest(s).Body
+	body := describe(s).Body
 	if n := strings.Count(body, ": A defect\n"); n != 1000 || strings.Count(body, ". A task (") != 1000 || len([]rune(body)) > maxBody {
 		t.Errorf("%d defects in %d characters", n, len([]rune(body)))
 	}
@@ -139,7 +145,7 @@ func TestPullRequestForLaterBuild(t *testing.T) {
 	s.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2}}
 	s.Tasks = append(s.Tasks, project.Task{ID: "c", Number: 3, Status: project.TaskDone, Document: project.Document{Title: "New work"}})
 	s.BuildReviews = append(s.BuildReviews, project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
-	pr := DescribePullRequest(s)
+	pr := describe(s)
 	if pr.HasDefects || strings.Contains(pr.Body, "Task a") || strings.Contains(pr.Body, "Task b") || !strings.Contains(pr.Body, "3. New work") {
 		t.Fatalf("stale work in PR: %+v", pr)
 	}
@@ -152,27 +158,28 @@ func TestPullRequestWithLocalImprovements(t *testing.T) {
 		{Build: 2, Decision: "accepted", Candidate: "local", Items: []project.BatchItem{{Proposal: "b", Status: "passed"}, {Proposal: "d", Status: "passed", Removed: true}}, Proposals: []project.Proposal{{ID: "b", Title: "New change"}, {ID: "d", Title: "Removed change"}}},
 		{Build: 3, Decision: "rejected", Candidate: "rejected", Items: []project.BatchItem{{Proposal: "c", Status: "passed"}}, Proposals: []project.Proposal{{ID: "c", Title: "Bad change"}}},
 	}}
-	accepted := "## Accepted improvements\n\n- Build 2 · New change (local)\n\n"
-	if pr := DescribePullRequest(s); pr.HasDefects || pr.Body != accepted {
+	accepted := "## Accepted changes\n\n- Build 2 · New change (local)\n\n"
+	if pr := describe(s); pr.HasDefects || pr.Body != accepted {
 		t.Fatalf("explicit publish included unrelated work: %+v", pr)
 	}
-	// A manual build held with them can have open defects.
+	// The owner's own build keeps the text that it would have had.
 	manual := s
+	manual.Project.Brief = "Private note to the planner"
 	manual.Project.Improvement = &project.Improvement{Operation: project.PublishImprovements, Unpublished: []int{1}}
-	if pr := DescribePullRequest(manual); !pr.HasDefects || !strings.HasPrefix(pr.Body, "## Accepted improvements\n\n- Build 1 · ") ||
-		!strings.Contains(pr.Body, "\n\n## Unresolved defects\n") || !strings.Contains(pr.Body, "- Build 1: Loses data") {
-		t.Fatalf("published a build without its defects: %+v", pr)
+	if pr := describe(manual); pr != (PullRequest{pr.Title, describe(finished()).Body, true, pr.Body}) {
+		t.Fatalf("published another text: %+v", pr)
 	}
 	// A later build has fixed them.
 	manual.Project.Improvement.Unpublished = []int{1, 2}
-	manual.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2, Brief: "First"}}
+	manual.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2, Brief: "First", Revision: 1}}
 	manual.Tasks = append(slices.Clone(s.Tasks), project.Task{ID: "c", Number: 3, Status: project.TaskDone})
 	manual.BuildReviews = append(slices.Clone(s.BuildReviews), project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
-	if pr := DescribePullRequest(manual); pr.HasDefects || strings.Contains(pr.Body, "Loses data") || !strings.Contains(pr.Body, "- Build 1 · First") || !strings.Contains(pr.Body, "- Build 2 · ") {
+	if pr := describe(manual); pr.HasDefects || strings.Contains(pr.Body, "Loses data") || strings.Contains(pr.Body, "First") ||
+		!strings.Contains(pr.Body, "- Build 1 · A CLI and a store. (") || !strings.Contains(pr.Body, "  - Task b\n- Build 2 · ") || !strings.HasPrefix(pr.Attempted, "> A CLI") {
 		t.Fatalf("published defects that are fixed: %+v", pr)
 	}
 	s.Project.Improvement.Operation = ""
-	if pr := DescribePullRequest(s); !pr.HasDefects || !strings.HasPrefix(pr.Body, "> A CLI") || !strings.Contains(pr.Body, "Loses data") {
+	if pr := describe(s); !pr.HasDefects || !strings.HasPrefix(pr.Body, "> A CLI") || !strings.Contains(pr.Body, "Loses data") {
 		t.Fatalf("manual delivery lost task details: %+v", pr)
 	}
 }

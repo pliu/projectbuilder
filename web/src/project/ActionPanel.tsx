@@ -6,12 +6,12 @@ import type { ActionName, Project, Revision } from "../api/types";
 import { ConfirmButton } from "../components/Confirm";
 import { Elapsed } from "../components/Elapsed";
 import { Field } from "../components/Field";
-import { Markdown } from "../components/Markdown";
 import { ErrorNotice } from "../components/Notice";
 import { useDraft } from "../draft";
 import { count, formatTime } from "../format";
 import { isHeld, reviewIteration } from "../status";
 import { useComments } from "./comments";
+import { DeliveryResult } from "./DeliveryResult";
 import { Decision, type ReviewActions } from "./Decision";
 import { turnsPath } from "../routes";
 import { OpenDefects } from "./OpenDefects";
@@ -205,7 +205,7 @@ function Completed({ project: p, actions }: Props) {
   const issues = review?.status === "done_with_issues";
   return (
     <Panel title={issues ? "Completed with open issues" : "Completed"}>
-      <Result project={p} />
+      <DeliveryResult project={p} />
       {issues && <OpenDefects review={review} />}
       {p.allowed_actions.includes("continue") && <ContinueBuild project={p} actions={actions} />}
     </Panel>
@@ -257,38 +257,4 @@ function ContinueBuild({ project: p, actions }: Props) {
       </fieldset>
     </form>
   );
-}
-
-function Result({ project: p }: { project: Project }) {
-  const { delivery, source } = p;
-  const place = (
-    <p>
-      The work is on the branch <code>{source.work_branch}</code> in <code>{p.folder}/repo</code>.
-    </p>
-  );
-  if (p.improvement && !delivery.pr_body && !delivery.pr_url) return place;
-  switch (delivery.kind) {
-    case "pull_request":
-      return (
-        <p>
-          <a href={delivery.pr_url} target="_blank" rel="noreferrer">
-            Open the pull request
-          </a>
-        </p>
-      );
-    case "dry_run":
-      return (
-        <>
-          <p>This was a dry run with simulated agents. Nothing was pushed.</p>
-          {place}
-          <details>
-            <summary>The pull request that would have been opened</summary>
-            <h3>{delivery.pr_title}</h3>
-            <Markdown text={delivery.pr_body} />
-          </details>
-        </>
-      );
-    default:
-      return place;
-  }
 }

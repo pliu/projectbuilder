@@ -36,7 +36,7 @@ type (
 		Tasks  []Document
 		Counts []int
 	}
-	TaskStarted struct{ BaseSHA string }
+	TaskStarted struct{}
 	Implemented struct {
 		Summary       string
 		CheckpointSHA string
@@ -238,7 +238,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		case p.Improvement != nil && len(p.Improvement.Unpublished) > 0:
 			p.hold(s.BuildNumber())
 			b.finish(PhaseCompleted)
-			b.event(EventCompleted, "Kept build %d local with pending improvements until explicit publication", s.BuildNumber())
+			b.event(EventCompleted, "Kept build %d local with the other unpublished changes", s.BuildNumber())
 		case !p.published():
 			b.finish(PhaseCompleted)
 			b.event(EventCompleted, "%s", completions[p.Delivery])
@@ -246,17 +246,19 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 			b.event(EventDeliveryStarted, "Updated the project repo to build %d", s.BuildNumber())
 		}
 	case Delivered:
-		if err := p.recordDelivery(r); err != nil {
+		if err := r.check(p.Delivery); err != nil {
 			return err
 		}
+		if target := s.Accepted(); target.Number < s.BuildNumber() {
+			target.PRURL, target.PRTitle, target.PRBody = r.PRURL, r.PRTitle, r.PRBody
+			b.Publication = &target
+		} else {
+			p.PRURL, p.PRTitle, p.PRBody = r.PRURL, r.PRTitle, r.PRBody
+		}
 		if p.Improvement.Publishing() {
-			if target := s.Accepted(); target.Number < s.BuildNumber() {
-				target.PRURL, target.PRTitle, target.PRBody = p.PRURL, p.PRTitle, p.PRBody
-				b.Publication = &target
-				p.PRURL, p.PRTitle, p.PRBody = "", "", ""
-			}
+			p.Improvement.Unpublished = nil
 			p.endOperation()
-			b.event(EventImprovement, "Delivered the accepted improvements")
+			b.event(EventImprovement, "Published the accepted changes")
 			break
 		}
 		b.finish(PhaseCompleted)
@@ -284,33 +286,16 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 	return nil
 }
 
-func (p *Project) recordDelivery(r Delivered) error {
-	if err := r.check(p.Delivery); err != nil {
-		return err
-	}
-	p.clearAttempt()
-	p.PRURL, p.PRTitle, p.PRBody = r.PRURL, r.PRTitle, r.PRBody
-	if p.Improvement != nil {
-		p.Improvement.Unpublished = nil
-	}
-	return nil
-}
-
-// check makes sure that the pull request is described as far as the kind of
-// delivery requires, and not at all if there is none.
+// check makes sure that the pull request is described as far as the kind of delivery requires.
+// Without a pull request, there is nothing to publish.
 func (r Delivered) check(d DeliveryKind) error {
-	hasText := d == DeliveryDryRun || d == DeliveryPullRequest
-	hasURL := d == DeliveryPullRequest
-	fits := func(value string, required bool) bool {
-		if required {
-			return strings.TrimSpace(value) != ""
-		}
-		return value == ""
+	blank := func(s string) bool { return strings.TrimSpace(s) == "" }
+	described := !blank(r.PRTitle) && !blank(r.PRBody)
+	switch {
+	case d == DeliveryDryRun && described && r.PRURL == "", d == DeliveryPullRequest && described && !blank(r.PRURL):
+		return nil
 	}
-	if !fits(r.PRTitle, hasText) || !fits(r.PRBody, hasText) || !fits(r.PRURL, hasURL) {
-		return fmt.Errorf("the pull request details do not fit the delivery kind %s", d)
-	}
-	return nil
+	return fmt.Errorf("the pull request details do not fit the delivery kind %s", d)
 }
 
 var completions = map[DeliveryKind]string{
@@ -381,7 +366,8 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 	switch r := result.(type) {
 	case TaskStarted:
 		t.Status, t.Iteration = TaskImplementing, 1
-		t.BaseSHA, t.CheckpointSHA = r.BaseSHA, r.BaseSHA
+		t.BaseSHA = s.SavedCommit() // where the last task or the design ended
+		t.CheckpointSHA = t.BaseSHA
 		b.event(EventTaskStarted, "Started task %d: %s", t.Number, t.Title)
 	case Implemented:
 		answers, err := byID(r.Responses)

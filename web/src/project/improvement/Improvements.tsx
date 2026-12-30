@@ -3,6 +3,7 @@ import { ApiError } from "../../api/client";
 import { ErrorNotice } from "../../components/Notice";
 import type { ProjectActions } from "../../api/queries";
 import type { Batch, ImprovementOperation, Project } from "../../api/types";
+import { DeliveryResult } from "../DeliveryResult";
 import { Comparison, ProposalSelection, type Send } from "./ImprovementDecision";
 import { Evidence } from "./ImprovementHistory";
 import { ConfirmButton } from "../../components/Confirm";
@@ -58,6 +59,7 @@ export function Improvements({ project: p, actions }: Props) {
           <Evidence id={p.id} batch={previous} />
         </details> : null}
       {publish}
+      {selecting && (p.delivery.pr_url || p.delivery.pr_body) && <DeliveryResult project={p} />}
       <details>
         <summary>Direction and scope</summary>
         <p>{batch.settings.mission}</p><p>{batch.settings.scope || "Project-wide for selected improvements"}</p>

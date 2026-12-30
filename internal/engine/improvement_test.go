@@ -611,6 +611,9 @@ func TestBatchDesignRevisionPreservesOriginalApproval(t *testing.T) {
 	b.expect(id, project.PhaseCompleted, project.StateWaiting)
 	first := b.improve(id, "select")
 	rev := *first.Revision
+	if err := os.WriteFile(filepath.Join(b.savedDir(id), "left.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	b.command(id, project.Improve{Version: first.Project.Version, Operation: project.RequestBatchChanges, Text: "Change the flow and update the design"})
 	second := b.expect(id, project.PhaseImplementation, project.StateWaiting)
 	if second.Project.CurrentRevision != 2 || second.Project.Improvement.Stage != project.ImprovementDecision || len(second.BuildReviews) != 2 {
@@ -624,6 +627,9 @@ func TestBatchDesignRevisionPreservesOriginalApproval(t *testing.T) {
 	}
 	if got := b.git(id, "merge-base", first.SavedCommit(), second.SavedCommit()); got != first.SavedCommit() {
 		t.Fatal("revision discarded prior work")
+	}
+	if b.git(id, "ls-files", "left.txt") != "" {
+		t.Error("committed what the owner left in the candidate")
 	}
 }
 

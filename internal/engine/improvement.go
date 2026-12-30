@@ -54,11 +54,6 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	if !ok || err != nil || checked.Verdict != project.VerdictPass {
 		return result, err
 	}
-	if !p.InCandidate() {
-		if err := a.requireClean(ctx, p.BaseSHA); err != nil {
-			return nil, err
-		}
-	}
 	checked.Hashes = rev.Hashes
 	return checked, a.Workspace.SaveApproval(p, rev)
 }

@@ -32,7 +32,7 @@ func (a *action) promote(ctx context.Context, base, sha string) error {
 // deliver publishes what the owner's repo has.
 func (a *action) deliver(ctx context.Context) (project.Delivered, error) {
 	p := a.snapshot.Project
-	text := roles.DescribePullRequest(a.snapshot)
+	text := roles.DescribePullRequest(a.snapshot, a.revisions)
 	result := project.Delivered{PRTitle: text.Title, PRBody: text.Body}
 	if p.Delivery == project.DeliveryDryRun {
 		return result, nil
@@ -44,7 +44,7 @@ func (a *action) deliver(ctx context.Context) (project.Delivered, error) {
 	previous := a.snapshot.LastPublication()
 	pr := hosting.PullRequest{
 		Title: text.Title, Body: text.Body, Head: p.WorkBranch, Base: p.BaseBranch, Draft: text.HasDefects,
-		PreviousTitle: previous.PRTitle, PreviousBody: previous.PRBody,
+		PreviousTitle: previous.PRTitle, PreviousBody: previous.PRBody, AttemptedBody: text.Attempted,
 	}
 	url, err := a.publish(ctx, repo, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.snapshot.Accepted().EndSHA, pr)
 	if err != nil {
