@@ -37,7 +37,7 @@ An optional improvement session tracks its own stage. During assessment the buil
 | `approval` | The owner or delegated reviewer checks the design | Approved, or feedback returns it to `planning` |
 | `breakdown` | Commit the approved design, then the planner writes the task documents | Valid task documents exist |
 | `implementation` | Implement and review each task, then evaluate the whole product | The review allows delivery or the improvement batch takes over |
-| `delivery` | Push and open a pull request, if applicable | The outcome is recorded |
+| `delivery` | Move the accepted checkout to the finished build. Push and open a pull request, if applicable | The outcome is recorded |
 | `completed` | The result is available | A new brief starts another build |
 | `cancelled` | Work has stopped | Terminal |
 
@@ -57,7 +57,7 @@ After cloning, `setup` accepts an existing `docs/architecture/<slug>/` directory
 
 ## Continuing a completed build
 
-A new brief goes straight to planning. The project keeps its ID, checkout, work branch, original delivery target and agents. The server checks that the request names the completed revision and that the checkout is clean at its saved final commit. It checks again at approval and immediately before publishing the design. Branch changes, local commits, files hidden only by local exclusions, populated submodules and any local files in the design directory require attention. Elsewhere, ignored dependency folders and files ignored by the user's global Git settings can stay.
+A new brief goes straight to planning. The project keeps its ID, repo, work branch, original delivery target and agents. The server checks that the request names the completed revision and that the checkout is clean at its saved final commit. It checks again at approval and immediately before publishing the design. Branch changes, local commits and local changes, including untracked files, require attention. Ignored files can stay.
 
 The planner begins a new conversation with the new brief, the last accepted brief and access to the accepted code and design when available. It writes a full replacement design. Breakdown plans only the requested changes. Question, revision and task numbers keep increasing. The approval creates a commit even when the design text is identical. The first task starts from this design commit. Earlier tasks stay in history and are excluded from the current progress and delivery summary.
 
@@ -69,7 +69,7 @@ The [owner guide](../../README.md#improve-a-completed-project) describes selecti
 |---|---|
 | Inspect | The planner inspects the baseline and returns ranked proposals with reasons. The reviewer then inspects it as well, checks those proposals and merges both into the list that the owner sees. The first result is saved, so a retry of the second turn does not repeat it. An empty merged list finishes. Otherwise both modes wait for selection. |
 | Select | Validate an ordered list of one to ten distinct open or deferred proposal IDs. Freeze briefs and criteria. |
-| Prepare | Measure the baseline and clone it into one candidate. Start one build. |
+| Prepare | Measure the baseline. Start one build. |
 | Plan | Produce one integrated design. The planner checks suggested prerequisites and asks the owner about conflicts with the selected order. The owner approves in assisted mode. Delegated scope review escalates ambiguity. |
 | Break down | Save the design commit and create all tasks, in one contiguous group per improvement in the selected order. |
 | Implement | Run the tasks in order, as in any build. The implementer verifies existing behavior and fills gaps. Each task gets the usual correctness reviews. |
@@ -106,7 +106,7 @@ Both actions name the revision being reviewed. If that is no longer the current 
 
 ## Breakdown
 
-1. Copy the frozen documents to `docs/architecture/<slug>/` in the repo. Restore every other file in that folder from the Git index, including files that came from upstream. Only documents of the accepted design, or of an earlier revision of the same build, are retired, unless they were present at import. Verify that the commit contains exactly the approved and preserved paths in this directory. Extra files in the draft folder stay out of Git. A later revision retires such a document by omitting it.
+1. Clone the accepted checkout into the candidate, where the whole build works. A revision requested for an improvement batch continues in the existing candidate. Copy the frozen documents to `docs/architecture/<slug>/` in the repo. Restore every other file in that folder from the Git index, including files that came from upstream. Only documents of the accepted design, or of an earlier revision of the same build, are retired, unless they were present at import. Verify that the commit contains exactly the approved and preserved paths in this directory. Extra files in the draft folder stay out of Git. A later revision retires such a document by omitting it.
 2. The planner splits the design into ordered tasks, each in its own document, written for an agent that has seen nothing else.
 
 Tasks must be ordered so that each one builds on finished work. The repo should build and pass its tests after every task.
@@ -160,8 +160,8 @@ Each cleanup reviewer starts independently of the correctness conversations.
 
 - **Only material issues merit a finding.** Correctness findings identify a violated requirement or contract, a realistic trigger and the impact, supported by a reproduction, a failing test or a concrete code path. Rare serious failures still qualify. Architecture findings identify a specific maintenance cost worth the risk of changing the code. Reviewers omit cosmetic preferences and speculative concerns. They apply the same threshold to prior findings on each pass. An empty list ends the stage.
 - **The implementer may dispute a finding** with a reason. When another round follows, reviewers reassess the dispute and either drop the finding or report it again.
-- **The reviewer cannot change code.** After its turn, the repo is reset to the checkpoint.
-- **Agents cannot commit files that were ignored before their turn.** An implementer turn whose changed ignore rules would include one fails, and the retry says which files must stay ignored. If the agent moved such a file, the reset moves it back before it restores the repository.
+- **The reviewer cannot change code.** After its turn, the candidate is reset to the checkpoint.
+- **A build does not touch the owner's checkout.** `repo/` can hold the only copy of files that Git ignores, such as local settings, so agents work in `candidate/` and resets apply only there. `repo/` changes once, by a fast-forward to the finished build. Git refuses that if it would overwrite an ignored file. Agents are not sandboxed, so this prevents accidents, not deliberate access.
 - **Agents cannot change the approved design.** The design directory is restored before each checkpoint. If the design can't be implemented as written, the implementer reports that it is blocked.
 - **Conversations are scoped to a task or a build review.** Each role starts fresh for the integrated build. The task reviewer and task implementer keep their own conversations between rounds. Full build reviewers start fresh each round. The build implementer keeps its own session across fixes.
 - **A numbered task still gets a review after an implementation without changes.** The task may already be satisfied or every finding disputed.
@@ -178,12 +178,14 @@ Repair instructions are saved with the task so a restart can resume it. The chec
 
 | Project | Outcome |
 |---|---|
-| From scratch | Nothing to do; the work is on `main` in the project folder |
+| From scratch | Nothing more to do; the work is on `main` in the project folder |
 | GitHub repo, real agents | Keep the branch local unless the creator opted in to pushing and opening a pull request |
 | GitHub repo, any simulated role | Dry run: store the title and body, push nothing. With `ALLOW_SIMULATED_DELIVERY=true`, use the same delivery choice as real agents |
 | Other git source | The work stays on its local branch |
 
 The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history.
+
+Delivery first fast-forwards `repo/` to the finished build. If its branch has moved or has local changes, the project stops with an error until the owner has saved them elsewhere and retries. Once that is done, a retry skips it, even if the owner has gone on working there.
 
 Before pushing, the server checks for an open pull request from the same repository and work branch to a different base. It checks again after pushing and reports if the branch was already published when a conflict arose. A retry exports the saved commit without switching the local branch. When reusing a pull request, the server replaces the previous generated summary and preserves manual notes and edited titles. If the old summary itself was edited, the new one appears above it. New defects move the pull request to draft where supported. Clearing the defects leaves an existing draft for a human to mark ready.
 
@@ -202,7 +204,7 @@ Delivery pushes the saved final commit by SHA, including on retries. If that com
 | Resume | `paused` | `active`; a stopped turn continues in its session |
 | Discard unfinished work | `paused`, with a stopped turn to continue | Restores the checkpoint; the project stays `paused`, and the turn starts over in a new session |
 | Retry, with optional guidance | `failed` | `active`; guidance is added to the next prompt |
-| Cancel | The unfinished build named in the request | Stops the turn, discards its unfinished work and keeps the folder at the last saved checkpoint |
+| Cancel | The unfinished build named in the request | Stops the turn, discards its unfinished work and keeps the candidate at the last saved checkpoint |
 | Continue an agent now | A turn waits for its usage limit | Ends the wait for that agent in all projects, for a limit that was reset early. If the limit still applies, the agent is held again without consuming an attempt |
 | Edit name or notes | Always | No effect on the workflow; if anything changed, the timeline says who did it, and for a name the old and new one |
 
@@ -237,7 +239,7 @@ On startup, agents that a killed server left running are stopped ([as far as the
 
 At startup, the server also removes copies that it was still making when it was killed. It keeps one that contains a previous folder, since that can be the only copy.
 
-Before changing the checkout, the worker records a pending reset. It clears the marker once the database accepts the corresponding commit or the checkout has been restored. A cancellation discards unaccepted edits, and so does discarding a paused turn. Wait for the recovery notice to clear before editing the checkout. If cleanup failed, a restart retries it from the saved state.
+Before changing the candidate, the worker records a pending reset. It clears the marker once the database accepts the corresponding commit or the candidate has been restored. A cancellation discards unaccepted edits, and so does discarding a paused turn. Wait for the recovery notice to clear before editing the candidate. If cleanup failed, a restart retries it from the saved state.
 
 A usage limit, a pause and an orderly shutdown suspend the turn when the CLI supplied a session ID. The next invocation reuses its checkout, output folder and usage baseline. The worker matches the kind of turn, task, round, reviewer and checkpoint before sending `Continue.` After a pause or shutdown, the prompt first says that the turn was interrupted and its commands were stopped. If the session was started by an earlier turn, the prompt also names the file with the instructions, because the agent may not have received them. Locks that stopped git commands left behind are removed. Only the newest attempt that started counts, so one that failed because the agent was unavailable changes nothing. If a later one in the queue had already prepared a clean checkout, the turn continues there with complete instructions. A scope check starts over instead, because the draft may have changed.
 

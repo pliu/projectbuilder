@@ -177,6 +177,11 @@ func TestContinuationDoesNotImplicitlyPublishLocalBatches(t *testing.T) {
 	w.s.PreviousBuilds = []Build{{Number: 1}}
 	w.s.Project.Delivery = DeliveryPullRequest
 	w.advance(ProductReview{Verdict: VerdictPass, Summary: "OK", Evidence: []string{"Verified"}})
+	w.expect(PhaseDelivery, StateActive, Deliver) // it still has to be promoted
+	if _, err := Advance(w.s, Next(w.s), Outcome{Result: Delivered{PRURL: "https://example.com/pr"}}); err == nil {
+		t.Fatal("published a build that stays local")
+	}
+	w.advance(Delivered{})
 	w.expect(PhaseCompleted, StateFinished, Wait)
 	if !slices.Equal(w.s.Project.Improvement.Unpublished, []int{1, 2}) || !slices.Contains(w.s.AllowedImprovements(), PublishImprovements) {
 		t.Fatal("manual build did not preserve publication choice")

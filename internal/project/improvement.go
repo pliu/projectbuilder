@@ -185,8 +185,8 @@ func (i *Improvement) clone() *Improvement {
 
 func (i *Improvement) Publishing() bool { return i != nil && i.Operation == PublishImprovements }
 
-// Candidate reports whether the active build owns a separate checkout.
-func (p Project) Candidate() bool {
+// BuildsBatch reports whether the active build is that of a batch.
+func (p Project) BuildsBatch() bool {
 	i := p.Improvement
 	return i.Live() && i.Current().Build != 0 && i.Current().Decision == ""
 }
@@ -206,7 +206,7 @@ func (p Project) PlanningBaseline(kind ActionKind) *Batch {
 		// This checkout comes directly from c.Base, even after a rejected build.
 		return c
 	case RunPlanner, CheckScope, DoBreakdown:
-		if p.Candidate() && p.DesignBase() == c.Base {
+		if p.BuildsBatch() && p.DesignBase() == c.Base {
 			return c
 		}
 	}
@@ -237,11 +237,24 @@ func (c *Batch) proposal(id string) *Proposal {
 	return nil
 }
 
+// DesignBase returns the commit that the design is added to.
 func (p Project) DesignBase() string {
-	if p.Candidate() && p.Improvement.Current().RevisionBase != "" {
+	if p.BuildsBatch() && p.Improvement.Current().RevisionBase != "" {
 		return p.Improvement.Current().RevisionBase
 	}
 	return p.BaseSHA
+}
+
+// InCandidate reports whether the project's saved commit is only in the candidate. A build
+// moves there when its design is committed, and its result is promoted when it is accepted.
+func (p Project) InCandidate() bool {
+	return p.Phase != PhaseCompleted && (p.DesignCommit != "" || p.DesignBase() != p.BaseSHA)
+}
+
+// StaysLocal reports whether a finished build waits with earlier batches for explicit
+// publication. Pushing it would publish them too.
+func (p Project) StaysLocal() bool {
+	return p.Phase == PhaseDelivery && p.Improvement != nil && len(p.Improvement.Unpublished) > 0
 }
 
 // Assessments assign fresh IDs. New evidence can justify revisiting the same title.
@@ -320,7 +333,7 @@ func (i *Improvement) nextAction() ActionKind {
 	case ImprovementInspect:
 		return InspectProduct
 	case ImprovementPrepare:
-		return PrepareCandidate
+		return MeasureBaseline
 	case ImprovementScope:
 		return CheckScope
 	case ImprovementMeasure:

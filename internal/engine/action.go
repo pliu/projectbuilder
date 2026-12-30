@@ -53,8 +53,8 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 	switch a.Kind {
 	case project.SyncBranch:
 		result, err = a.syncBranch(ctx)
-	case project.PrepareCandidate:
-		result, err = a.prepareCandidate(ctx)
+	case project.MeasureBaseline:
+		result, err = a.measureBaseline(ctx)
 	case project.CheckScope:
 		result, err = a.checkScope(ctx)
 	case project.MeasureCandidate:
@@ -101,7 +101,6 @@ var (
 	errInternal    = errors.New("internal error")
 	errNotSaved    = errors.New("the turn's usage could not be saved")
 	errAbandoned   = errors.New("another reviewer failed")
-	errNoRoom      = errors.New("the design can't be added")
 )
 
 func (a *action) panicked(value any) error {
@@ -111,9 +110,9 @@ func (a *action) panicked(value any) error {
 
 // permanent lists errors that repeating an action can't fix.
 var permanent = []error{
-	gitops.ErrInvalidSource, gitops.ErrAccess, gitops.ErrNotFound, gitops.ErrEmpty, gitops.ErrRejected, gitops.ErrMerge,
+	gitops.ErrInvalidSource, gitops.ErrAccess, gitops.ErrNotFound, gitops.ErrEmpty, gitops.ErrRejected, gitops.ErrMerge, gitops.ErrNoRoom,
 	hosting.ErrNoToken, hosting.ErrBadToken, hosting.ErrNotFound, hosting.ErrReadOnly, hosting.ErrRejected,
-	errUnavailable, errInternal, errNotSaved, errNoRoom, errCheckout, workspace.ErrFrozen,
+	errUnavailable, errInternal, errNotSaved, errCheckout, workspace.ErrFrozen,
 }
 
 func failureKind(err error) project.FailureKind {
@@ -149,16 +148,17 @@ func (a *action) prepareRepo(ctx context.Context) (project.Result, error) {
 	if err := a.Workspace.Create(p); err != nil {
 		return nil, err
 	}
+	repo := a.Workspace.RepoDir(p)
 	var sha string
 	var err error
 	if p.Source == project.SourceNew {
-		sha, err = gitops.Init(ctx, a.repo())
+		sha, err = gitops.Init(ctx, repo)
 	} else {
 		src := gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}
-		sha, err = gitops.Clone(ctx, src, a.repo(), p.BaseBranch, p.WorkBranch)
+		sha, err = gitops.Clone(ctx, src, repo, p.BaseBranch, p.WorkBranch)
 	}
 	if err == nil {
-		err = roomForDesign(a.repo(), p.DocsDir())
+		err = gitops.CheckDesignRoom(repo, p.DocsDir())
 	}
 	return project.RepoPrepared{BaseSHA: sha}, err
 }

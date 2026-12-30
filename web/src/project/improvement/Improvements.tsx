@@ -6,6 +6,7 @@ import type { Batch, ImprovementOperation, Project } from "../../api/types";
 import { Comparison, ProposalSelection, type Send } from "./ImprovementDecision";
 import { Evidence } from "./ImprovementHistory";
 import { ConfirmButton } from "../../components/Confirm";
+import { formatDollars } from "../../format";
 import { readDraft, useDraft } from "../../draft";
 import { ImprovementFields, initialSettings, settingsFrom } from "./ImprovementFields";
 
@@ -50,7 +51,7 @@ export function Improvements({ project: p, actions }: Props) {
       <div className="session-head">
         <h2>Improvement batch {batch.number}</h2>
         <span>{batch.settings.delegated ? "Delegated" : "Assisted"}</span>
-        <span>${p.spent.toFixed(2)} spent{p.unknown && " + unknown costs"}</span>
+        <span>{formatDollars(p.spent)} spent{p.unknown && " + unknown costs"}</span>
       </div>
       {selecting && previous?.build && previous.session === batch.session ?
         <details><summary>Batch {previous.number} · {previous.decision} · {previous.items.filter(it => it.status === "passed" && !it.removed).length} of {previous.items.length} passed</summary>

@@ -167,8 +167,9 @@ func TestResetTime(t *testing.T) {
 
 func TestAvailable(t *testing.T) {
 	clitest.Available(t, New("opus"), map[string]bool{
-		`echo '{"loggedIn": true}'`:          true,
-		`echo '{"loggedIn": false}'; exit 1`: false,
-		`echo 'unknown command'; exit 1`:     true,
+		`echo '{"loggedIn": true}'`:                                         true,
+		`echo '{"loggedIn": false}'; exit 1`:                                false,
+		`echo 'A new version is available' >&2; echo '{"loggedIn": false}'`: false,
+		`echo 'unknown command'; exit 1`:                                    true,
 	})
 }

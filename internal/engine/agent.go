@@ -29,16 +29,14 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	start := time.Now()
 	result, err := a.call(ctx, ag, turn)
 	duration := time.Since(start)
-	// A pause or a shutdown ends the context, unlike the time limit of the turn.
-	stopped := ctx.Err() != nil
+	// A pause or a shutdown ends the context. The turn may have reached its time limit first.
+	stopped := ctx.Err() != nil && (err == nil || errors.Is(err, context.Canceled))
 	a.returned = !stopped
 	a.run.StartedAt = start // instead of when it was recorded as running
 	limit, limited := errors.AsType[*agent.LimitError](err)
 	if limited {
 		a.run.NotBefore = a.limitRetryAt(ag.Name(), limit.RetryAt, time.Now())
-		g.hold(a.run.NotBefore) // at once, before another project starts a turn
 	}
-
 	if result == nil {
 		result = &agent.Result{SessionID: a.run.Conversation.SessionID, ResumeState: a.run.Conversation.ResumeState}
 	}
@@ -50,6 +48,11 @@ func (a *action) runAgent(ctx context.Context, ag agent.Agent, g *gate, turn age
 	// assigned another.
 	a.run.Conversation = conversation(result.SessionID, result.ResumeState)
 	saveErr := a.persist(saveCtx, func() error { return a.Store.RecordUsage(saveCtx, *a.run) })
+	if limited {
+		// Not before it is on record. A human could lift the hold in between, and the
+		// record would then bring it back after a restart.
+		g.hold(a.run.NotBefore)
+	}
 	if saveErr != nil {
 		// Another turn would not know where the conversation or its totals are.
 		// This matters more than the turn's own error, which is only mentioned.

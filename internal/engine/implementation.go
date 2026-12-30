@@ -2,15 +2,11 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/gitops"
-	"github.com/pliu/projectbuilder/internal/markdown"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 )
 
 // startTask starts from the last finished task, or the design.
@@ -33,22 +29,14 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 	}
 	p := a.snapshot.Project
 	err = a.whole(ctx, p, func(ctx context.Context, dir string) error {
-		err := gitops.CheckIgnored(ctx, dir)
-		if ignored, ok := errors.AsType[*gitops.IgnoredError](err); ok {
-			return &roles.OutputError{Problems: []string{fmt.Sprintf(
-				"your changes to the ignore rules would commit files that were on this computer before your turn: %s. Keep ignoring them, and leave them where they are",
-				markdown.Shorten(strings.Join(ignored.Files, ", "), 500))}}
-		}
-		if err != nil {
-			return err
-		}
-		if err := restoreDesign(ctx, dir, p, p.DesignCommit); err != nil {
+		if err := gitops.RestoreDesign(ctx, dir, p.DesignCommit, p.DocsDir()); err != nil {
 			return err
 		}
 		label := fmt.Sprintf("Task %d", t.Number)
 		if t.IsBuildReview() {
 			label = "Review of " + t.Label()
 		}
+		var err error
 		done.CheckpointSHA, err = gitops.Checkpoint(ctx, dir, fmt.Sprintf("%s: %s iteration %d", label, t.Stage, t.Iteration))
 		return err
 	})
@@ -63,12 +51,9 @@ func (a *action) review(ctx context.Context) (project.Result, error) {
 }
 
 // A fresh turn starts from the checkpoint and leaves a marker until accepted.
-func (a *action) prepareRepoTurn(ctx context.Context) error {
+func (a *action) prepareCandidateTurn(ctx context.Context) error {
 	p, sha := a.snapshot.Project, a.task().CheckpointSHA
 	if err := a.reset(ctx, p, sha); err != nil {
-		return err
-	}
-	if err := gitops.RememberIgnored(ctx, a.repo()); err != nil {
 		return err
 	}
 	return a.Workspace.MarkReset(p)
@@ -90,8 +75,6 @@ func (a *action) finalizeTask(ctx context.Context) (project.Result, error) {
 	})
 	return done, err
 }
-
-func (a *action) repo() string { return a.Workspace.RepoDir(a.snapshot.Project) }
 
 // task returns the task that the action is about.
 func (a *action) task() project.Task {

@@ -7,7 +7,7 @@ Do not write any code and do not change the repository, which is your working di
 ## The brief
 
 {{quote .Project.Brief}}
-{{- if .Project.Candidate}}
+{{- if .Project.BuildsBatch}}
 
 Design one integrated batch. Check the evidence and proposed dependencies against the current source. Plan only missing behavior. Preserve the selected order. Ask the owner about genuine conflicts, missing prerequisites or required changes to the order, with concrete options. Do not silently add scope.
 {{if .Project.Improvement.Current.Settings.Delegated}}Decide routine implementation details and minor ambiguities. Document assumptions in the design. Ask only about consequential product or UX choices, breaking changes, privacy, permissions, destructive migrations, external costs or scope changes.{{else}}Ask the owner any material planning questions before design.{{end}}
@@ -34,7 +34,7 @@ This brief continues the completed work on the same branch. Read the previous ap
 
 The previous brief provides context for what has already been built.
 
-{{quote .Previous.Brief}}
+{{quote .AcceptedBrief}}
 {{end}}
 {{else}}
 The project starts from scratch, so the repository is empty.
@@ -156,7 +156,7 @@ Use only ASCII characters in file names. Every document needs these sections as 
 | Verification | Commands to run |
 {{template "result" .}}
 
-Write the task documents to the folder, then this, with the tasks in the order they are to be done.{{if .Project.Candidate}}
+Write the task documents to the folder, then this, with the tasks in the order they are to be done.{{if .Project.BuildsBatch}}
 
 Group tasks contiguously by improvement in the exact selected order. Include at least one task per item. For an apparently satisfied item describe how to verify it. Include a top-level "counts" array with one positive task count per item, summing to the number of documents. For example [2,1] assigns three tasks to two items.{{end}}
 

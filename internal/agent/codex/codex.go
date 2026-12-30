@@ -29,7 +29,11 @@ func (*Agent) Name() string { return Name }
 
 // Available implements agent.Agent.
 func (*Agent) Available(ctx context.Context) bool {
-	return cli.Installed(Name) && !strings.Contains(strings.ToLower(cli.Output(ctx, Name, "login", "status")), "not logged in")
+	if !cli.Installed(Name) {
+		return false
+	}
+	result, messages := cli.Output(ctx, Name, "login", "status")
+	return !strings.Contains(strings.ToLower(result+messages), "not logged in")
 }
 
 // Run implements agent.Agent.

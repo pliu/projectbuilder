@@ -311,7 +311,7 @@ func TestPauseKeepsSuspendedReview(t *testing.T) {
 			return run(ctx, turn)
 		}
 	}
-	id := b.approved(scratch, "Pause a suspended review")
+	id := b.approved(scratch, "Pause a suspended review [sim:one-task]")
 	b.eventually("one limited and two running reviewers", func() bool {
 		limited, running := 0, 0
 		for _, r := range b.runs(id) {
@@ -327,7 +327,7 @@ func TestPauseKeepsSuspendedReview(t *testing.T) {
 	b.command(id, project.Pause{})
 	b.settle(id)
 	b.command(id, project.Resume{})
-	b.completed(b.settle(id), done, done, done)
+	b.completed(b.settle(id), done)
 	if !resumed.Load() {
 		t.Error("the limited reviewer did not run again")
 	}
@@ -352,7 +352,7 @@ func TestCancelRemovesSuspendedReview(t *testing.T) {
 		}
 		return run(ctx, turn)
 	}
-	id, s := b.build(scratch, "Fail beside a limit")
+	id, s := b.build(scratch, "Fail beside a limit [sim:one-task]")
 	if s.Project.State != project.StateFailed {
 		t.Fatalf("the project is %s", s.Project.State)
 	}
@@ -391,11 +391,11 @@ func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {
 		}
 		return run(ctx, turn)
 	}
-	id, s := b.build(scratch, "Keep completed reports")
-	b.completed(s, done, done, done)
+	id, s := b.build(scratch, "Keep completed reports [sim:one-task]")
+	b.completed(s, done)
 	var limited, finished int
 	for _, r := range b.runs(id) {
-		if r.TaskID != s.ReviewAfter(3).ID || r.Stage != project.StageCorrectness {
+		if r.TaskID != s.ReviewAfter(1).ID || r.Stage != project.StageCorrectness {
 			continue
 		}
 		if r.Status == project.RunLimited {
@@ -428,8 +428,8 @@ func TestParallelQuotaSessionsAreSeparate(t *testing.T) {
 			return run(ctx, turn)
 		}
 	}
-	_, s := b.build(scratch, "Resume each reviewer separately")
-	b.completed(s, done, done, done)
+	_, s := b.build(scratch, "Resume each reviewer separately [sim:one-task]")
+	b.completed(s, done)
 	if resumed.Load() != 3 {
 		t.Fatalf("resumed %d reviewers", resumed.Load())
 	}
@@ -444,9 +444,9 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 			if err := gate.acquire(t.Context(), time.Time{}, func(time.Time) {}, nil); err != nil {
 				t.Fatal(err)
 			}
-			id := b.approved(scratch, "Two completed reviewers")
+			id := b.approved(scratch, "Two completed reviewers [sim:one-task]")
 			b.eventually("two saved reports", func() bool {
-				rid := b.snapshot(id).ReviewAfter(3).ID
+				rid := b.snapshot(id).ReviewAfter(1).ID
 				if rid == "" {
 					return false
 				}
@@ -462,7 +462,7 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rid := records.Snapshot().ReviewAfter(3).ID
+			rid := records.Snapshot().ReviewAfter(1).ID
 			its := records.TaskIterations(rid)
 			if len(its) != 1 || its[0].ReviewComplete || len(its[0].Reviewers) != 2 {
 				t.Fatal("wrong partial history", its)
@@ -482,7 +482,7 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 				gate.release()
 				b.command(id, project.Resume{})
 			}
-			b.completed(b.settle(id), done, done, done)
+			b.completed(b.settle(id), done)
 			records, err = b.store.Records(t.Context(), id)
 			if err != nil {
 				t.Fatal(err)

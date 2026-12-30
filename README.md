@@ -20,7 +20,7 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 1. Choose **New project** and enter a name. Start from scratch or choose **Existing git repo** and supply a URL or folder. Describe what should be built, or [start by assessing an existing project](#improve-an-existing-repository).
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
-4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing stops the agent and keeps its unfinished work. When you resume, it continues in the same session. To start the turn over instead, choose **Discard unfinished work** while the project is paused. Cancelling restores the last saved checkpoint. Don't edit the checkout while a turn is unfinished. If the project stops on a problem, you can retry it with guidance.
+4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the project is completed. Pausing stops the agent and keeps its unfinished work. When you resume, it continues in the same session. To start the turn over instead, choose **Discard unfinished work** while the project is paused. Cancelling restores the last saved checkpoint. Agents work in `candidate/`, so don't edit that folder while a turn is unfinished. `repo/` stays as it is until the build is finished. If the project stops on a problem, you can retry it with guidance.
 5. Each task gets up to three rounds of implementation followed by correctness review. The first review covers the task. Follow-ups check the latest changes, findings, disputes and any regressions. If the third review has findings, the implementer responds once more. The server commits the task and continues.
 6. After all tasks, reviewers audit the entire repository for correctness, then for architecture and cleanup, with up to three rounds each. The first two rounds of each include unchanged modules and pre-existing issues, even outside the build diff. The third checks only the latest fixes. The implementer responds to every round with findings, including round three. A clean review ends the stage immediately. The server commits any resulting fixes together.
 7. The reviewer then evaluates the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
@@ -88,7 +88,7 @@ The original local folder stays untouched.
 
 Open a completed project, choose **Continue building**, describe the next change, and choose **Start next build**. For example, after building a todo list, ask for email reminders. The planner reads the existing code and approved design. Review the updated design before implementation starts.
 
-Each build starts at the latest accepted commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local work elsewhere before continuing, including files hidden by local Git exclusions or stored in the design folder. Changes made upstream are never pulled automatically.
+Each build starts at the latest accepted commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local changes elsewhere before continuing, including untracked files. Ignored files such as `.env` can stay. Changes made upstream are never pulled automatically.
 
 **Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. Each approval adds a design commit, followed by one commit per task that changes files and a separate commit if build review fixes change files. Questions, revisions and tasks keep their numbers across builds.
 
@@ -135,13 +135,13 @@ Commands and logs can appear in agent prompts, so keep credentials out of
 them. Use only trusted projects and commands. Agents and checks run with
 your account's permissions, even in a disposable checkout.
 
-Each batch works in `candidate/`, which is replaced for the next attempt.
-Your accepted version stays in `repo/`. Promotion checks the branch and
-working tree before a fast-forward. If promotion fails while the branch
-still points at the baseline, **Discard and stop** leaves local edits in
-place. If the branch already points at the candidate, save local edits
-elsewhere and choose **Retry** to record acceptance. If it points elsewhere,
-preserve that work before restoring either recorded commit.
+Each batch works in `candidate/`, like every build, and your accepted
+version stays in `repo/`. Promotion checks the branch and working tree
+before a fast-forward. If promotion fails while the branch still points at
+the baseline, **Discard and stop** leaves local edits in place. If the
+branch already has the candidate, choose **Retry** to record acceptance. If
+it points elsewhere, preserve that work before restoring either recorded
+commit.
 
 Rejected work stays in the history with its comparison and never
 becomes the next baseline. A later manual build also starts from the last
@@ -172,6 +172,7 @@ Add any of these directives to a test brief to exercise less common paths.
 | `[sim:never-pass]` | Task 2 and the full build both reach three correctness reviews. The build keeps an unresolved defect |
 | `[sim:never-clean]` | The build keeps one cleanup suggestion after three reviews |
 | `[sim:cleanup-breaks]` | Build cleanup breaks the second task’s placeholder and leaves a defect |
+| `[sim:one-task]` | The breakdown has one task instead of three |
 | `[sim:crash]` | The first implementer turn fails once |
 | `[sim:invalid]` | The breakdown into tasks is invalid until you retry |
 | `[sim:blocked]` | Task 1 is blocked until you retry with guidance |
@@ -221,9 +222,9 @@ Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a 
 ~/projectbuilder/
   projectbuilder.db        everything except the documents and the code
   projects/<project>/
-    repo/                  the code
+    repo/                  your copy of the accepted code
     planner/               disposable checkout for planning, checks and evaluation
-    candidate/             temporary improvement build
+    candidate/             where a build works, replaced by the next one
     design/rev-001/        each revision of the design
     design/approved-001/   files frozen for revision 1
     design/approved-002/   files frozen for revision 2
@@ -231,6 +232,10 @@ Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a 
     tasks-002/             tasks for build 2
     runs/<attempt>/        prompt and log per attempt, output in the first attempt
 ```
+
+Agents never work in `repo/`. When a build is finished, the server fast-forwards it to the result, before any pull request. Files there that git ignores, such as `.env`, are left alone, and the update stops if it would overwrite one. It also stops if you have changed the branch or have local changes. Save them elsewhere and choose **Retry**.
+
+This also means that agents don't see your ignored files. If the tests need a `.env`, describe in the brief how to run them without it, for example with sample settings in the repo. Each build installs its dependencies again.
 
 Local edits to a draft are allowed. Approval checks the documents against the version shown for review. Once approved, the saved copy is used even if you edit the draft later.
 

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/project"
@@ -45,18 +46,34 @@ func TestLiftedHoldClearsWhileQueued(t *testing.T) {
 	b.expect(id, project.PhasePlanning, project.StateWaiting)
 }
 
+// The time is also cleared when the hold ends by itself.
 func TestExpiredHoldClearsWhileQueued(t *testing.T) {
-	b := newSerialBench(t)
-	g := b.engine.gates[b.agent.Name()]
-	g.free = 0
-	defer g.release()
-	b.start()
-	id := b.create("x")
-	b.eventually("queued", func() bool { return len(b.runs(id)) == 1 })
-	g.hold(time.Now().Add(2 * time.Second))
-	b.eventually("hold recorded", func() bool { return !b.runs(id)[0].NotBefore.IsZero() })
-	b.eventually("expired hold cleared while queued", func() bool {
-		run := b.runs(id)[0]
-		return !time.Now().Before(g.holdUntil()) && run.Status == project.RunQueued && run.NotBefore.IsZero()
+	synctest.Test(t, func(t *testing.T) {
+		g := newGate(0)
+		until := time.Now().Add(45 * time.Second) // longer than one wait
+		g.hold(until)
+		var reported []time.Time
+		done := make(chan error, 1)
+		go func() {
+			done <- g.acquire(t.Context(), time.Time{}, func(at time.Time) { reported = append(reported, at) }, nil)
+		}()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if len(reported) != 2 || !reported[0].Equal(until) || !reported[1].IsZero() || len(done) != 0 {
+			t.Errorf("reported %v, %d results without a slot", reported, len(done))
+		}
+		g.release()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
 	})
+}
+
+// A time with a monotonic part would be late after the computer has slept.
+func TestHoldFollowsTheClock(t *testing.T) {
+	g := newGate(1)
+	g.hold(time.Now().Add(time.Hour))
+	if g.until != g.until.Round(0) {
+		t.Errorf("held until %v", g.until)
+	}
 }

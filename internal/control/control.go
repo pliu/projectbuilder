@@ -102,18 +102,11 @@ func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 		if guard != nil {
 			p := snapshot.Project
 			if guard.BranchOnly {
-				if err := gitops.CheckBranch(ctx, s.Workspace.AcceptedDir(p), p.WorkBranch, guard.Commit); err != nil {
+				if err := gitops.CheckBranch(ctx, s.Workspace.RepoDir(p), p.WorkBranch, guard.Commit); err != nil {
 					return fmt.Errorf("%w: discard requires branch %s at %s. If the candidate was promoted, save any local edits and retry to record acceptance", project.ErrConflict, p.WorkBranch, guard.Commit)
 				}
-			} else if err := gitops.CheckContinuation(ctx, s.Workspace.RepoDir(p), p.WorkBranch, guard.Commit, p.DocsDir()); err != nil {
-				return fmt.Errorf("%w: %s (expected %s): %v", project.ErrConflict, s.Workspace.RepoDir(p), guard.Commit, err)
-			}
-		}
-		// A completed build owns no unfinished changes. Never let a leftover
-		// marker authorize a reset of the human's checkout during planning.
-		if _, continuing := r.(project.Continue); continuing {
-			if err := s.Workspace.ClearReset(snapshot.Project); err != nil {
-				return err
+			} else if err := gitops.CheckContinuation(ctx, s.Workspace.SavedDir(p), p.WorkBranch, guard.Commit); err != nil {
+				return fmt.Errorf("%w: %s (expected %s): %v", project.ErrConflict, s.Workspace.SavedDir(p), guard.Commit, err)
 			}
 		}
 		// The lock covers the frozen copy and the decision. A crash before

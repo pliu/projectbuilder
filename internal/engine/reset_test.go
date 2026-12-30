@@ -71,29 +71,33 @@ func TestDesignIsRestoredAfterACrash(t *testing.T) {
 	b.expectCleanRepo(id)
 }
 
-// If the server dies while the design is being published, nothing of it stays, even in
-// a repo that ignores the folder.
-func TestPublishingIsUndoneAfterACrash(t *testing.T) {
+// If the server dies while the design is being published, the build starts with a new copy,
+// even in a repo that ignores the design's folder.
+func TestPublishingStartsOverAfterACrash(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
 	addFile(t, d, ".gitignore", "docs/\n")
 	b.start()
-	id := b.createFrom(d, "x")
+	id := b.createFrom(d, "[sim:one-task]")
 	s := b.untilDesign(id)
 	p := s.Project
 	b.stop()
+	if err := gitops.Candidate(t.Context(), b.accepted(id), b.workspace.CandidateDir(p), p.WorkBranch, p.BaseSHA); err != nil {
+		t.Fatal(err)
+	}
 	err := b.engine.whole(t.Context(), p, func(ctx context.Context, dir string) error {
-		return cmp.Or(b.workspace.PublishDesign(p, *s.Revision), gitops.Stage(ctx, dir, p.DocsDir()), os.ErrClosed)
+		return cmp.Or(b.workspace.PublishDesign(p, *s.Revision), os.WriteFile(filepath.Join(dir, "docs/left"), nil, 0o600), // ignored, so a reset would keep it
+			gitops.Stage(ctx, dir, p.DocsDir()), os.ErrClosed)
 	})
 	if !errors.Is(err, os.ErrClosed) {
 		t.Fatal(err)
 	}
 	b.restart()
 	b.start()
-	b.stop()
-	b.expectCleanRepo(id)
-	if _, err := os.Stat(filepath.Join(b.repo(id), p.DocsDir())); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the design is still there: %v", err)
+	b.command(id, project.Approve{Revision: 1})
+	b.completed(b.settle(id), done)
+	if _, err := os.Stat(filepath.Join(b.workspace.CandidateDir(p), "docs/left")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the build began with what was left: %v", err)
 	}
 }
 
@@ -102,7 +106,7 @@ func TestChangedResetFile(t *testing.T) {
 	b, id := stoppedReview(t, project.Cancel{Build: 1})
 	s := b.snapshot(id)
 	for _, note := range []string{"", "nonsense", s.Project.BaseSHA} {
-		if err := os.WriteFile(filepath.Join(b.workspace.ProjectDir(s.Project), "reset-to"), []byte(note), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(b.workspace.ProjectDir(s.Project), "reset-candidate"), []byte(note), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		b.restart()
@@ -122,7 +126,7 @@ func TestNoteInCompletedProject(t *testing.T) {
 	b.completed(s, done, done, done)
 	b.stop()
 	mine := filepath.Join(b.repo(id), "mine.txt")
-	err := cmp.Or(os.WriteFile(mine, nil, 0o644), os.WriteFile(filepath.Join(b.workspace.ProjectDir(s.Project), "reset-to"), nil, 0o644))
+	err := cmp.Or(os.WriteFile(mine, nil, 0o644), os.WriteFile(filepath.Join(b.workspace.ProjectDir(s.Project), "reset-candidate"), nil, 0o644))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +174,7 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 }
 
 // If work could not be saved, it is undone when the project stops and not at the next
-// start, when the human may have gone on in the repo.
+// start, when the human may have looked into the checkout.
 func TestHumanGoesOnAfterFailure(t *testing.T) {
 	b := newBench(t)
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
@@ -279,7 +283,7 @@ exec "$REAL_GIT" "$@"
 // Agents can write to the project folder.
 func TestPlantedResetFile(t *testing.T) {
 	b, id := stoppedReview(t, project.Cancel{Build: 1})
-	file := filepath.Join(b.workspace.ProjectDir(b.snapshot(id).Project), "reset-to")
+	file := filepath.Join(b.workspace.ProjectDir(b.snapshot(id).Project), "reset-candidate")
 	outside := filepath.Join(t.TempDir(), "x")
 	for name, plant := range map[string]func() error{
 		"folder": func() error {

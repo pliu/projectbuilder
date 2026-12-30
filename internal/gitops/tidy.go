@@ -231,11 +231,20 @@ func (r repo) removeFiles(ctx context.Context, path string) error {
 	return root.RemoveAll(path)
 }
 
+// removeUntracked removes everything that is neither tracked nor ignored.
+func (r repo) removeUntracked(ctx context.Context) error {
+	if err := r.removeUntrackedRules(ctx); err != nil {
+		return err
+	}
+	_, err := r.git(ctx, "clean", "--quiet", "-d", "--force", "--force")
+	return err
+}
+
 // removeUntrackedRules removes the .gitignore files that are not in the commit, so that
 // only the commit decides what is ignored. Those inside an ignored folder, such as
 // node_modules, belong to its content and stay. It also turns untracked nested repos into
 // ordinary folders, since git doesn't look into them and they can hold ignored files.
-func (r repo) removeUntrackedRules(ctx context.Context, m remembered) error {
+func (r repo) removeUntrackedRules(ctx context.Context) error {
 	out, err := r.git(ctx, "ls-files", "-z", "--others")
 	if err != nil {
 		return err
@@ -280,11 +289,6 @@ func (r repo) removeUntrackedRules(ctx context.Context, m remembered) error {
 				continue
 			}
 			if name == folder {
-				if moved, err := r.moveBack(root, m, folder+"/"); err != nil {
-					return err
-				} else if moved {
-					continue
-				}
 				name = filepath.Join(folder, ".git")
 				revealed = true
 			}
@@ -294,7 +298,7 @@ func (r repo) removeUntrackedRules(ctx context.Context, m remembered) error {
 		}
 	}
 	if revealed {
-		return r.removeUntrackedRules(ctx, m) // what was in the nested repos
+		return r.removeUntrackedRules(ctx) // what was in the nested repos
 	}
 	return nil
 }
@@ -331,7 +335,7 @@ var plainPath = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
 // configureExact installs the design rules before checkout or fast-forward.
 // It leaves the index and working tree alone.
 func (r repo) configureExact(path string) error {
-	if !plainPath.MatchString(path) {
+	if !plainPath.MatchString(path) || !fs.ValidPath(path) {
 		return fmt.Errorf("unsupported path %q", path)
 	}
 	file := filepath.Join(r.dir, ".git", exactFile)
@@ -341,7 +345,7 @@ func (r repo) configureExact(path string) error {
 	return r.applyExact()
 }
 
-// applyExact writes the attributes for KeepExact where they override all others.
+// applyExact writes the attributes for configureExact where they override all others.
 func (r repo) applyExact() error {
 	gitDir := filepath.Join(r.dir, ".git")
 	path, err := os.ReadFile(filepath.Join(gitDir, exactFile))

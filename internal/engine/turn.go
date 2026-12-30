@@ -24,15 +24,15 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	a.log = a.log.With("run", run.ID)
 	conversation, last := a.conversation(&run)
 	retained := last != nil && run.OutputRunID != "" && a.Workspace.RunDir(p, run.OutputRunID).HasOutput()
-	work := a.repo()
-	if !a.usesRepo() {
+	work := a.Workspace.CandidateDir(p)
+	if !a.usesCandidate() {
 		dir, cleanup, e := a.Workspace.TurnDir(p, a.reviewer)
 		if e != nil {
 			return nil, e
 		}
 		a.cleanup = cleanup
 		work = dir
-		retained = retained && workspace.AtCheckpoint(dir, a.turnCommit()) && gitops.ClearLocks(dir) == nil
+		retained = retained && gitops.AtCommit(ctx, dir, a.turnCommit()) && gitops.ClearLocks(dir) == nil
 		a.suspended = retained
 		if !retained {
 			if err := a.checkoutTurn(ctx, dir); err != nil {
@@ -49,7 +49,7 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 		}
 		a.suspended = retained
 		if !retained {
-			if err := a.prepareRepoTurn(ctx); err != nil {
+			if err := a.prepareCandidateTurn(ctx); err != nil {
 				return nil, err
 			}
 		}
@@ -95,9 +95,9 @@ func (a *action) turn(ctx context.Context) (project.Result, error) {
 	return a.executeTurn(ctx, ag, g, turn, a.Workspace.RunDir(p, run.OutputRunID))
 }
 
-// usesRepo reports whether the turn works in the project's own checkout. All others get a
-// disposable copy.
-func (a *action) usesRepo() bool {
+// usesCandidate reports whether the turn works in the candidate itself. All others get a
+// disposable copy of the project.
+func (a *action) usesCandidate() bool {
 	return a.Kind == project.DoImplement || a.Kind == project.DoReview && !a.task().IsBuildReview()
 }
 

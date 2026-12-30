@@ -81,17 +81,19 @@ func Run(ctx context.Context, t agent.Turn, c Command) (stderr string, err error
 	return stderr, err
 }
 
-// Output runs a short command that is not part of a turn and returns everything that it
-// prints, even if it fails.
-func Output(ctx context.Context, name string, args ...string) string {
+// Output runs a short command that is not part of a turn and returns what it prints as
+// its result and as messages, even if it fails.
+func Output(ctx context.Context, name string, args ...string) (result, messages string) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = os.TempDir() // the settings of a repo don't matter
 	cmd.Env = environment()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	out, _ := cmd.CombinedOutput()
-	return string(out)
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	_ = cmd.Run()
+	return out.String(), errs.String()
 }
 
 // Installed reports whether a program can be found.

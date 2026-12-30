@@ -166,7 +166,7 @@ func (s Snapshot) improve(cmd Command, r Improve) (Change, error) {
 	case RerunEvaluation:
 		i.Stage, p.State = ImprovementMeasure, StateActive
 	case RejectImprovement:
-		b.finishBatch(BatchRejected, text, false)
+		b.finishBatch(BatchRejected, "Rejected by owner", false)
 	case RequestBatchChanges:
 		if err := b.requestFeedback(r.Items, text); err != nil {
 			return Change{}, err

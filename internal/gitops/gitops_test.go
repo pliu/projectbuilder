@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -279,7 +278,7 @@ func TestAgentLeavesAMess(t *testing.T) {
 			mess(t, r.Dir)
 			write(t, r.Dir, map[string]string{"a.txt": "more", "untracked": "x", "ignored/keep": "k"})
 			git(t, filepath.Dir(r.Dir), "init", "-q", filepath.Join(r.Dir, "nested"))
-			ok(t, ResetTo(t.Context(), r.Dir, base))
+			ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 			if git(t, r.Dir, "status", "--porcelain", "-b") != "## "+r.Branch || git(t, r.Dir, "rev-parse", "HEAD") != base {
 				t.Errorf("after the reset: %s", git(t, r.Dir, "status"))
 			}
@@ -300,7 +299,7 @@ func TestDeletedRepoDoesNotAffectItsParent(t *testing.T) {
 	if _, err := Checkpoint(t.Context(), r.Dir, "m"); err == nil {
 		t.Error("a checkpoint without a repo succeeded")
 	}
-	if err := ResetTo(t.Context(), r.Dir, base); err == nil {
+	if err := ResetTo(t.Context(), r.Dir, base, "docs/d"); err == nil {
 		t.Error("a reset without a repo succeeded")
 	}
 	if !exists(filepath.Join(parent, "precious")) || git(t, parent, "log", "--format=%s") != "first" {
@@ -344,7 +343,7 @@ func TestSubmodulesAreKept(t *testing.T) {
 		t.Errorf("the submodule became %q", entry)
 	}
 	write(t, r.Dir, map[string]string{"lib/a.txt": "discarded", "lib/new": "discarded"})
-	ok(t, ResetTo(t.Context(), r.Dir, sha))
+	ok(t, ResetTo(t.Context(), r.Dir, sha, "docs/d"))
 	if git(t, r.Dir, "status", "--porcelain") != "" || exists(filepath.Join(r.Dir, "lib/new")) {
 		t.Error("the changes in the submodule survived")
 	}
@@ -374,7 +373,7 @@ func TestLocalSubmoduleSurvivesReset(t *testing.T) {
 	ok(t, os.Symlink(t.TempDir(), filepath.Join(r.Dir, "lib/.git/hooks")))
 	sha := checkpoint(t, r)
 	for range 2 {
-		ok(t, ResetTo(t.Context(), r.Dir, sha))
+		ok(t, ResetTo(t.Context(), r.Dir, sha, "docs/d"))
 	}
 	git(t, r.Dir, "submodule", "--quiet", "update", "--init")
 	if b, _ := os.ReadFile(filepath.Join(r.Dir, "lib/f")); string(b) != "only copy" {
@@ -391,9 +390,9 @@ func TestHiddenChanges(t *testing.T) {
 	}
 	hide()
 	same(t, files(t, r.Dir, checkpoint(t, r)), map[string]string{".gitignore": "other/", "a.txt": "changed", "new": "n"})
-	ok(t, ResetTo(t.Context(), r.Dir, base))
+	ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 	hide()
-	ok(t, ResetTo(t.Context(), r.Dir, base))
+	ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 	if b, _ := os.ReadFile(filepath.Join(r.Dir, "a.txt")); string(b) != "a" || exists(filepath.Join(r.Dir, "new")) {
 		t.Error("hidden changes survived a reset")
 	}
@@ -424,7 +423,7 @@ func TestGitDirOutsideTheRepo(t *testing.T) {
 		sha := checkpoint(t, other)
 		write(t, other.Dir, map[string]string{".git/MERGE_MSG": "m"})
 		redirect(filepath.Join(r.Dir, ".git"), filepath.Join(other.Dir, ".git"))
-		if err := ResetTo(t.Context(), r.Dir, base); err == nil {
+		if err := ResetTo(t.Context(), r.Dir, base, "docs/d"); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		if git(t, other.Dir, "rev-parse", other.Branch) != sha || !exists(filepath.Join(other.Dir, ".git/MERGE_MSG")) {
@@ -442,7 +441,7 @@ func TestResetRemovesWhatOnlyTheTurnIgnored(t *testing.T) {
 		"self/.gitignore": "*", "self/x": "x", "upper/.GITIGNORE": "*", "upper/x": "x", "nested/.gitignore": "*", "nested/x": "x",
 	})
 	git(t, filepath.Join(r.Dir, "nested"), "init", "-q")
-	ok(t, ResetTo(t.Context(), r.Dir, base))
+	ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 	if got := git(t, r.Dir, "status", "--porcelain", "--ignored"); got != "!! ignored/" || checkpoint(t, r) != base {
 		t.Errorf("left behind: %s", got)
 	}
@@ -456,7 +455,7 @@ func TestResetRemovesWhatOnlyTheTurnIgnored(t *testing.T) {
 	ok(t, os.Remove(filepath.Join(r.Dir, ".gitignore")))
 	base = checkpoint(t, r)
 	write(t, r.Dir, map[string]string{".gitignore": "*", "x": "x"})
-	ok(t, ResetTo(t.Context(), r.Dir, base))
+	ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 	if got := git(t, r.Dir, "status", "--porcelain", "--ignored"); got != "" {
 		t.Errorf("left behind: %s", got)
 	}
@@ -465,7 +464,7 @@ func TestResetRemovesWhatOnlyTheTurnIgnored(t *testing.T) {
 	write(t, r.Dir, map[string]string{".gitignore": "/cache/*.bin\n"})
 	base = checkpoint(t, r)
 	write(t, r.Dir, map[string]string{"cache/.gitignore": "!keep.bin", "cache/keep.bin": "x"})
-	ok(t, ResetTo(t.Context(), r.Dir, base))
+	ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 	if !exists(filepath.Join(r.Dir, "cache/keep.bin")) || exists(filepath.Join(r.Dir, "cache/.gitignore")) {
 		t.Error("the turn's rules were used")
 	}
@@ -481,32 +480,32 @@ func TestReadOnlyFolders(t *testing.T) {
 		}
 	}
 	lock("cache", "docs/d")
-	ok(t, RestorePath(t.Context(), r.Dir, base, "docs/d"))
+	ok(t, RestoreDesign(t.Context(), r.Dir, base, "docs/d"))
 	info, err := os.Stat(filepath.Join(r.Dir, "cache/inner"))
 	if exists(filepath.Join(r.Dir, "docs/d")) || err != nil || info.Mode().Perm() != 0o555 {
 		t.Errorf("the path must be gone, and nothing else changed: %v, %v", info, err)
 	}
 	lock("other")
-	ok(t, ResetTo(t.Context(), r.Dir, base))
+	ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 	if status := git(t, r.Dir, "status", "--porcelain"); status != "" {
 		t.Errorf("left behind: %s", status)
 	}
 }
 
 // Git's clean leaves the files of a nested repo alone.
-func TestRestorePathInNestedRepo(t *testing.T) {
+func TestRestoreDesignInNestedRepo(t *testing.T) {
 	r, _ := clone(t)
 	write(t, r.Dir, map[string]string{".gitignore": "/docs/\n"})
 	base := checkpoint(t, r)
 	write(t, r.Dir, map[string]string{"docs/d/x.md": "x"})
 	git(t, filepath.Join(r.Dir, "docs"), "init", "-q")
-	ok(t, RestorePath(t.Context(), r.Dir, base, "docs/d"))
+	ok(t, RestoreDesign(t.Context(), r.Dir, base, "docs/d"))
 	if exists(filepath.Join(r.Dir, "docs/d")) {
 		t.Error("the path is still there")
 	}
 }
 
-func TestRestorePathBelowLink(t *testing.T) {
+func TestRestoreDesignBelowLink(t *testing.T) {
 	outside := t.TempDir()
 	write(t, outside, map[string]string{"d/x.md": "x"})
 	for _, tracked := range []bool{false, true} {
@@ -516,19 +515,17 @@ func TestRestorePathBelowLink(t *testing.T) {
 		if tracked {
 			base = checkpoint(t, r)
 		}
-		ok(t, RestorePath(t.Context(), r.Dir, base, "docs/d"))
+		ok(t, RestoreDesign(t.Context(), r.Dir, base, "docs/d"))
 		if exists(link) != tracked || !exists(filepath.Join(outside, "d/x.md")) {
 			t.Errorf("tracked %v: the link exists: %v", tracked, exists(link))
 		}
 	}
 }
 
-func TestRestorePathRefusesOtherPaths(t *testing.T) {
+func TestRestoreDesignRefusesOtherPaths(t *testing.T) {
 	r, base := clone(t)
-	write(t, r.Dir, map[string]string{"docs/API Notes.md": "x"})
-	ok(t, RestorePath(t.Context(), r.Dir, base, "docs/API Notes.md"))
 	for _, path := range []string{".git", ".GIT/refs", "x/../.git", ".", "", r.Dir + "/a.txt"} {
-		if err := RestorePath(t.Context(), r.Dir, base, path); err == nil {
+		if err := RestoreDesign(t.Context(), r.Dir, base, path); err == nil {
 			t.Errorf("%q: accepted", path)
 		}
 	}
@@ -541,7 +538,7 @@ func TestRepoReplacedByLink(t *testing.T) {
 	write(t, other.Dir, map[string]string{".git/info/exclude": "mine"})
 	ok(t, os.RemoveAll(r.Dir))
 	ok(t, os.Symlink(other.Dir, r.Dir))
-	if err := ResetTo(t.Context(), r.Dir, base); err == nil {
+	if err := ResetTo(t.Context(), r.Dir, base, "docs/d"); err == nil {
 		t.Error("accepted")
 	}
 	if !exists(filepath.Join(other.Dir, ".git/info/exclude")) {
@@ -549,19 +546,19 @@ func TestRepoReplacedByLink(t *testing.T) {
 	}
 }
 
-func TestRestorePathThatDidNotExist(t *testing.T) {
+func TestRestoreDesignThatDidNotExist(t *testing.T) {
 	for _, staged := range []bool{false, true} {
 		r, base := clone(t)
 		write(t, r.Dir, map[string]string{"docs/d/x.md": "x", "docs/keep": "k"})
 		if staged {
 			git(t, r.Dir, "add", "-A")
 		}
-		ok(t, RestorePath(t.Context(), r.Dir, base, "docs/d"))
+		ok(t, RestoreDesign(t.Context(), r.Dir, base, "docs/d"))
 		same(t, files(t, r.Dir, checkpoint(t, r)), map[string]string{".gitignore": "ignored/", "a.txt": "a", "docs/keep": "k"})
 	}
 }
 
-func TestRestorePath(t *testing.T) {
+func TestRestoreDesign(t *testing.T) {
 	r, _ := clone(t)
 	write(t, r.Dir, map[string]string{"docs/d/a.md": "a", "docs/d/b.md": "b", "docs/other.md": "o"})
 	sha := checkpoint(t, r)
@@ -583,10 +580,10 @@ func TestRestorePath(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ok(t, ResetTo(t.Context(), r.Dir, sha))
+			ok(t, ResetTo(t.Context(), r.Dir, sha, "docs/d"))
 			tamper()
 			write(t, r.Dir, map[string]string{"work.txt": "w"})
-			ok(t, RestorePath(t.Context(), r.Dir, sha, "docs/d"))
+			ok(t, RestoreDesign(t.Context(), r.Dir, sha, "docs/d"))
 			after := files(t, r.Dir, checkpoint(t, r))
 			got := map[string]string{}
 			for k, v := range after {
@@ -609,15 +606,14 @@ func TestRestorePath(t *testing.T) {
 func TestPathIsExact(t *testing.T) {
 	for _, attributes := range []string{"text", "text eol=crlf", "working-tree-encoding=UTF-16LE", "ident", "filter=x"} {
 		t.Run(attributes, func(t *testing.T) {
-			r, _ := clone(t)
+			r, base := clone(t)
+			ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 			const text = "a\r\nb\n$Id$\n"
 			write(t, r.Dir, map[string]string{".gitignore": "docs", "docs/d/a.md": text})
-			ok(t, KeepExact(t.Context(), r.Dir, "docs/d"))
 			ok(t, Stage(t.Context(), r.Dir, "docs/d"))
 			sha := checkpoint(t, r)
 			write(t, r.Dir, map[string]string{".gitattributes": "docs/** " + attributes + "\n", "docs/d/a.md": "changed", "work.txt": "w"})
-			ok(t, KeepExact(t.Context(), r.Dir, "docs/d"))
-			ok(t, RestorePath(t.Context(), r.Dir, sha, "docs/d"))
+			ok(t, RestoreDesign(t.Context(), r.Dir, sha, "docs/d"))
 			got := checkpoint(t, r)
 			if git(t, r.Dir, "rev-parse", got+":docs/d") != git(t, r.Dir, "rev-parse", sha+":docs/d") {
 				t.Error("the commit has other files")
@@ -628,8 +624,7 @@ func TestPathIsExact(t *testing.T) {
 			ok(t, os.Remove(filepath.Join(r.Dir, "docs/d/a.md")))
 			git(t, r.Dir, "checkout", "--", "docs/d/a.md")
 			ok(t, syscall.Mkfifo(filepath.Join(r.Dir, ".git", exactFile), 0o644))
-			ok(t, KeepExact(t.Context(), r.Dir, "docs/d"))
-			ok(t, ResetTo(t.Context(), r.Dir, got))
+			ok(t, ResetTo(t.Context(), r.Dir, got, "docs/d"))
 			if b, err := os.ReadFile(filepath.Join(r.Dir, "docs/d/a.md")); err != nil || string(b) != text {
 				t.Errorf("checked out %q, %v", b, err)
 			}
@@ -736,12 +731,12 @@ func TestPlantedHooksAndConfig(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "secret-token")
 	checkpoint(t, r)
 	plant()
-	ok(t, RestorePath(t.Context(), r.Dir, base, "a.txt"))
+	ok(t, RestoreDesign(t.Context(), r.Dir, base, "a.txt"))
 	plant()
 	sha, err := Squash(t.Context(), r.Dir, base, "task")
 	ok(t, err)
 	plant()
-	ok(t, ResetTo(t.Context(), r.Dir, sha))
+	ok(t, ResetTo(t.Context(), r.Dir, sha, "docs/d"))
 	for range 2 {
 		plant()
 		ok(t, Push(t.Context(), r.Dir, Source{URL: dst, Token: "secret-token"}, r.Branch, sha))
@@ -762,7 +757,7 @@ func TestPushRejected(t *testing.T) {
 	checkpoint(t, r)
 	ok(t, Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch, git(t, r.Dir, "rev-parse", r.Branch)))
 	before := git(t, dst, "rev-parse", r.Branch)
-	ok(t, ResetTo(t.Context(), r.Dir, base))
+	ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
 	write(t, r.Dir, map[string]string{"y": "2"})
 	checkpoint(t, r)
 	if err := Push(t.Context(), r.Dir, Source{URL: dst}, r.Branch, git(t, r.Dir, "rev-parse", r.Branch)); !errors.Is(err, ErrRejected) {
@@ -1132,11 +1127,11 @@ func TestContinuationKeepsLocalWork(t *testing.T) {
 	r, base := clone(t)
 	check := func() {
 		t.Helper()
-		if err := CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"); err == nil {
+		if err := CheckContinuation(t.Context(), r.Dir, r.Branch, base); err == nil {
 			t.Fatal("accepted a changed checkout")
 		}
 	}
-	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"))
+	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base))
 	git(t, r.Dir, "switch", "-c", "experiment")
 	check()
 	if branch := git(t, r.Dir, "branch", "--show-current"); branch != "experiment" {
@@ -1156,246 +1151,19 @@ func TestContinuationKeepsLocalWork(t *testing.T) {
 	}
 }
 
-// Reset follows the user's global ignore rules, so these files can stay too.
-func TestContinuationWithGloballyIgnoredFiles(t *testing.T) {
-	home := t.TempDir()
-	write(t, home, map[string]string{"config": "[core]\n\texcludesFile = " + home + "/ignore\n", "ignore": ".DS_Store\n", "xdg/git/ignore": "*.swp\n", "empty": ""})
-	r, base := clone(t)
-	for config, name := range map[string]string{"config": "sub/.DS_Store", "empty": "a.swp"} {
-		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, config))
-		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
-		write(t, r.Dir, map[string]string{name: "x"})
-		ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"))
-		ok(t, ResetTo(t.Context(), r.Dir, base))
-		if _, err := os.Stat(filepath.Join(r.Dir, name)); err != nil {
-			t.Errorf("reset did not keep it: %v", err)
-		}
-		ok(t, os.Remove(filepath.Join(r.Dir, name)))
-	}
-	write(t, r.Dir, map[string]string{"docs/design/a.swp": "x"})
-	if err := CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"); err == nil {
-		t.Error("would lose a file in the design")
-	}
-}
-
-// Git doesn't look behind these, but making room for the design would remove them.
-func TestContinuationWithObstructedDesign(t *testing.T) {
-	for name, files := range map[string]map[string]string{
-		"file":        {"docs": "private"},
-		"nested repo": {"docs/.git/HEAD": "ref: refs/heads/main\n", "docs/design/notes.md": "private"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, _ := clone(t)
-			write(t, r.Dir, map[string]string{".gitignore": "docs\n"})
-			base := checkpoint(t, r)
-			ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"))
-			write(t, r.Dir, files)
-			if err := CheckContinuation(t.Context(), r.Dir, r.Branch, base, "docs/design"); err == nil || !strings.Contains(err.Error(), `"docs"`) {
-				t.Errorf("got %v", err)
-			}
-		})
-	}
-}
-
-// An agent can change the ignore rules, but not what else is on the computer.
-func TestIgnoredFilesStayOut(t *testing.T) {
+// Git doesn't look into a nested repo, which can have installed dependencies.
+func TestResetKeepsIgnoredFilesInNestedRepos(t *testing.T) {
 	r, _ := clone(t)
-	write(t, r.Dir, map[string]string{".gitignore": ".env*\ncache/\n"})
+	write(t, r.Dir, map[string]string{".gitignore": "node_modules/\n"})
 	base := checkpoint(t, r)
-	mine := map[string]string{".env": "secret", "cache/sub/data": "x"}
-	write(t, r.Dir, mine)
-	ok(t, RememberIgnored(t.Context(), r.Dir))
-	write(t, r.Dir, map[string]string{".gitignore": ".env*\n!.env.example\ncache/\n", ".env.example": "KEY="})
-	ok(t, CheckIgnored(t.Context(), r.Dir)) // a new file
-
-	write(t, r.Dir, map[string]string{".gitignore": ""})
-	git(t, r.Dir, "add", ".env")
-	err := CheckIgnored(t.Context(), r.Dir)
-	if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(slices.Sorted(slices.Values(e.Files)), []string{".env", "cache/sub/data"}) {
-		t.Fatalf("got %v", err)
-	}
-	ok(t, ResetTo(t.Context(), r.Dir, base))
-	for name, want := range mine {
-		if got, err := os.ReadFile(filepath.Join(r.Dir, name)); err != nil || string(got) != want {
-			t.Errorf("%s contains %q: %v", name, got, err)
-		}
-	}
-}
-
-// Git neither looks into a nested repo nor names each file in a folder with only
-// ignored files.
-func TestIgnoredFilesInNestedRepos(t *testing.T) {
-	setup := func(t *testing.T) (testRepo, string) {
-		r, _ := clone(t)
-		write(t, r.Dir, map[string]string{".gitignore": ".env\nnode_modules/\n"})
-		base := checkpoint(t, r)
-		write(t, r.Dir, map[string]string{"app/.env": "secret", "app/node_modules/x/x.js": "x"})
-		ok(t, RememberIgnored(t.Context(), r.Dir))
-		return r, base
-	}
-	kept := func(t *testing.T, r testRepo) {
-		t.Helper()
-		for _, name := range []string{"app/.env", "app/node_modules/x/x.js"} {
-			if !exists(filepath.Join(r.Dir, name)) {
-				t.Errorf("%s is gone", name)
-			}
-		}
-	}
-	t.Run("new file beside ignored ones", func(t *testing.T) {
-		r, _ := setup(t)
-		write(t, r.Dir, map[string]string{"app/main.js": "x"})
-		ok(t, CheckIgnored(t.Context(), r.Dir))
-		if got := files(t, r.Dir, checkpoint(t, r)); got["app/main.js"] != "x" || got["app/.env"] != "" {
-			t.Errorf("committed %v", got)
-		}
-	})
-	t.Run("reset", func(t *testing.T) {
-		r, base := setup(t)
-		app := filepath.Join(r.Dir, "app")
-		git(t, app, "init", "-q")
-		write(t, app, map[string]string{"main.js": "x", ".gitignore": "*.log\n", "a.log": "x", "inner/b.js": "x"})
-		git(t, filepath.Join(app, "inner"), "init", "-q")
-		ok(t, ResetTo(t.Context(), r.Dir, base))
-		kept(t, r)
-		for _, name := range []string{"app/.git", "app/main.js", "app/.gitignore", "app/a.log", "app/inner"} {
-			if exists(filepath.Join(r.Dir, name)) {
-				t.Errorf("%s is still there", name)
-			}
-		}
-	})
-	t.Run("staged repo", func(t *testing.T) {
-		r, base := setup(t)
-		app := filepath.Join(r.Dir, "app")
-		git(t, app, "init", "-q")
-		write(t, app, map[string]string{"main.js": "x"})
-		git(t, app, "add", "main.js")
-		git(t, app, "commit", "-qm", "x")
-		write(t, r.Dir, map[string]string{".gitignore": "node_modules/\n"})
-		git(t, r.Dir, "add", "app")
-		err := CheckIgnored(t.Context(), r.Dir)
-		if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(e.Files, []string{"app/.env"}) {
-			t.Fatalf("got %v", err)
-		}
-		ok(t, ResetTo(t.Context(), r.Dir, base))
-		kept(t, r)
-	})
-}
-
-func TestOwnersIgnoredRepo(t *testing.T) {
-	for name, change := range map[string]func(t *testing.T, r testRepo){
-		"rule removed":    func(t *testing.T, r testRepo) { write(t, r.Dir, map[string]string{".gitignore": ""}) },
-		"staged by force": func(t *testing.T, r testRepo) { git(t, r.Dir, "add", "-f", "vendor/lib") },
-		"folder renamed":  func(t *testing.T, r testRepo) { git(t, r.Dir, "mv", "vendor", "third_party") },
-		"renamed and init": func(t *testing.T, r testRepo) {
-			git(t, r.Dir, "mv", "vendor", "new")
-			git(t, filepath.Join(r.Dir, "new"), "init", "-q")
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, _ := clone(t)
-			write(t, r.Dir, map[string]string{".gitignore": "/vendor/lib/\n", "vendor/list.txt": "lib"})
-			base := checkpoint(t, r)
-			lib := filepath.Join(r.Dir, "vendor/lib")
-			write(t, lib, map[string]string{"a.go": "x"})
-			git(t, lib, "init", "-q")
-			git(t, lib, "add", "-A")
-			git(t, lib, "commit", "-qm", "mine")
-			head := git(t, lib, "rev-parse", "HEAD")
-			ok(t, RememberIgnored(t.Context(), r.Dir))
-			change(t, r)
-			if err := CheckIgnored(t.Context(), r.Dir); name != "renamed and init" {
-				if _, ok := errors.AsType[*IgnoredError](err); !ok {
-					t.Errorf("got %v", err)
-				}
-			}
-			ok(t, ResetTo(t.Context(), r.Dir, base))
-			if got := git(t, lib, "rev-parse", "HEAD"); got != head {
-				t.Errorf("the owner's repo is at %s, want %s", got, head)
-			}
-		})
-	}
-}
-
-func TestMovedIgnoredFiles(t *testing.T) {
-	r, _ := clone(t)
-	write(t, r.Dir, map[string]string{".gitignore": "/config/local.yml\n", "config/app.yml": "x"})
-	base := checkpoint(t, r)
-	write(t, r.Dir, map[string]string{"config/local.yml": "secret"})
-	ok(t, RememberIgnored(t.Context(), r.Dir))
-	git(t, r.Dir, "mv", "config", "settings")
-	err := CheckIgnored(t.Context(), r.Dir)
-	if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(e.Files, []string{"settings/local.yml (moved from config/local.yml)"}) {
-		t.Fatalf("got %v", err)
-	}
-	ok(t, ResetTo(t.Context(), r.Dir, base))
-	if got, _ := os.ReadFile(filepath.Join(r.Dir, "config/local.yml")); string(got) != "secret" || exists(filepath.Join(r.Dir, "settings")) {
-		t.Fatalf("after the reset, the file contains %q", got)
-	}
-
-	// It may move if it stays ignored, and then belongs there.
-	git(t, r.Dir, "mv", "config", "settings")
-	write(t, r.Dir, map[string]string{".gitignore": "/settings/local.yml\n"})
-	ok(t, CheckIgnored(t.Context(), r.Dir))
-	next := checkpoint(t, r)
-	if _, found := files(t, r.Dir, next)["settings/local.yml"]; found {
-		t.Error("committed an ignored file")
-	}
-	ok(t, ResetTo(t.Context(), r.Dir, next))
-	if !exists(filepath.Join(r.Dir, "settings/local.yml")) || exists(filepath.Join(r.Dir, "config")) {
-		t.Error("a reset undid an accepted move")
-	}
-}
-
-// An agent may move the owner's settings over an example that is tracked, and also edit
-// them.
-func TestIgnoredFileOverTrackedOne(t *testing.T) {
-	for _, edited := range []bool{false, true} {
-		if edited && runtime.GOOS != "darwin" {
-			continue // see since
-		}
-		r, _ := clone(t)
-		write(t, r.Dir, map[string]string{".gitignore": ".env\n", "env.example": "x"})
-		base := checkpoint(t, r)
-		write(t, r.Dir, map[string]string{".env": "secret"})
-		ok(t, RememberIgnored(t.Context(), r.Dir))
-		ok(t, os.Rename(filepath.Join(r.Dir, ".env"), filepath.Join(r.Dir, "env.example")))
-		want := "secret"
-		if edited {
-			want = "secret and more"
-			write(t, r.Dir, map[string]string{"env.example": want})
-		}
-		err := CheckIgnored(t.Context(), r.Dir)
-		if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(e.Files, []string{"env.example (moved from .env)"}) {
-			t.Fatalf("edited %t: got %v", edited, err)
-		}
-		ok(t, ResetTo(t.Context(), r.Dir, base))
-		if got := files(t, r.Dir, base)["env.example"]; got != "x" {
-			t.Errorf("the example contains %q", got)
-		}
-		if got, _ := os.ReadFile(filepath.Join(r.Dir, ".env")); string(got) != want {
-			t.Errorf("edited %t: after the reset, the settings contain %q", edited, got)
-		}
-		if got := git(t, r.Dir, "status", "--porcelain"); got != "" {
-			t.Errorf("after the reset: %s", got)
-		}
-	}
-}
-
-// A second name for the owner's file is not a move, and a rule can make room for a
-// new file in a folder that it ignored.
-func TestNewFilesNextToIgnoredOnes(t *testing.T) {
-	r, _ := clone(t)
-	write(t, r.Dir, map[string]string{".gitignore": "build/\n.env\n", "env.example": "x"})
-	ok(t, os.Link(filepath.Join(r.Dir, "env.example"), filepath.Join(r.Dir, ".env")))
-	checkpoint(t, r)
-	write(t, r.Dir, map[string]string{"build/out.o": "x"})
-	ok(t, RememberIgnored(t.Context(), r.Dir))
-	write(t, r.Dir, map[string]string{".gitignore": "build/*\n!build/config.js\n.env\n", "build/config.js": "x"})
-	ok(t, CheckIgnored(t.Context(), r.Dir))
-	write(t, r.Dir, map[string]string{".gitignore": ".env\n"})
-	err := CheckIgnored(t.Context(), r.Dir)
-	if e, ok := errors.AsType[*IgnoredError](err); !ok || !slices.Equal(e.Files, []string{"build/out.o"}) {
-		t.Errorf("got %v", err)
+	app := filepath.Join(r.Dir, "app")
+	write(t, app, map[string]string{"node_modules/x/x.js": "x", "main.js": "x", ".gitignore": "*.log\n", "a.log": "x", "inner/b.js": "x"})
+	git(t, app, "init", "-q")
+	git(t, filepath.Join(app, "inner"), "init", "-q")
+	ok(t, ResetTo(t.Context(), r.Dir, base, "docs/d"))
+	entries, err := os.ReadDir(app)
+	if err != nil || len(entries) != 1 || !exists(filepath.Join(app, "node_modules/x/x.js")) {
+		t.Errorf("only the dependencies must stay, but there are %v, %v", entries, err)
 	}
 }
 

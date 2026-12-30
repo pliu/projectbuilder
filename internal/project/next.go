@@ -7,7 +7,7 @@ const (
 	ReviewFeedback    ActionKind = "review_feedback"
 	SyncBranch        ActionKind = "sync_branch"
 	InspectProduct    ActionKind = "inspect_product"
-	PrepareCandidate  ActionKind = "prepare_candidate"
+	MeasureBaseline   ActionKind = "measure_baseline"
 	CheckScope        ActionKind = "check_scope"
 	MeasureCandidate  ActionKind = "measure_candidate"
 	EvaluateCandidate ActionKind = "evaluate_candidate"
@@ -60,7 +60,7 @@ func Next(s Snapshot) Action {
 	case PhaseImplementation:
 		t, ok := s.CurrentTask()
 		if !ok {
-			if p.Candidate() {
+			if p.BuildsBatch() {
 				return Action{Kind: MeasureCandidate}
 			}
 			return Action{Kind: EvaluateProduct}

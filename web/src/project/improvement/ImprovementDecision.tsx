@@ -31,8 +31,8 @@ export function Comparison({ project, batch, send }: Props) {
         {can("accept") && <button className="button button-primary" disabled={feedback.length > 0} onClick={() => send("accept")}>Accept batch</button>}
         {can("changes") && <button className="button" disabled={!feedback.length} onClick={async () => { if (await send("changes", { items: feedback })) clear(); }}>Request changes</button>}
         {can("rerun") && <button className="button" disabled={feedback.length > 0} onClick={() => send("rerun")}>Rerun evaluation</button>}
-        <ConfirmButton label="Reject batch" question="Reject all work in this batch and assess the accepted version again?"
-          confirm="Reject all" refuse="Keep reviewing" onConfirm={() => send("reject", { text: "Rejected by owner" })} />
+        <ConfirmButton key={project.version} label="Reject batch" question="Reject all work in this batch and assess the accepted version again?"
+          confirm="Reject all" refuse="Keep reviewing" onConfirm={() => send("reject")} />
       </div>
     </div>
   );

@@ -227,7 +227,7 @@ func TestPauseBeforeFailureIsSaved(t *testing.T) {
 					}
 					return run(ctx, turn)
 				}
-				id = b.approved(scratch, "Fail late")
+				id = b.approved(scratch, "Fail late [sim:one-task]")
 				b.expect(id, project.PhaseImplementation, project.StatePaused)
 				if r := b.lastRun(id); r.Status != failed || r.Error == "" {
 					t.Errorf("the turn is %s: %q", r.Status, r.Error)
@@ -235,7 +235,7 @@ func TestPauseBeforeFailureIsSaved(t *testing.T) {
 				b.expectCleanRepo(id)
 				b.command(id, project.Resume{})
 				if build {
-					b.completed(b.settle(id), done, done, done)
+					b.completed(b.settle(id), done)
 				} else {
 					b.untilFirstTask(id)
 				}
@@ -340,7 +340,7 @@ func TestFailureBesideHeldReviewer(t *testing.T) {
 		}
 		return run(ctx, turn)
 	}
-	id, s := b.build(scratch, "Fail beside a limit")
+	id, s := b.build(scratch, "Fail beside a limit [sim:one-task]")
 	if s.Project.State != project.StateFailed || !strings.Contains(s.Project.Error, "codex review: crashed") || strings.Contains(s.Project.Error, errAbandoned.Error()) {
 		t.Fatalf("the project is %s: %s", s.Project.State, s.Project.Error)
 	}
@@ -348,8 +348,71 @@ func TestFailureBesideHeldReviewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.command(id, project.Retry{})
-	b.completed(b.settle(id), done, done, done)
+	b.completed(b.settle(id), done)
 	if limits.Load() != 2 {
 		t.Errorf("agy ran %d times", limits.Load())
+	}
+}
+
+// A pause that arrives while a timed-out agent shuts down doesn't hide the timeout.
+func TestPauseAfterTimeout(t *testing.T) {
+	b := newBench(t, func(e *Engine) { e.AgentTimeout = 20 * time.Millisecond })
+	timedOut, paused := make(chan struct{}), make(chan struct{})
+	b.agent.hook = func(ctx context.Context, _ agent.Turn, _ simulated.Header, _ runFunc) (*agent.Result, error) {
+		<-ctx.Done()
+		close(timedOut)
+		<-paused
+		return &agent.Result{SessionID: "session"}, ctx.Err()
+	}
+	b.start()
+	id := b.create("x")
+	<-timedOut
+	b.command(id, project.Pause{})
+	close(paused)
+	b.eventually("the worker ends", func() bool { return !b.engine.Busy(id) })
+	if r := b.lastRun(id); r.Status != failed || !strings.Contains(r.Error, "did not finish within") {
+		t.Errorf("the turn is %s: %q", r.Status, r.Error)
+	}
+}
+
+// A planner that names a branch in its disposable checkout can still continue there.
+func TestPlannerOnOwnBranchContinues(t *testing.T) {
+	b := newBench(t)
+	working := make(chan struct{})
+	calls := 0
+	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		file := filepath.Join(turn.WorkDir, "partial.txt")
+		if calls++; calls == 1 {
+			runGit(t, turn.WorkDir, "switch", "-q", "-c", "testing")
+			err := errors.Join(turn.OnSession("session"), os.WriteFile(file, nil, 0o600))
+			close(working)
+			<-ctx.Done()
+			return &agent.Result{SessionID: "session"}, errors.Join(err, ctx.Err())
+		}
+		if calls == 2 {
+			if _, err := os.Stat(file); err != nil {
+				t.Errorf("lost unfinished work: %v", err)
+			}
+		}
+		return run(ctx, turn)
+	}
+	b.start()
+	id := b.create("x")
+	<-working
+	b.command(id, project.Pause{})
+	b.eventually("paused", func() bool { return !b.engine.Busy(id) })
+	b.command(id, project.Resume{})
+	b.untilDesign(id)
+}
+
+// A check that a pause stops says nothing about the checkout.
+func TestStoppedCheckoutCheck(t *testing.T) {
+	b := newBench(t)
+	id := b.create("x")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	a := action{Engine: b.engine, snapshot: b.snapshot(id), log: b.engine.Log}
+	if err := a.requireClean(ctx, "commit"); !errors.Is(err, context.Canceled) || errors.Is(err, errCheckout) {
+		t.Errorf("got %v", err)
 	}
 }

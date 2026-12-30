@@ -28,7 +28,8 @@ func (*Agent) Available(ctx context.Context) bool {
 	if !cli.Installed(Name) {
 		return false
 	}
-	status := strings.ToLower(cli.Output(ctx, Name, "models"))
+	result, messages := cli.Output(ctx, Name, "models")
+	status := strings.ToLower(result + messages)
 	return !strings.Contains(status, "agy login") && !strings.Contains(status, "not logged in") &&
 		!strings.Contains(status, "not authenticated") && !strings.Contains(status, "sign in required")
 }

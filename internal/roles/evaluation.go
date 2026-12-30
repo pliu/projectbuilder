@@ -57,11 +57,28 @@ func newIdea(p project.Proposal) idea {
 	return idea{p.Title, p.Priority, p.Rationale, p.Evidence, p.Benefit, p.Effort, p.Dependencies, p.Criteria, p.Status, p.Reason}
 }
 
+// openFinding is a finding without the fields that only the server uses.
+type openFinding struct {
+	Kind     project.FindingKind    `json:"kind"`
+	Title    string                 `json:"title"`
+	Body     string                 `json:"body"`
+	File     string                 `json:"file,omitempty"`
+	Line     int                    `json:"line,omitempty"`
+	Response project.ResponseAction `json:"response,omitempty"`
+	Note     string                 `json:"note,omitempty"`
+}
+
+func openFindings(findings []project.Finding) (open []openFinding) {
+	for _, f := range findings {
+		open = append(open, openFinding{f.Kind, f.Title, f.Body, f.File, f.Line, f.ResponseAction, f.ResponseNote})
+	}
+	return open
+}
+
 func (d *Context) improvementContext(s project.Snapshot) error {
 	i := s.Project.Improvement
 	c := i.Current()
 	accepted := s.Accepted()
-	d.Imported = accepted.Number == 0
 	batch := batchContext{
 		Settings: batchSettings{c.Settings.Mission, c.Settings.AllowedScope(), c.Settings.Check},
 		Base:     c.Base, Feedback: c.Feedback,
@@ -94,27 +111,18 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 	case project.RunScope:
 		batch.Critique = c.Critique
 	}
-	built := d.Kind == project.RunFeedback || d.Kind == project.RunEvaluate
-	build := accepted.Number
-	if built {
-		build = s.BuildNumber()
-	}
-	var tasks []project.Task
-	for _, t := range s.Tasks {
-		if s.TaskBuild(t.Number) == build {
-			tasks = append(tasks, t)
-		}
-	}
-	open := s.OpenFindings(s.LastReview(tasks))
-	if built {
-		open = s.OpenDefects(s.LastReview(tasks))
+	var open []openFinding
+	if d.Kind == project.RunFeedback || d.Kind == project.RunEvaluate {
+		open = openFindings(s.OpenDefects(s.LastReview(s.BuildTasks())))
+	} else {
+		open = openFindings(s.OpenFindings(s.LastReview(s.AcceptedTasks())))
 	}
 	var err error
 	d.Improvement, err = readable(struct {
-		Batch         batchContext      `json:"batch"`
-		RecentBacklog []earlierBatch    `json:"recent_backlog,omitempty"`
-		OpenFindings  []project.Finding `json:"open_findings,omitempty"`
-		AcceptedBrief string            `json:"accepted_brief,omitempty"`
+		Batch         batchContext   `json:"batch"`
+		RecentBacklog []earlierBatch `json:"recent_backlog,omitempty"`
+		OpenFindings  []openFinding  `json:"open_findings,omitempty"`
+		AcceptedBrief string         `json:"accepted_brief,omitempty"`
 	}{batch, history, open, accepted.Brief})
 	return err
 }
@@ -289,6 +297,10 @@ func (o *output) improvement(kind project.ActionKind, p project.Project) project
 	case project.ReviewFeedback:
 		if v.Disposition != "revise" && v.Disposition != "replan" {
 			o.problem("use revise or replan")
+		}
+		if v.Removed == nil {
+			// Without it, items that the owner has removed would come back.
+			o.problem("removed is missing; use [] if every item stays")
 		}
 		for _, n := range v.Removed {
 			if n < 1 || n > len(c.Items) {

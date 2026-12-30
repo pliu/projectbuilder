@@ -6,15 +6,15 @@ import (
 	"fmt"
 )
 
-// Candidate creates an independent repository and removes the upstream so
-// ordinary pushes from the working copy cannot target the accepted checkout.
+// Candidate creates the independent repository that a build works in, and removes the
+// upstream so ordinary pushes from the working copy cannot target the accepted checkout.
 func Candidate(ctx context.Context, src, dir, branch, sha string) error {
 	got, err := Clone(ctx, Source{URL: src}, dir, branch, branch)
 	if err != nil {
 		return err
 	}
 	if got != sha {
-		return fmt.Errorf("branch moved while preparing improvement")
+		return fmt.Errorf("the branch moved while it was copied")
 	}
 	_, err = (repo{dir: dir}).git(ctx, "remote", "remove", "origin")
 	return err
@@ -29,15 +29,17 @@ func CandidateDiff(ctx context.Context, dir, base, sha, docs string) (string, er
 		"--", ".", ":(top,exclude,literal)"+docs)
 }
 
-// Promote only moves a clean accepted checkout forward. A restart after
-// merge and before the database commit sees the intended SHA already there.
+// Promote only moves a clean accepted checkout forward. Git refuses if that would overwrite
+// an ignored file. Repeating it does nothing, even if the human has gone on working there.
 func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string) error {
-	if CheckBranch(ctx, dir, branch, sha) == nil {
-		// The fast-forward already happened. Report any new local changes
-		// against this commit so recovery never suggests rolling it back.
-		return CheckContinuation(ctx, dir, branch, sha, docs)
+	c, err := inspected(dir)
+	if err != nil {
+		return err
 	}
-	if err := CheckContinuation(ctx, dir, branch, base, docs); err != nil {
+	if _, err := c.run(ctx, "merge-base", "--is-ancestor", sha, "refs/heads/"+branch); err == nil {
+		return nil
+	}
+	if err := CheckContinuation(ctx, dir, branch, base); err != nil {
 		return err
 	}
 	r := repo{dir: dir}
@@ -47,7 +49,7 @@ func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string
 	if _, err := r.git(ctx, "merge-base", "--is-ancestor", base, sha); err != nil {
 		return err
 	}
-	if err := CheckContinuation(ctx, dir, branch, base, docs); err != nil {
+	if err := CheckContinuation(ctx, dir, branch, base); err != nil {
 		return err
 	}
 	if err := r.configureExact(docs); err != nil {
@@ -56,7 +58,7 @@ func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string
 	if _, err := r.git(ctx, "merge", "--ff-only", "--no-overwrite-ignore", "--no-edit", sha); err != nil {
 		return err
 	}
-	return CheckContinuation(ctx, dir, branch, sha, docs)
+	return CheckBranch(ctx, dir, branch, sha)
 }
 
 // ErrMerge means that upstream conflicts with the accepted version.

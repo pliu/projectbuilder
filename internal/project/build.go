@@ -75,6 +75,11 @@ func (s Snapshot) ProgressTasks() []Task {
 	if s.Project.Phase != PhaseCompleted {
 		return s.BuildTasks()
 	}
+	return s.AcceptedTasks()
+}
+
+// AcceptedTasks returns the tasks of the accepted build. An imported baseline has none.
+func (s Snapshot) AcceptedTasks() []Task {
 	b := s.Accepted()
 	if b.Number == s.BuildNumber() {
 		return s.BuildTasks()
@@ -84,6 +89,15 @@ func (s Snapshot) ProgressTasks() []Task {
 		first = s.PreviousBuilds[b.Number-2].LastTask
 	}
 	return s.Tasks[first:b.LastTask]
+}
+
+// BuildRevision returns the latest design revision of the current brief, or nil if it has
+// none yet. The last one of the project can belong to an earlier build.
+func (s Snapshot) BuildRevision() *DesignRevision {
+	if r := s.Revision; r != nil && r.Number > s.Previous().Revision {
+		return r
+	}
+	return nil
 }
 
 func (s Snapshot) TaskBuild(number int) int {

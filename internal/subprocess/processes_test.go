@@ -17,7 +17,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestAuditCleanup(t *testing.T) {
+func TestUnrelatedProcessesAreLeft(t *testing.T) {
 	s := search{marker: marker(t.TempDir()), checkouts: []string{"repo", "planner"}}
 	grp := syscall.Getpgrp() + 123
 	targets := s.look([]process{{123401, 1, grp, "grep " + s.marker + " log.txt"}, {123402, 1, grp, "editor report.txt"}, {123403, 123402, grp + 5, "worker"}})
@@ -26,7 +26,7 @@ func TestAuditCleanup(t *testing.T) {
 	}
 }
 
-func TestAuditActualArgs(t *testing.T) {
+func TestMarkerInArgumentIsIgnored(t *testing.T) {
 	s := search{marker: marker(t.TempDir()), checkouts: []string{"repo", "planner"}}
 	cmd := exec.Command(os.Args[0], s.marker+"todo-app-12345678/repo/fe2f344a-a944-4c22-8d50-ab9b987130f2")
 	cmd.Env = append(os.Environ(), "TEST_ROLE=leftover")

@@ -118,7 +118,7 @@ Live updates read the latest event ID with one indexed maximum query. Each log p
 
 ## workspace
 
-`workspace.Disk` owns paths, checkpoint markers and filesystem operations for each project. Its `TurnDir` method creates the disposable checkout of a turn that doesn't work in the project's own one. Only implementers and task reviewers do. Startup obtains the same reviewer names from `agent/routing` and supplies them to `Checkouts` when cleaning up interrupted work.
+`workspace.Disk` owns paths, checkpoint markers and filesystem operations for each project. Its `TurnDir` method creates the disposable checkout of a turn that doesn't work in the candidate. Only implementers and task reviewers do. Startup obtains the same reviewer names from `agent/routing` and supplies them to `Checkouts` when cleaning up interrupted work.
 
 File names come from agents and URLs, so they are untrusted. Access goes through `os.Root`, which blocks paths and links that leave the folder. Only regular `.md` files up to 1 MB are imported. Git reserves `.git` at any depth, including case variants.
 
@@ -136,18 +136,17 @@ func RestoreOtherFiles(ctx context.Context, dir, imported, prefix string, approv
 func CheckBranch(ctx context.Context, dir, branch, sha string) error
 func CheckUnfinished(ctx context.Context, dir, branch, sha string) error // also accepts commits on top and another branch
 func ClearLocks(dir string) error                                // of commands that were stopped
-func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error
+func AtCommit(ctx context.Context, dir, sha string) bool        // for a disposable checkout
+func CheckContinuation(ctx context.Context, dir, branch, sha string) error // also no local changes
+func CheckDesignRoom(repo, docsDir string) error                // nothing in place of the design's folder
 func CommitDesign(ctx context.Context, dir, message string) (string, error)
 func Checkpoint(ctx context.Context, dir, message string) (sha string, err error) // no-op if clean
-func RememberIgnored(ctx context.Context, dir string) error      // before a turn
-func CheckIgnored(ctx context.Context, dir string) error         // before its checkpoint
 func Stage(ctx context.Context, dir, path string) error          // checkpoint it even if it is ignored
-func KeepExact(ctx context.Context, dir, path string) error      // no conversion by attributes; repeat after each turn
-func ResetTo(ctx context.Context, dir, sha string) error         // keeps ignored files
-func RestorePath(ctx context.Context, dir, sha, path string) error
+func ResetTo(ctx context.Context, dir, sha, docs string) error   // keeps ignored files, except in the design
+func RestoreDesign(ctx context.Context, dir, sha, docs string) error // only the design
 func Squash(ctx context.Context, dir, baseSHA, message string) (sha string, err error)
 func Push(ctx context.Context, dir string, dst Source, branch, sha string) error
-func Candidate(ctx context.Context, src, dir, branch, sha string) error // separate checkout for a batch
+func Candidate(ctx context.Context, src, dir, branch, sha string) error // separate checkout for a build
 func CandidateDiff(ctx context.Context, dir, base, sha, docs string) (string, error)
 func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string) error
 func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBranch, base string) (string, error)
@@ -161,7 +160,7 @@ func PrepareSync(ctx context.Context, src Source, accepted, dir, branch, baseBra
 - **With a token, git contacts the address that was checked.** The user's own `insteadOf` settings don't apply, and redirects are not followed with the token. If a repo on GitHub was renamed, git is given its new address, as long as that is on GitHub too.
 - **Only** `https`, `ssh` and local paths are accepted as sources.
 
-`Checkpoint` stages everything except new files that the repo ignores, including changes the agent committed itself. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn. The engine uses `KeepExact` for the approved design, so that an agent can't change it by adding attributes that convert files.
+`Checkpoint` stages everything except new files that the repo ignores, including changes the agent committed itself. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn. Both `ResetTo` and `RestoreDesign` store and check out the approved design byte for byte, so that an agent can't change it by adding attributes that convert files. `Promote` is the only function that changes the owner's checkout. It accepts only a clean one, runs a fast-forward that refuses to overwrite ignored files, and does nothing if the branch already has the commit.
 
 ## hosting
 
@@ -211,7 +210,7 @@ loop:
 
 For an agent turn, `perform` does the following:
 
-1. Prepare the checkout: the repo for the implementer and the task reviewer, a disposable copy for everyone else. A turn that continues a suspended one keeps its checkout and output folder.
+1. Prepare the checkout: the candidate for the implementer and the task reviewer, a disposable copy for everyone else. A turn that continues a suspended one keeps its checkout and output folder.
 2. Build the prompt and create the run as `queued`.
 3. Wait for a slot from that agent's gate, then mark the run `running`.
 4. Record a known session ID before launching the CLI, or save it as soon as the CLI reports it. Run the turn with a timeout and measure its duration.

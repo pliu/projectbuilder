@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,8 +21,8 @@ import (
 	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
-// simulation runs a project with the real workflow rules, prompts and output
-// checks, but without a store or git.
+// simulation plans a project with the real workflow rules, prompts and output
+// checks, but without a store or git. The engine's tests cover the rest.
 type simulation struct {
 	t         *testing.T
 	workspace workspace.Disk
@@ -74,16 +73,7 @@ func (s *simulation) apply(c project.Change, err error) {
 		upsert(&s.revs, r, func(o project.DesignRevision) bool { return o.Number == r.Number })
 		s.snapshot.Revision = &r
 	}
-	for _, t := range c.Tasks {
-		list := &s.snapshot.Tasks
-		if t.IsBuildReview() {
-			list = &s.snapshot.BuildReviews
-		}
-		upsert(list, t, func(o project.Task) bool { return o.ID == t.ID })
-	}
-	for _, f := range c.Findings {
-		upsert(&s.snapshot.Findings, f, func(o project.Finding) bool { return o.ID == f.ID })
-	}
+	s.snapshot.Tasks = append(s.snapshot.Tasks, c.Tasks...)
 	if c.Run != nil {
 		s.runs = append(s.runs, *c.Run)
 	}
@@ -104,12 +94,6 @@ func (s *simulation) step(a project.Action) {
 		o.Result = project.RepoPrepared{BaseSHA: "base"}
 	case project.PublishDesign:
 		o.Result = project.DesignPublished{Commit: "design"}
-	case project.StartTask:
-		o.Result = project.TaskStarted{BaseSHA: "start"}
-	case project.FinalizeTask:
-		o.Result = project.TaskFinalized{Commit: "task"}
-	case project.Deliver:
-		o.Result = project.Delivered{}
 	default:
 		o.Run, o.Result = s.turn(a)
 	}
@@ -134,26 +118,12 @@ func (s *simulation) turn(a project.Action) (*project.Run, project.Result) {
 	if r == nil || r.SessionID == "" || log.Len() == 0 {
 		s.t.Fatalf("%s: result %+v, error %v, log %q", run.Kind, r, err, log.String())
 	}
-	run.CostUSD, run.CostSource = r.CostUSD, project.CostSource(r.CostSource)
-	if r.Usage != nil {
-		run.Tokens = &project.Tokens{Input: r.Usage.InputTokens, CachedInput: r.Usage.CachedInputTokens, CacheWrite: r.Usage.CacheWriteTokens, Output: r.Usage.OutputTokens}
-	}
-	if limit, ok := errors.AsType[*agent.LimitError](err); ok {
-		return run, project.Failed{Kind: project.FailureLimited, Message: err.Error(), RetryAt: limit.RetryAt}
-	}
-	if err != nil {
-		return run, project.Failed{Kind: project.FailureRetryable, Message: err.Error()}
-	}
-	result, err := roles.ReadOutput(a, s.snapshot, dir.Files().Read)
-	if _, ok := errors.AsType[*roles.OutputError](err); ok {
-		return run, project.Failed{Kind: project.FailureRetryable, Message: err.Error()}
-	}
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	if done, ok := result.(project.Implemented); ok {
-		done.CheckpointSHA = "checkpoint"
-		result = done
+	result, err := roles.ReadOutput(a, s.snapshot, dir.Files().Read)
+	if err != nil {
+		s.t.Fatal(err)
 	}
 	return run, result
 }
@@ -180,55 +150,6 @@ func (s *simulation) untilDesign() {
 		s.run()
 	}
 }
-
-// reviews returns how many findings each review of a task had.
-func (s *simulation) reviews(task int, stage project.Stage) []int {
-	t := s.snapshot.ReviewAfter(3)
-	if task > 0 {
-		t = s.snapshot.Tasks[task-1]
-	}
-	var out []int
-	for _, r := range s.runs {
-		if r.TaskID == t.ID && r.Stage == stage && r.Kind == project.RunReview && r.Status == project.RunSucceeded {
-			n := 0
-			for _, f := range s.snapshot.Findings {
-				if f.TaskID == t.ID && f.Stage == stage && f.Iteration == r.Iteration {
-					n++
-				}
-			}
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
-func (s *simulation) expect(correctness [3][]int, cleanup []int, statuses ...project.TaskStatus) {
-	s.t.Helper()
-	if s.snapshot.Project.Phase != project.PhaseCompleted {
-		s.t.Fatalf("the project is %s in %s: %s", s.snapshot.Project.State, s.snapshot.Project.Phase, s.snapshot.Project.Error)
-	}
-	if got := s.reviews(0, project.StageCleanup); !slices.Equal(got, cleanup) {
-		s.t.Errorf("build cleanup findings %v, want %v", got, cleanup)
-	}
-	for i, t := range s.snapshot.Tasks {
-		if got := s.reviews(i+1, project.StageCorrectness); !slices.Equal(got, correctness[i]) {
-			s.t.Errorf("task %d: correctness reviews found %v, want %v", i+1, got, correctness[i])
-		}
-		if got := s.reviews(i+1, project.StageCleanup); len(got) != 0 {
-			s.t.Errorf("unexpected cleanup on task %d: %v", i+1, got)
-		}
-		if t.Status != statuses[i] {
-			s.t.Errorf("task %d is %s, want %s", i+1, t.Status, statuses[i])
-		}
-	}
-}
-
-const done = project.TaskDone
-
-var (
-	correct = [3][]int{{0}, {1, 0}, {2, 1, 0}}
-	clean   = []int{0}
-)
 
 func TestDefaultProject(t *testing.T) {
 	s := newSimulation(t, "A todo list.\n\nWith `code`.")
@@ -267,27 +188,6 @@ func TestDefaultProject(t *testing.T) {
 	}
 	if want := []project.ResponseAction{project.ResponseChanged, project.ResponseNotChanged, project.ResponseChanged}; !slices.Equal(actions, want) {
 		t.Errorf("responses: %v", actions)
-	}
-
-	s.command(project.Approve{Revision: 2})
-	s.run()
-	s.expect(correct, clean, done, done, done)
-	same := map[project.RunKind]project.Run{}
-	for _, r := range s.runs {
-		if r.CostUSD == nil || *r.CostUSD <= 0 || r.CostSource != project.CostSimulated || r.Tokens == nil {
-			t.Fatalf("%s: usage %+v", r.Kind, r.RunUsage)
-		}
-		if first, ok := same[r.Kind]; ok && (*first.CostUSD != *r.CostUSD || *first.Tokens != *r.Tokens) {
-			t.Errorf("%s: usage %+v and then %+v", r.Kind, first.RunUsage, r.RunUsage)
-		}
-		same[r.Kind] = r
-	}
-	if got := s.reviews(0, project.StageCorrectness); !slices.Equal(got, []int{0}) {
-		t.Fatalf("build correctness: %v", got)
-	}
-	f := files(t, s.rep)
-	if got := slices.Sorted(maps.Keys(f)); !slices.Equal(got, []string{"simulated/task-1.md", "simulated/task-2.md", "simulated/task-3.md"}) {
-		t.Errorf("files in the repo: %v", got)
 	}
 }
 
@@ -332,6 +232,7 @@ func TestSameHeaderSameFiles(t *testing.T) {
 		h := Header{Kind: kind, Project: "P", Brief: "B", Round: 2, Revision: 1, Task: 2, Stage: "correctness", Iteration: 1, Attempt: 1,
 			Findings: []string{"f1", "f2"}, Comments: []HeaderComment{{ID: "c1", Body: "x"}}}
 		var all []map[string]string
+		var results []*agent.Result
 		for range 2 {
 			turn := newTurn(t, h)
 			turn.SessionID = "known"
@@ -339,7 +240,14 @@ func TestSameHeaderSameFiles(t *testing.T) {
 			if err != nil || r.SessionID != "known" {
 				t.Fatal(r, err)
 			}
+			if r.CostUSD == nil || *r.CostUSD <= 0 || r.CostSource != agent.CostSimulated || r.Usage == nil || turn.Log.(*bytes.Buffer).Len() == 0 {
+				t.Errorf("%s: result %+v, log %q", kind, r, turn.Log)
+			}
+			results = append(results, r)
 			all = append(all, files(t, turn.OutputDir), files(t, turn.WorkDir))
+		}
+		if !reflect.DeepEqual(results[0], results[1]) {
+			t.Errorf("%s: got %+v and then %+v", kind, results[0], results[1])
 		}
 		if len(all[0]) == 0 || !reflect.DeepEqual(all[:2], all[2:]) {
 			t.Errorf("%s: got %v and then %v", kind, all[:2], all[2:])
@@ -451,6 +359,33 @@ func TestDifficultInput(t *testing.T) {
 		t.Fatalf("%s: %.500s", s.snapshot.Project.State, s.snapshot.Project.Error)
 	}
 	s.command(project.Approve{Revision: 2})
-	s.run()
-	s.expect(correct, clean, done, done, done)
+	s.step(project.Next(s.snapshot)) // publish the design
+	s.step(project.Next(s.snapshot))
+	if len(s.snapshot.Tasks) != 3 {
+		t.Fatalf("%d tasks: %s", len(s.snapshot.Tasks), s.snapshot.Project.Error)
+	}
+}
+
+func TestDirectedTurns(t *testing.T) {
+	for directive, first := range map[string]Header{
+		"crash": {Kind: "implement", Task: 4, PreviousTasks: 3, Stage: "correctness", Iteration: 1, Attempt: 1},
+		"limit": {Kind: "review", Task: 4, PreviousTasks: 3, Stage: "correctness", Iteration: 1, Attempt: 1},
+	} {
+		first.Directives = []string{directive}
+		if failure(first) == nil {
+			t.Errorf("%s: the first task works", directive)
+		}
+		later, again := first, first
+		later.Task, again.Iteration = 5, 2
+		for _, h := range []Header{later, again} {
+			if err := failure(h); err != nil {
+				t.Errorf("%s: task %d, iteration %d: %v", directive, h.Task, h.Iteration, err)
+			}
+		}
+	}
+	for tasks, directives := range map[int][]string{1: {"one-task"}, 3: nil} {
+		if got := len(breakdown(Header{Kind: "breakdown", Directives: directives}).result["tasks"].([]object)); got != tasks {
+			t.Errorf("%v: %d tasks", directives, got)
+		}
+	}
 }

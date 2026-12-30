@@ -841,14 +841,7 @@ func TestContinueBuild(t *testing.T) {
 			if err := os.WriteFile(file, original, 0600); err != nil {
 				t.Fatal(err)
 			}
-			stale := filepath.Join(p.Folder, "reset-to")
-			if err := os.WriteFile(stale, []byte("obsolete"), 0o644); err != nil {
-				t.Fatal(err)
-			}
 			p = b.post(base+"/continue", next)
-			if _, err := os.Stat(stale); !os.IsNotExist(err) {
-				t.Fatalf("completed build's marker survived: %v", err)
-			}
 			if p.TasksTotal != 0 || p.TasksFinished != 0 || p.HasIssues || p.Phase != project.PhasePlanning || len(p.Builds) != 2 || p.Builds[1].Brief != next.Brief {
 				t.Fatalf("continued: %s %s", p.Phase, p.Error)
 			}

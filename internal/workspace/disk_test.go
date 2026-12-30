@@ -77,21 +77,21 @@ func TestLayout(t *testing.T) {
 	f := setup(t)
 	f.write(f.run.Output(), map[string]string{"overview.md": "o", "modules/storage.md": "s", "001-storage.md": "t"})
 	f.ok(f.Create(todo)) // again, as after a restart
-	f.ok(os.Mkdir(f.RepoDir(todo), 0o755))
+	f.ok(os.Mkdir(f.CandidateDir(todo), 0o755))
 	f.ok(f.ImportDesign(todo, f.run.Files(), 1, []string{"overview.md", "modules/storage.md"}))
 	f.ok(f.ImportTasks(todo, f.run.Files(), 1, []string{"001-storage.md"}))
 	f.ok(f.PublishDesign(todo, revisionWith(1, []string{"overview.md", "modules/storage.md"})))
 	f.expect("", map[string]string{
-		"repo/docs/architecture/todo-app/overview.md":        "o",
-		"repo/docs/architecture/todo-app/modules/storage.md": "s",
-		"design/rev-001/overview.md":                         "o",
-		"design/rev-001/modules/storage.md":                  "s",
-		"tasks-001/001-storage.md":                           "t",
-		"runs/r1/prompt.md":                                  "the prompt",
-		"runs/r1/log.txt":                                    "",
-		"runs/r1/output/overview.md":                         "o",
-		"runs/r1/output/modules/storage.md":                  "s",
-		"runs/r1/output/001-storage.md":                      "t",
+		"candidate/docs/architecture/todo-app/overview.md":        "o",
+		"candidate/docs/architecture/todo-app/modules/storage.md": "s",
+		"design/rev-001/overview.md":                              "o",
+		"design/rev-001/modules/storage.md":                       "s",
+		"tasks-001/001-storage.md":                                "t",
+		"runs/r1/prompt.md":                                       "the prompt",
+		"runs/r1/log.txt":                                         "",
+		"runs/r1/output/overview.md":                              "o",
+		"runs/r1/output/modules/storage.md":                       "s",
+		"runs/r1/output/001-storage.md":                           "t",
 	})
 	entries, err := os.ReadDir(f.dir)
 	f.ok(err)
@@ -159,8 +159,12 @@ func TestUnsafeDocuments(t *testing.T) {
 		"absolute":     func(f *fixture, dir string) string { return filepath.Join(dir, "good.md") },
 		"empty":        func(f *fixture, dir string) string { return "" },
 		"folder":       func(f *fixture, dir string) string { return "." },
-		"backslash":    func(f *fixture, dir string) string { f.write(dir, map[string]string{`a\b.md`: "x"}); return `a\b.md` },
-		"other type":   func(f *fixture, dir string) string { f.write(dir, map[string]string{"x.html": "x"}); return "x.html" },
+		"git's folder": func(f *fixture, dir string) string {
+			f.write(dir, map[string]string{"extra/.GIT/notes.md": "x"})
+			return "extra/.GIT/notes.md"
+		},
+		"backslash":  func(f *fixture, dir string) string { f.write(dir, map[string]string{`a\b.md`: "x"}); return `a\b.md` },
+		"other type": func(f *fixture, dir string) string { f.write(dir, map[string]string{"x.html": "x"}); return "x.html" },
 		"too large": func(f *fixture, dir string) string {
 			f.write(dir, map[string]string{"big.md": strings.Repeat("x", safefile.MaxSize+1)})
 			return "big.md"
@@ -313,6 +317,38 @@ func TestLinkedProjectFolder(t *testing.T) {
 	}
 }
 
+// The repo is the human's, so a build must never be mistaken to be there.
+func TestSavedDir(t *testing.T) {
+	f := setup(t)
+	batch := &project.Improvement{Stage: project.ImprovementBuild, Batches: []project.Batch{{Build: 2, RevisionBase: "evaluated"}}}
+	for name, c := range map[string]struct {
+		project   project.Project
+		candidate bool
+	}{
+		"planning":              {project.Project{Phase: project.PhasePlanning, BaseSHA: "base"}, false},
+		"design published":      {project.Project{Phase: project.PhaseBreakdown, BaseSHA: "base", DesignCommit: "design"}, true},
+		"delivery":              {project.Project{Phase: project.PhaseDelivery, BaseSHA: "base", DesignCommit: "design"}, true},
+		"cancelled":             {project.Project{Phase: project.PhaseCancelled, BaseSHA: "base", DesignCommit: "design"}, true},
+		"completed":             {project.Project{Phase: project.PhaseCompleted, BaseSHA: "base", DesignCommit: "design"}, false},
+		"design to be replaced": {project.Project{Phase: project.PhasePlanning, BaseSHA: "base", Improvement: batch}, true},
+	} {
+		p := c.project
+		p.DirName = todo.DirName
+		want := f.RepoDir(p)
+		if c.candidate {
+			want = f.CandidateDir(p)
+		}
+		if got := f.SavedDir(p); got != want {
+			t.Errorf("%s: %s", name, got)
+		}
+		f.ok(f.MarkReset(p))
+		// Only the candidate is ever reset.
+		if pending, err := f.PendingReset(p); err != nil || pending != c.candidate {
+			t.Errorf("%s: pending reset %t, %v", name, pending, err)
+		}
+	}
+}
+
 func TestRunOfAnotherProject(t *testing.T) {
 	f := setup(t)
 	f.write(f.run.Output(), map[string]string{"a.md": "a"})
@@ -365,9 +401,9 @@ func TestPublish(t *testing.T) {
 	f.ok(f.ImportDesign(todo, f.run.Files(), 1, []string{"overview.md", "modules/b.md"}))
 	f.ok(f.ImportDesign(todo, f.run.Files(), 2, []string{"c.md"}))
 	own := map[string]string{"main.go": "m", "docs/readme.md": "r", "docs/architecture/other/x.md": "x"}
-	f.write(f.RepoDir(todo), own)
-	f.write(f.RepoDir(todo), map[string]string{"docs/architecture/todo-app/old.md": "old"})
-	f.write(filepath.Join(filepath.Dir(f.RepoDir(todo)), designDir(1)), map[string]string{".DS_Store": "x", "draft.md": "x"})
+	f.write(f.CandidateDir(todo), own)
+	f.write(f.CandidateDir(todo), map[string]string{"docs/architecture/todo-app/old.md": "old"})
+	f.write(filepath.Join(filepath.Dir(f.CandidateDir(todo)), designDir(1)), map[string]string{".DS_Store": "x", "draft.md": "x"})
 	files := map[int][]string{1: {"overview.md", "modules/b.md"}, 2: {"c.md"}}
 	for revision, design := range map[int]map[string]string{
 		1: {"docs/architecture/todo-app/overview.md": "1", "docs/architecture/todo-app/modules/b.md": "1"},
@@ -375,7 +411,7 @@ func TestPublish(t *testing.T) {
 	} {
 		f.ok(f.PublishDesign(todo, revisionWith(revision, files[revision])))
 		maps.Copy(design, own)
-		f.expect("repo", design)
+		f.expect("candidate", design)
 	}
 	if err := f.PublishDesign(todo, revisionWith(3, files[1])); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing revision: %v", err)
@@ -390,10 +426,10 @@ func TestPublishThroughLinks(t *testing.T) {
 			f.ok(f.ImportDesign(todo, f.run.Files(), 1, []string{"overview.md"}))
 			target := t.TempDir()
 			if inside {
-				target = filepath.Join(f.RepoDir(todo), "elsewhere")
+				target = filepath.Join(f.CandidateDir(todo), "elsewhere")
 			}
 			f.write(target, map[string]string{"keep.md": "k"})
-			at := filepath.Join(f.RepoDir(todo), link)
+			at := filepath.Join(f.CandidateDir(todo), link)
 			f.ok(os.MkdirAll(filepath.Dir(at), 0o755))
 			f.ok(os.Symlink(target, at))
 			if err := f.PublishDesign(todo, revisionWith(1, []string{"overview.md"})); err == nil || !strings.Contains(err.Error(), link) {

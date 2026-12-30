@@ -294,8 +294,8 @@ func (o *output) plan(s project.Snapshot) project.Result {
 			o.problem(`"documents" must list at least one modules/<name>.md`)
 		}
 		var comments []string
-		if s.Revision != nil && s.Revision.Number > s.Previous().Revision {
-			for _, c := range s.Revision.Comments {
+		if r := s.BuildRevision(); r != nil {
+			for _, c := range r.Comments {
 				comments = append(comments, c.ID)
 			}
 		}
@@ -331,7 +331,7 @@ func (o *output) breakdown(s project.Snapshot) project.Result {
 	if len(r.Tasks) == 0 {
 		o.problem(`"tasks" must list at least one task`)
 	}
-	if s.Project.Candidate() {
+	if s.Project.BuildsBatch() {
 		total := 0
 		for _, n := range r.Counts {
 			if n < 1 || n > len(r.Tasks) {

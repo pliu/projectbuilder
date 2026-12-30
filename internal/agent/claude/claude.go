@@ -37,7 +37,8 @@ func (*Agent) Available(ctx context.Context) bool {
 	status := struct {
 		LoggedIn bool `json:"loggedIn"`
 	}{true}
-	_ = json.Unmarshal([]byte(cli.Output(ctx, Name, "auth", "status", "--json")), &status)
+	result, _ := cli.Output(ctx, Name, "auth", "status", "--json") // warnings are no part of it
+	_ = json.Unmarshal([]byte(result), &status)
 	return status.LoggedIn
 }
 

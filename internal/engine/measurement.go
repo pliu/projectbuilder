@@ -43,7 +43,7 @@ func (a *action) measure(ctx context.Context, sha string) (*project.Measurement,
 		return nil, err
 	}
 	defer cleanup(false)
-	if err = gitops.PlannerCheckout(ctx, a.repo(), dir, sha, p.DocsDir()); err != nil {
+	if err = gitops.PlannerCheckout(ctx, a.Workspace.SavedDir(p), dir, sha, p.DocsDir()); err != nil {
 		return nil, err
 	}
 	limited, cancel := context.WithTimeout(ctx, 5*time.Minute)

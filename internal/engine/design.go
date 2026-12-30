@@ -2,61 +2,11 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path"
-	"slices"
-	"strings"
 
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 )
-
-// roomForDesign accepts an existing architecture directory, but no links,
-// files or submodules in its place or above it.
-func roomForDesign(repo, docsDir string) error {
-	root, err := os.OpenRoot(repo)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	dir := "."
-	// Git looks up the imported paths by exact name, even when the disk
-	// resolves another spelling to the same directory.
-	entries, err := fs.ReadDir(root.FS(), dir)
-	if err != nil {
-		return err
-	}
-	exact := true
-	for part := range strings.SplitSeq(docsDir, "/") {
-		exact = exact && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == part })
-		dir = path.Join(dir, part)
-		info, err := root.Lstat(dir)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is not a folder", errNoRoom, docsDir, dir)
-		}
-		// Git has no empty folders, except in place of submodules.
-		entries, err = fs.ReadDir(root.FS(), dir)
-		if err != nil {
-			return err
-		}
-		if len(entries) == 0 {
-			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is a submodule", errNoRoom, docsDir, dir)
-		}
-	}
-	if !exact {
-		return fmt.Errorf("%w: the repository spells %s differently on this disk", errNoRoom, docsDir)
-	}
-	return nil
-}
 
 // replacedDocuments lists the documents that a new design retires if it omits
 // them: those of the accepted design, and of the build's own earlier revisions if
@@ -74,12 +24,18 @@ func (a *action) replacedDocuments() (files []string) {
 // publishDesign commits the approved design as the only change since the start.
 func (a *action) publishDesign(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
-	// Approval and publication can be separated by a pause or shutdown.
 	if err := a.finishReset(ctx, p); err != nil {
 		return nil, err
 	}
+	// Approval and publication can be separated by a pause or shutdown.
 	if err := a.requireClean(ctx, p.DesignBase()); err != nil {
 		return nil, err
+	}
+	// From here on, the build has a checkout of its own. A revised design continues in it.
+	if !p.InCandidate() {
+		if err := gitops.Candidate(ctx, a.Workspace.RepoDir(p), a.Workspace.CandidateDir(p), p.WorkBranch, p.BaseSHA); err != nil {
+			return nil, err
+		}
 	}
 	// This also keeps git from converting the design.
 	if err := a.reset(ctx, p, p.DesignBase()); err != nil {

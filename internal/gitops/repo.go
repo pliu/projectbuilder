@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -260,82 +261,61 @@ func Stage(ctx context.Context, dir, path string) error {
 	return err
 }
 
-// KeepExact makes git store and check out a path byte for byte, whatever attributes
-// the repo has. An agent can undo this, so call it again after each turn, before
-// ResetTo or RestorePath. These then write all files under the path anew.
-func KeepExact(ctx context.Context, dir, path string) error {
-	if !plainPath.MatchString(path) {
-		return fmt.Errorf("unsupported path %q", path)
-	}
+// ResetTo returns the working copy to a commit on the work branch, with the design's folder
+// exactly as it is there. It removes untracked files but keeps those that the commit
+// ignores, such as installed dependencies.
+func ResetTo(ctx context.Context, dir, sha, docs string) error {
 	r, err := open(ctx, dir)
 	if err != nil {
 		return err
 	}
-	// An agent may have replaced the marker with a directory.
-	if err := os.RemoveAll(filepath.Join(r.dir, ".git", exactFile)); err != nil {
-		return err
-	}
-	if err := r.configureExact(path); err != nil {
-		return err
-	}
-	// Git would leave a file alone that was converted when it was checked out.
-	return r.removeFromIndex(ctx, path)
-}
-
-// ResetTo returns the working copy to a commit on the work branch. It removes
-// untracked files but keeps those that the commit ignores, such as installed
-// dependencies. Ignored files that were moved since RememberIgnored return too.
-func ResetTo(ctx context.Context, dir, sha string) error {
-	r, err := open(ctx, dir)
-	if err != nil {
+	if err := r.restoreDesign(ctx, sha, docs); err != nil {
 		return err
 	}
 	return r.unlocking(".", func() error {
-		// A hard reset deletes files that only the index has, even if the commit
-		// ignores them. An agent may have added the owner's.
-		if _, err := r.git(ctx, "reset", "--quiet", "--mixed", sha, "--"); err != nil {
-			return err
-		}
-		m, err := r.remembered()
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if err := r.uncover(ctx, m); err != nil {
-			return err
-		}
 		if _, err := r.git(ctx, "reset", "--quiet", "--hard", sha, "--"); err != nil {
 			return err
 		}
-		if err := r.removeUntracked(ctx, m); err != nil {
+		if err := r.removeUntracked(ctx); err != nil {
 			return err
 		}
 		return r.emptySubmodules(ctx)
 	})
 }
 
-// RestorePath makes a path exactly what it was in a commit, without touching
-// anything else. Ignored files under the path are removed too.
-func RestorePath(ctx context.Context, dir, sha, path string) error {
-	if top, _, _ := strings.Cut(path, "/"); !fs.ValidPath(path) || path == "." || strings.EqualFold(top, ".git") {
-		return fmt.Errorf("unsupported path %q", path)
-	}
+// RestoreDesign makes the design's folder exactly what it was in a commit, without
+// touching anything else. Ignored files in it are removed too.
+func RestoreDesign(ctx context.Context, dir, sha, docs string) error {
 	r, err := open(ctx, dir)
 	if err != nil {
 		return err
 	}
-	entry, err := r.git(ctx, "ls-tree", sha, "--", path)
+	return r.restoreDesign(ctx, sha, docs)
+}
+
+func (r repo) restoreDesign(ctx context.Context, sha, docs string) error {
+	// From here on, git stores and checks out the design byte for byte, whatever attributes
+	// the repo has. An agent may have undone this, or replaced the marker with a directory.
+	if err := os.RemoveAll(filepath.Join(r.dir, ".git", exactFile)); err != nil {
+		return err
+	}
+	if err := r.configureExact(docs); err != nil {
+		return err
+	}
+	entry, err := r.git(ctx, "ls-tree", sha, "--", docs)
 	if err != nil {
 		return err
 	}
-	return r.unlocking(path, func() error {
+	return r.unlocking(docs, func() error {
 		// Git's own clean skips what is inside a nested repo.
-		if err := r.removeFiles(ctx, path); err != nil {
+		if err := r.removeFiles(ctx, docs); err != nil {
 			return err
 		}
-		if entry == "" {
-			return r.removeFromIndex(ctx, path)
+		// Git would leave a file alone that was converted when it was checked out.
+		if err := r.removeFromIndex(ctx, docs); err != nil || entry == "" {
+			return err
 		}
-		_, err := r.git(ctx, "restore", "--source="+sha, "--staged", "--worktree", "--", path)
+		_, err := r.git(ctx, "restore", "--source="+sha, "--staged", "--worktree", "--", docs)
 		return err
 	})
 }
@@ -483,8 +463,8 @@ func identity(ctx context.Context) ([]string, error) {
 	}, nil
 }
 
-// CheckBranch inspects a completed checkout without running open, which
-// would change HEAD and clean up Git state before we know whose edits are there.
+// CheckBranch inspects a checkout without running open, which would change HEAD and clean
+// up Git state before we know whose edits are there. That never happens in the human's.
 func CheckBranch(ctx context.Context, dir, branch, sha string) error {
 	c, err := inspected(dir)
 	if err != nil {
@@ -496,7 +476,7 @@ func CheckBranch(ctx context.Context, dir, branch, sha string) error {
 		}
 	}
 	if head, err := c.run(ctx, "rev-parse", "--verify", "HEAD"); err != nil || head != sha {
-		return fmt.Errorf("the project branch moved since completion. Save your work elsewhere and restore %s to %s before continuing", branch, sha)
+		return fmt.Errorf("the project branch has moved. Save your work elsewhere and restore %s to %s before continuing", branch, sha)
 	}
 	return nil
 }
@@ -521,6 +501,16 @@ func CheckUnfinished(ctx context.Context, dir, branch, sha string) error {
 	return err
 }
 
+// AtCommit reports whether a disposable checkout is still at a commit, on whatever branch.
+func AtCommit(ctx context.Context, dir, sha string) bool {
+	c, err := inspected(dir)
+	if err != nil {
+		return false
+	}
+	head, err := c.run(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	return err == nil && head == sha
+}
+
 // inspected returns the command for reading from a checkout that must not be changed.
 func inspected(dir string) (command, error) {
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
@@ -534,30 +524,63 @@ func inspected(dir string) (command, error) {
 	return c, nil
 }
 
-// globalIgnoreFile returns the user's ignore rules for all repos, if there are any.
-func globalIgnoreFile(ctx context.Context) string {
-	// Outside of a repo, this reads only the user's and the system's settings.
-	file, err := (command{}).run(ctx, "config", "--type=path", "--get", "core.excludesFile")
+// ErrNoRoom means that something in the repo is in the place of the design's folder.
+var ErrNoRoom = errors.New("the design can't be added")
+
+// CheckDesignRoom accepts an existing architecture directory, but no links,
+// files or submodules in its place or above it.
+func CheckDesignRoom(repo, docsDir string) error {
+	root, err := os.OpenRoot(repo)
 	if err != nil {
-		config := os.Getenv("XDG_CONFIG_HOME")
-		if config == "" {
-			config = filepath.Join(os.Getenv("HOME"), ".config")
+		return err
+	}
+	defer root.Close()
+	dir := "."
+	// Git looks up the imported paths by exact name, even when the disk
+	// resolves another spelling to the same directory.
+	entries, err := fs.ReadDir(root.FS(), dir)
+	if err != nil {
+		return err
+	}
+	exact := true
+	for part := range strings.SplitSeq(docsDir, "/") {
+		exact = exact && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == part })
+		dir = path.Join(dir, part)
+		info, err := root.Lstat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
 		}
-		file = filepath.Join(config, "git", "ignore")
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is not a folder", ErrNoRoom, docsDir, dir)
+		}
+		// Git has no empty folders, except in place of submodules.
+		entries, err = fs.ReadDir(root.FS(), dir)
+		if err != nil {
+			return err
+		}
+		if len(entries) == 0 {
+			return fmt.Errorf("%w: the design goes to %s, but %s in the repository is a submodule", ErrNoRoom, docsDir, dir)
+		}
 	}
-	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(file) {
-		return ""
+	if !exact {
+		return fmt.Errorf("%w: the repository spells %s differently on this disk", ErrNoRoom, docsDir)
 	}
-	return file
+	return nil
 }
 
-// CheckContinuation additionally checks for changes before modifying the checkout.
-func CheckContinuation(ctx context.Context, dir, branch, sha, design string) error {
+// CheckContinuation additionally checks that a build leaves no work of the human's behind.
+// Ignored files can stay, since a build doesn't change them.
+func CheckContinuation(ctx context.Context, dir, branch, sha string) error {
 	if err := CheckBranch(ctx, dir, branch, sha); err != nil {
 		return err
 	}
-	c := (repo{dir: dir}).command()
-	c.env = []string{"GIT_OPTIONAL_LOCKS=0"}
+	c, err := inspected(dir)
+	if err != nil {
+		return err
+	}
 	if hidden, err := c.hiddenPaths(ctx); err != nil {
 		return err
 	} else if hidden != "" {
@@ -569,56 +592,6 @@ func CheckContinuation(ctx context.Context, dir, branch, sha, design string) err
 	}
 	if status != "" {
 		return fmt.Errorf("the project checkout has local changes. Save them elsewhere or stash them, including untracked files, before continuing: %s", status)
-	}
-	// Reset removes local Git configuration and info/exclude. Only count the
-	// checkout's own ignore rules and the user's global ones, which reset
-	// follows too. The design is replaced in full, so even ignored files there
-	// would be lost.
-	//
-	// Reset removes untracked ignore files outside ignored folders,
-	// even when a rule hides the ignore file itself.
-	kept := []string{"--exclude-per-directory=.gitignore", "--exclude=!.gitignore", "--directory", "--no-empty-directory"}
-	if file := globalIgnoreFile(ctx); file != "" {
-		kept = append(kept, "--exclude-from="+file)
-	}
-	// Git doesn't list what is behind an ignored file or a nested repo.
-	for _, parent := range parents(design) {
-		info, err := os.Lstat(filepath.Join(dir, parent))
-		if errors.Is(err, fs.ErrNotExist) {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		if _, err := os.Lstat(filepath.Join(dir, parent, ".git")); err == nil || !info.IsDir() {
-			return fmt.Errorf("continuing would remove %q or files in it. Move it elsewhere first", parent)
-		}
-	}
-	for _, args := range [][]string{kept, {"--", design}} {
-		files, err := c.run(ctx, append([]string{"ls-files", "--others", "-z"}, args...)...)
-		if err != nil {
-			return err
-		}
-		if first, _, _ := strings.Cut(files, "\x00"); first != "" {
-			return fmt.Errorf("continuing would remove %q. Save it elsewhere first", first)
-		}
-	}
-	// Reset empties submodules, including ignored files inside them.
-	links, err := (repo{dir: dir}).links(ctx)
-	if err != nil {
-		return err
-	}
-	for _, name := range links {
-		entries, err := os.ReadDir(filepath.Join(dir, name))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if len(entries) > 0 {
-			return fmt.Errorf("continuing would empty submodule %q. Save its contents and deinitialize it first", name)
-		}
 	}
 	return nil
 }

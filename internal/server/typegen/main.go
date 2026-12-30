@@ -42,6 +42,9 @@ func generate() ([]byte, error) {
 	mappings := map[string]string{"time.Time": "string"}
 	var unions strings.Builder
 	for _, name := range names {
+		if name == "ActionKind" || name == "FailureKind" {
+			continue // steps of the engine, which the API doesn't show
+		}
 		mappings["project."+name] = name
 		fmt.Fprintf(&unions, "export type %s = %s;\n", name, strings.Join(values[name], " | "))
 	}

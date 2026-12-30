@@ -206,7 +206,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		return b.design(s, r)
 	case DesignPublished:
 		p.DesignCommit = r.Commit
-		if p.Candidate() && p.Improvement.Current().RevisionBase != "" {
+		if p.BuildsBatch() && p.Improvement.Current().RevisionBase != "" {
 			c := p.Improvement.Current()
 			b.repairBatch(s, "Implement revised design", c.Feedback[len(c.Feedback)-1])
 			b.Tasks[0].CheckpointSHA = r.Commit
@@ -216,7 +216,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		if len(r.Tasks) == 0 {
 			return errors.New("the breakdown has no tasks")
 		}
-		if p.Candidate() {
+		if p.BuildsBatch() {
 			if err := b.assignTasks(s, r); err != nil {
 				return err
 			}
@@ -229,6 +229,15 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 	case ProductReview:
 		return b.reviewProduct(s, r)
 	case Delivered:
+		if p.StaysLocal() {
+			if r != (Delivered{}) {
+				return errors.New("a build that stays local has no pull request")
+			}
+			p.Improvement.Unpublished = append(p.Improvement.Unpublished, s.BuildNumber())
+			b.complete(s)
+			b.event(EventCompleted, "Kept build %d local with pending improvements until explicit publication", s.BuildNumber())
+			break
+		}
 		if err := p.recordDelivery(r); err != nil {
 			return err
 		}
@@ -253,11 +262,11 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		if t.IsBuildReview() {
 			break
 		}
-		if p.Candidate() {
+		if p.BuildsBatch() {
 			b.trackItem(s, t)
 		}
 		if t.Finished() && t.Number == s.Tasks[len(s.Tasks)-1].Number {
-			if p.Candidate() && !p.Improvement.Current().changed() {
+			if p.BuildsBatch() && !p.Improvement.Current().changed() {
 				b.finishBatch(BatchNoChange, "No product changes to apply", false)
 			} else {
 				b.startBuildReview(s, t)
@@ -325,8 +334,8 @@ func (b *builder) ask(s Snapshot, r QuestionsAsked) error {
 func (b *builder) design(s Snapshot, r DesignWritten) error {
 	p := &b.Project
 	p.CurrentRevision++
-	if s.Revision != nil && s.Revision.Number > s.Previous().Revision && len(s.Revision.Comments) > 0 {
-		previous := *s.Revision
+	if current := s.BuildRevision(); current != nil && len(current.Comments) > 0 {
+		previous := *current
 		answers, err := byID(r.Responses)
 		if err != nil {
 			return err
@@ -353,7 +362,7 @@ func (b *builder) design(s Snapshot, r DesignWritten) error {
 		CreatedAt: b.now, Decision: DecisionPending,
 	})
 	p.Phase, p.State = PhaseApproval, StateWaiting
-	if p.Candidate() && p.Improvement.Current().Settings.Delegated {
+	if p.BuildsBatch() && p.Improvement.Current().Settings.Delegated {
 		p.Improvement.Stage, p.State = ImprovementScope, StateActive
 	}
 	b.event(EventDesignReady, "Design revision %d is ready for review", p.CurrentRevision)

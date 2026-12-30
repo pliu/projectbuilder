@@ -183,7 +183,11 @@ func breakdown(h Header) written {
 	w := written{message: "Split the design into tasks", output: map[string]string{}}
 	tasks := []object{}
 	counts := make([]int, h.Items)
-	for i := range max(len(taskTitles), h.Items) {
+	count := len(taskTitles)
+	if directed(h, "one-task") {
+		count = 1
+	}
+	for i := range max(count, h.Items) {
 		title := taskTitles[i%len(taskTitles)]
 		if h.Items > 0 {
 			counts[min(i, h.Items-1)]++

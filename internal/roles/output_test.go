@@ -188,6 +188,7 @@ func TestDesign(t *testing.T) {
 			[]string{`"summary"`, `"title" of entry 1`, `"modules/b.md", but that file does not exist`, `"OVERVIEW.md" twice`, `"../x.md" must be`, `"x.txt" must be`}},
 		"accent in a name": {`{"kind":"design","summary":"S","documents":[{"file":"overview.md","title":"É"},{"file":"modules/a.md","title":"A"},{"file":"modules/é.md","title":"E"}]}`, []string{`"modules/é.md" must contain only ASCII`}},
 		"nested module":    {`{"kind":"design","summary":"S","documents":[{"file":"overview.md","title":"O"},{"file":"modules/a/b.md","title":"A"}]}`, []string{"does not exist", "modules/<name>.md"}},
+		"git's folder":     {`{"kind":"design","summary":"S","documents":[{"file":"overview.md","title":"O"},{"file":"modules/a.md","title":"A"},{"file":"extra/.GIT/x.md","title":"X"}]}`, []string{`Git reserves .git in "extra/.GIT/x.md"`}},
 		"unnamed module":   {`{"kind":"design","summary":"S","documents":[{"file":"overview.md","title":"O"},{"file":"modules/.md","title":"A"}]}`, []string{`"modules/.md" must be`}},
 		"unknown response": {`{"kind":"design","summary":"S",` + listed + `,"responses":[{"comment_id":"c9","action":"changed","note":"n"}]}`, []string{`"c9", which does not exist`}},
 	} {

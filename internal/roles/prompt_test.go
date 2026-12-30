@@ -270,6 +270,7 @@ func TestConditionalParts(t *testing.T) {
 		"limited":             {with(invalid, func(r *project.Run) { r.Status = project.RunLimited }), []string{reset, problems}, 2},
 		"failed after limit":  {with(func(r *project.Run) { r.Status = project.RunLimited }, invalid), []string{reset, problems}, 2},
 		"succeeded since":     {with(invalid, func(r *project.Run) { r.Status = project.RunSucceeded }), nil, 1},
+		"not started since":   {with(invalid, func(r *project.Run) { r.Status, r.StartedAt, r.Error = project.RunFailed, time.Time{}, "logged out" }), []string{reset, problems}, 2},
 		"other iteration":     {with(func(r *project.Run) { invalid(r); r.Iteration = 2 }), nil, 1},
 		"other stage":         {with(func(r *project.Run) { invalid(r); r.Stage = project.StageCleanup }), nil, 1},
 		"other task":          {with(func(r *project.Run) { invalid(r); r.TaskID = "t1" }), nil, 1},
@@ -347,6 +348,13 @@ func TestContinuationPrompt(t *testing.T) {
 	}
 	if len(h.Rounds) != 0 || h.Previous.LastTask != 3 || h.Previous.Revision != 2 || h.Revision != nil {
 		t.Fatalf("context %+v", h)
+	}
+	// A rejected build only counts for the numbering.
+	rejected := in
+	rejected.Snapshot.PreviousBuilds = append(slices.Clone(in.Snapshot.PreviousBuilds), project.Build{Number: 2, Revision: 2, LastRound: 2, LastTask: 5, Brief: "Rejected idea"})
+	text, h = prompt(t, rejected)
+	if !strings.Contains(text, "Make a todo list") || strings.Contains(text, "Rejected idea") || h.Previous.LastTask != 5 {
+		t.Errorf("after a rejected build: tasks up to %d, %s", h.Previous.LastTask, text)
 	}
 	in.Action.Kind = project.DoBreakdown
 	text, _ = prompt(t, in)
@@ -439,7 +447,7 @@ func TestRetryHistoryAfterDiscard(t *testing.T) {
 	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Batches: []project.Batch{{Build: 2, Decision: project.BatchDiscarded, Session: "old"}}}
 	for _, kind := range []project.ActionKind{project.RunPlanner, project.DoBreakdown} {
 		a := project.Action{Kind: kind}
-		old := project.Run{Build: 2, Session: "old", Batch: 1, Kind: a.RunKind(), Status: project.RunFailed, Error: outputErrorIntro + "abandoned.md"}
+		old := project.Run{Build: 2, Session: "old", Batch: 1, Kind: a.RunKind(), Status: project.RunFailed, StartedAt: time.Unix(1, 0), Error: outputErrorIntro + "abandoned.md"}
 		current := old
 		current.Build, current.Session, current.Batch = 3, "", 0
 		current.Error = outputErrorIntro + "current.md"
@@ -646,4 +654,43 @@ func TestBatchContext(t *testing.T) {
 func promptOf(in Input, prefixer Prefixer) (string, error) {
 	prompt, _, err := Prompts(in, prefixer, false)
 	return prompt, err
+}
+
+// Several agents review a build at the same time, and each only repeats its own turn.
+func TestReviewerRetriesOwnTurn(t *testing.T) {
+	in := onTask(project.DoReview, project.StageCorrectness, 1)
+	in.Runs = []project.Run{{
+		Agent: "codex", Build: in.Snapshot.BuildNumber(), Kind: project.RunReview, TaskID: "t2", Stage: project.StageCorrectness, Iteration: 1,
+		Status: project.RunFailed, StartedAt: day, Error: outputErrorIntro + "codex.md",
+	}}
+	for agent, repeated := range map[string]bool{"codex": true, "claude": false} {
+		in.Agent = agent
+		if text, h := prompt(t, in); strings.Contains(text, "codex.md") != repeated || h.Attempt > 1 != repeated {
+			t.Errorf("%s: attempt %d", agent, h.Attempt)
+		}
+	}
+}
+
+func TestOpenFindingsHaveNoInternalIDs(t *testing.T) {
+	got, err := readable(openFindings([]project.Finding{{
+		ID: "f1", TaskID: "t1", Stage: project.StageCorrectness, Kind: project.KindDefect, Title: "T", Body: "B",
+		ResponseAction: project.ResponseDisputed, ResponseNote: "N",
+	}}))
+	if want := `[{"kind":"defect","title":"T","body":"B","response":"disputed","note":"N"}]`; err != nil || strings.TrimSpace(got) != want {
+		t.Errorf("got %s, %v", got, err)
+	}
+}
+
+// An answer without the list would bring back what the owner has removed.
+func TestFeedbackListsRemovedItems(t *testing.T) {
+	s := project.Snapshot{}
+	s.Project.Improvement = &project.Improvement{Batches: []project.Batch{{Items: []project.BatchItem{{}}}}}
+	for list, valid := range map[string]bool{"": false, `"removed":null,`: false, `"removed":[],`: true, `"removed":[1],`: true, `"removed":[2],`: false} {
+		_, err := ReadOutput(project.Action{Kind: project.ReviewFeedback}, s, func(string) ([]byte, error) {
+			return []byte(`{"disposition":"revise",` + list + `"summary":"S"}`), nil
+		})
+		if (err == nil) != valid {
+			t.Errorf("%q: %v", list, err)
+		}
+	}
 }

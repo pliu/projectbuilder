@@ -146,5 +146,5 @@ func TestProtectOwnerEditsOnResumeAndRetry(t *testing.T) {
 	if err := service.Do(t.Context(), id, project.Retry{Guidance: ""}); err != nil {
 		t.Fatal(err)
 	}
-	b.completed(b.settle(id), done, done, done)
+	b.completed(b.settle(id), done)
 }

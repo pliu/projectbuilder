@@ -186,6 +186,18 @@ func (b *bench) reviewing() string {
 	return id
 }
 
+// building returns a project whose design is committed, so that it has a candidate.
+func (b *bench) building() string {
+	b.Helper()
+	id := b.reviewing()
+	if err := b.approve(b.Context(), id); err != nil {
+		b.Fatal(err)
+	}
+	b.advance(id, project.DesignPublished{Commit: "b"})
+	b.calls = nil
+	return id
+}
+
 func (b *bench) equalCalls(want ...string) {
 	b.Helper()
 	if !slices.Equal(b.calls, want) {
@@ -784,7 +796,7 @@ func TestApprovalUsesReviewedBytes(t *testing.T) {
 	if err := b.Workspace.PublishDesign(p.Project, r); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(filepath.Join(b.Workspace.RepoDir(p.Project), p.DocsDir(), doc)); err != nil || string(got) != "edited" {
+	if got, err := os.ReadFile(filepath.Join(b.Workspace.CandidateDir(p.Project), p.DocsDir(), doc)); err != nil || string(got) != "edited" {
 		t.Fatalf("published %q, %v", got, err)
 	}
 	b.write(filepath.Join(p.Folder, "design", "approved-001", doc), "tampered")
@@ -887,7 +899,7 @@ func TestLiveReadCounts(t *testing.T) {
 
 func TestCheckoutRecoveryNotice(t *testing.T) {
 	b := newBench(t)
-	id := b.reviewing()
+	id := b.building()
 	if err := b.Do(t.Context(), id, project.Cancel{Build: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -917,18 +929,7 @@ func TestCheckoutRecoveryNotice(t *testing.T) {
 // A paused project keeps the work of a suspended turn until its owner discards it.
 func TestDiscardWork(t *testing.T) {
 	b := newBench(t)
-	id := b.create()
-	snapshot, err := b.Store.Snapshot(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	change, err := project.Advance(snapshot, project.Next(snapshot), project.Outcome{Now: time.Now(), Result: project.RepoPrepared{BaseSHA: "base"}})
-	if err == nil {
-		err = b.Store.Commit(t.Context(), id, change)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := b.building()
 	if err := b.Do(t.Context(), id, project.Pause{}); err != nil {
 		t.Fatal(err)
 	}
@@ -937,10 +938,11 @@ func TestDiscardWork(t *testing.T) {
 		t.Errorf("without unfinished work: %v", err)
 	}
 
-	if snapshot, err = b.Store.Snapshot(t.Context(), id); err != nil {
+	snapshot, err := b.Store.Snapshot(t.Context(), id)
+	if err != nil {
 		t.Fatal(err)
 	}
-	run := project.NewRun(snapshot, project.Action{Kind: project.RunPlanner}, time.Now())
+	run := project.NewRun(snapshot, project.Action{Kind: project.DoBreakdown}, time.Now())
 	event := project.Event{ProjectID: id, Type: project.EventRunChanged, CreatedAt: time.Now()}
 	run.Status, run.StartedAt, run.FinishedAt = project.RunInterrupted, time.Now(), time.Now()
 	if err := errors.Join(b.Store.CreateRun(t.Context(), run, event), b.Store.UpdateRun(t.Context(), run, event),

@@ -62,31 +62,17 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	return checked, a.Workspace.SaveApproval(p, rev)
 }
 
-// prepareCandidate leaves the accepted checkout in place. Once the project
-// records the build, RepoDir points to the new candidate instead.
-func (a *action) prepareCandidate(ctx context.Context) (project.Result, error) {
-	p := a.snapshot.Project
-	c := p.Improvement.Current()
-	main := a.repo()
-	if err := a.requireClean(ctx, c.Base); err != nil {
+// measureBaseline records what the owner's check says about the version to improve.
+func (a *action) measureBaseline(ctx context.Context) (project.Result, error) {
+	base := a.snapshot.Project.Improvement.Current().Base
+	if err := a.requireClean(ctx, base); err != nil {
 		return nil, err
 	}
-	m, err := a.measure(ctx, c.Base)
+	m, err := a.measure(ctx, base)
 	if err != nil {
 		return nil, err
 	}
-	dir := a.Workspace.CandidateDir(p)
-	if err = gitops.Candidate(ctx, main, dir, p.WorkBranch, c.Base); err != nil {
-		return nil, err
-	}
-	if err = a.Workspace.ClearCandidateReset(p); err != nil {
-		return nil, err
-	}
-	if err = a.requireClean(ctx, c.Base); err != nil {
-		return nil, err
-	}
-
-	return project.ImprovementResult{Action: a.Kind, Measurement: m, Summary: "Recorded baseline and prepared candidate checkout"}, nil
+	return project.ImprovementResult{Action: a.Kind, Measurement: m, Summary: "Recorded the baseline"}, nil
 }
 
 func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
@@ -94,7 +80,7 @@ func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
 	c := p.Improvement.Current()
 	r := project.ImprovementResult{Action: a.Kind}
 	r.Candidate = a.snapshot.SavedCommit()
-	diff, err := gitops.CandidateDiff(ctx, a.repo(), c.Base, r.Candidate, p.DocsDir())
+	diff, err := gitops.CandidateDiff(ctx, a.Workspace.CandidateDir(p), c.Base, r.Candidate, p.DocsDir())
 	if err != nil {
 		return nil, err
 	}
@@ -114,28 +100,36 @@ func (a *action) syncBranch(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	base, dir, target := a.snapshot.Accepted().EndSHA, a.Workspace.CandidateDir(p), p.Improvement.SyncTarget
 	if target != "" {
-		if err := gitops.Promote(context.WithoutCancel(ctx), a.repo(), dir, p.WorkBranch, base, target, p.DocsDir()); err != nil {
-			return nil, fmt.Errorf("%w: %v", errCheckout, err)
+		if err := a.promote(ctx, base, target); err != nil {
+			return nil, err
 		}
 		return project.ImprovementResult{Action: a.Kind, Candidate: target}, nil
 	}
 	if err := a.requireClean(ctx, base); err != nil {
 		return nil, err
 	}
-	target, err := gitops.PrepareSync(ctx, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.repo(), dir, p.WorkBranch, p.BaseBranch, base)
+	target, err := gitops.PrepareSync(ctx, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.Workspace.RepoDir(p), dir, p.WorkBranch, p.BaseBranch, base)
 	if err != nil {
 		return nil, err
 	}
-	return project.ImprovementResult{Action: a.Kind, Candidate: target}, roomForDesign(dir, p.DocsDir())
+	return project.ImprovementResult{Action: a.Kind, Candidate: target}, gitops.CheckDesignRoom(dir, p.DocsDir())
 }
 
 func (a *action) promoteCandidate(ctx context.Context) (project.Result, error) {
-	p := a.snapshot.Project
-	c := p.Improvement.Current()
-	main := a.Workspace.AcceptedDir(p)
-	if err := gitops.Promote(context.WithoutCancel(ctx), main, a.repo(), p.WorkBranch, c.Base, c.Candidate, p.DocsDir()); err != nil {
-		return nil, fmt.Errorf("%w: %v", errCheckout, err)
+	c := a.snapshot.Project.Improvement.Current()
+	if err := a.promote(ctx, c.Base, c.Candidate); err != nil {
+		return nil, err
 	}
-
 	return project.ImprovementResult{Action: a.Kind, Summary: "Promoted " + c.Candidate}, nil
+}
+
+// promote moves the repo from the accepted commit to one that was made in the candidate. A
+// human can't interrupt it.
+func (a *action) promote(ctx context.Context, base, sha string) error {
+	p := a.snapshot.Project
+	err := gitops.Promote(context.WithoutCancel(ctx), a.Workspace.RepoDir(p), a.Workspace.CandidateDir(p), p.WorkBranch, base, sha, p.DocsDir())
+	if err != nil {
+		return fmt.Errorf("%w: %v", errCheckout, err)
+	}
+	return nil
 }

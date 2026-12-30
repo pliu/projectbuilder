@@ -21,7 +21,7 @@ interface Props {
   actions: ProjectActions;
 }
 
-export function ReviewDecision({ project, review, actions }: Props) {
+export function ProductReviewDecision({ project, review, actions }: Props) {
   const [guidance, setGuidance] = useState("");
   const decide = (decision: ProductDecision) => {
     void actions.run("product_review", {
@@ -34,6 +34,10 @@ export function ReviewDecision({ project, review, actions }: Props) {
       <p>
         Delivery is on hold. Request fixes to add a task within the approved design.
         The reviewer will check the whole product again after the fixes.
+      </p>
+      <p>
+        To try it yourself, open <code>{project.folder}/candidate</code>. Your own copy in <code>repo</code> is
+        updated once the build is finished.
       </p>
       <fieldset disabled={actions.pending} className="form">
         <Field label="Guidance for fixes or another review (optional)"

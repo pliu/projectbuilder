@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newSession(t *testing.T) *world {
@@ -146,7 +147,7 @@ func TestBaselineChecksFollowOneBatch(t *testing.T) {
 	updated := failed
 	updated.Detail = "version mismatch confirmed"
 	w.must(Improve{Operation: SelectBatch, Version: w.s.Project.Version, Items: []Selection{{Proposal: first.Proposals[0].ID}}})
-	w.advance(ImprovementResult{Action: PrepareCandidate, Measurement: &Measurement{}})
+	w.advance(ImprovementResult{Action: MeasureBaseline, Measurement: &Measurement{}})
 	w.advance(DesignWritten{Documents: []Document{{Path: "overview.md"}}, Checks: []BaselineCheck{updated}})
 	i := w.s.Project.Improvement
 	if !slices.Equal(first.Checks, []BaselineCheck{failed, pinned}) || !slices.Equal(i.Current().Checks, []BaselineCheck{pinned, updated}) {
@@ -421,7 +422,7 @@ func batchDesign(t *testing.T) *world {
 		choices = append(choices, Selection{Proposal: v.ID})
 	}
 	w.must(Improve{Version: w.s.Project.Version, Operation: SelectBatch, Items: choices})
-	w.advance(ImprovementResult{Action: PrepareCandidate, Measurement: &Measurement{}})
+	w.advance(ImprovementResult{Action: MeasureBaseline, Measurement: &Measurement{}})
 	w.advance(DesignWritten{Documents: []Document{{Path: "overview.md"}}})
 	w.must(Approve{Revision: w.s.Project.CurrentRevision})
 	w.advance(DesignPublished{Commit: "design"})
@@ -488,6 +489,18 @@ func TestBatchItemsFollowTheirTasks(t *testing.T) {
 	if r := w.s.FinalReview(); r.BaseSHA != "resolved" {
 		t.Fatal(r)
 	}
+
+	// A repair may provide what they lacked, but not what the owner has removed.
+	w.s.Project.Improvement.Current().Items[3].Removed = true
+	repaired := func(commit string) {
+		b := begin(w.s, "", time.Time{})
+		b.trackItem(w.s, Task{Number: 7, Status: TaskDone, BaseSHA: "resolved", CommitSHA: commit})
+		w.s.Project = b.Project
+	}
+	repaired("resolved")
+	statuses("satisfied", "passed", "passed", "satisfied")
+	repaired("repaired")
+	statuses("passed", "passed", "passed", "satisfied")
 }
 
 func TestBatchTaskCounts(t *testing.T) {

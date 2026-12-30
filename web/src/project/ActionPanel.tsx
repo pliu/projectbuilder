@@ -15,7 +15,7 @@ import { useComments } from "./comments";
 import { Decision, type ReviewActions } from "./Decision";
 import { turnsPath } from "../routes";
 import { OpenDefects } from "./OpenDefects";
-import { ReviewDecision as ProductDecision } from "./ProductReview";
+import { ProductReviewDecision } from "./ProductReview";
 import { QuestionForm } from "./QuestionForm";
 
 interface Props {
@@ -41,7 +41,7 @@ export function ActionPanel({ project: p, actions }: Props) {
       if (can("product_review") && review) {
         return (
           <Panel title="Review the finished product" needsYou>
-            <ProductDecision key={p.version} project={p} review={review} actions={actions} />
+            <ProductReviewDecision key={p.version} project={p} review={review} actions={actions} />
           </Panel>
         );
       }

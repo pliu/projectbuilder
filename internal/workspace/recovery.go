@@ -12,12 +12,11 @@ import (
 )
 
 const (
-	repoName       = "repo"
-	plannerName    = "planner"
-	reviewPrefix   = "review-" // and the reviewer
-	candidateName  = "candidate"
-	candidateReset = "reset-candidate"
-	resetNote      = "reset-to"
+	repoName      = "repo"
+	plannerName   = "planner"
+	reviewPrefix  = "review-" // and the reviewer
+	candidateName = "candidate"
+	resetNote     = "reset-candidate"
 )
 
 // Checkouts gives startup cleanup the root and names of turn working directories.
@@ -105,43 +104,20 @@ func dropPartial(dir string) error {
 	return err
 }
 
-// AtCheckpoint verifies a disposable checkout's detached HEAD without
-// following a replacement directory or Git metadata link.
-func AtCheckpoint(dir, sha string) bool {
-	root, err := safefile.OpenDir(dir)
-	if err != nil {
-		return false
-	}
-	defer root.Close()
-	head, err := safefile.Read(root, ".git/HEAD")
-	return err == nil && sha != "" && strings.TrimSpace(string(head)) == sha
-}
-
-// The repo and reset marker must always belong to the same checkout.
-type checkout struct{ folder, reset string }
-
-func checkoutFor(p project.Project) checkout {
-	if p.Candidate() {
-		return checkout{candidateName, candidateReset}
-	}
-	return checkout{repoName, resetNote}
-}
-
-// MarkReset writes the note.
+// MarkReset notes that the candidate has changes to undo.
 func (d Disk) MarkReset(p project.Project) error {
-	name := checkoutFor(p).reset
 	root, err := safefile.OpenDir(d.ProjectDir(p))
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	if info, err := root.Lstat(name); err == nil && info.IsDir() {
+	if info, err := root.Lstat(resetNote); err == nil && info.IsDir() {
 		return nil // an agent's, but it says the same
 	}
 	// A new file, since an agent could have put a link where a fixed name points.
-	tmp := name + "-" + project.NewID()
+	tmp := resetNote + "-" + project.NewID()
 	if err = safefile.Create(root, tmp, nil); err == nil {
-		err = root.Rename(tmp, name)
+		err = root.Rename(tmp, resetNote)
 	}
 	if err != nil {
 		root.Remove(tmp)
@@ -149,11 +125,16 @@ func (d Disk) MarkReset(p project.Project) error {
 	return err
 }
 
+// PendingReset reports whether the candidate has changes to undo. An abandoned build or one
+// whose design was not saved can leave a note, but the next build starts with a new copy.
 func (d Disk) PendingReset(p project.Project) (bool, error) {
+	if !p.InCandidate() {
+		return false, nil
+	}
 	root, err := open(d.ProjectDir(p))
 	if err == nil {
 		defer root.Close()
-		_, err = root.Lstat(checkoutFor(p).reset)
+		_, err = root.Lstat(resetNote)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -162,33 +143,16 @@ func (d Disk) PendingReset(p project.Project) (bool, error) {
 }
 
 func (d Disk) ClearReset(p project.Project) error {
-	return clearNote(d.ProjectDir(p), checkoutFor(p).reset)
-}
-
-func clearNote(dir, name string) error {
-	root, err := open(dir)
+	root, err := open(d.ProjectDir(p))
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	if info, err := root.Lstat(name); err == nil && info.IsDir() {
-		return root.Rename(name, name+"-"+project.NewID())
+	if info, err := root.Lstat(resetNote); err == nil && info.IsDir() {
+		return root.Rename(resetNote, resetNote+"-"+project.NewID())
 	}
-	if err := root.Remove(name); !errors.Is(err, fs.ErrNotExist) {
+	if err := root.Remove(resetNote); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
-}
-
-// AcceptedDir is the permanent checkout, including while a candidate is active.
-func (w Disk) AcceptedDir(p project.Project) string {
-	return filepath.Join(w.ProjectDir(p), repoName)
-}
-
-func (w Disk) CandidateDir(p project.Project) string {
-	return filepath.Join(w.ProjectDir(p), candidateName)
-}
-
-func (w Disk) ClearCandidateReset(p project.Project) error {
-	return clearNote(w.ProjectDir(p), candidateReset)
 }

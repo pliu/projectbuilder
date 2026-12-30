@@ -8,13 +8,13 @@ import (
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-// While a repo has changes that must not last, its project folder has a note that says
-// so. An active project is reset before its next turn, but a human
-// can stop it first. The note makes sure that the reset is then done as soon as the
-// project has stopped, before the human works in the repo, or else at the next start.
+// While the candidate has changes that must not last, its project folder has a note that
+// says so. An active project is reset before its next turn, but a human can stop it first.
+// The note makes sure that the reset is then done as soon as the project has stopped, or
+// else at the next start.
 
-// whole makes a change to the repo that would do damage if only a part were done. A
-// human can't interrupt it. If it fails, the repo is to be reset.
+// whole makes a change to the candidate that would do damage if only a part were done. A
+// human can't interrupt it. If it fails, the candidate is to be reset.
 func (e *Engine) whole(ctx context.Context, p project.Project, change func(ctx context.Context, dir string) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -23,32 +23,18 @@ func (e *Engine) whole(ctx context.Context, p project.Project, change func(ctx c
 		return err
 	}
 	// The caller clears the marker only after accepting this change.
-	return change(context.WithoutCancel(ctx), e.Workspace.RepoDir(p))
+	return change(context.WithoutCancel(ctx), e.Workspace.CandidateDir(p))
 }
 
-// reset returns the repo to a commit, with the approved design exactly as it is there.
+// reset returns the candidate to a commit.
 func (e *Engine) reset(ctx context.Context, p project.Project, sha string) error {
 	err := e.whole(ctx, p, func(ctx context.Context, dir string) error {
-		// ResetTo keeps ignored files, also those that an agent added to the design. It
-		// comes last, because some disks take a folder of the user's for the design's if
-		// only upper and lower case differ.
-		if err := restoreDesign(ctx, dir, p, sha); err != nil {
-			return err
-		}
-		return gitops.ResetTo(ctx, dir, sha)
+		return gitops.ResetTo(ctx, dir, sha, p.DocsDir())
 	})
 	if err != nil {
 		return err
 	}
 	return e.Workspace.ClearReset(p)
-}
-
-// restoreDesign makes the design exactly what it is in a commit.
-func restoreDesign(ctx context.Context, dir string, p project.Project, sha string) error {
-	if err := gitops.KeepExact(ctx, dir, p.DocsDir()); err != nil {
-		return err
-	}
-	return gitops.RestorePath(ctx, dir, sha, p.DocsDir())
 }
 
 // tidyStored tidies up after the last shutdown or crash.
@@ -81,15 +67,12 @@ func (e *Engine) tidy(ctx context.Context, r project.Records) {
 // tryReset finishes a reset. If that fails, a later turn or start tries again.
 func (e *Engine) tryReset(ctx context.Context, p project.Project) {
 	if err := e.finishReset(ctx, p); err != nil && ctx.Err() == nil {
-		e.Log.Error("cannot reset the repo", "project", p.ID, "error", err)
+		e.Log.Error("cannot reset the candidate", "project", p.ID, "error", err)
 	}
 }
 
-// finishReset resets the repo if that is still to be done.
+// finishReset resets the candidate if that is still to be done.
 func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
-	if p.Phase == project.PhaseCompleted {
-		return nil // nothing was left to undo, and the repo may have the human's work
-	}
 	if pending, err := e.Workspace.PendingReset(p); err != nil || !pending {
 		return err
 	}
@@ -99,17 +82,21 @@ func (e *Engine) finishReset(ctx context.Context, p project.Project) error {
 	}
 	sha := s.SavedCommit()
 	if sha == "" {
-		return fmt.Errorf("reset pending but the repo has no saved commit")
+		return fmt.Errorf("reset pending but the project has no saved commit")
 	}
 	return e.reset(ctx, p, sha)
 }
 
-// Recheck just before changing a checkout. The owner decision can precede
+// Recheck just before using a checkout. The owner decision can precede
 // the worker by a pause, a restart or a long-running baseline check.
 func (a *action) requireClean(ctx context.Context, commit string) error {
 	p := a.snapshot.Project
-	if err := gitops.CheckContinuation(ctx, a.repo(), p.WorkBranch, commit, p.DocsDir()); err != nil {
-		return fmt.Errorf("%w at %s (expected %s): %v", errCheckout, a.repo(), commit, err)
+	dir := a.Workspace.SavedDir(p)
+	if err := gitops.CheckContinuation(ctx, dir, p.WorkBranch, commit); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err() // the check was only stopped
+		}
+		return fmt.Errorf("%w at %s (expected %s): %v", errCheckout, dir, commit, err)
 	}
 	return nil
 }

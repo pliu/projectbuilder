@@ -101,3 +101,21 @@ test("selection submits the edited briefs in owner order and resets for another 
   view.rerender(<Improvements project={next} actions={actions}/>);
   expect(screen.getByText("Start batch")).toBeDisabled();
 });
+
+test("a question about rejecting a batch closes when the batch changes", () => {
+  const actions = { pending: false, error: null, dismiss: vi.fn(), run: vi.fn().mockResolvedValue(true) };
+  const p = project({
+    version: 41, allowed_improvements: ["reject"], run_state: "waiting",
+    improvement: { stage: "decision", unpublished: [], batches: [{
+      session: "s", number: 1, base: "abc", candidate: "def", feedback: [], evidence: [], settings: { mission: "Faster", check: "" }, proposals: [], items: [],
+    }] } as unknown as Project["improvement"],
+  });
+  const view = render(<Improvements project={p} actions={actions} />);
+  fireEvent.click(screen.getByRole("button", { name: "Reject batch" }));
+  expect(screen.getByRole("button", { name: "Reject all" })).toBeInTheDocument();
+  view.rerender(<Improvements project={{ ...p, version: 54 }} actions={actions} />);
+  expect(screen.queryByRole("button", { name: "Reject all" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Reject batch" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reject all" }));
+  expect(actions.run).toHaveBeenCalledWith("improve", { version: 54, operation: "reject" });
+});

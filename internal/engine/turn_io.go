@@ -27,16 +27,16 @@ func (a *action) checkoutTurn(ctx context.Context, dir string) error {
 	if p.DesignCommit != "" || len(a.snapshot.PreviousBuilds) > 0 || a.Kind == project.InspectProduct {
 		docs = p.DocsDir()
 	}
-	return gitops.PlannerCheckout(ctx, a.repo(), dir, a.turnCommit(), docs)
+	return gitops.PlannerCheckout(ctx, a.Workspace.SavedDir(a.snapshot.Project), dir, a.turnCommit(), docs)
 }
 
 // promptInput collects what the prompt is made from.
 func (a *action) promptInput(run project.Run) roles.Input {
 	p := a.snapshot.Project
 	in := roles.Input{Action: a.Action, Snapshot: a.snapshot, OutputDir: a.Workspace.RunDir(p, run.OutputRunID).Output()}
-	if r := a.snapshot.Revision; p.CurrentRevision > a.snapshot.Previous().Revision && p.DesignCommit == "" &&
+	if r := a.snapshot.BuildRevision(); r != nil && p.DesignCommit == "" &&
 		(a.Kind == project.CheckScope || a.Kind == project.RunPlanner && r.Decision == project.DecisionChangesRequested) {
-		in.DesignDir = a.Workspace.DesignDir(p, p.CurrentRevision)
+		in.DesignDir = a.Workspace.DesignDir(p, r.Number)
 	}
 	if t, ok := a.snapshot.CurrentTask(); ok && !t.IsRepair() {
 		if t.IsBuildReview() {
@@ -45,16 +45,7 @@ func (a *action) promptInput(run project.Run) roles.Input {
 			in.TaskFile = a.Workspace.TaskFile(p, a.snapshot.TaskBuild(t.Number), t.Path)
 		}
 	}
-	in.Rounds, in.Revisions, in.Runs = a.rounds, a.revisions, a.runs
-	if run.Kind == project.RunReview {
-		// A retry should only describe this reviewer's previous attempts.
-		in.Runs = nil
-		for _, prior := range a.runs {
-			if prior.Agent == run.Agent && prior.TaskID == run.TaskID && prior.Kind == run.Kind {
-				in.Runs = append(in.Runs, prior)
-			}
-		}
-	}
+	in.Agent, in.Rounds, in.Revisions, in.Runs = run.Agent, a.rounds, a.revisions, a.runs
 	return in
 }
 
@@ -95,6 +86,9 @@ func (a *action) agentTurn(in roles.Input, conversation project.Conversation) ag
 		OutputDir: in.OutputDir,
 		SessionID: conversation.SessionID, ResumeState: conversation.ResumeState,
 		Effort: routing.Effort(a.run.Kind),
+	}
+	if in.EarlierPrompt != "" {
+		turn.ReadDirs = append(turn.ReadDirs, filepath.Dir(in.EarlierPrompt))
 	}
 	if in.DesignDir != "" {
 		turn.ReadDirs = append(turn.ReadDirs, in.DesignDir)

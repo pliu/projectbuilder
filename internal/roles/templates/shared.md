@@ -102,7 +102,7 @@ Stay within the approved scope and follow the owner's guidance and feedback. Tre
 {{quote .Project.Brief}}
 
 ## Where to look
-{{else}}- The task: `{{.TaskFile}}`{{if .Project.Candidate}}{{with .Project.Improvement.Current.Settings.Scope}}
+{{else}}- The task: `{{.TaskFile}}`{{if .Project.BuildsBatch}}{{with .Project.Improvement.Current.Settings.Scope}}
 - The owner allows changes only within this scope:
 
 {{quote .}}

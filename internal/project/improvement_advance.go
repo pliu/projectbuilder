@@ -77,7 +77,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		} else {
 			i.Stage, p.State = ImprovementSelect, StateWaiting
 		}
-	case PrepareCandidate:
+	case MeasureBaseline:
 		c.Before = r.Measurement
 		if err := b.continueBuild(s, c.brief()); err != nil {
 			return err
@@ -106,7 +106,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 	return nil
 }
 
-func (p Project) recordChecks(kind ActionKind, checks []BaselineCheck) {
+func (p *Project) recordChecks(kind ActionKind, checks []BaselineCheck) {
 	c := p.PlanningBaseline(kind)
 	if c == nil || len(checks) == 0 {
 		return
@@ -149,7 +149,17 @@ func (b *builder) trackItem(s Snapshot, t Task) {
 	c := b.Project.Improvement.Current()
 	n := slices.IndexFunc(c.Items, func(it BatchItem) bool { return it.FirstTask <= t.Number && t.Number <= it.LastTask })
 	if n < 0 {
-		return // a repair of the integrated batch
+		// A repair of the integrated batch. It can provide what an item without changes
+		// of its own turned out to lack, and only the evaluation knows which one.
+		if t.Finished() && t.CommitSHA != t.BaseSHA {
+			for i := range c.Items {
+				if it := &c.Items[i]; it.Status == ItemSatisfied && !it.Removed {
+					it.Status = ItemPassed
+					c.ItemProposal(*it).Status = ProposalPassed
+				}
+			}
+		}
+		return
 	}
 	item := &c.Items[n]
 	if !t.Finished() {

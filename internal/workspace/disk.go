@@ -57,8 +57,23 @@ func (d Disk) Create(p project.Project) error {
 	return nil
 }
 
+// RepoDir is the human's checkout of what they have accepted. No agent works in it, and only
+// a finished build or a sync changes it.
 func (d Disk) RepoDir(p project.Project) string {
-	return filepath.Join(d.ProjectDir(p), checkoutFor(p).folder)
+	return filepath.Join(d.ProjectDir(p), repoName)
+}
+
+// CandidateDir is the checkout that a build works in, until its result is promoted to the repo.
+func (d Disk) CandidateDir(p project.Project) string {
+	return filepath.Join(d.ProjectDir(p), candidateName)
+}
+
+// SavedDir is the checkout with the project's saved commit.
+func (d Disk) SavedDir(p project.Project) string {
+	if p.InCandidate() {
+		return d.CandidateDir(p)
+	}
+	return d.RepoDir(p)
 }
 
 func (d Disk) RunDir(p project.Project, runID string) RunDir {
@@ -157,7 +172,7 @@ func (d Disk) PublishDesign(p project.Project, r project.DesignRevision) error {
 	if r.Decision == project.DecisionApproved && len(r.Hashes) != len(r.Documents) {
 		return fmt.Errorf("%w: missing approval hashes", ErrFrozen)
 	}
-	err := d.copyRevision(p, r, revisionDir(r), path.Join(checkoutFor(p).folder, p.DocsDir()))
+	err := d.copyRevision(p, r, revisionDir(r), path.Join(candidateName, p.DocsDir()))
 	if errors.Is(err, project.ErrConflict) {
 		return fmt.Errorf("%w: %w", ErrFrozen, err)
 	}

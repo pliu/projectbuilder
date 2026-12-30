@@ -55,8 +55,8 @@ Evaluate the saved commit against this build's brief and approved design. Do not
 
 {{quote .Project.Brief}}
 {{template "ownerAnswers" .}}{{template "repairs" .}}
-{{if .Previous.Brief}}Earlier accepted brief for context
-{{quote .Previous.Brief}}{{end}}
+{{if .AcceptedBrief}}Earlier accepted brief for context
+{{quote .AcceptedBrief}}{{end}}
 {{if .OpenDefects}}Check these open findings independently. Report their impact on the required behavior.
 {{template "findings" .OpenDefects}}{{end}}
 {{template "wholeProduct" .}}

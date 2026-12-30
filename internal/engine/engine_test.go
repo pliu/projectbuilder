@@ -21,7 +21,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/project"
-	"github.com/pliu/projectbuilder/internal/roles"
 	"github.com/pliu/projectbuilder/internal/store"
 	"github.com/pliu/projectbuilder/internal/store/sqlite"
 	"github.com/pliu/projectbuilder/internal/testgit"
@@ -31,29 +30,6 @@ import (
 func TestMain(m *testing.M) {
 	testgit.UseDirectGit()
 	m.Run()
-}
-
-func TestTurnEffort(t *testing.T) {
-	var a action
-	for _, tc := range []struct {
-		kind project.RunKind
-		want string
-	}{
-		{project.RunInspect, "xhigh"},
-		{project.RunPlan, "xhigh"},
-		{project.RunScope, "high"},
-		{project.RunBreakdown, "xhigh"},
-		{project.RunImplement, "high"},
-		{project.RunReview, "high"},
-		{project.RunFeedback, "high"},
-		{project.RunEvaluate, "high"},
-		{project.RunProduct, "high"},
-	} {
-		a.run = &project.Run{Kind: tc.kind}
-		if turn := a.agentTurn(roles.Input{}, project.Conversation{}); turn.Effort != tc.want {
-			t.Errorf("%s: effort %q, want %q", tc.kind, turn.Effort, tc.want)
-		}
-	}
 }
 
 // testAgent is the simulated agent with an optional replacement for its turns.
@@ -742,11 +718,7 @@ func TestRetryDelay(t *testing.T) {
 	id = b.create("x")
 	b.eventually("an attempt has failed", func() bool { return b.snapshot(id).Project.Attempt == 1 })
 	b.command(id, project.Pause{})
-	b.eventually("the worker has ended", func() bool {
-		b.engine.mu.Lock()
-		defer b.engine.mu.Unlock()
-		return b.engine.workers[id] == nil
-	})
+	b.eventually("the worker has ended", func() bool { return !b.engine.Busy(id) })
 }
 
 func TestUnavailable(t *testing.T) {
@@ -929,6 +901,14 @@ func TestLastMoment(t *testing.T) {
 			if r := b.runs(id)[0]; b.agent.turns.Load() != 0 || !r.StartedAt.IsZero() || r.NotBefore.IsZero() == hold {
 				t.Errorf("%d turns, run %+v", b.agent.turns.Load(), r)
 			}
+			// The server is killed before the turn gets another slot.
+			b.stop()
+			if err := b.store.InterruptOpenRuns(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if n := project.NewUsageReport(b.runs(id)).Total.Turns; n != 0 {
+				t.Errorf("counted %d turns when none ran", n)
+			}
 		})
 	}
 }
@@ -943,6 +923,12 @@ func TestLimitIsSavedWithUsage(t *testing.T) {
 	b.engine.Store = failingStore{Store: b.store, fail: func(c project.Change) error {
 		if c.Run != nil {
 			return errors.New("disk full")
+		}
+		return nil
+	}, usage: func() error {
+		// A human could lift a hold that is not on record yet, and a restart bring it back.
+		if held := b.engine.gates[simulated.Name].holdUntil(); !held.IsZero() {
+			t.Errorf("held until %v before that was saved", held)
 		}
 		return nil
 	}, update: func(r project.Run) {
@@ -1200,44 +1186,16 @@ func TestImportWithExistingDesign(t *testing.T) {
 	b.expectCleanRepo(id)
 }
 
-func TestDesignDirectoryAliases(t *testing.T) {
-	const docs = "docs/architecture/todo-app"
-	root := t.TempDir()
-	actual := filepath.Join(root, "docs/architecture/Todo-App")
-	if err := cmp.Or(os.MkdirAll(actual, 0o755), os.WriteFile(filepath.Join(actual, "notes.md"), nil, 0o644)); err != nil {
-		t.Fatal(err)
-	}
-	_, statErr := os.Stat(filepath.Join(root, docs))
-	if err := roomForDesign(root, docs); errors.Is(err, errNoRoom) != (statErr == nil) {
-		t.Fatalf("case alias: %v, stat: %v", err, statErr)
-	}
-	link := "docs/architecture/linked"
-	if err := os.Symlink("Todo-App", filepath.Join(root, link)); err != nil {
-		t.Fatal(err)
-	}
-	if err := roomForDesign(root, link); !errors.Is(err, errNoRoom) {
-		t.Fatalf("linked design: %v", err)
-	}
-}
-
 // A repo in which the design has no place is refused before any agent works on it.
 func TestNoRoomForDesign(t *testing.T) {
-	for name, want := range map[string]string{
-		"docs":                       "docs in the repository is not a folder",
-		"docs/architecture":          "docs/architecture in the repository is not a folder",
-		"docs/architecture/todo-app": "docs/architecture/todo-app in the repository is not a folder",
-	} {
-		t.Run(name, func(t *testing.T) {
-			b := newBench(t)
-			_, d := remote(t)
-			addFile(t, d, name, "mine")
-			b.start()
-			id := b.createFrom(d, "x")
-			s := b.expect(id, project.PhaseSetup, project.StateFailed)
-			if !strings.Contains(s.Project.Error, want) || s.Project.Attempt != 1 || b.agent.turns.Load() != 0 {
-				t.Errorf("after %d turns and %d attempts: %s", b.agent.turns.Load(), s.Project.Attempt, s.Project.Error)
-			}
-		})
+	b := newBench(t)
+	_, d := remote(t)
+	addFile(t, d, "docs", "mine")
+	b.start()
+	id := b.createFrom(d, "x")
+	s := b.expect(id, project.PhaseSetup, project.StateFailed)
+	if !strings.Contains(s.Project.Error, "docs in the repository is not a folder") || s.Project.Attempt != 1 || b.agent.turns.Load() != 0 {
+		t.Errorf("after %d turns and %d attempts: %s", b.agent.turns.Load(), s.Project.Attempt, s.Project.Error)
 	}
 }
 
@@ -1291,33 +1249,6 @@ func TestMissingDocumentIsNamed(t *testing.T) {
 	got := b.git(id, "show", "--format=", "--name-only", b.snapshot(id).Project.DesignCommit)
 	if !strings.Contains(got, "/overview.md") || strings.Contains(got, "draft") {
 		t.Errorf("committed files: %s", got)
-	}
-}
-
-func TestSubmoduleInPlaceOfDesign(t *testing.T) {
-	for _, dir := range []string{"docs", "docs/architecture", "docs/architecture/todo-app"} {
-		t.Run(dir, func(t *testing.T) {
-			b := newBench(t)
-			src := t.TempDir()
-			makeRepo(t, src)
-			head := strings.TrimSpace(runGit(t, src, "rev-parse", "HEAD"))
-			runGit(t, src, "update-index", "--add", "--cacheinfo", "160000,"+head+","+dir)
-			runGit(t, src, "commit", "-qm", "submodule")
-			b.start()
-			id := b.createFrom(project.Draft{Source: project.SourceGit, Delivery: project.DeliveryLocalBranch, RepoURL: src, BaseBranch: "trunk"}, "x")
-			if s := b.expect(id, project.PhaseSetup, project.StateFailed); !strings.Contains(s.Project.Error, dir+" in the repository is a submodule") {
-				t.Errorf("%s: %s", dir, s.Project.Error)
-			}
-		})
-	}
-}
-
-// A time with a monotonic part would be late after the computer has slept.
-func TestHoldFollowsTheClock(t *testing.T) {
-	g := newGate(1)
-	g.hold(time.Now().Add(time.Hour))
-	if g.until != g.until.Round(0) {
-		t.Errorf("held until %v", g.until)
 	}
 }
 

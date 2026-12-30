@@ -10,19 +10,23 @@ import (
 	"github.com/pliu/projectbuilder/internal/roles"
 )
 
+// deliver promotes a finished build to the repo first. If the push then fails, a retry goes on
+// from there.
 func (a *action) deliver(ctx context.Context) (project.Delivered, error) {
 	p := a.snapshot.Project
-	if p.Delivery != project.DeliveryDryRun && p.Delivery != project.DeliveryPullRequest {
-		return project.Delivered{}, nil
-	}
-	if p.Candidate() {
+	if p.BuildsBatch() {
 		return project.Delivered{}, fmt.Errorf("unaccepted improvement cannot be delivered")
 	}
-	text := roles.DescribePullRequest(a.snapshot)
 	sha := a.snapshot.SavedCommit()
 	if p.Improvement.Publishing() {
-		sha = a.snapshot.Accepted().EndSHA
+		sha = a.snapshot.Accepted().EndSHA // was promoted when it was accepted
+	} else if err := a.promote(ctx, p.BaseSHA, sha); err != nil {
+		return project.Delivered{}, err
 	}
+	if p.StaysLocal() || p.Delivery != project.DeliveryDryRun && p.Delivery != project.DeliveryPullRequest {
+		return project.Delivered{}, nil
+	}
+	text := roles.DescribePullRequest(a.snapshot)
 	result := project.Delivered{PRTitle: text.Title, PRBody: text.Body}
 	if p.Delivery == project.DeliveryDryRun {
 		return result, nil
@@ -50,7 +54,7 @@ func (a *action) publish(ctx context.Context, repo hosting.Repo, dst gitops.Sour
 	if err := a.Hosting.CheckTarget(ctx, repo, pr.Head, pr.Base); err != nil {
 		return "", err
 	}
-	if err := gitops.Push(ctx, a.repo(), dst, pr.Head, sha); err != nil {
+	if err := gitops.Push(ctx, a.Workspace.RepoDir(a.snapshot.Project), dst, pr.Head, sha); err != nil {
 		return "", err
 	}
 	url, err := a.Hosting.OpenPR(ctx, repo, pr)

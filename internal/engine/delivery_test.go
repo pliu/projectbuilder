@@ -20,19 +20,19 @@ func TestDeliveryRetryUsesReviewedCommit(t *testing.T) {
 		t.Fatal(s.Project)
 	}
 	reviewed := s.Tasks[len(s.Tasks)-1].CommitSHA
-	ref := s.Project.WorkBranch
+	ref, repo := s.Project.WorkBranch, b.accepted(id)
 	if got := runGit(t, dir, "rev-parse", ref); got != reviewed {
 		t.Fatal(got)
 	}
-	if err := os.WriteFile(filepath.Join(b.repo(id), "unreviewed.txt"), []byte("local"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "unreviewed.txt"), []byte("local"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	b.git(id, "add", "unreviewed.txt")
-	b.git(id, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-m", "local experiment")
-	extra := b.git(id, "rev-parse", "HEAD")
+	runGit(t, repo, "add", "unreviewed.txt")
+	runGit(t, repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-m", "local experiment")
+	extra := runGit(t, repo, "rev-parse", "HEAD")
 	b.command(id, project.Retry{})
 	b.expect(id, project.PhaseCompleted, project.StateFinished)
-	if b.git(id, "rev-parse", "HEAD") != extra {
+	if runGit(t, repo, "rev-parse", "HEAD") != extra {
 		t.Error("local experiment was overwritten")
 	}
 	if got := runGit(t, dir, "rev-parse", ref); got != reviewed {

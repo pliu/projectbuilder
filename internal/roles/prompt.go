@@ -24,9 +24,10 @@ type Input struct {
 	EarlierPrompt string
 	Action        project.Action
 	Snapshot      project.Snapshot
-	Rounds        []project.QuestionRound  // current build, for planning and evaluation
-	Revisions     []project.DesignRevision // current build, for planning
-	Runs          []project.Run            // earlier attempts in creation order
+	Agent         string                   // that gets the prompt
+	Rounds        []project.QuestionRound  // of all builds
+	Revisions     []project.DesignRevision // of all builds
+	Runs          []project.Run            // all earlier ones, in creation order
 
 	// Absolute paths.
 	OutputDir string // where the agent writes its result
@@ -72,6 +73,7 @@ type Context struct {
 	Guidance        string
 	Existing        bool // there is already code to study
 	Previous        project.Build
+	AcceptedBrief   string // of the build whose result is in the repository
 	Repeated        bool   // an earlier attempt worked in the repo
 	Problems        string // with the last output
 	Output          string
@@ -103,10 +105,9 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 	p.Notes = "" // private even when an agent supplies its own prefix
 	previous := in.Snapshot.Previous()
 	accepted := in.Snapshot.Accepted()
-	previous.Brief = accepted.Brief
 	d := Context{
 		Kind: in.Action.RunKind(), Attempt: 1, Resuming: in.Resuming, Interrupted: in.Interrupted, Retained: in.Retained, EarlierPrompt: in.EarlierPrompt,
-		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous,
+		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous, AcceptedBrief: accepted.Brief,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile, TaskDir: in.TaskDir,
 	}
 	d.Imported = p.Source == project.SourceGit && accepted.Number == 0
@@ -121,8 +122,6 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 	name := string(d.Kind)
 	switch in.Action.Kind {
 	case project.EvaluateProduct:
-		d.Project.ProductReview = nil
-		d.Project.Improvement = nil
 		d.ownerAnswers(in)
 		d.repairs(in.Snapshot)
 		d.OpenDefects = in.Snapshot.BuildDefects()
@@ -223,7 +222,7 @@ func (d *Context) repairs(s project.Snapshot) {
 
 func (d *Context) planning(in Input) {
 	// An approved revision is in the repository instead, with nothing to respond to.
-	if r := in.Snapshot.Revision; r != nil && r.Number > d.Previous.Revision && r.Decision == project.DecisionChangesRequested {
+	if r := in.Snapshot.BuildRevision(); r != nil && r.Decision == project.DecisionChangesRequested {
 		d.Revision = r
 	}
 	for _, r := range in.Revisions {
@@ -258,10 +257,16 @@ func (d *Context) retryHistory(in Input) {
 		if !in.Snapshot.OwnsAttempt(r) {
 			continue
 		}
+		if r.Kind == project.RunReview && r.Agent != in.Agent {
+			continue // several agents review a build at the same time
+		}
 		if r.Kind != d.Kind || r.TaskID != in.Action.TaskID || r.Stage != d.Task.Stage || r.Iteration != d.Task.Iteration || !r.Ended() {
 			continue
 		}
-		d.Repeated = d.Repeated || !r.StartedAt.IsZero()
+		if r.StartedAt.IsZero() {
+			continue // its agent has done nothing
+		}
+		d.Repeated = true
 		switch r.Status {
 		case project.RunSucceeded:
 			d.Attempt, d.Limited, d.Repeated, d.Problems = 1, false, false, ""

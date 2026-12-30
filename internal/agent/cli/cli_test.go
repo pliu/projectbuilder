@@ -113,6 +113,7 @@ func TestNothingIsLeftRunning(t *testing.T) {
 // Programs that come with macOS don't show their environment, but are found as
 // descendants.
 func TestCancelStopsCommandsOfTheSystem(t *testing.T) {
+	t.Parallel()
 	needPS(t)
 	file := filepath.Join(t.TempDir(), "pid")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -133,10 +134,11 @@ func TestCancelStopsCommandsOfTheSystem(t *testing.T) {
 
 // What drops the marker is found while its parent is running.
 func TestCleanEnvironment(t *testing.T) {
+	t.Parallel()
 	needPS(t)
 	file := filepath.Join(t.TempDir(), "pid")
 	_, err := Run(t.Context(), agent.Turn{WorkDir: t.TempDir(), Log: &bytes.Buffer{}}, Command{
-		Name: "/bin/bash", Args: []string{"-c", `set -m; env -i TEST_ROLE=leftover "$1" & echo $! > "$0"; sleep 3`, file, os.Args[0]}, Line: func([]byte) {},
+		Name: "/bin/bash", Args: []string{"-c", `set -m; env -i TEST_ROLE=leftover "$1" > /dev/null 2>&1 & echo $! > "$0"; sleep 3`, file, os.Args[0]}, Line: func([]byte) {},
 	})
 	if err != nil {
 		t.Fatal(err)

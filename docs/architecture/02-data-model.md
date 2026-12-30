@@ -18,13 +18,13 @@ Documents are files because agents read them directly and you may want to open o
   lock                                  prevents two servers using one data dir
   projects/
     todo-app-3f9a1c2e/                  <slug>-<suffix>
-      planner/                          temporary checkout for a planner turn
+      planner/                          temporary checkout for turns that don't work in candidate/, and for the verification command
       review-<agent>/                   temporary checkout for one build reviewer
-      candidate/                        improvement checkout, separate from the accepted repo
-      reset-candidate                   recovery marker for the candidate
-      repo/                             the git working copy
+      candidate/                        checkout that a build or an upstream sync works in
+      check-<id>.png                    screenshots from the verification command
+      reset-candidate                   only while the candidate has changes to undo; the commit to return to comes from the database
+      repo/                             the owner's checkout of the accepted result
         docs/architecture/todo-app/     approved design, committed
-      reset-to                          only while the repo has changes to undo; the commit to return to comes from the database
       design/
         rev-001/                        every revision, including rejected ones
           overview.md
@@ -77,7 +77,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `planner_agent`, `implementer_agent`, `reviewer_agent` | Agent names, fixed at creation |
 | `phase`, `run_state` | See [01-workflow.md](01-workflow.md#state) |
 | `error` | Why it is `failed`; empty otherwise |
-| `guidance` | Retry instructions, cleared after a successful agent turn or at the end of the attempt |
+| `guidance` | Retry instructions, kept until an agent turn succeeds or the delivery, batch or operation ends |
 | `attempt` | Failed attempts at the current action; reset on success and on retry |
 | `current_revision` | 0 until a design exists |
 | `design_commit` | Set when the approved design is committed |
@@ -104,7 +104,7 @@ Each row holds an earlier batch in full, including its comparison. The project I
 
 Starting another build archives the completed build here. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields, product review and completion time. Build numbers start at 1. The current build uses the project’s brief and base SHA. Its end SHA is the final reviewed commit, including any build review fixes.
 
-The transaction that accepts a follow-up brief archives the previous build, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. Manual builds use the accepted checkout. Each improvement attempt uses a separate candidate checkout until promotion.
+The transaction that accepts a follow-up brief archives the previous build, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. Every build uses a separate candidate checkout until its result is promoted.
 
 ### design_revisions, design_documents and design_comments
 
@@ -131,7 +131,7 @@ The table stores numbered tasks and build reviews. A build review has number 0 a
 | `final_correctness_round` | Last correctness round when a build review enters cleanup. Otherwise zero |
 | `base_sha` | Commit the task started from |
 | `previous_checkpoint_sha` | Preceding checkpoint for reviews of the latest fixes, including fixes that made no edits |
-| `checkpoint_sha` | Last saved commit; what the repo is reset to |
+| `checkpoint_sha` | Last saved commit; what the candidate is reset to |
 | `commit_sha` | The squashed commit, once finished; `base_sha` if the task changed nothing |
 | `implementer_summary` | From the latest implementer turn, for the reviewer. Earlier ones are kept in `runs.summary` |
 

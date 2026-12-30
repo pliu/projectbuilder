@@ -143,6 +143,16 @@ func TestWholeProject(t *testing.T) {
 	b.expectReviews(s.Tasks[1], 2, 0)
 	b.expectReviews(s.Tasks[2], 3, 0)
 	b.expectReviews(s.ReviewAfter(3), 1, 1)
+	var found []int
+	for _, task := range append(slices.Clone(s.Tasks), s.ReviewAfter(3)) {
+		for i := range task.Stage.MaxIterations() {
+			n := len(slices.DeleteFunc(slices.Clone(s.Findings), func(f project.Finding) bool { return f.TaskID != task.ID || f.Iteration != i+1 }))
+			found = append(found, n)
+		}
+	}
+	if want := []int{0, 0, 0, 1, 0, 0, 2, 1, 0, 0, 0, 0}; !slices.Equal(found, want) {
+		t.Errorf("findings by task and round: %v, want %v", found, want)
+	}
 	b.expectCommitSubjects(id, "main", allCommits)
 	b.expectCleanRepo(id)
 	for _, task := range s.Tasks {
@@ -168,9 +178,9 @@ func TestWholeProject(t *testing.T) {
 func TestFailureDirectives(t *testing.T) {
 	t.Run("crash", func(t *testing.T) {
 		b := newBench(t)
-		id, s := b.build(scratch, "[sim:crash]")
-		b.completed(s, done, done, done)
-		if got := b.statuses(id, project.RunImplement); got[0] != failed || slices.Contains(got[1:], failed) {
+		id := b.approved(scratch, "[sim:crash]")
+		b.untilFirstTask(id)
+		if got := b.statuses(id, project.RunImplement); len(got) < 2 || got[0] != failed || slices.Contains(got[1:], failed) {
 			t.Errorf("implementer turns: %v", got)
 		}
 	})
@@ -181,22 +191,23 @@ func TestFailureDirectives(t *testing.T) {
 			t.Fatalf("%s: %s", s.Project.State, s.Project.Error)
 		}
 		b.command(id, project.Retry{Guidance: "Go on."})
-		b.completed(b.settle(id), done, done, done)
+		b.untilFirstTask(id)
 	})
 	t.Run("limit", func(t *testing.T) {
 		b := newBench(t)
 		id := b.approved(scratch, "[sim:limit]")
-		b.eventually("the limit is hit", func() bool { return slices.Contains(b.statuses(id, project.RunReview), limited) })
 		// Skip the 30 seconds.
-		b.eventually("the next turn is held", func() bool { return len(b.statuses(id, project.RunReview)) == 2 })
+		b.eventually("the next turn is held", func() bool {
+			got := b.statuses(id, project.RunReview)
+			return len(got) == 2 && got[0] == limited
+		})
+		if n := b.snapshot(id).Project.Attempt; n != 0 {
+			t.Errorf("the limit counted as attempt %d", n)
+		}
 		if err := b.engine.LiftHold(t.Context(), simulated.Name); err != nil {
 			t.Fatal(err)
 		}
-		s := b.settle(id)
-		b.completed(s, done, done, done)
-		if s.Project.Attempt != 0 {
-			t.Error("the limit counted as an attempt")
-		}
+		b.untilFirstTask(id)
 	})
 }
 
@@ -473,7 +484,7 @@ func stoppedReview(t *testing.T, request project.Request) (b *bench, id string) 
 		<-ctx.Done()
 		return nil, cmp.Or(err, ctx.Err())
 	}
-	id = b.approved(scratch, "x")
+	id = b.approved(scratch, "x [sim:one-task]")
 	dir := <-reviewing
 	b.rename(dir, dir+".away")
 	b.command(id, request)
@@ -501,7 +512,11 @@ func (b *bench) expectCleanRepo(id string) {
 	}
 }
 
-func (b *bench) repo(id string) string { return b.workspace.RepoDir(b.snapshot(id).Project) }
+// repo is the checkout with the project's saved commit.
+func (b *bench) repo(id string) string { return b.workspace.SavedDir(b.snapshot(id).Project) }
+
+// accepted is the owner's checkout.
+func (b *bench) accepted(id string) string { return b.workspace.RepoDir(b.snapshot(id).Project) }
 
 func (b *bench) lastRun(id string) project.Run {
 	b.Helper()
@@ -509,7 +524,7 @@ func (b *bench) lastRun(id string) project.Run {
 	return runs[len(runs)-1]
 }
 
-// startWithout starts the engine while a repo is not there.
+// startWithout starts the engine while the project's checkout is not there.
 func (b *bench) startWithout(id string) {
 	b.Helper()
 	dir := b.repo(id)
@@ -530,7 +545,7 @@ func TestReviewIsUndoneLater(t *testing.T) {
 			}
 			b.stopAndRestart()
 			b.expectCleanRepo(id)
-			// From now on, the repo belongs to the human.
+			// Nothing is undone twice, whoever has worked there since.
 			if err := os.WriteFile(filepath.Join(b.repo(id), "mine.txt"), nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -547,9 +562,9 @@ func TestOldReviewIsNotUndone(t *testing.T) {
 	b, id := stoppedReview(t, project.Pause{})
 	b.startWithout(id)
 	b.command(id, project.Resume{})
-	b.completed(b.settle(id), done, done, done)
+	b.completed(b.settle(id), done)
 	b.stopAndRestart()
-	b.expectCommitSubjects(id, "main", allCommits)
+	b.expectCommitSubjects(id, "main", "Task 1: Storage\nAdd the architecture of Todo app\nInitial commit")
 }
 
 func TestRecovery(t *testing.T) {
@@ -624,7 +639,7 @@ func TestRecovery(t *testing.T) {
 				if err := b.workspace.MarkReset(state.Project); err != nil {
 					t.Fatal(err)
 				}
-				edit(b.workspace.RepoDir(state.Project))
+				edit(b.workspace.CandidateDir(state.Project))
 			}
 		}
 		restart()
@@ -726,39 +741,51 @@ func TestImplementationSurvivesQuotaRestart(t *testing.T) {
 	}
 }
 
-// The owner may keep local settings in the checkout, which must not be delivered.
-func TestIgnoredFilesAreNotCommitted(t *testing.T) {
+// The repo can hold the only copy of the owner's files. A build works elsewhere and changes
+// the repo only once, when it is finished.
+func TestRepoIsTheOwners(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
 	addFile(t, d, ".gitignore", ".env\n")
-	calls := 0
+	b.start()
+	id := b.createFrom(d, "x")
+	base := b.untilDesign(id).Project.BaseSHA
+	repo := b.accepted(id)
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".env", "secret")
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if _, err := os.Stat(filepath.Join(turn.WorkDir, ".env")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the %s turn sees the owner's settings: %v", h.Kind, err)
+		}
+		if got := runGit(t, repo, "rev-parse", "HEAD"); got != base {
+			t.Errorf("the repo is at %s during the %s turn", got, h.Kind)
+		}
 		if h.Kind == "implement" && h.Task == 1 {
-			calls++
-			if calls == 1 {
-				if err := os.WriteFile(filepath.Join(turn.WorkDir, ".gitignore"), []byte(".env.local\n"), 0o644); err != nil {
-					return nil, err
-				}
-			} else if !strings.Contains(turn.Prompt+turn.FullPrompt, "before your turn: .env") {
-				t.Error("the agent was not told what was wrong")
-			}
+			write("mine.txt", "mine") // the owner begins to work
 		}
 		return run(ctx, turn)
 	}
-	b.start()
-	id := b.createFrom(d, "x")
-	b.untilDesign(id)
-	env := filepath.Join(b.repo(id), ".env")
-	if err := os.WriteFile(env, []byte("secret"), 0o600); err != nil {
+	b.command(id, project.Approve{Revision: 1})
+	failed := b.expect(id, project.PhaseDelivery, project.StateFailed)
+	if !strings.Contains(failed.Project.Error, "mine.txt") || runGit(t, repo, "rev-parse", "HEAD") != base {
+		t.Fatalf("finished beside the owner's work: %s", failed.Project.Error)
+	}
+	if err := os.Rename(filepath.Join(repo, "mine.txt"), filepath.Join(t.TempDir(), "mine.txt")); err != nil {
 		t.Fatal(err)
 	}
-	b.command(id, project.Approve{Revision: 1})
-	b.completed(b.settle(id), done, done, done)
-	if files := b.git(id, "log", "--all", "--name-only", "--format=", "--", ".env"); calls != 2 || files != "" {
-		t.Errorf("after %d turns, committed %q", calls, files)
+	b.command(id, project.Retry{})
+	s := b.expect(id, project.PhaseCompleted, project.StateFinished)
+	b.completed(s, done, done, done)
+	if got := runGit(t, repo, "rev-parse", "HEAD"); got != s.Accepted().EndSHA || got == base {
+		t.Errorf("the repo is at %s", got)
 	}
-	if got, err := os.ReadFile(env); err != nil || string(got) != "secret" {
-		t.Errorf("the file contains %q: %v", got, err)
+	if got, err := os.ReadFile(filepath.Join(repo, ".env")); err != nil || string(got) != "secret" {
+		t.Errorf("the owner's settings contain %q: %v", got, err)
 	}
 }
 
@@ -837,7 +864,7 @@ func TestInterruptedTurnContinues(t *testing.T) {
 					return run(ctx, turn)
 				}
 				b.start()
-				id := b.create("Continue after an interruption")
+				id := b.create("Continue after an interruption" + map[bool]string{true: " [sim:one-task]"}[kind == "product"])
 				if kind != "plan" {
 					b.untilDesign(id)
 					b.command(id, project.Approve{Revision: 1})
@@ -851,7 +878,7 @@ func TestInterruptedTurnContinues(t *testing.T) {
 					b.untilTasks(id)
 					b.stop()
 				case "product":
-					b.completed(b.settle(id), done, done, done)
+					b.completed(b.settle(id), done)
 					b.expectCleanRepo(id)
 				default:
 					task := b.untilFirstTask(id)

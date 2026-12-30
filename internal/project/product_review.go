@@ -46,21 +46,14 @@ func (b *builder) reviewProduct(s Snapshot, r ProductReview) error {
 	b.Project.ProductReview = &r
 	b.event(EventProductReview, "Product review of build %d (%s) — %s", s.BuildNumber(), r.Verdict, r.Summary)
 	if r.Verdict == VerdictPass {
-		b.startDelivery(s)
+		b.startDelivery()
 	} else {
 		b.Project.State = StateWaiting
 	}
 	return nil
 }
 
-func (b *builder) startDelivery(s Snapshot) {
-	// Pushing this descendant would implicitly publish every local batch.
-	if i := b.Project.Improvement; i != nil && len(i.Unpublished) > 0 {
-		i.Unpublished = append(i.Unpublished, s.BuildNumber())
-		b.complete(s)
-		b.event(EventCompleted, "Kept build %d local with pending improvements until explicit publication", s.BuildNumber())
-		return
-	}
+func (b *builder) startDelivery() {
 	b.Project.Phase, b.Project.State = PhaseDelivery, StateActive
 	b.event(EventDeliveryStarted, "Starting delivery of the reviewed product")
 }
@@ -82,7 +75,7 @@ func (b *builder) decideProductReview(s Snapshot, cmd DecideProductReview) error
 			return fmt.Errorf("%w: a failed product review blocks delivery", ErrConflict)
 		}
 		b.event(EventProductReview, "Owner approved delivery after an inconclusive review")
-		b.startDelivery(s)
+		b.startDelivery()
 	case RerunProductReview:
 		p.State, p.Guidance = StateActive, guidance
 		b.event(EventProductReview, "Requested another product review")
