@@ -6,21 +6,21 @@ import (
 	"strings"
 )
 
-type ImprovementStage string
+type WorkStage string
 
 const (
-	ImprovementFeedback ImprovementStage = "feedback"
-	ImprovementSetup    ImprovementStage = "setup"
-	ImprovementInspect  ImprovementStage = "inspect"
-	ImprovementSelect   ImprovementStage = "select"
-	ImprovementPrepare  ImprovementStage = "prepare"
-	ImprovementBuild    ImprovementStage = "build"
-	ImprovementScope    ImprovementStage = "scope"
-	ImprovementMeasure  ImprovementStage = "measure"
-	ImprovementEvaluate ImprovementStage = "evaluate"
-	ImprovementDecision ImprovementStage = "decision"
-	ImprovementPromote  ImprovementStage = "promote"
-	ImprovementFinished ImprovementStage = "finished"
+	WorkFeedback WorkStage = "feedback"
+	WorkSetup    WorkStage = "setup"
+	WorkInspect  WorkStage = "inspect"
+	WorkSelect   WorkStage = "select"
+	WorkPrepare  WorkStage = "prepare"
+	WorkBuild    WorkStage = "build"
+	WorkScope    WorkStage = "scope"
+	WorkMeasure  WorkStage = "measure"
+	WorkEvaluate WorkStage = "evaluate"
+	WorkDecision WorkStage = "decision"
+	WorkPromote  WorkStage = "promote"
+	WorkFinished WorkStage = "finished"
 )
 
 type BatchDecision string
@@ -66,13 +66,17 @@ const (
 	ProposalDiscarded ProposalStatus = "discarded"
 )
 
-type ImprovementSettings struct {
-	Mission   string `json:"mission"`
-	Scope     string `json:"scope"`
+// WorkSettings says who chooses the work and how much of it the owner approves.
+type WorkSettings struct {
+	Discover  bool   `json:"discover"` // the agents propose the work, instead of the owner's brief
+	Mission   string `json:"mission"`  // the brief, or the direction for proposals
+	Scope     string `json:"scope"`    // only for proposals
 	Delegated bool   `json:"delegated"`
 	Check     string `json:"check"`
 }
 
+// BatchItem is one of the selected proposals. The owner's own brief is a single item without
+// a proposal, and its text is in the settings.
 type BatchItem struct {
 	Proposal  string     `json:"proposal"`
 	Brief     string     `json:"brief"`
@@ -128,14 +132,14 @@ type Batch struct {
 	RevisionBase string      `json:"revision_base,omitempty"`
 	Verify       string      `json:"verify"`
 
-	Session   string              `json:"session"`
-	Number    int                 `json:"number"`
-	Settings  ImprovementSettings `json:"settings"`
-	Base      string              `json:"base"`
-	Checks    []BaselineCheck     `json:"checks,omitempty"`
-	Build     int                 `json:"build"`
-	Candidate string              `json:"candidate"`
-	Critique  string              `json:"critique"`
+	Session   string          `json:"session"`
+	Number    int             `json:"number"`
+	Settings  WorkSettings    `json:"settings"`
+	Base      string          `json:"base"`
+	Checks    []BaselineCheck `json:"checks,omitempty"`
+	Build     int             `json:"build"`
+	Candidate string          `json:"candidate"`
+	Critique  string          `json:"critique"`
 	// Inspection is only set between the two inspections.
 	Inspection *Inspection `json:"inspection,omitempty"`
 	Proposals  []Proposal  `json:"proposals"`
@@ -151,24 +155,24 @@ type Batch struct {
 	Reason   string        `json:"reason"` // empty if the evaluation says it all
 }
 
-type Improvement struct {
+type Work struct {
 	// Operation is a sync or publication in progress. The session keeps its stage.
-	Operation  ImprovementOperation `json:"operation"`
-	SyncTarget string               `json:"sync_target,omitempty"`
+	Operation  WorkOperation `json:"operation"`
+	SyncTarget string        `json:"sync_target,omitempty"`
 
-	Stage   ImprovementStage `json:"stage"`
-	Batches []Batch          `json:"batches"`
+	Stage   WorkStage `json:"stage"`
+	Batches []Batch   `json:"batches"`
 
 	Unpublished []int `json:"unpublished"`
 }
 
-func (i *Improvement) Live() bool {
-	return i != nil && i.Stage != ImprovementFinished && i.Stage != ImprovementSetup
+func (i *Work) Live() bool {
+	return i != nil && i.Stage != WorkFinished && i.Stage != WorkSetup
 }
 
-func (i *Improvement) Current() *Batch { return &i.Batches[len(i.Batches)-1] }
+func (i *Work) Current() *Batch { return &i.Batches[len(i.Batches)-1] }
 
-func (i *Improvement) clone() *Improvement {
+func (i *Work) clone() *Work {
 	if i == nil {
 		return nil
 	}
@@ -183,22 +187,22 @@ func (i *Improvement) clone() *Improvement {
 	return &v
 }
 
-func (i *Improvement) Publishing() bool { return i != nil && i.Operation == PublishImprovements }
+func (i *Work) Publishing() bool { return i != nil && i.Operation == PublishWork }
 
 // BuildsBatch reports whether the active build is that of a batch.
 func (p Project) BuildsBatch() bool {
-	i := p.Improvement
+	i := p.Work
 	return i.Live() && i.Current().Build != 0 && i.Current().Decision == ""
 }
 
 // PlanningBaseline returns the product revision shared by this batch's
 // planning turns. Breakdown also sees the newly committed design documents.
 func (p Project) PlanningBaseline(kind ActionKind) *Batch {
-	if !p.Improvement.Live() {
+	if !p.Work.Live() {
 		return nil
 	}
-	c := p.Improvement.Current()
-	if c.Base == "" {
+	c := p.Work.Current()
+	if c.Base == "" || !c.Settings.Discover && (c.Settings.Check == "" || c.Before == nil) {
 		return nil
 	}
 	switch kind {
@@ -213,18 +217,25 @@ func (p Project) PlanningBaseline(kind ActionKind) *Batch {
 	return nil
 }
 
-func (v ImprovementSettings) AllowedScope() string {
+func (v WorkSettings) AllowedScope() string {
 	if strings.TrimSpace(v.Scope) == "" {
 		return "Any part of the project needed for the selected improvements."
 	}
 	return v.Scope
 }
 
-func (v ImprovementSettings) validate(errs *InvalidError) {
-	errs.require("improvement.mission", v.Mission)
-
-	if len(v.Mission)+len(v.Scope)+len(v.Check) > 16000 {
-		errs.add("improvement", "Use at most 16000 bytes for the mission, scope and check together")
+func (v WorkSettings) validate(errs *InvalidError, blank bool) {
+	errs.require("work.mission", v.Mission)
+	if v.Discover && blank {
+		errs.add("work", "There is nothing to inspect yet. Describe what to build")
+	}
+	// A brief can be as long as the owner likes, since it is only one per build.
+	limited := len(v.Check)
+	if v.Discover {
+		limited += len(v.Mission) + len(v.Scope)
+	}
+	if limited > 16000 {
+		errs.add("work", "Use at most 16000 bytes for the direction, scope and verification command together")
 	}
 }
 
@@ -243,7 +254,7 @@ func (v Proposal) SameSuggestion(other Proposal) bool {
 		strings.EqualFold(strings.TrimSpace(v.Title), strings.TrimSpace(other.Title))
 }
 
-func (i *Improvement) proposalStatus(v Proposal) ProposalStatus {
+func (i *Work) proposalStatus(v Proposal) ProposalStatus {
 	for n, c := range slices.Backward(i.Batches) {
 		for _, old := range c.Proposals {
 			if !v.SameSuggestion(old) {
@@ -267,7 +278,7 @@ func (i *Improvement) proposalStatus(v Proposal) ProposalStatus {
 
 // Spend sums the current session's turns that ended, including interrupted and
 // failed ones, which may have cost something too.
-func (i *Improvement) Spend(runs []Run) (spent float64, unknown bool) {
+func (i *Work) Spend(runs []Run) (spent float64, unknown bool) {
 	if i == nil || len(i.Batches) == 0 {
 		return 0, false
 	}
@@ -282,6 +293,9 @@ func (i *Improvement) Spend(runs []Run) (spent float64, unknown bool) {
 
 // brief asks for the selected items, in the owner's order.
 func (c *Batch) brief() string {
+	if !c.Settings.Discover {
+		return c.Settings.Mission
+	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "Mission: %s\nAllowed scope: %s\nPreserve unrelated behavior. Implement these improvements in order.\n", c.Settings.Mission, c.Settings.AllowedScope())
 	for n, it := range c.Items {
@@ -295,7 +309,35 @@ func (c *Batch) brief() string {
 	return out.String()
 }
 
+// ItemProposal returns nil for the owner's own brief.
 func (c *Batch) ItemProposal(item BatchItem) *Proposal { return c.proposal(item.Proposal) }
+
+// Acceptable reports whether the owner may accept the evaluated candidate, even with known
+// defects. Nothing overrides their own verification command.
+func (c *Batch) Acceptable() bool {
+	return c.Verdict != "" && c.Diff != "" && c.After != nil && c.After.Exit == 0
+}
+
+// FailedEvaluation returns what the evaluator found wrong, or nothing if it did not fail the
+// candidate itself.
+func (c *Batch) FailedEvaluation() string {
+	if c.Verdict != VerdictFail || c.Reason != "" {
+		return ""
+	}
+	return c.Evaluation
+}
+
+// AcceptedBatch returns the batch that an accepted build came from.
+func (p Project) AcceptedBatch(build int) *Batch {
+	if p.Work == nil {
+		return nil
+	}
+	i := slices.IndexFunc(p.Work.Batches, func(c Batch) bool { return c.Build == build && c.Decision == BatchAccepted })
+	if i < 0 {
+		return nil
+	}
+	return &p.Work.Batches[i]
+}
 
 // changed reports whether any item needed changes to the product.
 func (c *Batch) changed() bool {
@@ -306,21 +348,21 @@ func (c *Batch) clearEvaluation() {
 	c.Verdict, c.Evidence, c.Evaluation, c.Verify, c.Reason = "", nil, "", "", ""
 }
 
-func (i *Improvement) nextAction() ActionKind {
+func (i *Work) nextAction() ActionKind {
 	switch i.Stage {
-	case ImprovementFeedback:
+	case WorkFeedback:
 		return ReviewFeedback
-	case ImprovementInspect:
+	case WorkInspect:
 		return InspectProduct
-	case ImprovementPrepare:
+	case WorkPrepare:
 		return MeasureBaseline
-	case ImprovementScope:
+	case WorkScope:
 		return CheckScope
-	case ImprovementMeasure:
+	case WorkMeasure:
 		return MeasureCandidate
-	case ImprovementEvaluate:
+	case WorkEvaluate:
 		return EvaluateCandidate
-	case ImprovementPromote:
+	case WorkPromote:
 		return PromoteCandidate
 	default:
 		return Wait

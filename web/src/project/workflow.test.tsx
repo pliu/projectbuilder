@@ -38,23 +38,6 @@ test("a full browser storage does not bring back older answers", () => {
   expect(localStorage.getItem(key)).toBeNull();
 });
 
-test("a cancel confirmation expires when a later build appears", async () => {
-  const first = {
-    number: 1, brief: "a", start_sha: "abc", end_sha: "", revision: 1, last_task: 1,
-    pr_url: "", finished_at: null, product_review: null,
-  };
-  const server = fakeProject({ builds: [first], phase: "delivery" });
-  renderApp("/projects/p1");
-  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("button", { name: "Cancel the project" })).toBeInTheDocument();
-  server.change({ builds: [
-    { ...first, end_sha: "def", finished_at: "2026-12-14T12:00:00Z" },
-    { ...first, number: 2, brief: "b", start_sha: "def" },
-  ] });
-  await screen.findByText("Build 2");
-  expect(screen.queryByRole("button", { name: "Cancel the project" })).toBeNull();
-});
-
 test("a question about unfinished work expires when the project changes", async () => {
   const paused: Partial<Project> = { run_state: "paused", allowed_actions: ["resume", "discard_work", "cancel"] };
   const server = fakeProject({ ...paused, version: 7 });

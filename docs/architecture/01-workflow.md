@@ -10,36 +10,38 @@ Every build tracks two independent values.
 | Run state | Meaning |
 |---|---|
 | `active` | The engine has work to do |
-| `waiting` | The owner must answer questions, review a design, choose a proposal or evaluate a result |
+| `waiting` | The owner must answer questions, review a design, choose a proposal or decide on a result |
 | `paused` | The owner paused work |
-| `failed` | It stopped on a problem and needs a human to retry or cancel |
-| `finished` | The build has completed or was cancelled |
+| `failed` | It stopped on a problem and needs a human to retry or discard |
+| `finished` | Nothing is under way |
 
 Keeping these separate avoids a status for every combination, such as "paused during planning".
 
-An optional improvement session tracks its own stage. During assessment the build phase is `completed` while the run state can be `active` or `waiting`. Use the [available operations](05-api.md#improvement-commands) to decide which controls to show.
+Each [piece of work](#pieces-of-work) also has a stage. Outside its build, for example during an inspection, the build phase is `completed` while the run state can be `active` or `waiting`. Use the [available operations](05-api.md#work-commands) to decide which controls to show.
 
 ## Phases
 
 ```
- setup --> planning --> approval --> breakdown --> implementation --> delivery --> completed
-              ^            |
-              +-- feedback-+
+ setup --> planning --> approval --> breakdown --> implementation --> completed
+              ^            |                             |                |
+              |<- feedback-+                             |                |
+              |<- feedback that changes the design ------+                |
+              +<- new work -----------------------------------------------+
 
- completed -- new brief --> planning
- any phase, until the repo has the finished build --> cancelled
+ setup --> cancelled
 ```
+
+Discarding work leads from any phase after `setup` to `completed`. A project whose agents inspect it first goes from `setup` to `completed`, and to `planning` once the owner has selected something.
 
 | Phase | What happens | Ends when |
 |---|---|---|
 | `setup` | Create the project folder, then initialize or clone the repo | The repo is ready |
 | `planning` | The planner asks questions or writes the design | A valid design revision exists |
-| `approval` | The owner or delegated reviewer checks the design | Approved, or feedback returns it to `planning` |
+| `approval` | The owner, or the reviewer of delegated work, checks the design | Approved, or feedback returns it to `planning` |
 | `breakdown` | Commit the approved design, then the planner writes the task documents | Valid task documents exist |
-| `implementation` | Implement and review each task, then evaluate the whole product | The review allows delivery or the improvement batch takes over |
-| `delivery` | Move the accepted checkout to the finished build and accept it. Then push and open a pull request, if applicable | The outcome is recorded, or the owner finishes without publishing |
-| `completed` | The result is available | A new brief starts another build |
-| `cancelled` | Work has stopped | Terminal |
+| `implementation` | Implement and review each task, review the whole build, then run the final check | The result is accepted, rejected or discarded |
+| `completed` | The accepted version is available. A blank project has none yet | New work starts |
+| `cancelled` | The owner gave up the project during `setup` | Terminal |
 
 ## Setup
 
@@ -50,43 +52,53 @@ An optional improvement session tracks its own stage. During assessment the buil
 These are checked when the project is created, so mistakes surface in the form and not at the end:
 
 - The repo is reachable, has at least one commit, and contains the named base branch.
-- If delivery will open a real pull request, a GitHub token is configured and can push to the repo.
+- If publishing will open a real pull request, a GitHub token is configured and can push to the repo.
 - The base branch is not named `projectbuilder`, and neither is any branch of a repo that the result is pushed to. Git can't have both that branch and the work branches below its name.
 
 After cloning, `setup` accepts an existing `docs/architecture/<slug>/` directory. It stops before running any agents if that path, its `modules` folder or either parent is a file, a link or a submodule, or if `overview.md` there is not a regular file. The same goes for a repo that the disk can't represent, such as two names that differ only in case, and for one that has files under another spelling of the design's folder, such as `Docs/`, if the disk treats both as the same. The clone is checked before it becomes `repo/`. A repeated setup keeps a finished `repo/` with everything the owner has added since. Git never converts the files of that directory.
 
-## Continuing a completed build
+## Pieces of work
 
-A new brief goes straight to planning. The project keeps its ID, repo, work branch, original delivery target and agents. The server checks that the request names the current version of the project and that the checkout is clean at its saved final commit. It checks again at approval and immediately before publishing the design. Branch changes, local commits and local changes, including untracked files, require attention. Ignored files can stay.
+All work follows one path. Two settings, chosen by the owner for each piece of work, decide who acts where. They are independent, and both are open to every project. The one exception is that agents can't choose the work for a blank project, which starts from scratch and has no accepted build yet.
 
-The planner begins a new conversation with the new brief, the last accepted brief and access to the accepted code and design when available. It writes a full replacement design. Breakdown plans only the requested changes. Question, revision and task numbers keep increasing. The approval creates a commit even when the design text is identical. The first task starts from this design commit. Earlier tasks stay in history and are excluded from the current progress and delivery summary.
+| | Owner's work, assisted | Owner's work, delegated | Discovered, assisted | Discovered, delegated |
+|---|---|---|---|---|
+| Choosing the work | The owner writes a brief | The same | The planner inspects, the reviewer inspects and merges, and the owner selects and orders | The same |
+| Design | The planner asks what would change the design | It asks only about consequential decisions | As for the owner's assisted work | As for the owner's delegated work |
+| Design approval | Owner | Reviewer; the owner only if it doesn't pass | Owner | Reviewer; the owner only if it doesn't pass |
+| Build | Tasks, then full build reviews | The same | The same | The same |
+| Final check | Against the brief and the starting version | The same | Against the selected items and the starting version | The same |
+| Passes | Accepted automatically | The owner accepts or rejects | Accepted automatically | The owner accepts or rejects |
+| Fails | Up to three automatic repairs, then the owner decides | The same | The same | The same |
+| Afterwards | Done | Done | Inspects again and waits for the next selection | The same |
 
-## Improvement sessions
-
-The [owner guide](../../README.md#improve-a-completed-project) describes selection, review modes and verification. An import starts at the configured branch tip. Follow-up assessments use the accepted commit. An assessment alone creates no build.
+Each piece of work is stored as a batch of items. The owner's brief is a batch with a single item, without a number of its own: the UI calls it by its build. Discovered batches are numbered from 1 within a session, which ends when the owner stops it or an inspection finds nothing.
 
 | Stage | Transition |
 |---|---|
-| Inspect | The planner inspects the baseline and returns ranked proposals with reasons. The reviewer then inspects it as well, checks those proposals and merges both into the list that the owner sees. The first result is saved, so a retry of the second turn does not repeat it. An empty merged list finishes. Otherwise both modes wait for selection. |
-| Select | Validate an ordered list of one to ten distinct open or deferred proposal IDs. Freeze briefs and criteria. |
-| Prepare | Measure the baseline. Start one build. |
-| Plan | Produce one integrated design. The planner checks suggested prerequisites and asks the owner about conflicts with the selected order. The owner approves in assisted mode. Delegated scope review escalates ambiguity. |
-| Break down | Save the design commit and create all tasks, in one contiguous group per improvement in the selected order. |
-| Implement | Run the tasks in order, as in any build. The implementer verifies existing behavior and fills gaps. Each task gets the usual correctness reviews. |
-| Track items | An item is building from its first task until its last one finishes. It then counts as passed, or as satisfied if its tasks changed nothing. A turn that is blocked or fails three times stops the project, as in any build. The owner can retry it with guidance or discard the batch. |
-| Integrate | After the last item run full correctness and cleanup reviews against the required outcomes of all items. Then measure and evaluate the product. The verification command is optional. Without one, nothing is measured and the evaluator relies on the journeys and tests it runs. If no changes passed, retain the original baseline. |
-| Repair | Recheck the integrated result after each of up to three automatic repairs. Owner feedback can trigger another design revision or a targeted task. Items that it removes are dismissed and left out of the published summary. |
-| Decide | Assisted passes promote automatically. Delegated results, inconclusive evidence and exhausted repairs await an owner decision. Required check failures, empty diffs and unresolved defects veto promotion. |
-| Promote | Fast-forward the clean accepted branch. Reassess after acceptance, rejection or a batch with no successful changes. Always wait for selection. |
-| Publish or sync | Explicit commands publish pending accepted builds or merge upstream into the accepted branch. A merge that the disk can't represent, such as two names that differ only in case, is refused like a conflict. Sync records its target before promotion for restart recovery. Both run beside the session, which keeps its stage. A failed one can be stopped. |
+| Inspect | Discovered work only. The planner inspects the baseline and returns ranked proposals with reasons. The reviewer then inspects it as well, checks those proposals and merges both into the list that the owner sees. The first result is saved, so a retry of the second turn does not repeat it. An empty merged list finishes. Otherwise both modes wait for selection. |
+| Select | Discovered work only. Validate an ordered list of one to ten distinct open or deferred proposal IDs. Freeze briefs and criteria. |
+| Prepare | Measure the baseline with the verification command, if there is one. A blank project has nothing to measure. Start one build. |
+| Scope | Delegated work only. The reviewer checks the design in place of the owner. It escalates ambiguity and consequential decisions. |
+| Build | The phases from planning to implementation. An item is building from its first task until its last one finishes. It then counts as passed, or as satisfied if its tasks changed nothing. A turn that is blocked or fails three times stops the project. The owner can retry it with guidance or discard the work. |
+| Measure and evaluate | The [final check](#final-check). |
+| Decide | The owner accepts, rejects, requests changes or has the check run again. |
+| Feedback | The reviewer decides whether the requested changes need another design revision or only a task. Items that they remove from a batch are dismissed and left out of the published summary. |
+| Promote | [Accept the result](#acceptance). |
 
-[Owner commands](../../internal/project/improvement_commands.go) and [transitions, including acceptance](../../internal/project/improvement_advance.go) live in the domain model. The engine runs one persisted action at a time. SQLite archives the earlier batch in the same transaction that starts the next assessment. Retry prompts use build numbers for manual work and session and batch numbers for improvements.
+The project keeps its ID, repo, work branch, publishing target and agents. The server checks that a request names the current version of the project, and before it starts the owner's own work also that the checkout is clean at its accepted commit. It checks the checkout again when the baseline of a selection is measured, at approval and immediately before committing the design. Branch changes, local commits and local changes, including untracked files, require attention. Ignored files can stay.
+
+For each build, the planner begins a new conversation with the brief, the last accepted brief and access to the accepted code and design when available. It writes a full replacement design. Breakdown plans only the requested changes, for a batch in one contiguous group of tasks per item in the selected order. Question, revision and task numbers keep increasing. The approval creates a commit even when the design text is identical. The first task starts from this design commit. Earlier tasks stay in history and are excluded from the current progress and pull request summary.
+
+**Discarding** stops the turn, gives up the work and returns to the last accepted version. A blank project then waits for another brief, and it starts over from its first commit. The candidate is replaced when the next build begins.
+
+[Owner commands](../../internal/project/work_commands.go) and [transitions, including acceptance](../../internal/project/work_advance.go) live in the domain model. The engine runs one persisted action at a time. SQLite archives the earlier batch in the same transaction that starts the next one. Retry prompts use build numbers for the owner's work and session and batch numbers for discovered work.
 
 ## Planning
 
 Each planner turn starts with a fresh checkout at the recorded base commit. Breakdown uses the design commit. The conversation can resume across turns. The checkout survives while the turn is suspended by a usage limit, a pause or a shutdown, and is discarded when the turn ends.
 
-Each planner turn receives the brief, every question and answer for this build, and, after feedback, the previous design and all comments with their earlier responses. On import, assessment and planning check existing architecture documents against the code. The planner builds on a prior ProjectBuilder design or extends compatible custom documents, retaining relevant decisions and links. Importing a design does not count as approving a revision.
+Each planner turn receives the brief, every question and answer for this build, and, after feedback, the previous design and all comments with their earlier responses. On import, inspection and planning check existing architecture documents against the code. The planner builds on a prior ProjectBuilder design or extends compatible custom documents, retaining relevant decisions and links. Importing a design does not count as approving a revision.
 
 The turn ends in one of two ways:
 
@@ -106,7 +118,7 @@ Both actions name the revision being reviewed. If that is no longer the current 
 
 ## Breakdown
 
-1. Clone the accepted checkout into the candidate, where the whole build works. A revision requested for an improvement batch continues in the existing candidate. Copy the frozen documents to `docs/architecture/<slug>/` there. Restore every other file in that folder from the Git index, including files that came from upstream. Only documents of the accepted design, or of an earlier revision of the same build, are retired, unless they were present at import. Verify that the commit contains exactly the approved and preserved paths in this directory. Extra files in the draft folder stay out of Git. A later revision retires such a document by omitting it.
+1. Clone the accepted checkout into the candidate, where the whole build works. A revision requested after the final check continues in the existing candidate. Copy the frozen documents to `docs/architecture/<slug>/` there. Restore every other file in that folder from the Git index, including files that came from upstream. Only documents of the accepted design, or of an earlier revision of the same build, are retired, unless they were present at import. Verify that the commit contains exactly the approved and preserved paths in this directory. Extra files in the draft folder stay out of Git. A later revision retires such a document by omitting it.
 2. The planner splits the design into ordered tasks, each in its own document, written for an agent that has seen nothing else.
 
 Tasks must be ordered so that each one builds on finished work. The repo should build and pass its tests after every task.
@@ -121,27 +133,27 @@ The loop ends when a review is clean. After each review with findings, including
 
 ### Full build reviews
 
-A standard build starts repository-wide review when its final task finishes. A batch starts that review after its last item. In the first two correctness and cleanup rounds, each reviewer inventories tracked files and inspects every area, including unchanged modules unrelated to the current build. The reviewer reports pre-existing problems as well as regressions and summarizes coverage, verification and any gaps. Correctness checks cover user journeys, cross-module behavior, failure paths, existing contracts and the requirements in the brief, owner answers and approved design. Reviewers, the build implementer and the final evaluator receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final evaluation. The diff from the design commit to the current checkpoint helps reviewers identify regressions. An empty diff still requires a full audit.
+The repository-wide review starts when the last task finishes. In the first two correctness and cleanup rounds, each reviewer inventories tracked files and inspects every area, including unchanged modules unrelated to the current build. The reviewer reports pre-existing problems as well as regressions and summarizes coverage, verification and any gaps. Correctness checks cover user journeys, cross-module behavior, failure paths, existing contracts and the requirements in the brief or of all selected items, owner answers and approved design. Reviewers, the build implementer and the final check receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final check. The diff from the design commit to the current checkpoint helps reviewers identify regressions. An empty diff still requires a full audit.
 
 Two kinds of review are narrower. Reviewers follow the effects of the diff into any module and still report other material problems they come across, but they don't audit unrelated code again.
 
 - **The third round of a stage** covers the diff from the preceding checkpoint, the previous findings and the responses to them.
-- **The review after a repair** covers the diff from the commit that the last build review approved. If that review ended with a response to findings, no reviewer has seen those fixes, so the diff starts before all of that review's fixes. The same applies if its last correctness round ended that way, because cleanup doesn't check those fixes for defects. The first round also reassesses the defects that were left open. Only the correctness stage runs, and the project then returns to evaluation. A task that implements a revised design starts from the new design commit and gets the full reviews of both stages.
+- **The review after a repair** covers the diff from the commit that the last build review approved. If that review ended with a response to findings, no reviewer has seen those fixes, so the diff starts before all of that review's fixes. The same applies if its last correctness round ended that way, because cleanup doesn't check those fixes for defects. The first round also reassesses the defects that were left open. Only the correctness stage runs, and the final check then runs again. A task that implements a revised design starts from the new design commit and gets the full reviews of both stages.
 
-Build reviewers don't compare speed with a baseline or judge speed targets, because they run at the same time on one machine. They run a benchmark's functional checks and report slowdowns that the code explains. Task implementers, task reviewers and the final evaluator run one at a time within a project and measure speed.
+Build reviewers don't compare speed with a baseline or judge speed targets, because they run at the same time on one machine. They run a benchmark's functional checks and report slowdowns that the code explains. Task implementers, task reviewers and the final check run one at a time within a project and measure speed.
 
 1. Run up to three rounds of correctness review followed by implementation.
 2. Run up to three rounds of architecture and cleanup review followed by implementation. Skip this after a repair.
 3. Squash any build review fixes into a separate commit on top of the last task. Skip the commit if the tree did not change.
-4. Evaluate the result or measure and evaluate the candidate.
+4. Run the [final check](#final-check).
 
-Each stage ends early when clean. The completed build review determines which defects remain for acceptance, delivery and project status. Earlier task verdicts remain in history. Review work has separate conversations, findings, usage and logs. It does not consume a task number.
+Each stage ends early when clean. The completed build review determines which defects remain for acceptance, the pull request and project status. Earlier task verdicts remain in history. Review work has separate conversations, findings, usage and logs. It does not consume a task number.
 
 ### Parallel build reviews
 
 The project's reviewer checks numbered tasks alone, including disputed findings. For every full build correctness and cleanup round, Claude, Codex and agy independently inspect the same checkpoint. Each reviewer starts a fresh conversation in a separate disposable checkout. Usage, logs and reports are recorded separately. Each validated report is saved independently. A pause or restart interrupts only outstanding turns. A failed or quota-limited reviewer leaves the round pending. On retry the worker revalidates successful reports and runs the missing checks. A suspended reviewer resumes its own conversation for the same checkpoint, stage and round. Other reviewers and later rounds never inherit that session. A missing CLI requires attention. Simulated reviews stay local.
 
-Each finding retains the agent name and its own response ID. Whenever a round has findings, the project's implementer receives every reviewer summary and finding in a separate session. It groups duplicates, checks conflicting claims against the product, implements justified changes once and responds to every ID. The implementer can address findings in previously unchanged files. It must preserve the approved design and request an owner decision if a necessary fix conflicts with explicit restrictions. The number of reviewers supporting a finding does not determine its validity. A clean round ends the stage. Round three includes a final response when there are findings. The implementer must verify its changes and report any gaps. There is no fourth review. Findings marked fixed close, and disputed findings from that round remain open for evaluation.
+Each finding retains the agent name and its own response ID. Whenever a round has findings, the project's implementer receives every reviewer summary and finding in a separate session. It groups duplicates, checks conflicting claims against the product, implements justified changes once and responds to every ID. The implementer can address findings in previously unchanged files. It must preserve the approved design and request an owner decision if a necessary fix conflicts with explicit restrictions. The number of reviewers supporting a finding does not determine its validity. A clean round ends the stage. Round three includes a final response when there are findings. The implementer must verify its changes and report any gaps. There is no fourth review. Findings marked fixed close, and disputed findings from that round remain open for the final check.
 
 ### Cleanup review
 
@@ -166,48 +178,68 @@ Each cleanup reviewer starts independently of the correctness conversations.
 - **Conversations are scoped to a task or a build review.** Each role starts fresh for the integrated build. The task reviewer and task implementer keep their own conversations between rounds. Full build reviewers start fresh each round. The build implementer keeps its own session across fixes.
 - **A numbered task still gets a review after an implementation without changes.** The task may already be satisfied or every finding disputed.
 
-## Final product review
+## Final check
 
-For a standard build, `Next` selects `EvaluateProduct` after the build reviews. This uses the configured reviewer with a fresh conversation and a disposable checkout of the final reviewed commit. The reviewer checks the brief, owner answers and approved design against integrated behavior and reports concrete observations. A simulated reviewer on a real build cannot grant automatic approval. A candidate uses `EvaluateCandidate` instead, combining the same journey checks with its baseline comparison and proposal criteria.
+After the build reviews, the engine runs the verification command, if there is one, on the candidate, and records the diff from the starting version. Without a command, nothing is measured and the reviewer relies on the journeys and tests it runs.
 
-A successful turn records its verdict, evidence and commit in the same transaction as the state change. A pass starts delivery. Fail and inconclusive keep the project in `implementation` with state `waiting`. The owner can ask for another review or add a repair task. Only an inconclusive verdict permits explicit delivery approval. A malformed response follows the regular retry policy.
+The configured reviewer then checks the reviewed commit with a fresh conversation in a disposable checkout. It compares the result with the starting version, checks the brief or every selected item, the owner's answers and the approved design against integrated behavior, and reports concrete observations and a guide for the owner to verify them. For a first build from scratch, the starting version is an empty commit. A malformed response follows the regular retry policy.
 
-Repair instructions are saved with the task so a restart can resume it. The repair starts from the reviewed commit. Anything that the owner left in the candidate while trying it out is discarded. The repair receives task correctness checks followed by a build correctness review of the repair and another product evaluation. The latest report stays with the build when it is archived. Earlier attempts remain in Turns. Retrying delivery uses the same saved commit and does not repeat the evaluation.
+| Verdict | Assisted | Delegated |
+|---|---|---|
+| Pass | Accepted | The owner decides |
+| Fail | Repair, at most three times, then the owner decides | The same |
+| Inconclusive | The owner decides | The same |
 
-## Delivery
+A failed verification command, an empty diff and defects that the build review left open turn any other verdict into a failure. An empty diff isn't repaired.
+
+A repair is one added task with the report as its instructions, which are saved so that a restart can resume it. It starts from the reviewed commit. Anything that the owner left in the candidate while trying it out is discarded. The repair receives task correctness checks followed by a build correctness review of the repair and another final check. Requested changes run the same way, unless they need another design.
+
+The owner can accept a result with known defects: open findings and a failed final check don't prevent it, and the pull request lists both. A failed verification command and an empty diff do.
+
+A simulated reviewer cannot approve a real build, so its pass counts as inconclusive. The latest report stays with the batch. Earlier attempts remain in Turns.
+
+## Acceptance
+
+Accepting fast-forwards `repo/` to the candidate's reviewed commit and records it as the accepted version. If the branch has moved or has local changes, the project stops with an error until the owner has saved them elsewhere and retries. Repeating the step after a crash does nothing, even if the owner has gone on working there. A failed step can be discarded only while `repo/` doesn't have the build.
+
+Rejected and discarded work stays in the history with its comparison and never becomes a baseline.
+
+## Publishing and syncing
+
+Accepting never publishes. The owner's command **Publish accepted changes** delivers all accepted builds that are still local.
 
 | Project | Outcome |
 |---|---|
-| From scratch | Nothing more to do; the work is on `main` in the project folder |
-| GitHub repo, real agents | Keep the branch local unless the creator opted in to pushing and opening a pull request |
-| GitHub repo, any simulated role | Dry run: store the title and body, push nothing. With `ALLOW_SIMULATED_DELIVERY=true`, use the same delivery choice as real agents |
+| From scratch | Nothing to publish; the work is on `main` in the project folder |
+| GitHub repo, real agents | The branch stays local unless the creator opted in to pushing and opening a pull request |
+| GitHub repo, any simulated role | Dry run: store the title and body, push nothing. With `ALLOW_SIMULATED_DELIVERY=true`, use the same choice as real agents |
 | Other git source | The work stays on its local branch |
 
-The pull request body contains the design summary, the task list and any unresolved defects. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history. When several accepted builds are published together, the body lists each with its changes, and the defects that the last one left open. A single build that was finished without publishing keeps its usual text.
+The pull request body contains the design summary, the task list, any unresolved defects and a final check that failed. It is a draft if there are any, or a regular pull request with the same list if the repo does not support drafts. Open cleanup suggestions stay in the project history. When several accepted builds are published together, the body lists each with its changes, and the defects that the last one left open.
 
-Delivery first fast-forwards `repo/` to the finished build and records it as accepted. If its branch has moved or has local changes, the project stops with an error until the owner has saved them elsewhere and retries. Repeating the step after a crash does nothing, even if the owner has gone on working there. A build that isn't published is then completed. Publishing is a step of its own.
+Before pushing, the server checks for an open pull request from the same repository and work branch to a different base. It checks again after pushing and reports if the branch was already published when a conflict arose. It pushes the saved accepted commit by SHA, including on retries, without switching the local branch. If that commit is unavailable, it stops. A retry reuses an open pull request only when its repository, head and base match. When reusing a pull request, the server replaces the previous generated summary and preserves manual notes and edited titles. If the old summary itself was edited, the new one appears above it. New defects move the pull request to draft where supported. Clearing the defects leaves an existing draft for a human to mark ready.
 
-The build can be cancelled until `repo/` has it, but not while the step runs or if `repo/` can't be checked. After that, the owner can finish without publishing. The build then waits with any others for explicit publication, as an accepted batch does.
+**Sync with upstream** merges the source branch into the accepted branch. A merge that the disk can't represent, such as two names that differ only in case, is refused like a conflict. Sync records its target before promotion for restart recovery.
 
-Before pushing, the server checks for an open pull request from the same repository and work branch to a different base. It checks again after pushing and reports if the branch was already published when a conflict arose. A retry exports the saved commit without switching the local branch. When reusing a pull request, the server replaces the previous generated summary and preserves manual notes and edited titles. If the old summary itself was edited, the new one appears above it. New defects move the pull request to draft where supported. Clearing the defects leaves an existing draft for a human to mark ready.
-
-Delivery pushes the saved final commit by SHA, including on retries. If that commit is unavailable, delivery stops. A retry reuses an open pull request only when its repository, head and base match. A conflicting target requires attention.
+Both commands are available between builds. During a session of discovered work, publishing is also available while it waits for a selection. They run beside the session, which keeps its stage. A failed one can be stopped.
 
 ## Human actions
 
 | Action | Allowed when | Effect |
 |---|---|---|
-| Continue building | `completed`, `finished` | Archive the completed build and return to `planning`, `active` |
+| Start new work | `completed`, `finished` | Archive the last build. The owner's brief goes to `planning`; discovered work starts with an inspection |
 | Submit answers | `planning`, `waiting` | `active` |
 | Approve | `approval`, `waiting` | Phase `breakdown`, `active` |
 | Request changes | `approval`, `waiting` | Phase `planning`, `active` |
-| Decide product review | `implementation`, `waiting` with `product_review` allowed | Request a fix, rerun the review, or approve an inconclusive result |
+| Select, defer or dismiss proposals | A session waits for a selection | A selection starts one build |
+| Accept, reject, request changes or rerun the final check | A result waits for a decision | See [final check](#final-check). Accepting requires a passing verification command and a diff |
+| Discard | Any work under way, until its acceptance starts | Stops the turn and returns to the last accepted version |
+| Publish or sync | See [publishing and syncing](#publishing-and-syncing) | |
 | Pause | `active` | Stops the current turn now and keeps its unfinished work; `paused` |
 | Resume | `paused` | `active`; a stopped turn continues in its session |
 | Discard unfinished work | `paused`, with a stopped turn to continue | Restores the checkpoint; the project stays `paused`, and the turn starts over in a new session |
 | Retry, with optional guidance | `failed` | `active`; guidance is added to the next prompt |
-| Finish without publishing | `delivery`, once `repo/` has the build named in the request | `completed`; the build stays local until it is published explicitly |
-| Cancel | The unfinished build named in the request, until `repo/` has it | Stops the turn, discards its unfinished work and keeps the candidate at the last saved checkpoint |
+| Cancel | `setup` | Gives up the project for good. The folder is kept |
 | Continue an agent now | A turn waits for its usage limit | Ends the wait for that agent in all projects, for a limit that was reset early. If the limit still applies, the agent is held again without consuming an attempt |
 | Edit name or notes | Always | No effect on the workflow; if anything changed, the timeline says who did it, and for a name the old and new one |
 
@@ -215,7 +247,7 @@ In a parallel review, completed reports remain available when the round resumes.
 
 ## History
 
-Nothing said during a project is overwritten or deleted, including after it completes or is cancelled. The history contains:
+Nothing said during a project is overwritten or deleted, including after work is rejected or discarded. The history contains:
 
 - Every question round, with the answers given
 - Every design revision, with each comment and the planner's response to it, and who approved it
@@ -234,7 +266,7 @@ Nothing said during a project is overwritten or deleted, including after it comp
 | Network error in clone, push or pull request | Same three attempts, then `failed` |
 | Rejected credentials or missing permission | `failed` straight away |
 
-Failed attempts do not use up review iterations, but their time and cost are recorded and included in totals. The same goes for turns stopped by a pause or cancel. A failure affects only its own project.
+Failed attempts do not use up review iterations, but their time and cost are recorded and included in totals. The same goes for turns stopped by a pause or a discard. A failure affects only its own project.
 
 ## Restart
 
@@ -242,7 +274,7 @@ On startup, agents that a killed server left running are stopped ([as far as the
 
 At startup, the server also removes copies that it was still making when it was killed. It keeps one that contains both a new and a previous folder, since that can be the only copy.
 
-Before changing the candidate, the worker records a pending reset. It clears the marker once the database accepts the corresponding commit or the candidate has been restored. A cancellation discards unaccepted edits, and so does discarding a paused turn. If cleanup failed, a restart retries it from the saved state.
+Before changing the candidate, the worker records a pending reset. It clears the marker once the database accepts the corresponding commit or the candidate has been restored. Discarding a paused turn undoes its edits. If cleanup failed, a restart retries it from the saved state.
 
 A usage limit, a pause and an orderly shutdown suspend the turn when the CLI supplied a session ID. The next invocation reuses its checkout, output folder and usage baseline. The worker matches the kind of turn, task, round, reviewer and checkpoint before sending `Continue.` After a pause or shutdown, the prompt first says that the turn was interrupted and its commands were stopped. If the session was started by an earlier turn, the prompt also names the file with the instructions, because the agent may not have received them. Locks that stopped git commands left behind are removed. Only the newest attempt that started counts, so one that failed because the agent was unavailable changes nothing. If a later one in the queue had already prepared a clean checkout, the turn continues there with complete instructions. A scope check starts over instead, because the draft may have changed.
 
@@ -250,4 +282,4 @@ If the server was killed during a turn, that turn starts over from the checkpoin
 
 A pause or shutdown can also arrive after the agent has finished but before the result is saved. The checkout is therefore only cleaned up after that, and the turn continues with its finished work. If the turn had failed instead, the failure is recorded even if the pause came just before it, so that the next attempt learns what was wrong.
 
-The worker checks the checkout and output folder before resuming. The project's branch may have commits on top of the checkpoint, made by the agent or by the server when it saved the work. The agent may also have switched to another branch. If either is unavailable, it prepares a clean checkout and sends complete instructions with the new output path. If only the CLI session is missing, the adapter starts a new session with full instructions to inspect the retained work. Ordinary failures and cancellations still trigger checkout cleanup.
+The worker checks the checkout and output folder before resuming. The project's branch may have commits on top of the checkpoint, made by the agent or by the server when it saved the work. The agent may also have switched to another branch. If either is unavailable, it prepares a clean checkout and sends complete instructions with the new output path. If only the CLI session is missing, the adapter starts a new session with full instructions to inspect the retained work. Ordinary failures still trigger checkout cleanup.

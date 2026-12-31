@@ -36,7 +36,8 @@ func TestHeaderRoundTrip(t *testing.T) {
 
 func TestOnlySimulatedTurnsHaveAHeader(t *testing.T) {
 	in := roles.Input{Action: project.Action{Kind: project.RunPlanner},
-		Snapshot: project.Snapshot{Project: project.Project{Details: project.Details{Name: "Todo app"}, Brief: strings.Repeat("é", 1000) + "[sim:limit]", CurrentRevision: 2},
+		Snapshot: project.Snapshot{Project: project.Project{Details: project.Details{Name: "Todo app"}, Brief: strings.Repeat("é", 1000), CurrentRevision: 2,
+			Work: &project.Work{Batches: []project.Batch{{Settings: project.WorkSettings{Mission: "[sim:limit]"}}}}},
 			Revision: &project.DesignRevision{Number: 2, Decision: project.DecisionChangesRequested, Comments: []project.Comment{{ID: "c1", Document: "overview.md", Body: "Simpler"}}}},
 		Rounds: []project.QuestionRound{{Number: 1}, {Number: 2}}}
 	plain, _, err := roles.Prompts(in, nil, false)
@@ -54,7 +55,7 @@ func TestOnlySimulatedTurnsHaveAHeader(t *testing.T) {
 }
 
 func TestHeaderIncludesOnlyFindingsForImplementation(t *testing.T) {
-	d := roles.Context{Task: project.Task{Number: 2, Stage: project.StageCleanup, Iteration: 3}, Attempt: 2, Limited: true, Findings: []project.Finding{{ID: "f1"}, {ID: "f2"}}}
+	d := roles.Context{Batch: &project.Batch{}, Task: project.Task{Number: 2, Stage: project.StageCleanup, Iteration: 3}, Attempt: 2, Limited: true, Findings: []project.Finding{{ID: "f1"}, {ID: "f2"}}}
 	for _, kind := range []project.RunKind{project.RunImplement, project.RunReview} {
 		d.Kind = kind
 		h, err := ParseHeader(New(0).PromptPrefix(d))
@@ -72,9 +73,9 @@ func TestHeaderIncludesOnlyFindingsForImplementation(t *testing.T) {
 }
 
 func TestCandidateEvaluationCoversAllItems(t *testing.T) {
-	c := project.Batch{Items: []project.BatchItem{{Proposal: "p", Status: "passed"}, {Proposal: "q", Status: "satisfied"}}, Proposals: []project.Proposal{{ID: "p"}, {ID: "q"}}}
-	s := project.Snapshot{Project: project.Project{Improvement: &project.Improvement{Stage: project.ImprovementEvaluate, Batches: []project.Batch{c}}}}
-	header, err := ParseHeader(New(0).PromptPrefix(roles.Context{Kind: project.RunEvaluate, Project: s.Project}))
+	c := project.Batch{Settings: project.WorkSettings{Discover: true}, Items: []project.BatchItem{{Proposal: "p", Status: "passed"}, {Proposal: "q", Status: "satisfied"}}, Proposals: []project.Proposal{{ID: "p"}, {ID: "q"}}}
+	s := project.Snapshot{Project: project.Project{Work: &project.Work{Stage: project.WorkEvaluate, Batches: []project.Batch{c}}}}
+	header, err := ParseHeader(New(0).PromptPrefix(roles.Context{Kind: project.RunEvaluate, Project: s.Project, Batch: &c}))
 	if err != nil {
 		t.Fatal(err)
 	}

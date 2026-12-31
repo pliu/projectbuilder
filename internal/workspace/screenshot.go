@@ -39,10 +39,10 @@ func (d Disk) ImportScreenshot(p project.Project, dir, name string) (string, err
 
 // ReadScreenshot serves only files referenced by this project's measurements.
 func (d Disk) ReadScreenshot(p project.Project, name string) ([]byte, error) {
-	if p.Improvement == nil || name == "" {
+	if p.Work == nil || name == "" {
 		return nil, fs.ErrNotExist
 	}
-	for _, c := range p.Improvement.Batches {
+	for _, c := range p.Work.Batches {
 		if (c.Before != nil && c.Before.Screenshot == name) || (c.After != nil && c.After.Screenshot == name) {
 			root, err := safefile.OpenDir(d.ProjectDir(p))
 			if err != nil {

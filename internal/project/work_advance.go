@@ -12,7 +12,7 @@ const (
 	MaxBaselineChecks = 12
 )
 
-type ImprovementResult struct {
+type WorkResult struct {
 	Disposition      string
 	Removed          []int // numbers of all items that feedback has removed from the batch
 	Verify           string
@@ -26,34 +26,34 @@ type ImprovementResult struct {
 	Evidence, Hashes []string
 }
 
-func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
+func (b *builder) advanceWork(s Snapshot, r WorkResult) error {
 	p := &b.Project
-	i := p.Improvement
+	i := p.Work
 	if r.Action == SyncBranch {
 		if i.SyncTarget == "" {
 			i.SyncTarget = r.Candidate
-			b.event(EventImprovement, "Prepared upstream sync at %s", r.Candidate)
+			b.event(EventWork, "Prepared upstream sync at %s", r.Candidate)
 		} else {
 			p.AcceptedSHA = i.SyncTarget
 			p.endOperation()
-			b.event(EventImprovement, "Synced accepted branch at %s", p.AcceptedSHA)
+			b.event(EventWork, "Synced accepted branch at %s", p.AcceptedSHA)
 		}
 		return nil
 	}
 	c := i.Current()
 	p.recordChecks(r.Action, r.Checks)
-	b.event(EventImprovement, "Batch %d · %s", c.Number, r.Summary)
+	b.event(EventWork, "%s · %s", c.label(), r.Summary)
 	switch r.Action {
 	case ReviewFeedback:
 		feedback := c.Feedback[len(c.Feedback)-1]
 		for n := range c.Items {
-			c.Items[n].Removed = slices.Contains(r.Removed, n+1)
+			c.Items[n].Removed = c.Settings.Discover && slices.Contains(r.Removed, n+1)
 		}
 		p.Brief += "\nOwner revision request (supersedes conflicting original criteria):\n" + feedback
 		if r.Disposition == "replan" {
 			c.RevisionBase = c.Candidate
 			p.DesignCommit = ""
-			p.Phase, i.Stage = PhasePlanning, ImprovementBuild
+			p.Phase, i.Stage = PhasePlanning, WorkBuild
 		} else {
 			b.repairBatch(s, "Apply owner feedback", feedback)
 		}
@@ -75,7 +75,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 		if len(c.Proposals) == 0 {
 			b.finishBatch(BatchNoChange, r.Summary, true)
 		} else {
-			i.Stage, p.State = ImprovementSelect, StateWaiting
+			i.Stage, p.State = WorkSelect, StateWaiting
 		}
 	case MeasureBaseline:
 		c.Before = r.Measurement
@@ -83,9 +83,9 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 			return err
 		}
 		c.Build = s.Build().Number + 1
-		i.Stage = ImprovementBuild
+		i.Stage = WorkBuild
 	case CheckScope:
-		i.Stage = ImprovementBuild
+		i.Stage = WorkBuild
 		if r.Verdict != VerdictPass || len(r.Hashes) == 0 {
 			p.State = StateWaiting
 			break
@@ -97,7 +97,7 @@ func (b *builder) advanceImprovement(s Snapshot, r ImprovementResult) error {
 	case MeasureCandidate:
 		c.clearEvaluation() // of an earlier measurement
 		c.After, c.Candidate, c.Diff = r.Measurement, r.Candidate, r.Diff
-		i.Stage = ImprovementEvaluate
+		i.Stage = WorkEvaluate
 	case EvaluateCandidate:
 		b.evaluateCandidate(s, r)
 	case PromoteCandidate:
@@ -125,7 +125,10 @@ func (p *Project) recordChecks(kind ActionKind, checks []BaselineCheck) {
 
 // assignTasks records which of the tasks about to be added belong to each item.
 func (b *builder) assignTasks(s Snapshot, r TasksWritten) error {
-	c := b.Project.Improvement.Current()
+	c := b.Project.Work.Current()
+	if !c.Settings.Discover {
+		r.Counts = []int{len(r.Tasks)}
+	}
 	if len(c.Items) != len(r.Counts) {
 		return errors.New("missing task partition")
 	}
@@ -146,7 +149,7 @@ func (b *builder) assignTasks(s Snapshot, r TasksWritten) error {
 // trackItem updates the status of the item that a task belongs to. The full
 // build review and the candidate's evaluation check the outcomes of all items.
 func (b *builder) trackItem(s Snapshot, t Task) {
-	c := b.Project.Improvement.Current()
+	c := b.Project.Work.Current()
 	n := slices.IndexFunc(c.Items, func(it BatchItem) bool { return it.FirstTask <= t.Number && t.Number <= it.LastTask })
 	if n < 0 {
 		// A repair of the integrated batch. It can provide what an item without changes
@@ -155,7 +158,9 @@ func (b *builder) trackItem(s Snapshot, t Task) {
 			for i := range c.Items {
 				if it := &c.Items[i]; it.Status == ItemSatisfied && !it.Removed {
 					it.Status = ItemPassed
-					c.ItemProposal(*it).Status = ProposalPassed
+					if v := c.ItemProposal(*it); v != nil {
+						v.Status = ProposalPassed
+					}
 				}
 			}
 		}
@@ -173,14 +178,18 @@ func (b *builder) trackItem(s Snapshot, t Task) {
 	if t.CommitSHA == s.Tasks[item.FirstTask-1].BaseSHA {
 		item.Status = ItemSatisfied
 	}
-	c.ItemProposal(*item).Status = ProposalStatus(item.Status)
+	if v := c.ItemProposal(*item); v != nil {
+		v.Status = ProposalStatus(item.Status)
+	}
 	b.task = 0
-	b.event(EventImprovement, "Item %d %s", n+1, item.Status)
+	if c.Settings.Discover {
+		b.event(EventWork, "Item %d %s", n+1, item.Status)
+	}
 }
 
-func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
+func (b *builder) evaluateCandidate(s Snapshot, r WorkResult) {
 	p := &b.Project
-	i := p.Improvement
+	i := p.Work
 	c := i.Current()
 	c.Verify = r.Verify
 	c.Evaluation = r.Summary
@@ -191,25 +200,26 @@ func (b *builder) evaluateCandidate(s Snapshot, r ImprovementResult) {
 		c.Verdict = VerdictFail
 		c.Reason = "No product changes"
 	}
+	// A failed evaluation says more than that defects are open.
+	if s.FinalReview().Status == TaskDoneWithIssues && c.Verdict != VerdictFail {
+		c.Verdict = VerdictFail
+		c.Reason = "Unresolved defects"
+	}
 	if c.After.Exit != 0 {
 		c.Verdict = VerdictFail
 		c.Reason = "Required check failed"
 	}
-	if s.FinalReview().Status == TaskDoneWithIssues {
-		c.Verdict = VerdictFail
-		c.Reason = "Unresolved defects"
-	}
 	if !c.Settings.Delegated && c.Verdict == VerdictPass {
-		i.Stage = ImprovementPromote
+		i.Stage = WorkPromote
 	} else if c.Verdict == VerdictFail && c.Repairs < MaxRepairRounds && c.Diff != "" {
 		c.Repairs++
 		report := c.Reason + "\n" + defectList(s.OpenDefects(s.FinalReview())) + "\nEvaluation\n" + c.Evaluation
 		if c.Settings.Check != "" {
 			report += "\n" + c.After.Log
 		}
-		b.repairBatch(s, "Repair integrated batch", strings.TrimSpace(report))
+		b.repairBatch(s, "Address the final check", strings.TrimSpace(report))
 	} else {
-		i.Stage = ImprovementDecision
+		i.Stage = WorkDecision
 		p.State = StateWaiting
 	}
 }
@@ -231,18 +241,20 @@ func defectList(defects []Finding) string {
 }
 
 func (b *builder) repairBatch(s Snapshot, title, brief string) {
-	i := b.Project.Improvement
+	i := b.Project.Work
 	c := i.Current()
 	c.clearEvaluation()
 	c.After, c.Diff = nil, ""
-	i.Stage, b.Project.State, b.Project.Phase = ImprovementBuild, StateActive, PhaseImplementation
-	number := b.appendTask(s, Document{Title: title}, "Apply the following changes to the integrated product. Preserve unrelated behavior, test the changes and check regressions.\n"+brief)
-	b.event(EventImprovement, "Added task %d · %s", number, title)
+	i.Stage, b.Project.State, b.Project.Phase = WorkBuild, StateActive, PhaseImplementation
+	b.task = b.appendTask(s, Document{Title: title}, "Apply the following changes to the finished product. Reproduce reported problems first. Make the smallest change that fulfills the approved design, add regression checks and preserve unrelated behavior.\n"+brief)
+	b.event(EventWork, "Added task %d · %s", b.task, title)
 }
 
+// finishBatch decides on the batch. Unless the session is to stop, another assessment follows
+// one that the agents' own proposals led to.
 func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) {
 	p := &b.Project
-	i := p.Improvement
+	i := p.Work
 	c := i.Current()
 	c.Decision, c.Reason, c.Inspection = decision, reason, nil
 
@@ -274,20 +286,35 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 			p.hold(c.Build)
 		}
 	}
-	message := fmt.Sprintf("Batch %d %s", c.Number, decision)
+	message := fmt.Sprintf("%s %s", c.label(), decision)
 	if reason != "" {
 		message += ". " + reason
 	}
-	b.event(EventImprovement, "%s", message)
-	if !stop {
+	b.event(EventWork, "%s", message)
+	if !stop && c.Settings.Discover {
 		b.startBatch(Batch{Session: c.Session, Number: c.Number + 1, Base: base, Settings: c.Settings})
 		return
 	}
-	i.Stage = ImprovementFinished
+	i.Stage = WorkFinished
 }
 
 func (b *builder) startBatch(next Batch) {
-	i := b.Project.Improvement
+	i := b.Project.Work
+	i.Stage, b.Project.State = WorkInspect, StateActive
+	if !next.Settings.Discover {
+		next.Items = []BatchItem{{Status: ItemQueued}}
+		i.Stage = WorkPrepare
+	}
 	i.Batches = append(i.Batches, next)
-	i.Stage, b.Project.State = ImprovementInspect, StateActive
+}
+
+// label names the batch for the owner.
+func (c *Batch) label() string {
+	if c.Settings.Discover {
+		return fmt.Sprintf("Batch %d", c.Number)
+	}
+	if c.Build == 0 {
+		return "Next build"
+	}
+	return fmt.Sprintf("Build %d", c.Build)
 }

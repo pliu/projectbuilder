@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
-import type { Comment, Finding, LiveEvent, Meta, Project, ProjectSummary, Revision, Run, Task, Usage } from "./api/types";
+import type { Batch, Comment, Finding, LiveEvent, Meta, Project, ProjectSummary, Revision, Run, Task, Usage, Work, WorkSettings } from "./api/types";
 import { App } from "./App";
 
 interface Request {
@@ -236,13 +236,24 @@ export const summary = (change: Partial<ProjectSummary> = {}): ProjectSummary =>
   tasks_total: 0,
   tasks_finished: 0,
   has_issues: false,
+  blank: false,
   ...change,
 });
 
 const simulated = { planner: "simulated", implementer: "simulated", reviewer: "simulated" };
 
+export const settings = (change: Partial<WorkSettings> = {}): WorkSettings =>
+  ({ discover: false, mission: "A todo list", scope: "", delegated: false, check: "", ...change });
+
+export const batch = (change: Partial<Batch> = {}): Batch => ({
+  session: "s", number: 0, settings: settings(), base: "abc", build: 1, candidate: "", critique: "", proposals: [], before: null, after: null,
+  diff: "", verdict: "", evaluation: "", evidence: [], verify: "", feedback: [], items: [], decision: "", reason: "", ...change,
+});
+
+const noWork: Work = { operation: "", stage: "setup", batches: [], unpublished: [] };
+
 export const project = (change: Partial<Project> = {}): Project => ({
-  improvement: null, allowed_improvements: [], spent: 0, unknown: false, accepted: 1, version: 1,
+  work: noWork, allowed_operations: [], spent: 0, unknown: false, accepted: 1, version: 1,
   ...common(),
   error: "",
   builds: [],
@@ -250,6 +261,7 @@ export const project = (change: Partial<Project> = {}): Project => ({
   tasks_total: change.tasks?.length ?? 0,
   tasks_finished: change.tasks?.filter((t) => t.status.startsWith("done")).length ?? 0,
   has_issues: change.build_reviews?.some((t) => t.status === "done_with_issues") ?? false,
+  blank: false,
   notes: "",
   folder: "/home/me/projectbuilder/projects/todo-app-1",
   source: { kind: "new", url: "", base_branch: "", work_branch: "main" },

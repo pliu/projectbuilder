@@ -322,17 +322,17 @@ func TestLinkedProjectFolder(t *testing.T) {
 // The repo is the human's, so a build must never be mistaken to be there.
 func TestSavedDir(t *testing.T) {
 	f := setup(t)
-	batch := &project.Improvement{Stage: project.ImprovementBuild, Batches: []project.Batch{{Build: 2, RevisionBase: "evaluated"}}}
+	batch := &project.Work{Stage: project.WorkBuild, Batches: []project.Batch{{Build: 2, RevisionBase: "evaluated"}}}
+	first := &project.Work{Stage: project.WorkEvaluate, Batches: []project.Batch{{Build: 1}}}
 	for name, c := range map[string]struct {
 		project   project.Project
 		candidate bool
 	}{
 		"planning":              {project.Project{Phase: project.PhasePlanning, BaseSHA: "base"}, false},
 		"design published":      {project.Project{Phase: project.PhaseBreakdown, BaseSHA: "base", DesignCommit: "design"}, true},
-		"delivery":              {project.Project{Phase: project.PhaseDelivery, BaseSHA: "base", DesignCommit: "design"}, true},
-		"cancelled":             {project.Project{Phase: project.PhaseCancelled, BaseSHA: "base", DesignCommit: "design"}, true},
+		"evaluation":            {project.Project{Phase: project.PhaseImplementation, BaseSHA: "base", DesignCommit: "design", Work: first}, true},
 		"completed":             {project.Project{Phase: project.PhaseCompleted, BaseSHA: "base", DesignCommit: "design"}, false},
-		"design to be replaced": {project.Project{Phase: project.PhasePlanning, BaseSHA: "base", Improvement: batch}, true},
+		"design to be replaced": {project.Project{Phase: project.PhasePlanning, BaseSHA: "base", Work: batch}, true},
 	} {
 		p := c.project
 		p.DirName = todo.DirName

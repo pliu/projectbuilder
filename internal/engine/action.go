@@ -75,10 +75,8 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.review(ctx)
 	case project.FinalizeTask:
 		result, err = a.finalizeTask(ctx)
-	case project.EvaluateProduct, project.EvaluateCandidate:
+	case project.EvaluateCandidate:
 		result, err = a.evaluate(ctx)
-	case project.PromoteBuild:
-		result, err = a.promoteBuild(ctx)
 	case project.Deliver:
 		result, err = a.deliver(ctx)
 	}

@@ -20,7 +20,7 @@ func TestSlug(t *testing.T) {
 
 func TestNewProject(t *testing.T) {
 	d := Draft{
-		Details: Details{Name: " Todo app ", Notes: "n"}, Brief: "b", Source: SourceGit, RepoURL: " https://x/y ",
+		Details: Details{Name: " Todo app ", Notes: "n"}, Work: WorkSettings{Mission: "b"}, Source: SourceGit, RepoURL: " https://x/y ",
 		BaseBranch: "dev", Agents: Agents{"a", "b", "c"},
 	}
 	dirs := map[string]bool{}
@@ -48,8 +48,8 @@ func TestNewProject(t *testing.T) {
 }
 
 func TestDraftValidation(t *testing.T) {
-	invalid(t, Draft{}.Validate(), "name", "brief", "source.kind", "agents.planner", "agents.implementer", "agents.reviewer")
-	invalid(t, Draft{Details: Details{Name: "n"}, Brief: "b", Source: SourceGit, Agents: Agents{"a", "a", "a"}}.Validate(), "source.url")
+	invalid(t, Draft{}.Validate(), "name", "work.mission", "source.kind", "agents.planner", "agents.implementer", "agents.reviewer")
+	invalid(t, Draft{Details: Details{Name: "n"}, Work: WorkSettings{Mission: "b"}, Source: SourceGit, Agents: Agents{"a", "a", "a"}}.Validate(), "source.url")
 }
 
 func TestUsageReport(t *testing.T) {

@@ -57,10 +57,8 @@ func ReadOutput(a project.Action, s project.Snapshot, read func(string) ([]byte,
 	o := &output{read: read}
 	var result project.Result
 	switch a.Kind {
-	case project.EvaluateProduct:
-		result = o.productReview()
 	case project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
-		result = o.improvement(a.Kind, s.Project)
+		result = o.work(a.Kind, s.Project)
 	case project.RunPlanner:
 		result = o.plan(s)
 	case project.DoBreakdown:
@@ -331,7 +329,7 @@ func (o *output) breakdown(s project.Snapshot) project.Result {
 	if len(r.Tasks) == 0 {
 		o.problem(`"tasks" must list at least one task`)
 	}
-	if s.Project.BuildsBatch() {
+	if s.Project.Work.Current().Settings.Discover {
 		total := 0
 		for _, n := range r.Counts {
 			if n < 1 || n > len(r.Tasks) {
@@ -339,7 +337,7 @@ func (o *output) breakdown(s project.Snapshot) project.Result {
 			}
 			total += n
 		}
-		if total != len(r.Tasks) || len(r.Counts) != len(s.Project.Improvement.Current().Items) {
+		if total != len(r.Tasks) || len(r.Counts) != len(s.Project.Work.Current().Items) {
 			o.problem("counts must partition all tasks in selected order")
 		}
 	}

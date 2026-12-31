@@ -16,17 +16,15 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 	h := Header{
 		Repaired: len(d.Repairs) > 0,
 		Kind:     string(d.Kind), Project: d.Project.Name, Brief: markdown.Shorten(d.Project.Brief, 500),
-		Revision: d.Project.CurrentRevision, Guidance: d.Guidance != "", Directives: Directives(d.Project.Brief),
+		Revision: d.Project.CurrentRevision, Guidance: d.Guidance != "", Directives: Directives(d.Batch.Settings.Mission), Delegated: d.Batch.Settings.Delegated,
 		PreviousTasks: d.Previous.LastTask, PreviousRevision: d.Previous.Revision, Round: len(d.Rounds),
 		BuildReview: d.Task.IsBuildReview(), Task: d.Task.Number, Stage: string(d.Task.Stage), Iteration: d.Task.Iteration, Attempt: d.Attempt, Limited: d.Limited,
 	}
-	if i := d.Project.Improvement; i.Live() {
-		h.Batch = i.Current().Number
-		h.Items = len(i.Current().Items)
-		if first := i.Current().Inspection; first != nil && d.Kind == project.RunInspect {
+	if c := d.Batch; c.Settings.Discover {
+		h.Batch, h.Items = c.Number, len(c.Items)
+		if first := c.Inspection; first != nil && d.Kind == project.RunInspect {
 			h.FirstReport = len(first.Proposals)
 		}
-		h.Directives = Directives(i.Current().Settings.Mission)
 	}
 	if d.Revision != nil {
 		for _, c := range d.Revision.Comments {
@@ -43,11 +41,12 @@ func (*Agent) PromptPrefix(d roles.Context) string {
 
 // Header is the first line of a simulated turn's prompt.
 type Header struct {
-	Items            int             `json:"items,omitempty"`
+	Delegated        bool            `json:"delegated,omitempty"`
+	Items            int             `json:"items,omitempty"`        // of a batch of proposals
 	FirstReport      int             `json:"first_report,omitempty"` // proposals to merge
 	BuildReview      bool            `json:"build_review,omitempty"`
 	Repaired         bool            `json:"repaired,omitempty"`
-	Batch            int             `json:"batch,omitempty"`
+	Batch            int             `json:"batch,omitempty"`          // of proposals
 	PreviousTasks    int             `json:"previous_tasks,omitempty"` // task numbers continue across builds
 	PreviousRevision int             `json:"previous_revision,omitempty"`
 	Kind             string          `json:"kind"` // as in project.RunKind

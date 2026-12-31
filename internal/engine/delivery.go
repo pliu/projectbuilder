@@ -10,11 +10,6 @@ import (
 	"github.com/pliu/projectbuilder/internal/roles"
 )
 
-// promoteBuild moves the repo to a finished build.
-func (a *action) promoteBuild(ctx context.Context) (project.Result, error) {
-	return project.BuildPromoted{}, a.promote(ctx, a.snapshot.Project.BaseSHA, a.snapshot.SavedCommit())
-}
-
 // promote moves the repo from the accepted commit to one that was made in the candidate. A
 // human can't interrupt it.
 func (a *action) promote(ctx context.Context, base, sha string) error {

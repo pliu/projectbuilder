@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 import type { Project, Run } from "../api/types";
 import { formatTime } from "../format";
-import { Failure, fakeProject, fakeServer, finding, project, renderApp, revision, run, task } from "../testing";
+import { Failure, fakeServer, finding, project, revision, run, task } from "../testing";
 import { ActionPanel } from "./ActionPanel";
 
 function show(change: Partial<Project>, ok = true) {
@@ -27,8 +27,7 @@ test.each<[string, Partial<Project>]>([
   ["Preparing the repo", { phase: "setup" }],
   ["Planner is working on the design", { current_run: run() }],
   ["Waiting until claude is free: batch 1 · inspecting the product", { current_run: run({ kind: "inspect", status: "queued", batch: 1, build: 0 }) }],
-  ["Evaluating the candidate", { current_run: run({ kind: "evaluate" }) }],
-  ["Reviewing the finished product", { current_run: run({ kind: "product" }) }],
+  ["Final check of the result", { current_run: run({ kind: "evaluate" }) }],
   ["Reviewing your feedback", { current_run: run({ kind: "feedback" }) }],
   ["Adding the approved design to the build", { phase: "breakdown" }],
   ["Planner is splitting the design into tasks", { phase: "breakdown", current_run: run({ kind: "breakdown" }) }],
@@ -40,7 +39,6 @@ test.each<[string, Partial<Project>]>([
   ["Addressing findings from the cleanup review of build 2, round 2 of 3", turn({ task: 0, build: 2, kind: "implement", stage: "cleanup", iteration: 2 })],
   ["Running the cleanup review of build 2, round 1 of 3", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1 })],
   ["Waiting until claude is free: build 2 · cleanup review, round 1", turn({ task: 0, build: 2, kind: "review", stage: "cleanup", iteration: 1, status: "queued" })],
-  ["Delivering the result", { phase: "delivery" }],
 ])("an active project: %s", (text, change) => {
   show(change);
   expect(title()).toBe(text);
@@ -229,60 +227,8 @@ test("answers survive a reload and a failure", async () => {
   expect(screen.getByLabelText("Where does it run?")).toHaveValue("At home");
 });
 
-test("continuing requires a new brief, survives a reload and names the version that is shown", async () => {
-  const props = project({
-    ...finished, allowed_actions: ["continue"], revisions: [revision({ number: 3, decision: "approved" })],
-    delivery: { kind: "pull_request", pr_url: "https://example.com/pr/1", pr_title: "Example", pr_body: "" },
-  });
-  const first = show(props);
-  fireEvent.click(screen.getByRole("button", { name: "Continue building" }));
-  expect(screen.getByText(/update its open pull request/)).toBeInTheDocument();
-  const submit = screen.getByRole("button", { name: "Start next build" });
-  const field = screen.getByLabelText("What should change next?");
-  fireEvent.change(field, { target: { value: "  " } });
-  expect(submit).toBeDisabled();
-  fireEvent.change(field, { target: { value: "Add reminders" } });
-  first.unmount();
-  // A discarded batch can add a revision, but the brief is still for the accepted build.
-  const second = show({ ...props, revisions: [...props.revisions, revision({ number: 4, decision: "approved" })], version: 7 }, false);
-  const next = screen.getByLabelText("What should change next?");
-  expect(next).toHaveValue("Add reminders");
-  fireEvent.click(screen.getByRole("button", { name: "Start next build" }));
-  await waitFor(() => expect(second.actions.run).toHaveBeenCalledWith("continue", { version: 7, brief: "Add reminders" }));
-  expect(next).toHaveValue("Add reminders");
-});
-
-const held = (verdict: "fail" | "inconclusive"): Partial<Project> => ({
-  phase: "implementation", run_state: "waiting", version: 42, allowed_actions: ["product_review", "cancel"],
-  builds: [{
-    number: 1, brief: "Save", start_sha: "abc", end_sha: "", revision: 1, last_task: 3,
-    pr_url: "", finished_at: null,
-    product_review: { verdict, commit: "def", summary: "Check saving", evidence: ["Reload lost the item"] },
-  }],
-});
-
-test("failed product review shows evidence and sends a versioned repair request", () => {
-  const { actions } = show(held("fail"));
-  expect(screen.getByText("Reload lost the item")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Approve delivery" })).toBeNull();
-  fireEvent.change(screen.getByLabelText(/Guidance for fixes/), { target: { value: "Check persistence" } });
-  fireEvent.click(screen.getByRole("button", { name: "Request fixes" }));
-  expect(actions.run).toHaveBeenCalledWith("product_review", { version: 42, decision: "fix", guidance: "Check persistence" });
-});
-
-test("an inconclusive review needs confirmation before delivery", () => {
-  const { actions } = show(held("inconclusive"));
-  fireEvent.click(screen.getByRole("button", { name: "Approve delivery" }));
-  expect(actions.run).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Approve this commit" }));
-  expect(actions.run).toHaveBeenCalledWith("product_review", { version: 42, decision: "deliver", guidance: "" });
-});
-
-test("a rejected repair request shows the server's guidance limit at the input", async () => {
-  const server = fakeProject(held("fail"));
-  server.after("product_review", new Failure(400, "Check these fields", { guidance: "Use at most 16000 bytes" }));
-  renderApp("/projects/p1");
-  fireEvent.click(await screen.findByRole("button", { name: "Request fixes" }));
-  expect(await screen.findByText("Use at most 16000 bytes")).toBeInTheDocument();
-  expect(screen.getByLabelText(/Guidance for fixes/)).toHaveAttribute("aria-invalid", "true");
+test("a discarded first build leaves the project without one", () => {
+  show({ ...finished, blank: true });
+  expect(title()).toBe("Nothing built yet");
+  expect(screen.queryByText(/The work is on the branch/)).toBeNull();
 });

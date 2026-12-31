@@ -135,7 +135,7 @@
 }
 
 .project-settings,
-.project-info .improvement {
+.project-info .work {
   font-size: 0.9rem;
 }
 
@@ -183,12 +183,12 @@
   width: 100%;
 }
 
-.project-info .improvement fieldset.form {
+.project-info .work fieldset.form {
   gap: 0;
   margin: 0;
 }
 
-.project-info .improvement details {
+.project-info .work details {
   margin: 0;
   padding: 0.75rem 0;
   border-top: 1px solid var(--line);

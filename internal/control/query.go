@@ -58,18 +58,18 @@ type Project struct {
 	Accepted       int
 	project.Project
 	project.Progress
-	Stopping            bool // the current step has not ended yet
-	Folder              string
-	Builds              []project.Build
-	AllowedActions      []project.ActionName
-	AllowedImprovements []project.ImprovementOperation
-	CurrentRun          *Run // queued or running
-	CurrentRuns         []Run
-	Rounds              []project.QuestionRound
-	Revisions           []project.DesignRevision
-	Tasks               []Task
-	BuildReviews        []Task
-	Usage               project.UsageReport
+	Stopping          bool // the current step has not ended yet
+	Folder            string
+	Builds            []project.Build
+	AllowedActions    []project.ActionName
+	AllowedOperations []project.WorkOperation
+	CurrentRun        *Run // queued or running
+	CurrentRuns       []Run
+	Rounds            []project.QuestionRound
+	Revisions         []project.DesignRevision
+	Tasks             []Task
+	BuildReviews      []Task
+	Usage             project.UsageReport
 }
 
 // Task is a task with what can be derived about it.
@@ -90,12 +90,12 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	snapshot := records.Snapshot()
 	p := Project{BuildReviewers: routing.BuildReviewers(s.Agents, snapshot.Project.Agents.Reviewer),
 		Project: snapshot.Project, Builds: snapshot.PreviousBuilds, Folder: s.Workspace.ProjectDir(snapshot.Project),
-		AllowedActions: project.AllowedActions(snapshot), AllowedImprovements: snapshot.AllowedImprovements(),
+		AllowedActions: project.AllowedActions(snapshot), AllowedOperations: snapshot.AllowedOperations(),
 	}
-	if !p.ImportOnly() {
+	if p.HasBuild() {
 		p.Builds = append(p.Builds, snapshot.Build())
 	}
-	if p.State == project.StatePaused || p.State == project.StateFailed || p.Phase == project.PhaseCancelled {
+	if p.State != project.StateActive && p.State != project.StateWaiting {
 		p.Stopping = s.Busy != nil && s.Busy(id)
 		if p.Stopping || len(records.Suspended()) == 0 {
 			p.AllowedActions = slices.DeleteFunc(p.AllowedActions, func(a project.ActionName) bool { return a == project.ActionDiscardWork })
@@ -108,7 +108,7 @@ func (s *Service) Project(ctx context.Context, id string) (Project, error) {
 	if p.Phase == project.PhaseCompleted {
 		p.PRURL, p.PRTitle, p.PRBody = accepted.PRURL, accepted.PRTitle, accepted.PRBody
 	}
-	p.Spent, p.Unknown = p.Improvement.Spend(runs)
+	p.Spent, p.Unknown = p.Work.Spend(runs)
 	var current *project.Run
 	for _, r := range runs {
 		if !r.Ended() {

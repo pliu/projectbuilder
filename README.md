@@ -2,7 +2,7 @@
 
 projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents split the design into tasks, implement each one and check its correctness. Once all tasks are complete, reviewers check the whole build for correctness and cleanup.
 
-It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Claude Code for planning and implementation and Codex for task review, scope and final evaluation. Both inspect a product for improvements. These choices are configurable when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
+It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Claude Code for planning and implementation and Codex for task review, delegated design approval and the final check. If you let agents suggest the work, both inspect the project. These choices are configurable when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
 
 ## Running it
 
@@ -17,13 +17,14 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 
 ## A first project
 
-1. Choose **New project** and enter a name. Start from scratch or choose **Existing git repo** and supply a URL or folder. Describe what should be built, or [start by assessing an existing project](#improve-an-existing-repository).
+1. Choose **New project** and enter a name. Start from scratch or choose **Existing git repo** and supply a URL or folder. Describe what should be built, or for an existing repo [let agents suggest the work](#who-chooses-the-work).
 2. Answer the planner's questions. Leave one blank to let the planner decide.
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
-4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working, and cancel until the finished build is added to `repo/`. Pausing stops the agent and keeps its unfinished work. When you resume, it continues in the same session. To start the turn over instead, choose **Discard unfinished work** while the project is paused. Cancelling restores the last saved checkpoint. Agents work in `candidate/`, so don't edit that folder while a turn is unfinished. You can look at a build and try it there, but your own changes in it are not kept. `repo/` stays as it is until the build is finished. If the project stops on a problem, you can retry it with guidance.
+4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working. Pausing stops the agent and keeps its unfinished work. When you resume, it continues in the same session. To start the turn over instead, choose **Discard unfinished work** while the project is paused. **Discard** gives up the whole build and returns to the last accepted version, so that you can start something else. Agents work in `candidate/`, so don't edit that folder while a turn is unfinished. You can look at a build and try it there, but your own changes in it are not kept. `repo/` stays as it is until the build is finished. If the project stops on a problem, you can retry it with guidance.
 5. Each task gets up to three rounds of implementation followed by correctness review. The first review covers the task. Follow-ups check the latest changes, findings, disputes and any regressions. If the third review has findings, the implementer responds once more. The server commits the task and continues.
 6. After all tasks, reviewers audit the entire repository for correctness, then for architecture and cleanup, with up to three rounds each. The first two rounds of each include unchanged modules and pre-existing issues, even outside the build diff. The third checks only the latest fixes. The implementer responds to every round with findings, including round three. A clean review ends the stage immediately. The server commits any resulting fixes together.
-7. The reviewer then evaluates the [finished product](#final-product-review). A pass continues to delivery. If the reviewer finds a gap or needs your judgment, the project waits for you.
+7. The reviewer then runs the [final check](#final-check) on the finished build. A pass is accepted and added to `repo/`. If problems remain after three automatic repairs, or the reviewer needs your judgment, the project waits for you.
+8. Choose **Start new work** for the next build.
 
 **Who reviews the work?** The project's reviewer checks each task alone. [Full build reviews](docs/architecture/01-workflow.md#parallel-build-reviews) run Claude, Codex and agy in parallel on every correctness and cleanup round. All three need access to the repository and available quota, including on existing projects. The implementer consolidates the reports in a separate session, makes justified fixes anywhere in the repository within your explicit restrictions, and explains disputes. Each round requires three reports. Completed reports can be reused when one reviewer needs a retry. With the simulated reviewer selected, the simulator does all of these reviews.
 
@@ -36,41 +37,117 @@ The other tabs keep everything that was said and done:
 
 For GitHub, enter an HTTPS or SSH URL. Without `GITHUB_TOKEN`, Git can use your saved HTTPS credentials or SSH key. Make sure Git can read the repo without prompting for sign-in. If you set a token, ProjectBuilder uses it for GitHub HTTPS access.
 
-Changes stay local by default. To publish, set `GITHUB_TOKEN` before starting the server and select **Push a branch and open a pull request on GitHub** when creating the project. This choice applies to later builds too.
+Changes stay local by default. To publish, set `GITHUB_TOKEN` before starting the server and select **Push a branch and open a pull request on GitHub** when creating the project. This choice applies to later builds too. Accepted work is only pushed when you choose [**Publish accepted changes**](#publishing).
 
 | Start | Result |
 |---|---|
 | Scratch | A new repo in the project's folder, on `main` |
-| GitHub with pull requests enabled | A branch and a pull request |
-| GitHub with a simulated role | A preview of the pull request. To publish, enable `ALLOW_SIMULATED_DELIVERY` and select the pull request option |
+| GitHub with pull requests enabled | A local branch. **Publish accepted changes** pushes it and opens a pull request |
+| GitHub with a simulated role | **Publish accepted changes** previews the pull request. To publish, enable `ALLOW_SIMULATED_DELIVERY` and select the pull request option |
 | Any other repo | A branch in the project's own clone. The original is not changed |
 
-## Final product review
+## Kinds of work
 
-Initial builds and **Continue building** each include a final turn by the configured reviewer. It starts a fresh conversation in a disposable copy of the saved commit, reads the brief, answers and approved design, and checks how the parts work together. It should exercise representative journeys, run relevant tests and say what it could verify. The extra turn counts toward usage.
+A new project and **Start new work** on a finished one ask the same two questions. You choose anew for each piece of work.
+
+### Who chooses the work?
+
+- **I describe it.** Write a brief, for example "Add email reminders" for a todo list. This becomes the next build.
+- **Agents suggest it.** The planner and then the reviewer inspect the project, and you select from their suggestions. This needs something to inspect, so a project from scratch offers it once its first build is accepted.
+
+### How much do you want to approve?
+
+| | The design (assisted) | The result (delegated) |
+|---|---|---|
+| Questions | The planner asks what would change the design | Only consequential decisions. Routine assumptions are recorded |
+| Design | You approve it or request changes | The reviewer checks it. You decide if it doesn't pass |
+| Result that passes the final check | Accepted automatically | You accept or reject it |
+
+The build in between is the same for all four combinations. In all of them, an inconclusive final check waits for you.
+
+| | Your work, assisted | Your work, delegated | Suggested work, assisted | Suggested work, delegated |
+|---|---|---|---|---|
+| You start with | A brief | A brief | A direction, then a selection | A direction, then a selection |
+| You approve | The design | The result | The design | The result |
+| Afterwards | Done | Done | Agents inspect the project again and wait for your next selection | The same |
+
+### Each build
+
+Each build starts at the latest accepted commit on the same branch. The project keeps its folder, agents and delivery settings. The planner reads the existing code and approved design. Projectbuilder checks for a clean checkout at the recorded commit before it starts your build, when you approve, and immediately before saving the design. Save local changes elsewhere first, including untracked files. Ignored files such as `.env` can stay. Changes made upstream are never pulled automatically.
+
+**Work history** in the overview keeps each brief or selection with its final check, links to its design and tasks, and its start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. The commits of a rejected or discarded build are not there, so they are not shown. Each approval adds a design commit, followed by one commit per task that changes files and a separate commit if build review fixes change files. Questions, revisions and tasks keep their numbers across builds.
+
+**Discard** stops a build at any time before it is added to `repo/`, and returns to the last accepted version. A project from scratch without an accepted build asks for a brief again.
+
+### Working from suggestions
+
+Describe your priorities in **Improvement direction**. For example, “Reduce the steps to add a task on mobile while preserving keyboard navigation.” Leave **Allowed scope** blank to allow changes anywhere in the project needed for those improvements. To narrow the work, enter restrictions such as “Only change the form and its tests. Preserve storage and validation.” Agents and reviewers use these instructions. They do not restrict filesystem access.
+
+Choose **Inspect the project**. The planner inspects the accepted checkout and proposes improvements. The reviewer then does its own inspection, checks the planner's proposals and merges both into one ranked list of up to ten. Each proposal explains its priority and names the agents that suggested it. The assessment lists what was left out and why. Select the proposals you want, put them in order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
+
+**Start batch** locks the selection and order, and the batch becomes one build with one design. Planning checks suggested dependencies and raises conflicts with you. If earlier work already meets a task’s requirements, the implementer verifies it without making changes. Improvements that needed no changes count as satisfied.
+
+After a batch, ProjectBuilder inspects the accepted version again and waits for your next selection. **End assessment** returns to the completed project. There is no session deadline. Individual agent turns still use `AGENT_TIMEOUT`.
+
+## Final check
+
+After all reviews, the project's reviewer checks the finished build in a fresh conversation and a disposable copy of the saved commit. It reads the brief or the selected improvements, your answers and the approved design, compares the result with the version that the build started from, and checks how the parts work together. It exercises representative journeys, runs relevant tests and says what it could verify.
 
 | Verdict | What happens |
 |---|---|
-| **Pass** | ProjectBuilder continues to normal delivery. |
-| **Fail** | Delivery stops. Choose **Request fixes** or **Rerun product review**. |
-| **Inconclusive** | You get the same choices. If you verify the result yourself, you can also confirm **Approve delivery**. With pull requests enabled this can push the branch and open or update a PR. |
+| **Pass** | An assisted build is accepted. A delegated one waits for you |
+| **Fail** | Up to three automatic repairs. Each is one task with the usual correctness reviews, a build correctness review of the repair and another final check. There is no cleanup review after a repair. If it still fails, the build waits for you |
+| **Inconclusive** | The build waits for you |
 
-**Request fixes** adds one task within the approved design. You can supply guidance. The repair gets the usual task correctness checks, followed by a build correctness review of the repair and another product evaluation. There is no cleanup review after a repair. **Rerun product review** rechecks the same saved commit without changing the code. A failure cannot trigger an unlimited repair loop.
+A failed verification command and defects that the build review left open also count as a failure.
 
-The report and commit appear in **Overview**. **Turns** keeps every review attempt. On self-improvement runs the existing evaluator also checks whole-product behavior while comparing the candidate with the baseline. It tests the integrated batch once, after the full reviews.
+When a decision is needed, the overview shows the summary, verification steps, evidence and diff:
 
-## Improve an existing repository
+- **Accept build** or **Accept batch** adds the whole result to `repo/`.
+- **Accept with known defects** does the same after a failed check. The open defects and the failed check are listed in the pull request. This isn't offered if the verification command failed or the build changed nothing.
+- **Request changes** sends your feedback. For a batch you can also leave it beside an item, to adjust or remove that one. Material changes reopen the design. Minor ones go directly to a repair task.
+- **Rerun the final check** checks the same commit again, with your guidance if you give any.
+- **Reject build** or **Reject batch** keeps the version you had.
+
+If an agent is blocked or a turn keeps failing, the build stops, shows the reason and waits for you. **Retry** with guidance to continue from the same task, or discard the build.
+
+### Optional verification
+
+A passing command alone does not establish improvement. For example, if
+the goal is to reduce task entry from six steps to four, have the command
+print the step count and fail if the flow takes more than four steps or
+creates a duplicate task. A failing baseline can then become a passing
+candidate. ProjectBuilder records elapsed time and logs, but applies no
+automatic performance threshold.
+
+The optional verification command works for your own briefs and for
+suggestions. It runs via `/bin/sh` in fresh local clones of the version
+before and after the work, with a five-minute timeout on each side. Include dependency
+setup and fixtures, for example `npm ci && npm test`. Use a repeatable
+browser journey for UI work. It can write a PNG up to 1 MiB to
+`$PB_SCREENSHOT` for a side-by-side comparison. The first build of a project
+from scratch has nothing to compare with, so the command only runs at the end. The first 8 KiB of
+combined output, elapsed time and exit status are recorded for each run.
+If a command fails and its screenshot is invalid, the failure still counts.
+A timeout follows the usual retry policy. ProjectBuilder stops background
+helpers when the command exits.
+Commands and logs can appear in agent prompts, so keep credentials out of
+them. Use only trusted projects and commands. Agents and checks run with
+your account's permissions, even in a disposable checkout.
+
+Every build works in `candidate/`, and your accepted version stays in
+`repo/`. Promotion checks the branch and working tree before a fast-forward.
+If promotion fails, save your local work elsewhere and choose **Retry**, or
+discard the build, which leaves local edits in place. If the branch already
+has the candidate, only **Retry** is possible. It records the acceptance.
+
+## Starting from an existing repository
 
 In **New project**, choose **Existing git repo**. Enter the address and an
-optional base branch, then choose how to begin.
-
-- **Build from a brief** is the default. Describe the change you already have in mind.
-- **Improve existing project** starts with a direction and optional scope. You select and order the work in both [review modes](#improve-a-completed-project).
-
-ProjectBuilder clones the selected branch and uses its current commit as
-the baseline. Agents inspect the code, conventions, documentation and tests
-before proposing work. No prior ProjectBuilder design is needed. The first
-selected batch starts Build 1 and creates the first design for review.
+optional base branch. ProjectBuilder clones the selected branch and uses its
+current commit as the baseline. Agents inspect the code, conventions,
+documentation and tests before proposing a design. No prior ProjectBuilder
+design is needed. The original local folder stays untouched.
 
 If `docs/architecture/<project>/` already exists, the planner reads it
 alongside the code and proposes updates in the same folder. Review each
@@ -82,81 +159,16 @@ On a disk that ignores case, as on most Macs, a repository can't be imported
 if two of its names differ only in case or if it spells that folder
 differently, such as `Docs/`. Rename them in the repository first.
 
-If the assessment finds no work, you can run another assessment or choose
-**Continue building** to supply a first brief. If you reject the first
-candidate, the next attempt still starts from the imported commit.
-Accepted batches stay local until explicit publication.
-The original local folder stays untouched.
+If you reject or discard the first build, the next one still starts from the
+imported commit.
 
-If publishing fails, for example because of an expired token, fix the cause and choose **Retry**. You can also choose **Finish without publishing**. The build is already in `repo/`, so you can keep building and select **Publish accepted changes** later. Later builds stay local until you do.
+## Publishing
 
-## Continue building
+Accepted builds stay local, including those from your own briefs. For GitHub projects with pull requests enabled, **Publish accepted changes** pushes the long-lived work branch and opens or updates its pull request. You can accumulate several builds first. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Dry runs only preview the pull request.
 
-Open a completed project, choose **Continue building**, describe the next change, and choose **Start next build**. For example, after building a todo list, ask for email reminders. The planner reads the existing code and approved design. Review the updated design before implementation starts.
+If publishing fails, for example because of an expired token, fix the cause and choose **Retry**. You can also choose **Stop publish**, keep building and publish later.
 
-Each build starts at the latest accepted commit on the same branch. The project keeps its folder, agents and delivery settings. There is no need to push, import the repo again or create a second project. Projectbuilder checks for a clean checkout at the recorded commit when you start, when you approve, and immediately before publishing the design. Save local changes elsewhere before continuing, including untracked files. Ignored files such as `.env` can stay. Changes made upstream are never pulled automatically.
-
-**Overview** shows previous briefs, links to each build’s design and tasks, and the start and end commit IDs. Use `git diff <start>..<end>` in the project repo to inspect a build. The commits of a rejected or discarded batch are not there, so they are not shown. Each approval adds a design commit, followed by one commit per task that changes files and a separate commit if build review fixes change files. Questions, revisions and tasks keep their numbers across builds.
-
-If you have unpublished changes, the manual build stays local with them until explicit publication. Otherwise, with pull requests enabled, delivery pushes to the same branch. Projectbuilder checks for a conflicting target before pushing. It updates the generated summary on a matching pull request, preserves manual edits, and opens a new pull request if needed. Open defects make the pull request a draft where supported. Mark a draft ready yourself after reviewing the result. Local and dry-run projects stay local.
-
-## Improve a completed project
-
-Choose **Improve this project**. Describe your priorities in **Improvement direction**. For example, “Reduce the steps to add a task on mobile while preserving keyboard navigation.” Leave **Allowed scope** blank to allow changes anywhere in the project needed for those improvements. To narrow the work, enter restrictions such as “Only change the form and its tests. Preserve storage and validation.” Agents and reviewers use these instructions. They do not restrict filesystem access.
-
-| Mode | Planning and design | Acceptance |
-|---|---|---|
-| Assisted | Answer questions and approve one integrated design | Passing work is accepted locally |
-| Delegated | AI records routine assumptions and asks about consequential decisions. An independent reviewer checks the design | Review the whole batch and decide whether to accept it |
-
-Choose **Assess project**. The planner inspects the accepted checkout and proposes improvements. The reviewer then does its own inspection, checks the planner's proposals and merges both into one ranked list of up to ten. Each proposal explains its priority and names the agents that suggested it. The assessment lists what was left out and why. In both modes, you select the proposals you want, put them in order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
-
-**Start batch** locks the selection and order. Planning checks suggested dependencies and raises conflicts with you. After task breakdown, the implementer starts the first task directly. If earlier work already meets a task’s requirements, the implementer verifies it without making changes. If an agent is blocked or a turn keeps failing, the batch stops, shows the reason and waits for you. **Retry** with guidance to continue from the same task, or discard the batch.
-
-Each task gets correctness reviews. Improvements that needed no changes count as satisfied. Full correctness and cleanup reviews run on the integrated product against the outcomes of all improvements, followed by an independent comparison with the accepted version. The verification command is optional. Without one, that comparison relies on the journeys and tests the evaluator runs. A failed evaluation can trigger up to three integrated repairs, each followed by a correctness review of the repair and another evaluation. A failed required check, empty product diff or unresolved defect blocks acceptance. An inconclusive integrated evaluation requires your judgment.
-
-When a decision is needed, **Review batch** shows the summary, verification steps, evidence and diff. Leave feedback beside any item and choose **Request changes** to adjust or remove it. Material changes reopen design review. Minor changes go directly to a repair task. **Accept batch** applies the whole result locally. **Reject batch** retains the prior version. **Rerun evaluation** checks the same candidate again.
-
-After a batch, ProjectBuilder reassesses the accepted version and waits for your next selection. **End assessment** returns to the completed project. You can pause, resume or discard a running batch. There is no session deadline. Individual agent turns still use `AGENT_TIMEOUT`.
-
-### Optional verification
-
-A passing command alone does not establish improvement. For example, if
-the goal is to reduce task entry from six steps to four, have the command
-print the step count and fail if the flow takes more than four steps or
-creates a duplicate task. A failing baseline can then become a passing
-candidate. ProjectBuilder records elapsed time and logs, but applies no
-automatic performance threshold.
-
-The optional verification command runs via `/bin/sh` in fresh local clones
-of both commits, with a five-minute timeout on each side. Include dependency
-setup and fixtures, for example `npm ci && npm test`. Use a repeatable
-browser journey for UI work. It can write a PNG up to 1 MiB to
-`$PB_SCREENSHOT` for a side-by-side comparison. The first 8 KiB of
-combined output, elapsed time and exit status are recorded for each run.
-If a command fails and its screenshot is invalid, the failure still counts.
-A timeout follows the usual retry policy. ProjectBuilder stops background
-helpers when the command exits.
-Commands and logs can appear in agent prompts, so keep credentials out of
-them. Use only trusted projects and commands. Agents and checks run with
-your account's permissions, even in a disposable checkout.
-
-Each batch works in `candidate/`, like every build, and your accepted
-version stays in `repo/`. Promotion checks the branch and working tree
-before a fast-forward. If promotion fails, save your local work elsewhere
-and choose **Retry**, or choose **Discard and stop**, which leaves local
-edits in place. If the branch already has the candidate, only **Retry** is
-possible. It records the acceptance.
-
-Rejected work stays in the history with its comparison and never
-becomes the next baseline. A later manual build also starts from the last
-accepted commit.
-
-### Git and publication
-
-**Sync with upstream** is available for completed Git projects. It merges the configured base branch in a disposable checkout. A conflict leaves the accepted branch unchanged. ProjectBuilder never syncs automatically.
-
-For GitHub projects with pull requests enabled, **Publish accepted changes** pushes the long-lived work branch and opens or updates its pull request. You can accumulate multiple batches locally. Dry runs only preview the pull request. See the [workflow](docs/architecture/01-workflow.md#improvement-sessions) for implementation details.
+**Sync with upstream** is available for completed Git projects. It merges the configured base branch in a disposable checkout. A conflict leaves the accepted branch unchanged. ProjectBuilder never syncs automatically. See the [workflow](docs/architecture/01-workflow.md#publishing-and-syncing) for implementation details.
 
 ## Trying the less common paths
 
@@ -172,11 +184,12 @@ Add any of these directives to a test brief to exercise less common paths.
 
 | Directive | Effect |
 |---|---|
-| `[sim:product-fail]` | Final product review fails until you request fixes |
-| `[sim:product-inconclusive]` | Final product review asks you to verify delivery or request fixes |
-| `[sim:never-pass]` | Task 2 and the full build both reach three correctness reviews. The build keeps an unresolved defect |
+| `[sim:fail-once]` | The first final check fails, and an automatic repair fixes it |
+| `[sim:reject]` | Every final check fails, so the build waits for you after three repairs |
+| `[sim:inconclusive]` | The final check can't decide and waits for you |
+| `[sim:never-pass]` | Task 2 and the full build both reach three correctness reviews. The build keeps an unresolved defect after three repairs |
 | `[sim:never-clean]` | The build keeps one cleanup suggestion after three reviews |
-| `[sim:cleanup-breaks]` | Build cleanup breaks the second task’s placeholder and leaves a defect |
+| `[sim:cleanup-breaks]` | Build cleanup breaks the second task’s placeholder. An automatic repair fixes it |
 | `[sim:one-task]` | The breakdown has one task instead of three |
 | `[sim:crash]` | The first implementer turn fails once |
 | `[sim:invalid]` | The breakdown into tasks is invalid until you retry |
@@ -184,10 +197,10 @@ Add any of these directives to a test brief to exercise less common paths.
 | `[sim:no-cost]` | Review turns report no cost |
 | `[sim:limit]` | The first review hits a usage limit for 30 seconds |
 
-Use `[sim:backlog]` in the mission to try two proposals from one inspection.
-Other improvement directives include `[sim:no-op]`, `[sim:reject]`,
-`[sim:reject-second]`, `[sim:inconclusive]`, `[sim:scope]` or
-`[sim:questions]`. Assisted acceptance also works without a verification command.
+They work in a brief and in an improvement direction. Add `[sim:scope]` to
+delegated work to have its design come back to you. For suggested work, use
+`[sim:backlog]` for two proposals from one inspection. `[sim:no-op]`,
+`[sim:reject-second]` and `[sim:questions]` cover more of its paths.
 
 ## Configuration
 
@@ -198,9 +211,9 @@ Set these as environment variables:
 | `PORT` | `8090` | Where the server listens, always on `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | The database and the project folders |
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones. Required to push and open pull requests. A fine-grained token needs write access to contents and pull requests |
-| `DEFAULT_PLANNER` | `claude` | Planner for design and task breakdown, and the first inspection for improvements |
+| `DEFAULT_PLANNER` | `claude` | Planner for design and task breakdown, and the first inspection when agents suggest the work |
 | `DEFAULT_IMPLEMENTER` | `claude` | Implementer of tasks and of fixes after full build reviews |
-| `DEFAULT_REVIEWER` | `codex` | Second inspection for improvements (merges and ranks proposals), task reviewer, scope reviewer and final evaluator |
+| `DEFAULT_REVIEWER` | `codex` | Second inspection (merges and ranks proposals), task reviewer, approval of delegated designs and the final check |
 | `CLAUDE_MODEL` | `claude-opus-5-6` | Claude Opus 5.6. Set `opus` to follow Claude Code's Opus alias. |
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
 | `AGY_MODEL` | `gemini-4-neon-xhigh` | Antigravity model ID including effort |
@@ -221,14 +234,14 @@ ProjectBuilder passes `--model` to each CLI, overriding their local model defaul
 
 ## Where things are
 
-Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a database there and reopens it on later runs. It refuses a database with another schema version.
+Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a database there and reopens it on later runs. It refuses a database with another schema version, except the previous one, version 5. It converts that once, after saving a copy beside it as `projectbuilder.db.v5-<time>`. All projects in it must be finished first. If one isn't, the server names it and doesn't start, so you can finish it with the version that began it.
 
 ```
 ~/projectbuilder/
   projectbuilder.db        everything except the documents and the code
   projects/<project>/
     repo/                  your copy of the accepted code
-    planner/               disposable checkout for planning, checks and evaluation
+    planner/               disposable checkout for planning and checks
     candidate/             where a build works, replaced by the next one
     design/rev-001/        each revision of the design
     design/approved-001/   files frozen for revision 1
@@ -238,7 +251,7 @@ Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a 
     runs/<attempt>/        prompt and log per attempt, output in the first attempt
 ```
 
-Agents never work in `repo/`. When a build is finished, the server fast-forwards it to the result, before any pull request. Files there that git ignores, such as `.env`, are left alone, and the update stops if it would overwrite one. It also stops if you have changed the branch or have local changes. Save them elsewhere and choose **Retry**.
+Agents never work in `repo/`. When a build is accepted, the server fast-forwards it to the result. Files there that git ignores, such as `.env`, are left alone, and the update stops if it would overwrite one. It also stops if you have changed the branch or have local changes. Save them elsewhere and choose **Retry**.
 
 This also means that agents don't see your ignored files. If the tests need a `.env`, describe in the brief how to run them without it, for example with sample settings in the repo. Each build installs its dependencies again.
 

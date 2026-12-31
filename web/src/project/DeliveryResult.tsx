@@ -9,7 +9,7 @@ export function DeliveryResult({ project: p }: { project: Project }) {
       The work is on the branch <code>{source.work_branch}</code> in <code>{p.folder}/repo</code>.
     </p>
   );
-  if (p.improvement && !delivery.pr_body && !delivery.pr_url) return place;
+  if (!delivery.pr_body && !delivery.pr_url) return place;
   switch (delivery.kind) {
     case "pull_request":
       return (

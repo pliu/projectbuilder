@@ -7,15 +7,13 @@ import { ConfirmButton } from "../components/Confirm";
 import { Elapsed } from "../components/Elapsed";
 import { Field } from "../components/Field";
 import { ErrorNotice } from "../components/Notice";
-import { useDraft } from "../draft";
 import { count, formatTime } from "../format";
-import { isHeld, reviewIteration } from "../status";
+import { isHeld, reviewIteration, status } from "../status";
 import { useComments } from "./comments";
 import { DeliveryResult } from "./DeliveryResult";
 import { Decision, type ReviewActions } from "./Decision";
 import { turnsPath } from "../routes";
 import { OpenDefects } from "./OpenDefects";
-import { ProductReviewDecision } from "./ProductReview";
 import { QuestionForm } from "./QuestionForm";
 
 interface Props {
@@ -27,7 +25,6 @@ interface Props {
 export function ActionPanel({ project: p, actions }: Props) {
   const can = (name: ActionName) => p.allowed_actions.includes(name);
   const round = p.rounds.at(-1);
-  const review = p.builds.at(-1)?.product_review;
   if (can("answers") && round) {
     return (
       <Panel title={count(round.questions.length, "question") + " for you"} needsYou>
@@ -38,13 +35,6 @@ export function ActionPanel({ project: p, actions }: Props) {
   }
   switch (p.run_state) {
     case "waiting":
-      if (can("product_review") && review) {
-        return (
-          <Panel title="Review the finished product" needsYou>
-            <ProductReviewDecision key={p.version} project={p} review={review} actions={actions} />
-          </Panel>
-        );
-      }
       if (!can("approve")) return null;
       return <Review project={p} actions={actions} />;
     case "failed":
@@ -109,7 +99,7 @@ export function ActionPanel({ project: p, actions }: Props) {
         </Panel>
       );
     case "finished":
-      return p.phase === "cancelled" ? <Cancelled project={p} /> : <Completed project={p} actions={actions} />;
+      return p.phase === "cancelled" ? <Cancelled project={p} /> : <Completed project={p} />;
   }
 }
 
@@ -200,61 +190,13 @@ function Cancelled({ project: p }: { project: Project }) {
   );
 }
 
-function Completed({ project: p, actions }: Props) {
+function Completed({ project: p }: { project: Project }) {
   const review = p.build_reviews.findLast(r => r.build === p.accepted);
   const issues = review?.status === "done_with_issues";
   return (
-    <Panel title={issues ? "Completed with open issues" : "Completed"}>
-      <DeliveryResult project={p} />
+    <Panel title={status(p).text}>
+      {p.blank ? <p>Describe what to build.</p> : <DeliveryResult project={p} />}
       {issues && <OpenDefects review={review} />}
-      {p.allowed_actions.includes("continue") && <ContinueBuild project={p} actions={actions} />}
     </Panel>
-  );
-}
-
-function ContinueBuild({ project: p, actions }: Props) {
-  const [brief, setBrief, clear] = useDraft(`draft:continue:${p.id}:${p.accepted}`, "");
-  const [open, setOpen] = useState(Boolean(brief));
-  if (!open) {
-    return (
-      <button className="button button-primary" type="button" onClick={() => setOpen(true)}>
-        Continue building
-      </button>
-    );
-  }
-  return (
-    <form
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (brief.trim() && (await actions.run("continue", { version: p.version, brief }))) clear();
-      }}
-    >
-      <fieldset className="form" disabled={actions.pending}>
-        <Field
-          label="What should change next?"
-          hint={
-            <>
-              The same agents will plan changes on <code>{p.source.work_branch}</code>. You’ll review the design before implementation.
-              {p.delivery.kind === "pull_request" && (p.improvement?.unpublished.length
-                ? " This build will stay local until you publish the pending changes."
-                : " Delivery will push to this branch and update its open pull request or open a new one.")}
-              {p.delivery.kind === "dry_run" && " This is still a dry run. Nothing will be pushed."}
-            </>
-          }
-        >
-          {(control) => (
-            <textarea {...control} rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} />
-          )}
-        </Field>
-        <div className="buttons">
-          <button className="button button-primary" type="submit" disabled={!brief.trim()}>
-            {actions.pending ? "Starting…" : "Start next build"}
-          </button>
-          <button className="button" type="button" onClick={() => setOpen(false)}>
-            Close
-          </button>
-        </div>
-      </fieldset>
-    </form>
   );
 }

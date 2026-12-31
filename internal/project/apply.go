@@ -21,18 +21,15 @@ type Request interface{ name() ActionName }
 type ActionName string
 
 const (
-	ActionProductReview ActionName = "product_review"
-	ActionImprove       ActionName = "improve"
-	ActionAnswers       ActionName = "answers"
-	ActionApprove       ActionName = "approve"
-	ActionFeedback      ActionName = "feedback"
-	ActionPause         ActionName = "pause"
-	ActionResume        ActionName = "resume"
-	ActionDiscardWork   ActionName = "discard_work"
-	ActionRetry         ActionName = "retry"
-	ActionCancel        ActionName = "cancel"
-	ActionFinishLocal   ActionName = "finish_local"
-	ActionContinue      ActionName = "continue"
+	ActionWork        ActionName = "work"
+	ActionAnswers     ActionName = "answers"
+	ActionApprove     ActionName = "approve"
+	ActionFeedback    ActionName = "feedback"
+	ActionPause       ActionName = "pause"
+	ActionResume      ActionName = "resume"
+	ActionDiscardWork ActionName = "discard_work"
+	ActionRetry       ActionName = "retry"
+	ActionCancel      ActionName = "cancel"
 )
 
 type (
@@ -57,14 +54,10 @@ type (
 		Version int
 		Runs    []string // from Records.Suspended
 	}
-	Retry  struct{ Guidance string }
-	Cancel struct{ Build int }
-	// FinishLocal accepts a build that is in the repo without publishing it.
-	FinishLocal struct{ Build int }
-	Continue    struct {
-		Version int
-		Brief   string
-	}
+	Retry struct{ Guidance string }
+	// Cancel gives up a project that could not be set up. After that, the owner discards the
+	// work in progress instead and keeps what they have accepted.
+	Cancel struct{}
 )
 
 // NewComment is feedback on a document, or on the whole design if Document is
@@ -81,10 +74,8 @@ func (Pause) name() ActionName          { return ActionPause }
 func (Resume) name() ActionName         { return ActionResume }
 func (DiscardWork) name() ActionName    { return ActionDiscardWork }
 func (Retry) name() ActionName          { return ActionRetry }
-func (Improve) name() ActionName        { return ActionImprove }
-func (Continue) name() ActionName       { return ActionContinue }
+func (Operate) name() ActionName        { return ActionWork }
 func (Cancel) name() ActionName         { return ActionCancel }
-func (FinishLocal) name() ActionName    { return ActionFinishLocal }
 
 // RepoGuard says what a command requires of the owner's repo.
 type RepoGuard struct {
@@ -101,25 +92,20 @@ func (s Snapshot) RepoGuard(r Request) (g RepoGuard) {
 		if p.Phase == PhaseBreakdown && !p.InCandidate() {
 			g.Clean = p.BaseSHA
 		}
-	case Continue:
-		g.Clean = s.Accepted().EndSHA
 	case Approve:
 		// A revised design continues in the candidate.
-		if !p.InCandidate() && (s.BuildNumber() > 1 || p.Improvement != nil) {
+		if !p.InCandidate() {
 			g.Clean = p.BaseSHA
 		}
-	case Cancel:
-		if p.awaitsPromotion() {
-			g.Before = s.SavedCommit()
-		}
-	case Improve:
-		if cmd.Operation != DiscardImprovement || p.Improvement == nil {
-			break
-		}
-		if p.Improvement.SyncTarget != "" {
-			g.Before = p.Improvement.SyncTarget
-		} else if p.Improvement.Stage == ImprovementPromote {
-			g.Before = p.Improvement.Current().Candidate
+	case Operate:
+		switch {
+		case cmd.Operation == StartWork && !cmd.Settings.Discover:
+			g.Clean = s.Accepted().EndSHA // an assessment doesn't need the repo
+		case cmd.Operation != DiscardBatch:
+		case p.Work.SyncTarget != "":
+			g.Before = p.Work.SyncTarget
+		case p.Work.Stage == WorkPromote:
+			g.Before = p.Work.Current().Candidate
 		}
 	}
 	return g
@@ -133,10 +119,6 @@ type rule struct {
 
 // rules says when each action is allowed, in the order the UI shows them.
 var rules = []rule{
-	{ActionProductReview, "decide on the product review for", func(p Project) bool {
-		return p.Phase == PhaseImplementation && p.State == StateWaiting && p.ProductReview != nil && !p.Improvement.Live()
-	}},
-	{ActionContinue, "continue", func(p Project) bool { return p.Phase == PhaseCompleted && p.State == StateFinished }},
 	{ActionAnswers, "answer questions for", func(p Project) bool { return p.Phase == PhasePlanning && p.State == StateWaiting }},
 	{ActionApprove, "approve", awaitingApproval},
 	{ActionFeedback, "request changes to", awaitingApproval},
@@ -144,13 +126,11 @@ var rules = []rule{
 	{ActionResume, "resume", func(p Project) bool { return p.State == StatePaused }},
 	{ActionDiscardWork, "discard the unfinished work of", func(p Project) bool { return p.State == StatePaused }},
 	{ActionRetry, "retry", func(p Project) bool { return p.State == StateFailed }},
-	// Once the repo has the build, the owner can only leave out its publication.
-	{ActionCancel, "cancel", func(p Project) bool {
-		return p.State != StateFinished && (p.Phase != PhaseDelivery || p.awaitsPromotion() && p.State != StateActive)
-	}},
-	{ActionFinishLocal, "finish without publishing", func(p Project) bool {
-		return p.Phase == PhaseDelivery && p.State != StateFinished && !p.awaitsPromotion()
-	}},
+	{ActionCancel, "cancel", func(p Project) bool { return p.Phase == PhaseSetup }},
+}
+
+func (r rule) allows(p Project) bool {
+	return r.allowed(p) && (r.action == ActionRetry || !p.uninterruptible())
 }
 
 func awaitingApproval(p Project) bool { return p.Phase == PhaseApproval && p.State == StateWaiting }
@@ -159,7 +139,7 @@ func awaitingApproval(p Project) bool { return p.Phase == PhaseApproval && p.Sta
 func AllowedActions(s Snapshot) []ActionName {
 	var out []ActionName
 	for _, r := range rules {
-		if r.allowed(s.Project) && allowedDuringImprovement(s.Project, r.action) {
+		if r.allows(s.Project) {
 			out = append(out, r.action)
 		}
 	}
@@ -170,31 +150,17 @@ func AllowedActions(s Snapshot) []ActionName {
 // change. It returns ErrConflict if the command is not allowed now, and an
 // *InvalidError if its content is bad.
 func Apply(s Snapshot, c Command) (Change, error) {
-	if r, ok := c.Request.(Improve); ok {
-		return s.improve(c, r)
+	if r, ok := c.Request.(Operate); ok {
+		return s.operate(c, r)
 	}
 	i := slices.IndexFunc(rules, func(r rule) bool { return r.action == c.Request.name() })
-	if !rules[i].allowed(s.Project) || !allowedDuringImprovement(s.Project, c.Request.name()) {
+	if !rules[i].allows(s.Project) {
 		return Change{}, fmt.Errorf("%w: cannot %s a project that is %s in %s",
 			ErrConflict, rules[i].verb, s.Project.State, s.Project.Phase)
 	}
 	b := begin(s, c.Actor, c.Now)
 	p := &b.Project
 	switch r := c.Request.(type) {
-	case DecideProductReview:
-		if err := b.decideProductReview(s, r); err != nil {
-			return Change{}, err
-		}
-	case Continue:
-		if r.Version != s.Project.Version {
-			return Change{}, fmt.Errorf("%w: the project has changed. Check it again before you start a build", ErrConflict)
-		}
-		if strings.TrimSpace(r.Brief) == "" {
-			return Change{}, &InvalidError{Fields: map[string]string{"brief": "describe what to change next"}}
-		}
-		if err := b.continueBuild(s, r.Brief); err != nil {
-			return Change{}, err
-		}
 	case SubmitAnswers:
 		round, err := answer(s.Round, r, c)
 		if err != nil {
@@ -243,18 +209,8 @@ func Apply(s Snapshot, c Command) (Change, error) {
 			b.event(EventRetried, "Retried with guidance: %s", p.Guidance)
 		}
 	case Cancel:
-		if r.Build != s.BuildNumber() {
-			return Change{}, fmt.Errorf("%w: build %d is not current", ErrConflict, r.Build)
-		}
 		b.event(EventCancelled, "Cancelled during %s", p.Phase)
 		b.finish(PhaseCancelled)
-	case FinishLocal:
-		if r.Build != s.BuildNumber() {
-			return Change{}, fmt.Errorf("%w: build %d is not current", ErrConflict, r.Build)
-		}
-		p.hold(r.Build)
-		b.finish(PhaseCompleted)
-		b.event(EventCompleted, "Kept build %d local until explicit publication", r.Build)
 	}
 	return b.Change, nil
 }
@@ -336,7 +292,7 @@ func begin(s Snapshot, actor string, now time.Time) *builder {
 	b := &builder{actor: actor, now: now}
 	b.BaseVersion = s.Project.Version
 	b.Project = s.Project
-	b.Project.Improvement = s.Project.Improvement.clone()
+	b.Project.Work = s.Project.Work.clone()
 	b.Project.Version++
 	b.Project.UpdatedAt = now
 	if t, ok := s.CurrentTask(); ok {
@@ -370,10 +326,8 @@ func (b *builder) continueBuild(s Snapshot, brief string) error {
 	if last.Number > 0 {
 		b.Archive = &last
 	}
-	p.ProductReview = nil
 	p.Brief, p.BaseSHA, p.DesignCommit = brief, baseline.EndSHA, ""
 	p.PRURL, p.PRTitle, p.PRBody = "", "", ""
-	p.clearAttempt()
 	p.Phase, p.State, p.FinishedAt = PhasePlanning, StateActive, time.Time{}
 	b.event(EventContinued, "Started build %d from %s", last.Number+1, baseline.EndSHA)
 	return nil

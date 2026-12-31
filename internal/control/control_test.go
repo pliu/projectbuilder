@@ -99,7 +99,7 @@ func (b *bench) call(name, id string) {
 
 func valid() NewProject {
 	return NewProject{Draft: project.Draft{
-		Details: project.Details{Name: "Todo app", Notes: "mine"}, Brief: "A todo list", Source: project.SourceNew,
+		Details: project.Details{Name: "Todo app", Notes: "mine"}, Work: project.WorkSettings{Mission: "A todo list"}, Source: project.SourceNew,
 		Agents: project.Agents{Planner: "real", Implementer: "real", Reviewer: "real"},
 	}}
 }
@@ -152,10 +152,25 @@ func (b *bench) advance(id string, r project.Result) {
 	}
 }
 
+// prepare sets up the repo and takes the first build to its planner.
+func (b *bench) prepare(id string) {
+	b.Helper()
+	p := b.get(id).Project
+	if err := b.Workspace.Create(p); err != nil {
+		b.Fatal(err)
+	}
+	sha, err := gitops.Init(b.Context(), b.Workspace.RepoDir(p))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.advance(id, project.RepoPrepared{BaseSHA: sha})
+	b.advance(id, project.WorkResult{Action: project.MeasureBaseline})
+}
+
 func (b *bench) asking() string {
 	b.Helper()
 	id := b.create()
-	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
+	b.prepare(id)
 	b.advance(id, project.QuestionsAsked{Questions: []project.Question{{Text: "Who?"}, {Text: "When?"}}})
 	return id
 }
@@ -178,7 +193,7 @@ func (b *bench) approve(ctx context.Context, id string) error {
 func (b *bench) reviewing() string {
 	b.Helper()
 	id := b.create()
-	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
+	b.prepare(id)
 	b.advance(id, project.DesignWritten{Summary: "S", Documents: []project.Document{{Path: "overview.md", Title: "Overview"}, {Path: "modules/a.md", Title: "A"}}})
 	dir := b.Workspace.DesignDir(b.get(id).Project, 1)
 	b.write(filepath.Join(dir, "overview.md"), "# Overview")
@@ -319,7 +334,7 @@ func TestCreateProblems(t *testing.T) {
 		want     map[string]string
 	}{
 		"nothing given": {change: func(n *NewProject) { *n = NewProject{} }, want: map[string]string{
-			"name": "required", "brief": "required", "source.kind": "must be", "agents.planner": "required", "agents.implementer": "required", "agents.reviewer": "required",
+			"name": "required", "work.mission": "required", "source.kind": "must be", "agents.planner": "required", "agents.implementer": "required", "agents.reviewer": "required",
 		}},
 		"everything wrong": {change: func(n *NewProject) {
 			git("https://github.com/o/r", "gone")(n)
@@ -435,7 +450,7 @@ func TestCommands(t *testing.T) {
 			b.advance(id, project.Failed{Kind: project.FailureFatal, Message: "x"})
 			return id
 		}, func(b *bench, id string) error { return b.Do(ctx, id, project.Retry{Guidance: "try this"}) }, nil, project.EventRetried, []string{"wake active"}, project.StateActive},
-		"cancel": {(*bench).create, func(b *bench, id string) error { return b.Do(ctx, id, project.Cancel{Build: 1}) }, nil,
+		"cancel": {(*bench).create, func(b *bench, id string) error { return b.Do(ctx, id, project.Cancel{}) }, nil,
 			project.EventCancelled, []string{"interrupt finished", "wake finished"}, project.StateFinished},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -507,12 +522,14 @@ func TestCommandRaces(t *testing.T) {
 	if err := b.Do(t.Context(), id, project.Pause{}); err != nil {
 		t.Fatal(err)
 	}
-	if p := b.get(id); p.State != project.StatePaused || p.Phase != project.PhasePlanning {
+	if p := b.get(id); p.State != project.StatePaused || p.Phase != project.PhaseCompleted {
 		t.Errorf("the project is %s in %s", p.State, p.Phase)
 	}
 	if err := b.Do(t.Context(), id, project.Resume{}); err != nil {
 		t.Fatal(err)
 	}
+	b.Store = inner
+	b.advance(id, project.WorkResult{Action: project.MeasureBaseline})
 	b.calls = nil
 	race(project.QuestionsAsked{Questions: []project.Question{{Text: "Q"}}})
 	if err := b.Do(t.Context(), id, project.Pause{}); !errors.Is(err, project.ErrConflict) {
@@ -564,7 +581,7 @@ func (r *readingStore) Records(ctx context.Context, id string) (project.Records,
 func TestQueriesDoNotMixStates(t *testing.T) {
 	b := newBench(t)
 	id := b.create()
-	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
+	b.prepare(id)
 	b.Store = &readingStore{Store: b.Store, during: func() {
 		b.advance(id, project.QuestionsAsked{Questions: []project.Question{{Text: "Q"}}})
 	}}
@@ -639,7 +656,7 @@ func TestQueries(t *testing.T) {
 	b.advance(id, project.Reviewed{Summary: "R", Findings: []project.Finding{{Title: "F", Body: "B"}}})
 
 	p := b.get(id)
-	if len(p.Rounds) != 0 || len(p.Revisions) != 1 || len(p.Tasks) != 2 || p.CurrentRun != nil || !slices.Equal(p.AllowedActions, []project.ActionName{project.ActionPause, project.ActionCancel}) {
+	if len(p.Rounds) != 0 || len(p.Revisions) != 1 || len(p.Tasks) != 2 || p.CurrentRun != nil || !slices.Equal(p.AllowedActions, []project.ActionName{project.ActionPause}) {
 		t.Errorf("got %+v", p)
 	}
 	if p.Usage.Total.Turns != 4 || p.Usage.Total.CostUSD != 2 || p.Tasks[0].Usage.Turns != 2 || len(p.Tasks[0].Defects) != 1 || p.Tasks[0].OpenCleanups != 0 || p.Tasks[1].Usage.Turns != 0 {
@@ -734,7 +751,7 @@ func TestCurrentRunAndLog(t *testing.T) {
 	ctx := t.Context()
 	b := newBench(t)
 	id := b.create()
-	b.advance(id, project.RepoPrepared{BaseSHA: "a"})
+	b.prepare(id)
 	s, err := b.Store.Snapshot(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -900,7 +917,7 @@ func TestLiveReadCounts(t *testing.T) {
 func TestStoppingNotice(t *testing.T) {
 	b := newBench(t)
 	id := b.building()
-	if err := b.Do(t.Context(), id, project.Cancel{Build: 1}); err != nil {
+	if err := b.Do(t.Context(), id, project.Operate{Version: b.get(id).Version, Operation: project.DiscardBatch}); err != nil {
 		t.Fatal(err)
 	}
 	p := b.get(id)
@@ -983,7 +1000,7 @@ func TestParallelActivityIsConsistent(t *testing.T) {
 }
 
 // Giving up a build that may already be in the repo would leave the project out of step.
-func TestNoCancelIfTheRepoCannotBeRead(t *testing.T) {
+func TestNoDiscardIfTheRepoCannotBeRead(t *testing.T) {
 	b := newBench(t)
 	p := project.Project{ID: "p", DirName: "todo", WorkBranch: "main"}
 	repo := b.Workspace.RepoDir(p)

@@ -11,12 +11,12 @@ import { ActionPanel } from "../project/ActionPanel";
 import { ActivityTab } from "../project/ActivityTab";
 import { DesignTab } from "../project/DesignTab";
 import { HistoryTab } from "../project/HistoryTab";
-import { Improvements } from "../project/improvement/Improvements";
 import { Overview, ProjectInfo } from "../project/Overview";
 import { useDropAnswered } from "../project/QuestionForm";
 import { TaskList, TaskPage } from "../project/Tasks";
 import { TurnsTab } from "../project/TurnsTab";
-import { status as projectStatus } from "../status";
+import { WorkPanel } from "../project/work/WorkPanel";
+import { status as projectStatus, workName } from "../status";
 import { NotFound } from "./NotFound";
 
 const tabs = [
@@ -43,10 +43,10 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
   const overview = !!useMatch("/projects/:id");
   const design = !!useMatch("/projects/:id/design");
   const build = p.builds.at(-1);
-  const batch = p.improvement?.batches.at(-1);
-  const session = batch && p.improvement?.stage !== "finished" && p.improvement?.stage !== "setup";
-  const choosing = p.allowed_improvements.some(op => op === "select" || op === "reject" || op === "start");
-  const improvements = <Improvements project={p} actions={actions} />;
+  const batch = p.work.batches.at(-1);
+  const working = batch && p.work.stage !== "finished" && p.work.stage !== "setup";
+  const choosing = p.allowed_operations.some(op => op === "select" || op === "reject" || op === "start");
+  const work = <WorkPanel project={p} actions={actions} />;
   useDropAnswered(p);
   return (
     <>
@@ -54,8 +54,8 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
         <div className="project-title">
           <h1>{p.name}</h1>
           <StatusLabel status={status} />
-          {session && <span>Batch {batch.number}</span>}
-          {build && (!session || batch.build === build.number) && <span>Build {build.number}</span>}
+          {working && batch.settings.discover && <span>{workName(batch)}</span>}
+          {build && (!working || batch.build === build.number) && <span>Build {build.number}</span>}
         </div>
         <UsageTotal usage={p.usage} />
         <Controls project={p} actions={actions} />
@@ -87,15 +87,15 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
       )}
       {/* Keep in-progress decisions and session edits when checking a log or design. */}
       <div hidden={!overview}>
-        <PhaseBar phase={p.phase} tasksFinished={p.tasks_finished} tasksTotal={p.tasks_total} />
+        {!(p.blank && p.phase === "completed") && <PhaseBar phase={p.phase} tasksFinished={p.tasks_finished} tasksTotal={p.tasks_total} />}
         <div className="project-board">
           <div className="project-work">
             {(overview || p.run_state !== "active") && <ActionPanel project={p} actions={actions} />}
-            {choosing && improvements}
+            {choosing && work}
             {overview && <Overview project={p} />}
           </div>
           <aside className="project-info" aria-label="Project details">
-            {!choosing && improvements}
+            {!choosing && work}
             {overview && <ProjectInfo project={p} />}
           </aside>
         </div>
@@ -124,14 +124,12 @@ function NextStep({ project: p }: { project: Project }) {
   let text = "Review next steps";
   if (p.run_state === "failed") text = p.allowed_actions.includes("retry") ? "View error and retry" : "View error";
   else if (p.allowed_actions.includes("answers")) text = "Answer the planner’s questions";
-  else if (p.allowed_actions.includes("product_review")) text = "Review the finished product";
-  else if (p.allowed_improvements.includes("select")) text = "Choose improvements";
-  else if (p.allowed_improvements.includes("reject")) text = "Review batch";
+  else if (p.allowed_operations.includes("select")) text = "Choose improvements";
+  else if (p.allowed_operations.includes("reject")) text = "Review the result";
   return <Link to={path}>{text}</Link>;
 }
 
 function Controls({ project: p, actions }: { project: Project; actions: ProjectActions }) {
-  const build = p.builds.at(-1)?.number ?? 1;
   return (
     <div className="buttons">
       {p.allowed_actions.includes("pause") && (
@@ -146,24 +144,12 @@ function Controls({ project: p, actions }: { project: Project; actions: ProjectA
       )}
       {p.allowed_actions.includes("cancel") && (
         <ConfirmButton
-          key={build}
           label="Cancel"
           disabled={actions.pending}
-          question="Cancel this project for good? Unsaved turn changes will be discarded. The folder is kept."
+          question="Cancel this project for good? The folder is kept."
           confirm="Cancel the project"
           refuse="Keep it"
-          onConfirm={() => void actions.run("cancel", { build })}
-        />
-      )}
-      {p.allowed_actions.includes("finish_local") && (
-        <ConfirmButton
-          key={build}
-          label="Finish without publishing"
-          disabled={actions.pending}
-          question="The build is already in your repo folder. Finish without waiting for the pull request? You can publish later. If the push had already begun, the branch or pull request may exist."
-          confirm="Finish the build"
-          refuse="Keep trying"
-          onConfirm={() => void actions.run("finish_local", { build })}
+          onConfirm={() => void actions.run("cancel")}
         />
       )}
     </div>

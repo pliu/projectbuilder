@@ -132,7 +132,7 @@ func newDesign(h Header) design {
 func document(file, title string) object { return object{"file": file, "title": title} }
 
 func plan(h Header) written {
-	if h.Batch > 0 && !directed(h, "questions") {
+	if (h.Batch > 0 || h.Delegated) && !directed(h, "questions") {
 		h.Round = 2
 	}
 	if h.Revision == h.PreviousRevision && h.Round == 0 {
@@ -306,7 +306,7 @@ func assessment(h Header) written {
 		v["verdict"] = "pass"
 		v["summary"] = "The change meets the goal."
 		v["verify"] = "Open the simulated task files and check the requested behavior."
-		evidence := make([]string, h.Items)
+		evidence := make([]string, max(1, h.Items))
 		for n := range evidence {
 			evidence[n] = fmt.Sprintf("Simulated observation for item %d.", n+1)
 		}
@@ -319,18 +319,9 @@ func assessment(h Header) written {
 			v["verdict"] = "inconclusive"
 			v["summary"] = "The result needs owner review."
 		}
-	case "product":
-		v["verdict"] = "pass"
-		v["summary"] = "The simulated product matches the approved design."
-		v["evidence"] = []string{"Simulated the main journey across all tasks."}
-		if !h.Repaired && directed(h, "product-fail") {
+		if directed(h, "fail-once") && !h.Repaired {
 			v["verdict"] = "fail"
 			v["summary"] = "The simulated workflow loses saved changes."
-			v["evidence"] = []string{"Saved an item and reopened it. The item was missing."}
-		} else if !h.Repaired && directed(h, "product-inconclusive") {
-			v["verdict"] = "inconclusive"
-			v["summary"] = "The simulated journey needs owner verification."
-			v["evidence"] = []string{"Could not verify the final step."}
 		}
 	}
 	return written{result: v, message: v["summary"].(string)}

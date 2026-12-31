@@ -20,8 +20,9 @@ func finished() project.Snapshot {
 	resolved.ResponseAction = project.ResponseFixed
 	disputed := finding("Broken by cleanup", project.StageCleanup, project.KindDefect)
 	disputed.File, disputed.Line, disputed.ResponseAction, disputed.ResponseNote = "a.go", 7, project.ResponseDisputed, "It is fine."
-	p := newProject(project.PhaseDelivery)
-	p.CurrentRevision = 1
+	p := newProject(project.PhaseCompleted)
+	p.CurrentRevision, p.AcceptedBuild, p.AcceptedSHA = 1, 1, "result"
+	p.Work = published(1, 1)
 	return project.Snapshot{
 		Project:      p,
 		Revision:     &project.DesignRevision{Number: 1, Summary: "A CLI and a store."},
@@ -34,6 +35,15 @@ func finished() project.Snapshot {
 			disputed,
 		},
 	}
+}
+
+// published is what the owner's builds up to a number look like when some are published.
+func published(builds int, unpublished ...int) *project.Work {
+	i := &project.Work{Stage: project.WorkFinished, Operation: project.PublishWork, Unpublished: unpublished}
+	for n := range builds {
+		i.Batches = append(i.Batches, project.Batch{Build: n + 1, Decision: project.BatchAccepted, Items: []project.BatchItem{{Status: project.ItemPassed}}})
+	}
+	return i
 }
 
 func describe(s project.Snapshot) PullRequest {
@@ -53,7 +63,7 @@ The design is in ` + "`docs/architecture/todo-app`" + `.
 
 ## Unresolved defects
 
-The reviews ended with these problems still open.
+These problems were still open when the owner accepted the changes.
 
 - Build 1: Loses data
 
@@ -142,7 +152,7 @@ func TestManyTasks(t *testing.T) {
 
 func TestPullRequestForLaterBuild(t *testing.T) {
 	s := finished()
-	s.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2}}
+	s.PreviousBuilds, s.Project.Work = []project.Build{{Number: 1, LastTask: 2}}, published(2, 2)
 	s.Tasks = append(s.Tasks, project.Task{ID: "c", Number: 3, Status: project.TaskDone, Document: project.Document{Title: "New work"}})
 	s.BuildReviews = append(s.BuildReviews, project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
 	pr := describe(s)
@@ -151,35 +161,62 @@ func TestPullRequestForLaterBuild(t *testing.T) {
 	}
 }
 
-func TestPullRequestWithLocalImprovements(t *testing.T) {
+func TestPullRequestWithLocalBuilds(t *testing.T) {
 	s := finished()
-	s.Project.Improvement = &project.Improvement{Operation: project.PublishImprovements, Unpublished: []int{2}, Batches: []project.Batch{
-		{Build: 1, Decision: "accepted", Candidate: "already-published", Items: []project.BatchItem{{Proposal: "a", Status: "passed"}}, Proposals: []project.Proposal{{ID: "a", Title: "Old change"}}},
-		{Build: 2, Decision: "accepted", Candidate: "local", Items: []project.BatchItem{{Proposal: "b", Status: "passed"}, {Proposal: "d", Status: "passed", Removed: true}}, Proposals: []project.Proposal{{ID: "b", Title: "New change"}, {ID: "d", Title: "Removed change"}}},
-		{Build: 3, Decision: "rejected", Candidate: "rejected", Items: []project.BatchItem{{Proposal: "c", Status: "passed"}}, Proposals: []project.Proposal{{ID: "c", Title: "Bad change"}}},
+	s.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2, Revision: 1}}
+	s.Tasks = append(s.Tasks, project.Task{ID: "c", Number: 3, Status: project.TaskDone})
+	s.BuildReviews = append(s.BuildReviews, project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
+	s.Project.Work = &project.Work{Operation: project.PublishWork, Unpublished: []int{2}, Batches: []project.Batch{
+		{Build: 1, Settings: discover, Decision: "accepted", Candidate: "already-published", Items: []project.BatchItem{{Proposal: "a", Status: "passed"}}, Proposals: []project.Proposal{{ID: "a", Title: "Old change"}}},
+		{Build: 2, Settings: discover, Decision: "accepted", Candidate: "local", Items: []project.BatchItem{{Proposal: "b", Status: "passed"}, {Proposal: "d", Status: "passed", Removed: true}}, Proposals: []project.Proposal{{ID: "b", Title: "New change"}, {ID: "d", Title: "Removed change"}}},
+		{Build: 3, Settings: discover, Decision: "rejected", Candidate: "rejected", Items: []project.BatchItem{{Proposal: "c", Status: "passed"}}, Proposals: []project.Proposal{{ID: "c", Title: "Bad change"}}},
 	}}
 	accepted := "## Accepted changes\n\n- Build 2 · New change (local)\n\n"
 	if pr := describe(s); pr.HasDefects || pr.Body != accepted {
 		t.Fatalf("explicit publish included unrelated work: %+v", pr)
 	}
-	// The owner's own build keeps the text that it would have had.
-	manual := s
-	manual.Project.Brief = "Private note to the planner"
-	manual.Project.Improvement = &project.Improvement{Operation: project.PublishImprovements, Unpublished: []int{1}}
-	if pr := describe(manual); pr != (PullRequest{pr.Title, describe(finished()).Body, true, pr.Body}) {
-		t.Fatalf("published another text: %+v", pr)
+	// Defects of a batch that the owner accepted anyway are listed too, with a failed evaluation.
+	known := s
+	known.Tasks = append(slices.Clone(s.Tasks[:2]), project.Task{ID: "c", Number: 3, Status: project.TaskDone})
+	known.BuildReviews = slices.Clone(s.BuildReviews)
+	known.BuildReviews[1].Status, known.BuildReviews[1].Stage, known.BuildReviews[1].Iteration = project.TaskDoneWithIssues, project.StageCorrectness, 1
+	known.Findings = []project.Finding{{TaskID: "next", Title: "Slow query", Body: "B", Stage: project.StageCorrectness, Iteration: 1, Kind: project.KindDefect}}
+	batch := &s.Project.Work.Batches[1]
+	batch.Verdict, batch.Evaluation = project.VerdictFail, "The filter *resets*.\n# Heading"
+	if pr := describe(known); !pr.HasDefects || !strings.HasPrefix(pr.Body, accepted) || !strings.Contains(pr.Body, "- Build 2: Slow query\n") ||
+		!strings.Contains(pr.Body, "- Build 2: The final check failed\n\n  > The filter *resets*.\n  > # Heading\n") {
+		t.Fatalf("hides what the owner accepted: %s", pr.Body)
 	}
-	// A later build has fixed them.
-	manual.Project.Improvement.Unpublished = []int{1, 2}
-	manual.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2, Brief: "First", Revision: 1}}
-	manual.Tasks = append(slices.Clone(s.Tasks), project.Task{ID: "c", Number: 3, Status: project.TaskDone})
-	manual.BuildReviews = append(slices.Clone(s.BuildReviews), project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
-	if pr := describe(manual); pr.HasDefects || strings.Contains(pr.Body, "Loses data") || strings.Contains(pr.Body, "First") ||
+}
+
+func TestPullRequestForOwnBuilds(t *testing.T) {
+	first := finished()
+	batch := &first.Project.Work.Batches[0]
+	batch.Verdict, batch.Evaluation = project.VerdictFail, "Export fails"
+	if pr := describe(first); !pr.HasDefects || pr.Attempted != pr.Body || !strings.Contains(pr.Body, "- Build 1: Loses data\n") || !strings.Contains(pr.Body, "- Build 1: The final check failed\n\n  > Export fails\n") {
+		t.Fatalf("%s", pr.Body)
+	}
+	batch.Reason = "Unresolved defects" // the evaluator itself found nothing
+	if pr := describe(first); strings.Contains(pr.Body, "final check") {
+		t.Fatalf("%s", pr.Body)
+	}
+	// A later build has fixed the defects.
+	s := finished()
+	s.Project.Brief, s.Project.Work = "Private note to the planner", published(2, 1, 2)
+	s.PreviousBuilds = []project.Build{{Number: 1, LastTask: 2, Brief: "First", Revision: 1}}
+	s.Tasks = append(s.Tasks, project.Task{ID: "c", Number: 3, Status: project.TaskDone})
+	s.BuildReviews = append(s.BuildReviews, project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
+	if pr := describe(s); pr.HasDefects || strings.Contains(pr.Body, "Loses data") || strings.Contains(pr.Body, "First") || strings.Contains(pr.Body, "Private") ||
 		!strings.Contains(pr.Body, "- Build 1 · A CLI and a store. (") || !strings.Contains(pr.Body, "  - Task b\n- Build 2 · ") || !strings.HasPrefix(pr.Attempted, "> A CLI") {
 		t.Fatalf("published defects that are fixed: %+v", pr)
 	}
-	s.Project.Improvement.Operation = ""
-	if pr := describe(s); !pr.HasDefects || !strings.HasPrefix(pr.Body, "> A CLI") || !strings.Contains(pr.Body, "Loses data") {
-		t.Fatalf("manual delivery lost task details: %+v", pr)
+	// Without any open defect, a failed check alone makes it a draft.
+	last := s.Project.Work.Current()
+	last.Verdict, last.Evaluation = project.VerdictFail, "Export fails"
+	for _, builds := range [][]int{{1, 2}, {2}} {
+		s.Project.Work.Unpublished = builds
+		if pr := describe(s); !pr.HasDefects || !strings.Contains(pr.Body, "- Build 2: The final check failed\n") {
+			t.Fatalf("builds %v: %+v", builds, pr)
+		}
 	}
 }

@@ -13,8 +13,7 @@ const (
 	RunInspect   RunKind = "inspect"
 	RunScope     RunKind = "scope"
 	RunFeedback  RunKind = "feedback"
-	RunEvaluate  RunKind = "evaluate" // the candidate of a batch
-	RunProduct   RunKind = "product"  // the result of a standard build
+	RunEvaluate  RunKind = "evaluate"
 	RunPlan      RunKind = "plan"
 	RunBreakdown RunKind = "breakdown"
 	RunImplement RunKind = "implement"
@@ -59,10 +58,10 @@ type Run struct {
 // NewRun returns a new attempt at an action, which must be a turn.
 func NewRun(s Snapshot, a Action, now time.Time) Run {
 	r := Run{ID: NewID(), ProjectID: s.Project.ID, TaskID: a.TaskID, Kind: a.RunKind(), Status: RunQueued, CreatedAt: now}
-	if !s.Project.ImportOnly() && a.Kind != InspectProduct {
+	if s.Project.HasBuild() && a.Kind != InspectProduct {
 		r.Build = s.BuildNumber()
 	}
-	if i := s.Project.Improvement; i.Live() {
+	if i := s.Project.Work; i.Live() {
 		r.Session = i.Current().Session
 		r.Batch = i.Current().Number
 	}
@@ -70,7 +69,7 @@ func NewRun(s Snapshot, a Action, now time.Time) Run {
 		r.Stage, r.Iteration = t.Stage, t.Iteration
 	}
 	r.Agent = s.Project.Agents.For(r.Role())
-	if a.Kind == InspectProduct && s.Project.Improvement.Current().Inspection == nil {
+	if a.Kind == InspectProduct && s.Project.Work.Current().Inspection == nil {
 		r.Agent = s.Project.Agents.Planner // the reviewer inspects second and merges
 	}
 	return r
@@ -81,7 +80,7 @@ func (r Run) Role() Role {
 	switch r.Kind {
 	case RunInspect:
 		return RoleCritic
-	case RunScope, RunFeedback, RunEvaluate, RunProduct:
+	case RunScope, RunFeedback, RunEvaluate:
 		return RoleEvaluator
 	case RunImplement:
 		return RoleImplementer
@@ -221,11 +220,8 @@ func (r Run) Independent() bool {
 
 // OwnsAttempt scopes retry prompts separately from conversation resumption.
 func (s Snapshot) OwnsAttempt(r Run) bool {
-	if i := s.Project.Improvement; i.Live() {
-		c := i.Current()
-		return r.Session == c.Session && r.Batch == c.Number
-	}
-	return r.Session == "" && r.Build == s.BuildNumber()
+	i := s.Project.Work
+	return i.Live() && r.Session == i.Current().Session && r.Batch == i.Current().Number
 }
 
 // SameTurn reports whether both runs are attempts at the same turn.

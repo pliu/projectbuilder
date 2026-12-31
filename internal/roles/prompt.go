@@ -60,8 +60,9 @@ type Context struct {
 	Imported        bool // no accepted design yet
 	Discovery       string
 	Baseline        *project.Batch
-	Improvement     string
-	FirstReport     string // the inspection to merge, for the second one
+	Batch           *project.Batch // the work in progress
+	BatchJSON       string         // JSON about a batch of the agents' own proposals
+	FirstReport     string         // the inspection to merge, for the second one
 	Kind            project.RunKind
 	Attempt         int
 	Limited         bool
@@ -107,7 +108,7 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 	accepted := in.Snapshot.Accepted()
 	d := Context{
 		Kind: in.Action.RunKind(), Attempt: 1, Resuming: in.Resuming, Interrupted: in.Interrupted, Retained: in.Retained, EarlierPrompt: in.EarlierPrompt,
-		Project: p, Guidance: p.Guidance, Existing: p.Source == project.SourceGit || previous.Number > 0, Previous: previous, AcceptedBrief: accepted.Brief,
+		Project: p, Guidance: p.Guidance, Existing: !p.Blank(), Batch: p.Work.Current(), Previous: previous, AcceptedBrief: accepted.Brief,
 		Output: in.OutputDir, DesignDir: in.DesignDir, TaskFile: in.TaskFile, TaskDir: in.TaskDir,
 	}
 	d.Imported = p.Source == project.SourceGit && accepted.Number == 0
@@ -121,10 +122,6 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 	}
 	name := string(d.Kind)
 	switch in.Action.Kind {
-	case project.EvaluateProduct:
-		d.ownerAnswers(in)
-		d.repairs(in.Snapshot)
-		d.OpenDefects = in.Snapshot.BuildDefects()
 	case project.ReviewFeedback, project.InspectProduct, project.CheckScope, project.EvaluateCandidate:
 		if in.Action.Kind != project.InspectProduct {
 			d.ownerAnswers(in)
@@ -132,7 +129,11 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 		if in.Action.Kind == project.EvaluateCandidate {
 			d.repairs(in.Snapshot)
 		}
-		if err := d.improvementContext(in.Snapshot); err != nil {
+		if !d.Batch.Settings.Discover {
+			if in.Action.Kind == project.EvaluateCandidate {
+				d.OpenDefects = in.Snapshot.BuildDefects()
+			}
+		} else if err := d.describeBatch(in.Snapshot); err != nil {
 			return "", "", err
 		}
 	case project.RunPlanner:

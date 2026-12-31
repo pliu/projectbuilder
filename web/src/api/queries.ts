@@ -11,12 +11,8 @@ import type {
   ActionName,
   AnswersRequest,
   ApproveRequest,
-  BuildRequest,
-  ContinueRequest,
   DiscardWorkRequest,
   FeedbackRequest,
-  Improve,
-  ProductReviewRequest,
   RetryRequest,
   Agents,
   DeliveryPreview,
@@ -30,6 +26,7 @@ import type {
   Run,
   RunDetails,
   TaskDetails,
+  WorkRequest,
 } from "./types";
 
 // After a live update, everything whose key starts with the project's is out of date.
@@ -202,21 +199,18 @@ function useChange<T>(id: string, kind: "act" | "edit", send: (change: T) => Pro
   };
 }
 
-export type ImproveFields = Omit<Improve, "version" | "operation">;
+export type OperationFields = Omit<WorkRequest, "version" | "operation">;
 
 type ActionBodies = {
   answers: AnswersRequest;
   approve: ApproveRequest;
-  cancel: BuildRequest;
-  continue: ContinueRequest;
+  cancel: undefined;
   discard_work: DiscardWorkRequest;
   feedback: FeedbackRequest;
-  finish_local: BuildRequest;
-  improve: Improve;
   pause: undefined;
-  product_review: ProductReviewRequest;
   resume: undefined;
   retry: RetryRequest;
+  work: WorkRequest;
 };
 
 type ActionArgs = {

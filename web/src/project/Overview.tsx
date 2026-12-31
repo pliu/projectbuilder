@@ -1,66 +1,29 @@
 import { useEffect, type SubmitEvent } from "react";
-import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { useUpdateDetails } from "../api/queries";
 import type { Project } from "../api/types";
-import { ReviewReport } from "./ProductReview";
-import { ImprovementHistory } from "./improvement/ImprovementHistory";
+import { CommitRange, WorkHistory } from "./work/WorkHistory";
 import { Field } from "../components/Field";
 import { ErrorNotice } from "../components/Notice";
 import { useDraft } from "../draft";
-import { tasksOfBuild } from "../status";
-import { formatTime } from "../format";
 
 function briefHeading(p: Project) {
-  if (p.improvement && !p.builds.length) return "Repository assessment";
-  if (p.improvement && p.phase === "completed" && p.accepted < p.builds.length) return "Last attempted brief";
+  if (!p.builds.length && p.work.batches.at(-1)?.settings.discover) return "Repository assessment";
+  if (p.phase === "completed" && p.accepted < p.builds.length) return "Last attempted brief";
   return p.builds.length > 1 ? "Current brief" : "Brief";
-}
-
-/** Whether the project's repo has the commits of a build. A rejected batch was only in the candidate. */
-function inRepo(p: Project, build: Project["builds"][number]) {
-  const decision = p.improvement?.batches.find(c => c.build === build.number)?.decision;
-  return !!build.end_sha && decision !== "rejected" && decision !== "discarded";
 }
 
 export function Overview({ project: p }: { project: Project }) {
   const latest = p.builds.at(-1);
+  const decision = p.work.batches.find((b) => b.build === latest?.number)?.decision;
   return (
     <div className="overview">
       <section>
         <h2>{briefHeading(p)}</h2>
-        <p className="text">{latest?.brief || p.improvement?.batches.at(-1)?.settings.mission}</p>
-        {latest && inRepo(p, latest) && <CommitRange build={latest} />}
-        {latest?.product_review && !p.allowed_actions.includes("product_review") && (
-          <ReviewReport review={latest.product_review} />
-        )}
+        <p className="text">{latest?.brief || p.work.batches.at(-1)?.settings.mission}</p>
+        {latest && <CommitRange build={latest} decision={decision} />}
       </section>
-      <ImprovementHistory project={p} />
-      {p.builds.length > 1 && (
-        <section>
-          <h2>Previous builds</h2>
-          {p.builds.slice(0, -1).reverse().map((build) => {
-            const firstTask = tasksOfBuild(p, build.number)[0]?.number;
-            return (
-              <details className="previous-build" key={build.number}>
-                <summary>
-                  Build {build.number} · {formatTime(build.finished_at!)} {p.improvement?.batches.find(c => c.build === build.number)?.decision}
-                </summary>
-                <p className="text">{build.brief}</p>
-                {inRepo(p, build) && <CommitRange build={build} />}
-                {build.product_review && <ReviewReport review={build.product_review} />}
-                <div className="buttons">
-                  {build.revision > (p.builds[build.number - 2]?.revision ?? 0) && <Link to={`/projects/${p.id}/design?revision=${build.revision}`}>Design revision {build.revision}</Link>}
-                  {firstTask && <Link to={`/projects/${p.id}/tasks#build-${build.number}`}>
-                    {firstTask === build.last_task ? `Task ${firstTask}` : `Tasks ${firstTask}–${build.last_task}`}
-                  </Link>}
-                  {build.pr_url && <a href={build.pr_url} target="_blank" rel="noreferrer">Pull request</a>}
-                </div>
-              </details>
-            );
-          })}
-        </section>
-      )}
+      <WorkHistory project={p} />
     </div>
   );
 }
@@ -91,22 +54,6 @@ export function ProjectInfo({ project: p }: { project: Project }) {
       </details>
       <Details project={p} />
     </div>
-  );
-}
-
-function CommitRange({ build }: { build: Project["builds"][number] }) {
-  return (
-    <details className="commit-range">
-      <summary>
-        Commits <code>{build.start_sha.slice(0, 10)}..{build.end_sha.slice(0, 10)}</code>
-      </summary>
-      <dl className="facts">
-        <dt>Start</dt>
-        <dd><code>{build.start_sha}</code></dd>
-        <dt>End</dt>
-        <dd><code>{build.end_sha}</code></dd>
-      </dl>
-    </details>
   );
 }
 

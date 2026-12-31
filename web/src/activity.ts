@@ -1,7 +1,7 @@
 import type { Project, Run } from "./api/types";
 import { isHeld, iterationName, reviewIteration } from "./status";
 
-/** A batch can start before it has a build. Manual builds have no batch. */
+/** A batch can start before it has a build. The owner's own builds have no batch. */
 export function turnContext(run: Run): string {
   const parts = [];
   if (run.batch > 0) parts.push(`Batch ${run.batch}`);
@@ -21,13 +21,11 @@ export function turnAction(run: Run): string {
     case "inspect":
       return "Inspecting the product";
     case "scope":
-      return "Checking the proposed scope";
+      return "Reviewing the design";
     case "feedback":
       return "Reviewing your feedback";
     case "evaluate":
-      return "Evaluating the candidate";
-    case "product":
-      return "Reviewing the finished product";
+      return "Final check of the result";
     case "plan":
       return "Planning";
     case "breakdown":
@@ -50,7 +48,6 @@ function running(run: Run): string {
     case "scope":
     case "feedback":
     case "evaluate":
-    case "product":
       return turnAction(run);
     case "plan":
       return "Planner is working on the design";
@@ -72,23 +69,21 @@ export function activity(project: Project): string {
     return `Waiting until ${run.agent} is free: ${title.toLowerCase()}`;
   }
   if (run) return running(run);
-  switch (project.improvement?.operation) {
+  switch (project.work.operation) {
     case "sync": return "Syncing with upstream";
     case "publish": return "Publishing accepted changes";
   }
-  switch (project.improvement?.stage) {
+  switch (project.work.stage) {
     case "feedback": return "Reviewing your feedback";
-    case "prepare": return "Checking the baseline";
-    case "measure": return "Checking the candidate";
-    case "promote": return "Applying the accepted change";
+    case "prepare": return "Checking the starting version";
+    case "measure": return "Checking the result";
+    case "promote": return "Adding the accepted work to your repo";
   }
   switch (project.phase) {
     case "setup":
       return "Preparing the repo";
     case "breakdown":
       return "Adding the approved design to the build";
-    case "delivery":
-      return "Delivering the result";
     default:
       return "Starting the next step";
   }

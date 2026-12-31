@@ -153,8 +153,10 @@ func (b *bench) create(brief string) string {
 
 func (b *bench) createFrom(d project.Draft, brief string) string {
 	b.Helper()
-	d.Details, d.Brief = project.Details{Name: "Todo app"}, brief
-	d.Agents = b.agents
+	d.Details, d.Agents = project.Details{Name: "Todo app"}, b.agents
+	if brief != "" {
+		d.Work.Mission = brief
+	}
 	p, ev, err := project.New(d, "local", time.Now())
 	if err == nil {
 		err = b.store.CreateProject(b.Context(), p, ev)
@@ -165,6 +167,13 @@ func (b *bench) createFrom(d project.Draft, brief string) string {
 	b.engine.Wake(p.ID)
 	return p.ID
 }
+
+// ownWork starts another build from a brief.
+func ownWork(brief string) project.Operate {
+	return project.Operate{Operation: project.StartWork, Settings: project.WorkSettings{Mission: brief}}
+}
+
+var discardBuild = project.Operate{Operation: project.DiscardBatch}
 
 // command carries out a human's request.
 func (b *bench) command(id string, r project.Request) {
@@ -178,8 +187,8 @@ func (b *bench) command(id string, r project.Request) {
 	case project.Approve:
 		v.Hashes = p.Revisions[len(p.Revisions)-1].Hashes
 		r = v
-	case project.Continue:
-		v.Version = p.Version
+	case project.Operate:
+		v.Version = cmp.Or(v.Version, p.Version)
 		r = v
 	}
 	if err := s.Do(b.Context(), id, r); err != nil {
@@ -189,7 +198,12 @@ func (b *bench) command(id string, r project.Request) {
 
 // commitCommand skips the checks of the control package and doesn't tell the engine.
 func (b *bench) commitCommand(ctx context.Context, id string, r project.Request) error {
-	c, err := project.Apply(b.snapshot(id), project.Command{Actor: "local", Now: time.Now(), Request: r})
+	s := b.snapshot(id)
+	if v, ok := r.(project.Operate); ok {
+		v.Version = s.Project.Version
+		r = v
+	}
+	c, err := project.Apply(s, project.Command{Actor: "local", Now: time.Now(), Request: r})
 	if err != nil {
 		return err
 	}
@@ -473,7 +487,7 @@ func TestDiscardedResult(t *testing.T) {
 	created := make(chan struct{})
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, _ simulated.Header, run runFunc) (*agent.Result, error) {
 		<-created
-		if err := b.commitCommand(ctx, id, project.Cancel{Build: 1}); err != nil {
+		if err := b.commitCommand(ctx, id, discardBuild); err != nil {
 			return nil, err
 		}
 		return run(ctx, turn)
@@ -481,7 +495,7 @@ func TestDiscardedResult(t *testing.T) {
 	b.start()
 	id = b.create("x")
 	close(created)
-	b.expect(id, project.PhaseCancelled, project.StateFinished)
+	b.expect(id, project.PhaseCompleted, project.StateFinished)
 	b.eventually("the turn has ended", func() bool { return b.runs(id)[0].Ended() })
 	if r := b.runs(id)[0]; r.Status != interrupted || r.CostUSD == nil || b.snapshot(id).Round != nil {
 		t.Errorf("run %+v", r)
@@ -549,13 +563,13 @@ func TestEveryTurnResumesItsQuotaSession(t *testing.T) {
 		return run(ctx, turn)
 	}
 	_, draft := remote(t)
-	draft.Improvement = &project.ImprovementSettings{Mission: "Improve entry", Delegated: true}
+	draft.Work = project.WorkSettings{Discover: true, Mission: "Improve entry", Delegated: true}
 	b.start()
 	id := b.createFrom(draft, "")
 	b.expect(id, project.PhaseCompleted, project.StateWaiting)
-	s := b.improve(id, project.SelectBatch)
-	if s.Project.Improvement.Stage != project.ImprovementDecision {
-		t.Fatalf("expected a batch decision, got %s", s.Project.Improvement.Stage)
+	s := b.operate(id, project.SelectBatch)
+	if s.Project.Work.Stage != project.WorkDecision {
+		t.Fatalf("expected a batch decision, got %s", s.Project.Work.Stage)
 	}
 	runs := slices.DeleteFunc(b.runs(id), func(r project.Run) bool { return r.Kind == project.RunScope })
 	if len(runs) == 0 || len(runs)%2 != 0 {
@@ -1182,8 +1196,8 @@ func TestImportWithExistingDesign(t *testing.T) {
 	runGit(t, work, "rm", "-q", docs+"/obsolete.md")
 	runGit(t, work, "-c", "user.name=x", "-c", "user.email=x", "commit", "-q", "-m", "Remove a file")
 	runGit(t, work, "push", "-q")
-	b.improve(id, project.SyncUpstream)
-	b.command(id, project.Continue{Brief: "second change"})
+	b.operate(id, project.SyncUpstream)
+	b.command(id, ownWork("second change"))
 	b.untilDesign(id)
 	b.command(id, project.Approve{Revision: 2})
 	b.expect(id, project.PhaseCompleted, project.StateFinished)

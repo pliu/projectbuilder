@@ -22,7 +22,9 @@ func TestDeliveryRetryUsesReviewedCommit(t *testing.T) {
 	dir, d := remote(t)
 	d.Delivery = project.DeliveryPullRequest
 	id, s := b.build(d, "[sim:one-task]")
-	if s.Project.State != project.StateFailed || s.Project.Phase != project.PhaseDelivery || s.Project.Attempt != 1 {
+	b.completed(s, done)
+	b.command(id, project.Operate{Operation: project.PublishWork})
+	if s = b.expect(id, project.PhaseCompleted, project.StateFailed); s.Project.Attempt != 1 {
 		t.Fatal(s.Project)
 	}
 	reviewed := s.Tasks[len(s.Tasks)-1].CommitSHA
@@ -46,11 +48,11 @@ func TestDeliveryRetryUsesReviewedCommit(t *testing.T) {
 	}
 }
 
-// If the server dies after it has updated the repo, the build can't be cancelled any more.
-func TestCancelAfterPromotion(t *testing.T) {
+// If the server dies after it has updated the repo, the build can't be discarded any more.
+func TestDiscardAfterPromotion(t *testing.T) {
 	b := newBench(t)
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
-		if h.Kind == "product" { // the owner begins to work
+		if h.Kind == "evaluate" { // the owner begins to work
 			if err := os.WriteFile(filepath.Join(filepath.Dir(turn.WorkDir), "repo", "mine.txt"), nil, 0o600); err != nil {
 				return nil, err
 			}
@@ -59,8 +61,8 @@ func TestCancelAfterPromotion(t *testing.T) {
 	}
 	id, failed := b.build(scratch, "[sim:one-task]")
 	p := failed.Project
-	if p.Phase != project.PhaseDelivery || p.State != project.StateFailed || p.AcceptedSHA != p.BaseSHA {
-		t.Fatalf("delivered beside the owner's work: %+v", p)
+	if p.Phase != project.PhaseImplementation || p.State != project.StateFailed || p.AcceptedSHA != p.BaseSHA {
+		t.Fatalf("accepted beside the owner's work: %+v", p)
 	}
 	if err := os.Remove(filepath.Join(b.repoDir(id), "mine.txt")); err != nil {
 		t.Fatal(err)
@@ -68,28 +70,29 @@ func TestCancelAfterPromotion(t *testing.T) {
 	if err := gitops.Promote(t.Context(), b.repoDir(id), b.workspace.CandidateDir(p), p.WorkBranch, p.BaseSHA, failed.SavedCommit(), p.DocsDir()); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.control().Do(t.Context(), id, project.Cancel{Build: 1}); !errors.Is(err, project.ErrConflict) {
-		t.Fatalf("cancelled: %v", err)
+	if err := b.control().Do(t.Context(), id, project.Operate{Version: p.Version, Operation: project.DiscardBatch}); !errors.Is(err, project.ErrConflict) {
+		t.Fatalf("discarded: %v", err)
 	}
 	b.command(id, project.Retry{})
 	b.completed(b.settle(id), done)
 }
 
-func TestFinishWithoutPublishing(t *testing.T) {
+// A problem with publishing takes nothing away from the accepted build.
+func TestUnpublishedBuildIsKept(t *testing.T) {
 	b := newBench(t)
 	b.hosting.nextErr = hosting.ErrBadToken
 	_, d := remote(t)
 	d.Delivery = project.DeliveryPullRequest
 	id, s := b.build(d, "[sim:one-task]")
-	if s.Project.Phase != project.PhaseDelivery || s.Project.State != project.StateFailed {
-		t.Fatalf("delivered: %+v", s.Project)
-	}
-	b.command(id, project.FinishLocal{Build: 1})
+	b.completed(s, done)
+	b.command(id, project.Operate{Operation: project.PublishWork})
+	b.expect(id, project.PhaseCompleted, project.StateFailed)
+	b.command(id, discardBuild) // only the attempt to publish it
 	b.completed(b.settle(id), done)
 	if got := runGit(t, b.repoDir(id), "rev-parse", "HEAD"); got != b.snapshot(id).Accepted().EndSHA || len(b.hosting.open) != 0 {
 		t.Errorf("the repo is at %s, pull requests %v", got, b.hosting.open)
 	}
-	published := b.improve(id, project.PublishImprovements)
+	published := b.operate(id, project.PublishWork)
 	if len(b.hosting.open) != 1 || published.Project.PRURL == "" || !strings.Contains(b.hosting.open[0].Body, "1. Storage (done)") {
 		t.Errorf("pull requests %v", b.hosting.open)
 	}

@@ -187,9 +187,9 @@ fieldset {
   font-weight: 600;
 }
 
-.improvement input:not([type="checkbox"]),
-.improvement textarea,
-.improvement select,
+.work input:not([type="checkbox"], [type="radio"]),
+.work textarea,
+.work select,
 .field input,
 .field textarea,
 .field select {
@@ -417,7 +417,7 @@ fieldset {
 
 .phases {
   display: grid;
-  grid-template-columns: 1fr 1.5fr 1.5fr 1fr 4fr 1fr;
+  grid-template-columns: 1fr 1.5fr 1.5fr 1fr 4fr;
   gap: 3px;
   margin: 0 0 1.5rem;
   padding: 0;
@@ -462,7 +462,7 @@ fieldset {
 
 @media (max-width: 48rem) {
   .phases {
-    grid-template-columns: 1fr 1fr 1fr 1fr 2fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr 1fr 2fr;
   }
 
   .phase:not([aria-current]) .phase-name {
@@ -648,15 +648,6 @@ code {
 .facts dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-.previous-build {
-  border-bottom: 1px solid var(--line);
-  padding: 0.875rem 0;
-}
-
-.previous-build > summary {
-  font-weight: 600;
 }
 
 .commit-range {
@@ -1073,25 +1064,25 @@ h4 {
   border: 1px solid var(--line);
 }
 
-.improvement {
+.work {
   overflow-wrap: anywhere;
   min-width: 0;
 }
 
-.improvement label, .improvement details {
+.work label:not(.choice), .work details {
   display: block;
   margin: 0.625rem 0;
 }
 
-.improvement .buttons {
+.work .buttons {
   margin: 0.625rem 0;
 }
 
-.improvement fieldset, .improvement .agents > * {
+.work fieldset, .work .agents > * {
   min-width: 0;
 }
 
-.improvement pre {
+.work pre {
   white-space: pre-wrap;
   max-height: 22rem;
   overflow: auto;
@@ -1099,11 +1090,11 @@ h4 {
   background: var(--page);
 }
 
-.improvement img {
+.work img {
   max-width: 100%;
 }
 
-.improvement .proposal {
+.work .proposal {
   padding: 0.75rem 0;
   border-top: 1px solid var(--line);
 }

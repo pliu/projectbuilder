@@ -115,7 +115,7 @@ func (s pausingStore) Commit(ctx context.Context, id string, c project.Change) e
 
 // If a pause arrives when the agent has finished, its work is kept as well.
 func TestPauseBeforeResultIsSaved(t *testing.T) {
-	for _, kind := range []string{"plan", "breakdown", "implement", "review", "product"} {
+	for _, kind := range []string{"plan", "breakdown", "implement", "review", "evaluate"} {
 		t.Run(kind, func(t *testing.T) {
 			b := newBench(t)
 			var id string
@@ -156,7 +156,7 @@ func TestPauseBeforeResultIsSaved(t *testing.T) {
 				return run(ctx, turn)
 			}
 			b.start()
-			id = b.create("Pause late" + map[bool]string{true: " [sim:one-task]"}[kind == "product"])
+			id = b.create("Pause late" + map[bool]string{true: " [sim:one-task]"}[kind == "evaluate"])
 			if kind != "plan" {
 				b.untilDesign(id)
 				b.command(id, project.Approve{Revision: 1})
@@ -173,7 +173,7 @@ func TestPauseBeforeResultIsSaved(t *testing.T) {
 				b.untilDesign(id)
 			case "breakdown":
 				b.untilTasks(id)
-			case "product":
+			case "evaluate":
 				b.expect(id, project.PhaseCompleted, project.StateFinished)
 			default:
 				task := b.untilFirstTask(id)

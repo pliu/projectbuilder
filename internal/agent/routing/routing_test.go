@@ -29,7 +29,7 @@ func TestEffort(t *testing.T) {
 	for kind, want := range map[project.RunKind]string{
 		project.RunInspect: "xhigh", project.RunPlan: "xhigh", project.RunBreakdown: "xhigh",
 		project.RunScope: "high", project.RunImplement: "high", project.RunReview: "high",
-		project.RunFeedback: "high", project.RunEvaluate: "high", project.RunProduct: "high",
+		project.RunFeedback: "high", project.RunEvaluate: "high",
 	} {
 		if got := Effort(kind); got != want {
 			t.Errorf("%s: effort %q, want %q", kind, got, want)

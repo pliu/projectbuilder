@@ -11,7 +11,7 @@ import (
 
 const maxProposals = 10
 
-// batchContext is what an improvement turn needs to know about the batch. An
+// batchContext is what a turn needs to know about the batch. An
 // evaluator must not see the conclusion of a previous one, and can produce the
 // diff itself.
 type batchContext struct {
@@ -75,8 +75,10 @@ func openFindings(findings []project.Finding) (open []openFinding) {
 	return open
 }
 
-func (d *Context) improvementContext(s project.Snapshot) error {
-	i := s.Project.Improvement
+// describeBatch describes a batch of the agents' own proposals. The owner's brief needs
+// no such structure, so the templates quote it.
+func (d *Context) describeBatch(s project.Snapshot) error {
+	i := s.Project.Work
 	c := i.Current()
 	accepted := s.Accepted()
 	batch := batchContext{
@@ -118,7 +120,7 @@ func (d *Context) improvementContext(s project.Snapshot) error {
 		open = openFindings(s.OpenFindings(s.LastReview(s.AcceptedTasks())))
 	}
 	var err error
-	d.Improvement, err = readable(struct {
+	d.BatchJSON, err = readable(struct {
 		Batch         batchContext   `json:"batch"`
 		RecentBacklog []earlierBatch `json:"recent_backlog,omitempty"`
 		OpenFindings  []openFinding  `json:"open_findings,omitempty"`
@@ -161,28 +163,6 @@ func recentBacklog(batches []project.Batch) []earlierBatch {
 	return history
 }
 
-func (o *output) productReview() project.ProductReview {
-	var v struct {
-		Verdict, Summary string
-		Evidence         []string
-	}
-	if !o.load(&v) {
-		return project.ProductReview{}
-	}
-	if len(v.Evidence) == 0 || len(v.Evidence) > 20 {
-		o.problem("give one to twenty observations")
-	}
-	size := len(v.Summary)
-	for n, x := range v.Evidence {
-		size += len(x)
-		v.Evidence[n] = o.require(x, "evidence")
-	}
-	if size > 16000 {
-		o.problem("summary and evidence exceed 16000 bytes")
-	}
-	return project.ProductReview{Verdict: o.verdict(v.Verdict), Summary: o.require(v.Summary, "summary"), Evidence: v.Evidence}
-}
-
 func (o *output) verdict(value string) project.Verdict {
 	v := project.Verdict(value)
 	if v != project.VerdictPass && v != project.VerdictFail && v != project.VerdictInconclusive {
@@ -207,7 +187,7 @@ type droppedJSON struct {
 // merged checks that the second inspection accounts for every proposal of the
 // first. It records who suggested each result and returns what was left out.
 func (o *output) merged(p project.Project, proposals []proposalJSON, dropped []droppedJSON) (leftOut string) {
-	first := p.Improvement.Current().Inspection.Proposals
+	first := p.Work.Current().Inspection.Proposals
 	covered := make([]bool, len(first))
 	cover := func(n int) bool {
 		if n < 1 || n > len(first) {
@@ -247,8 +227,8 @@ func (o *output) merged(p project.Project, proposals []proposalJSON, dropped []d
 	return leftOut
 }
 
-func (o *output) improvement(kind project.ActionKind, p project.Project) project.ImprovementResult {
-	c := p.Improvement.Current()
+func (o *output) work(kind project.ActionKind, p project.Project) project.WorkResult {
+	c := p.Work.Current()
 	var v struct {
 		Summary, Verdict, Disposition, Verify string
 		Checks                                []project.BaselineCheck
@@ -257,7 +237,7 @@ func (o *output) improvement(kind project.ActionKind, p project.Project) project
 		Evidence                              []string
 		Removed                               []int
 	}
-	r := project.ImprovementResult{Action: kind}
+	r := project.WorkResult{Action: kind}
 	if !o.load(&v) {
 		return r
 	}
@@ -298,12 +278,12 @@ func (o *output) improvement(kind project.ActionKind, p project.Project) project
 		if v.Disposition != "revise" && v.Disposition != "replan" {
 			o.problem("use revise or replan")
 		}
-		if v.Removed == nil {
+		if v.Removed == nil && c.Settings.Discover {
 			// Without it, items that the owner has removed would come back.
 			o.problem("removed is missing; use [] if every item stays")
 		}
 		for _, n := range v.Removed {
-			if n < 1 || n > len(c.Items) {
+			if n < 1 || n > len(c.Items) || !c.Settings.Discover {
 				o.problem("removed lists item %d, which does not exist", n)
 			}
 		}
@@ -312,8 +292,10 @@ func (o *output) improvement(kind project.ActionKind, p project.Project) project
 		r.Verdict = o.verdict(v.Verdict)
 		if kind != project.CheckScope {
 			r.Verify = o.require(v.Verify, "verify")
-			if len(v.Evidence) != len(c.Items) {
+			if c.Settings.Discover && len(v.Evidence) != len(c.Items) {
 				o.problem("give one observation per batch item in order")
+			} else if len(v.Evidence) == 0 || len(v.Evidence) > 20 {
+				o.problem("give one to twenty observations")
 			}
 			for _, x := range v.Evidence {
 				o.require(x, "evidence")

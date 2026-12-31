@@ -43,7 +43,7 @@ func newMeta(m control.Meta) Meta {
 func newSummary(p project.Summary) ProjectSummary {
 	return ProjectSummary{
 		ID: p.Project.ID, Name: p.Project.Name, Phase: p.Project.Phase, RunState: p.Project.State,
-		TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
+		TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues, Blank: p.Project.Blank(),
 		CurrentRun: maybe(p.CurrentRun, func(r project.Run) CurrentRun {
 			return CurrentRun{Agent: r.Agent, Status: r.Status, NotBefore: optional(r.NotBefore)}
 		}), Usage: newUsage(p.Usage), UpdatedAt: p.Project.UpdatedAt,
@@ -51,17 +51,17 @@ func newSummary(p project.Summary) ProjectSummary {
 }
 
 func newProject(p control.Project) Project {
-	out := Project{BuildReviewers: p.BuildReviewers, Version: p.Version, Improvement: maybe(p.Improvement, newImprovement), Spent: p.Spent, Unknown: p.Unknown, Accepted: p.Accepted,
-		Stopping: p.Stopping, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues,
+	out := Project{BuildReviewers: p.BuildReviewers, Version: p.Version, Work: newWork(*p.Work), Spent: p.Spent, Unknown: p.Unknown, Accepted: p.Accepted,
+		Stopping: p.Stopping, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues, Blank: p.Blank(),
 		Builds: each(p.Builds, func(b project.Build) Build {
-			return Build{ProductReview: (*ProductReview)(b.ProductReview), Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
+			return Build{Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
 				Revision: b.Revision, LastTask: b.LastTask, PRURL: b.PRURL, FinishedAt: optional(b.FinishedAt)}
 		}),
 		ID: p.ID, Name: p.Name, Notes: p.Notes, Folder: p.Folder,
 		Source: Source{Kind: p.Source, URL: p.RepoURL, BaseBranch: p.BaseBranch, WorkBranch: p.WorkBranch},
 		Agents: Agents(p.Agents), Phase: p.Phase, RunState: p.State, Error: p.Error,
-		AllowedImprovements: append([]project.ImprovementOperation{}, p.AllowedImprovements...),
-		AllowedActions:      append([]project.ActionName{}, p.AllowedActions...), CurrentRun: maybe(p.CurrentRun, newRun),
+		AllowedOperations: append([]project.WorkOperation{}, p.AllowedOperations...),
+		AllowedActions:    append([]project.ActionName{}, p.AllowedActions...), CurrentRun: maybe(p.CurrentRun, newRun),
 		CurrentRuns: each(p.CurrentRuns, newRun),
 		Rounds:      each(p.Rounds, newRound), Revisions: each(p.Revisions, newRevision), Tasks: each(p.Tasks, newTask),
 		BuildReviews: each(p.BuildReviews, newTask),
@@ -159,12 +159,12 @@ func newEvent(e project.Event) Event {
 	return Event{ID: e.ID, Type: e.Type, Message: e.Message, Actor: e.Actor, CreatedAt: e.CreatedAt, Task: e.Task}
 }
 
-func newImprovement(i project.Improvement) Improvement {
-	return Improvement{
+func newWork(i project.Work) Work {
+	return Work{
 		Operation: i.Operation, Stage: i.Stage, Unpublished: append([]int{}, i.Unpublished...),
 		Batches: each(i.Batches, func(c project.Batch) Batch {
 			return Batch{
-				Session: c.Session, Number: c.Number, Settings: ImprovementSettings(c.Settings), Base: c.Base, Build: c.Build,
+				Session: c.Session, Number: c.Number, Settings: WorkSettings(c.Settings), Base: c.Base, Build: c.Build,
 				Candidate: c.Candidate, Critique: c.Critique,
 				Before: (*Measurement)(c.Before), After: (*Measurement)(c.After), Diff: c.Diff, Verdict: c.Verdict,
 				Evaluation: c.Evaluation, Evidence: append([]string{}, c.Evidence...), Decision: c.Decision, Reason: c.Reason,

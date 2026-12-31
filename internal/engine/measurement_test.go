@@ -19,8 +19,8 @@ import (
 
 func measurementFixture(t *testing.T, b *bench) (*action, string) {
 	t.Helper()
-	p := project.Project{DirName: "sample", Slug: "sample", Improvement: &project.Improvement{
-		Stage: project.ImprovementPrepare, Batches: []project.Batch{{Number: 1}},
+	p := project.Project{DirName: "sample", Slug: "sample", Work: &project.Work{
+		Stage: project.WorkPrepare, Batches: []project.Batch{{Number: 1}},
 	}}
 	if err := b.workspace.Create(p); err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func measurementFixture(t *testing.T, b *bench) (*action, string) {
 	return &action{Engine: b.engine, snapshot: project.Snapshot{Project: p}}, sha
 }
 
-func TestImprovementCheckArtifacts(t *testing.T) {
+func TestCheckArtifacts(t *testing.T) {
 	b := newBench(t)
 	a, sha := measurementFixture(t, b)
 	p := a.snapshot.Project
@@ -46,7 +46,7 @@ func TestImprovementCheckArtifacts(t *testing.T) {
 		fmt.Fprintf(&check, "\\%03o", v)
 	}
 	check.WriteString("' > \"$PB_SCREENSHOT\"; printf '%10000s' x; exit 7")
-	p.Improvement.Current().Settings.Check = check.String()
+	p.Work.Current().Settings.Check = check.String()
 	m, err := a.measure(t.Context(), sha)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestImprovementCheckArtifacts(t *testing.T) {
 	if _, err := b.workspace.ReadScreenshot(p, m.Screenshot); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("unreferenced screenshot visible", err)
 	}
-	p.Improvement.Current().Before = m
+	p.Work.Current().Before = m
 	got, err := b.workspace.ReadScreenshot(p, m.Screenshot)
 	if err != nil || !bytes.Equal(got, data.Bytes()) {
 		t.Fatal("screenshot lost", err)
@@ -68,13 +68,13 @@ func TestFailedCheckKeepsExitWithInvalidScreenshot(t *testing.T) {
 	a, sha := measurementFixture(t, newBench(t))
 	p := a.snapshot.Project
 	for _, write := range []string{"printf bad", "printf '%1100000s' x"} {
-		p.Improvement.Current().Settings.Check = write + ` > "$PB_SCREENSHOT"; printf '%9000s' x; exit 7`
+		p.Work.Current().Settings.Check = write + ` > "$PB_SCREENSHOT"; printf '%9000s' x; exit 7`
 		m, err := a.measure(t.Context(), sha)
 		if err != nil || m.Exit != 7 || m.Screenshot != "" || !strings.Contains(m.Log, "Screenshot unavailable") || len(m.Log) > checkLogLimit {
 			t.Fatalf("lost failed check: %+v %v", m, err)
 		}
 	}
-	p.Improvement.Current().Settings.Check = `printf bad > "$PB_SCREENSHOT"`
+	p.Work.Current().Settings.Check = `printf bad > "$PB_SCREENSHOT"`
 	if _, err := a.measure(t.Context(), sha); err == nil {
 		t.Fatal("invalid evidence treated as success")
 	}
@@ -84,7 +84,7 @@ func TestCheckStopsBackgroundHelper(t *testing.T) {
 	b := newBench(t)
 	marker := filepath.Join(t.TempDir(), "survived")
 	a, sha := measurementFixture(t, b)
-	a.snapshot.Project.Improvement.Current().Settings.Check = fmt.Sprintf(`(sleep 2; echo survived > '%s') & echo ok`, marker)
+	a.snapshot.Project.Work.Current().Settings.Check = fmt.Sprintf(`(sleep 2; echo survived > '%s') & echo ok`, marker)
 	m, err := a.measure(t.Context(), sha)
 	if err != nil || m == nil || m.Exit != 0 {
 		t.Errorf("shell succeeded but measure returned %v, %v", m, err)

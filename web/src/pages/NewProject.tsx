@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { useNavigate } from "react-router";
 import { ApiError } from "../api/client";
 import { useCreateProject, useDeliveryPreview, useMeta } from "../api/queries";
-import type { Agents, ImprovementSettings, Meta, SourceKind } from "../api/types";
+import type { Agents, Meta, SourceKind } from "../api/types";
 import { Field } from "../components/Field";
 import { ErrorNotice, Loading } from "../components/Notice";
 import { useDraft } from "../draft";
-import { ImprovementFields, initialSettings, settingsFrom } from "../project/improvement/ImprovementFields";
 import { outcome } from "../outcome";
+import { emptyWork, settingsFrom, WorkFields, type WorkDraft } from "../project/work/WorkFields";
 
 const roles: { role: keyof Agents; label: string }[] = [
   { role: "planner", label: "Planner" },
@@ -16,10 +16,8 @@ const roles: { role: keyof Agents; label: string }[] = [
 ];
 
 interface Draft {
-  improve: boolean;
-  settings: ImprovementSettings;
   name: string;
-  brief: string;
+  work: WorkDraft;
   notes: string;
   kind: SourceKind;
   url: string;
@@ -29,8 +27,7 @@ interface Draft {
 }
 
 const empty: Draft = {
-  name: "", brief: "", notes: "", kind: "new", url: "", branch: "", agents: {},
-  improve: false, settings: initialSettings, pullRequest: false,
+  name: "", work: emptyWork, notes: "", kind: "new", url: "", branch: "", agents: {}, pullRequest: false,
 };
 
 export function NewProject() {
@@ -44,7 +41,7 @@ export function NewProject() {
 }
 
 function Form({ meta }: { meta: Meta }) {
-  const [draft, setDraft, clearDraft] = useDraft("draft:create-project", empty);
+  const [draft, setDraft, clearDraft] = useDraft("draft:new-project", empty);
   const { create, isPending, error, project } = useCreateProject(clearDraft);
   const navigate = useNavigate();
   const form = useRef<HTMLFormElement>(null);
@@ -53,8 +50,7 @@ function Form({ meta }: { meta: Meta }) {
   const set = (change: Partial<Draft>) => setDraft({ ...draft, ...change });
   const agents: Agents = { ...meta.defaults, ...draft.agents };
   const isGit = draft.kind === "git";
-  const improving = isGit && draft.improve;
-  const { settings } = draft;
+  const work = settingsFrom(draft.work, !isGit);
   const url = isGit ? draft.url.trim() : "";
   const pullRequest = meta.has_github_token && draft.pullRequest;
   const preview = useDeliveryPreview(url, agents, pullRequest);
@@ -69,7 +65,7 @@ function Form({ meta }: { meta: Meta }) {
   const marked = error instanceof ApiError ? Object.entries(error.fields) : [];
   // Without a repo, its fields and what was wrong with them are gone.
   const fields = Object.fromEntries(marked.filter(([name]) =>
-    (isGit || !name.startsWith("source.")) && (improving ? name !== "brief" : !name.startsWith("improvement")),
+    isGit || !name.startsWith("source."),
   ));
 
   const problem =
@@ -91,7 +87,7 @@ function Form({ meta }: { meta: Meta }) {
     create({
       ...(url && preview.data && { expected_delivery: preview.data.kind, pull_request: pullRequest }),
       name: draft.name,
-      ...(improving ? { improvement: settingsFrom(settings) } : { brief: draft.brief }),
+      work,
       notes: draft.notes,
       source: { kind: draft.kind, url: isGit ? draft.url : "", base_branch: isGit ? draft.branch : "" },
       agents,
@@ -133,7 +129,7 @@ function Form({ meta }: { meta: Meta }) {
                   <label className="choice">
                     <input type="checkbox" checked={pullRequest} disabled={!meta.has_github_token}
                       onChange={(e) => set({ pullRequest: e.target.checked })} />
-                    Push a branch and open a pull request on GitHub
+                    Let me publish accepted work as a pull request on GitHub
                   </label>
                   {!meta.has_github_token && (
                     <p className="hint">Git can use your saved credentials or SSH key. Set GITHUB_TOKEN on the server to enable pull requests.</p>
@@ -144,36 +140,7 @@ function Form({ meta }: { meta: Meta }) {
           )}
         </fieldset>
 
-        {isGit && (
-          <fieldset className="project-options">
-            <legend>How should work begin?</legend>
-            <label className="choice">
-              <input type="radio" name="mode" checked={!improving} onChange={() => set({ improve: false })} />
-              Build from a brief
-            </label>
-            <label className="choice">
-              <input type="radio" name="mode" checked={improving} onChange={() => set({ improve: true })} />
-              Improve existing project
-            </label>
-          </fieldset>
-        )}
-        {improving ? (
-          <>
-            <p className="quiet">Inspect the selected branch and suggest improvements. You select and order the improvements in either review mode.</p>
-            {fields["improvement"] && <ErrorNotice>{fields["improvement"]}</ErrorNotice>}
-            <ImprovementFields draft={settings} onChange={settings => set({ settings })} errors={fields} />
-          </>
-        ) : (
-          <Field
-            label="What should be built?"
-            hint="Describe the goal and requirements. The planner will ask about anything unclear."
-            error={fields["brief"]}
-          >
-            {(control) => (
-              <textarea {...control} rows={5} value={draft.brief} onChange={(e) => set({ brief: e.target.value })} />
-            )}
-          </Field>
-        )}
+        <WorkFields draft={draft.work} onChange={(work) => set({ work })} blank={!isGit} errors={fields} question="What should be built?" />
 
         <fieldset>
           <legend>Agents</legend>
@@ -204,9 +171,9 @@ function Form({ meta }: { meta: Meta }) {
           </div>
           {liveReviews && (
             <p className="quiet">
-              The reviewer checks each task and handles scope and evaluation.
+              The reviewer checks each task and runs the final check.
               {" "}Full build reviews run {meta.build_reviewers.join(", ")} in parallel. The implementer makes all fixes.
-              {improving && " The planner and the reviewer both inspect the product. The reviewer merges their proposals."}
+              {work.discover && " The planner and the reviewer both inspect the product. The reviewer merges their proposals."}
             </p>
           )}
           {unavailable.length > 0 && (
@@ -241,9 +208,7 @@ function Form({ meta }: { meta: Meta }) {
               : !preview.data ? "Checking delivery…"
               : <>
                   {testing && preview.data.kind === "pull_request" && <strong>Simulated delivery is enabled. </strong>}
-                  {improving && preview.data.kind === "pull_request"
-                    ? "Accepted changes stay local until you publish them to " + preview.data.repository + "."
-                    : outcome(preview.data)}
+                  {outcome(preview.data)}
                 </>}
           </p>
         )}

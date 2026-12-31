@@ -52,9 +52,7 @@ Each action returns the updated project. [01-workflow.md](01-workflow.md#human-a
 
 | Method and path | Body |
 |---|---|
-| `POST /api/projects/{id}/product_review` | Current `version`, `decision` and optional `guidance` for a [product review](#product-review) |
-| `POST /api/projects/{id}/improve` | Current project `version`, an `operation` and its [inputs](#improvement-commands) |
-| `POST /api/projects/{id}/continue` | Current project `version` and a new `brief` |
+| `POST /api/projects/{id}/work` | Current project `version`, an `operation` and its [inputs](#work-commands) |
 | `POST /api/projects/{id}/answers` | `round`, `answers` (question id to text) |
 | `POST /api/projects/{id}/approve` | `revision`, `hashes` from that revision in document order |
 | `POST /api/projects/{id}/feedback` | `revision`, `comments` (at least one; see below) |
@@ -62,10 +60,9 @@ Each action returns the updated project. [01-workflow.md](01-workflow.md#human-a
 | `POST /api/projects/{id}/resume` | `{}` |
 | `POST /api/projects/{id}/discard_work` | `version` of the project from the confirmation. An outdated one returns HTTP 409 |
 | `POST /api/projects/{id}/retry` | `guidance` (optional) |
-| `POST /api/projects/{id}/cancel` | `build` number from the confirmation |
-| `POST /api/projects/{id}/finish_local` | `build` number from the confirmation |
+| `POST /api/projects/{id}/cancel` | `{}`. Only during `setup` |
 
-Cancel and finishing without publishing require the current `build` number. A missing or stale number returns HTTP 409. So does a cancel once the repo has the build. While `stopping` is true, the current step has not ended yet, and the UI polls the project until it has.
+While `stopping` is true, the current step has not ended yet, and the UI polls the project until it has. Discarding work waits for the same.
 
 Feedback is sent as one batch
 
@@ -103,7 +100,7 @@ Use the agent names returned by `GET /api/meta`. The examples below use a server
 ```json
 {
   "name": "Todo app",
-  "brief": "A command-line todo list that...",
+  "work": { "discover": false, "mission": "A command-line todo list that...", "scope": "", "delegated": false, "check": "" },
   "notes": "",
   "source": { "kind": "git", "url": "https://github.com/me/todo", "base_branch": "" },
   "agents": { "planner": "simulated", "implementer": "simulated", "reviewer": "simulated" }
@@ -114,23 +111,18 @@ For a from-scratch project, `source` is `{ "kind": "new" }`. An empty `base_bran
 
 The request checks access to the repo before it returns, which can take a few seconds. Cloning happens afterwards, in `setup`. The response is `201` with the project.
 
-For a Git project, replace `brief` with `improvement` to assess the selected branch first. Its value has the same shape as `settings` below.
+`work` has the same shape as `settings` below. For a Git project, set `discover` to have the selected branch inspected first. From scratch, that returns HTTP 400.
 
-## Product review
+## Work commands
 
-Read `builds[].product_review` for the reviewed commit, verdict, summary and evidence. The field is null when no report is available. The turn that wrote it has the kind `product`. The evaluation of a batch has the kind `evaluate`.
-
-When `allowed_actions` includes `product_review`, send the current project `version` and one `decision` to `POST /api/projects/{id}/product_review`. Use `fix` to add a repair task, `rerun` to evaluate the same commit again, or `deliver` to approve an inconclusive result. The first two can include `guidance` of up to 16000 bytes. A stale version or a request to deliver a failed result returns HTTP 409.
-
-## Improvement commands
-
-Read `allowed_improvements` from the project response. Send one of those operations with the current `version` to `POST /api/projects/{id}/improve`. A stale version or unavailable operation returns 409. Refresh before deciding again.
+Read `allowed_operations` from the project response. Send one of those operations with the current `version` to `POST /api/projects/{id}/work`. A stale version or unavailable operation returns 409. Refresh before deciding again.
 
 ```json
 {
   "version": 12,
   "operation": "start",
   "settings": {
+    "discover": true,
     "mission": "Reduce the steps to enter a task",
     "scope": "Task form and validation tests",
     "delegated": false,
@@ -139,9 +131,19 @@ Read `allowed_improvements` from the project response. Send one of those operati
 }
 ```
 
-The free-form direction goes in `mission`. Omit `scope` or leave it blank for project-wide changes needed to meet that direction. The optional `check` runs against the original and integrated versions.
+With `discover`, `mission` is a direction for the agents that inspect the project. Omit `scope` or leave it blank for project-wide changes needed to meet that direction. Without it, `mission` is the brief of the next build and `scope` is ignored. A changed checkout then returns HTTP 409. `blank` in the project response says that the project has no accepted build and nothing to inspect, so `discover` is refused. The optional `check` runs against the original and final versions.
 
-Read `improvement.batches` in chronological order. The current assessment contains up to ten ranked proposals. Each new proposal includes a `rationale` explaining its `priority`. Send `defer` or `dismiss` with a `proposal` ID. For `select`, the order of the items is the execution order. An empty text uses the suggested brief.
+| Operation | Inputs | Effect |
+|---|---|---|
+| `start` | `settings` | Start new work |
+| `select` | `items` | Start a build from the proposals, in the order of the items. An empty text uses the suggested brief |
+| `defer`, `dismiss` | `proposal`, optional `text` | Set one proposal aside |
+| `accept`, `reject` | | Decide on the result |
+| `changes` | `text`, or `items` with nonempty texts for discovered work | Request changes to the result |
+| `rerun` | Optional `text` for the reviewer | Repeat the final check of the same commit |
+| `discard` | | Stop the work and return to the accepted version. While a sync or publication has failed, stop only that |
+| `publish` | | Push the accepted builds that are still local, or preview the pull request |
+| `sync` | | Merge the source branch of a Git project locally |
 
 ```json
 {
@@ -154,13 +156,11 @@ Read `improvement.batches` in chronological order. The current assessment contai
 }
 ```
 
-Once locked, the batch accepts no selection edits. Use `changes` with item IDs and nonempty feedback in the same format, or `text` for overall feedback. `accept`, `reject` and `rerun` apply to the integrated batch. `discard` ends the session. Use `publish` to deliver pending builds and `sync` on a completed Git project to merge the source branch locally. While either runs or has failed, `improvement.operation` names it, and `discard` stops only that operation. Server-provided available operations govern every decision.
+`work` in the project response is never null. `work.batches` holds every piece of work in chronological order, each with its `settings`. For work that the owner described, `number` is zero and `build` identifies it. An inspection contains up to ten ranked proposals, each with a `rationale` explaining its `priority`. `verdict`, `evaluation` and `evidence` hold the final check, and `reason` says if something else decided it. `accept` is available after a failed check too, unless the verification command failed or nothing changed. While a sync or publication runs or has failed, `work.operation` names it. `work.unpublished` lists the accepted builds that are still local.
 
-## Continuing a project
+## Builds
 
-When `allowed_actions` includes `continue`, send the current project `version` and a nonblank brief to `POST /api/projects/{id}/continue`. The response contains the same project in its new build. A stale version, non-completed project, or changed checkout returns HTTP 409. A blank brief returns HTTP 400.
-
-The project’s `builds` array is ordered oldest first and includes the current build. Each entry has a `number`, `brief`, `start_sha`, `end_sha`, `revision`, `last_task`, `pr_url` and `finished_at`. A candidate can have an end commit even after rejection. Use the project's `accepted` build number to identify the baseline. A new import starts with an empty `builds` array and `accepted` set to zero. Revision and task numbers are cumulative boundaries. The list and project detail report `tasks_total`, `tasks_finished` and `has_issues` for the active build while work is underway and for the accepted baseline between builds. An imported baseline has no tasks. Usage spans every build. PR details belong to the published build even if a later candidate was rejected. A run's `build` is zero for assessments before selection. Each task identifies its `build` and includes a `defects` list containing the ID, title, file and line of each open defect. History entries for rounds and revisions include the corresponding `planner` run when available.
+The project’s `builds` array is ordered oldest first and includes the current build. Each entry has a `number`, `brief`, `start_sha`, `end_sha`, `revision`, `last_task`, `pr_url` and `finished_at`. A candidate can have an end commit even after rejection. Use the project's `accepted` build number to identify the baseline. A new project starts with an empty `builds` array and `accepted` set to zero. Revision and task numbers are cumulative boundaries. The list and project detail report `tasks_total`, `tasks_finished` and `has_issues` for the active build while work is underway and for the accepted baseline between builds. An imported baseline has no tasks. Usage spans every build. PR details belong to the published build even if a later candidate was rejected. A run's `build` is zero for inspections before selection. Each task identifies its `build` and includes a `defects` list containing the ID, title, file and line of each open defect. History entries for rounds and revisions include the corresponding `planner` run when available.
 
 ## Project response
 
@@ -177,7 +177,11 @@ An excerpt; `web/src/api/types.ts` has every field:
   "phase": "implementation",
   "run_state": "active",
   "error": "",
-  "allowed_actions": ["pause", "cancel"],
+  "allowed_actions": ["pause"],
+  "allowed_operations": ["discard"],
+  "accepted": 0,
+  "blank": false,
+  "work": { "operation": "", "stage": "build", "unpublished": [], "batches": [{ "number": 0, "build": 1, "decision": "", "...": "..." }] },
   "stopping": false,
   "tasks_total": 2,
   "tasks_finished": 1,
@@ -201,7 +205,7 @@ An excerpt; `web/src/api/types.ts` has every field:
 
 `usage` totals every turn, including failed and interrupted ones. `unknown_duration` and `unknown_cost` count the turns missing from each sum, `simulated` is true if any cost is simulated, and `estimated` if any is calculated from tokens. The project list includes the same totals. Its `current_run` has only the `agent`, `status` and `not_before` of the current turn. Each run has its own `started_at`, `finished_at`, `duration_ms`, `model`, token counts, `cost_usd` and `cost_source`.
 
-`allowed_actions` comes from the same rules that check commands, so the UI never reimplements the workflow.
+`allowed_actions` and `allowed_operations` come from the same rules that check commands, so the UI never reimplements the workflow.
 
 ## Live updates
 

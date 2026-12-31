@@ -9,9 +9,8 @@ import (
 // Draft is what a user enters to create a project, plus what was learned from
 // probing the repo.
 type Draft struct {
-	Improvement *ImprovementSettings
+	Work WorkSettings // what to begin with
 	Details
-	Brief      string
 	Source     SourceKind
 	RepoURL    string
 	BaseBranch string
@@ -24,13 +23,7 @@ type Draft struct {
 func (d Draft) Validate() error {
 	var v InvalidError
 	v.require("name", d.Name)
-	if d.Improvement == nil {
-		v.require("brief", d.Brief)
-	} else if d.Source != SourceGit || strings.TrimSpace(d.Brief) != "" {
-		v.add("improvement", "Choose an existing Git repository and supply a mission without a build brief")
-	} else {
-		d.Improvement.validate(&v)
-	}
+	d.Work.validate(&v, d.Source == SourceNew)
 	switch d.Source {
 	case SourceNew:
 	case SourceGit:
@@ -53,18 +46,15 @@ func New(d Draft, actor string, now time.Time) (Project, Event, error) {
 	slug := Slug(d.Name)
 	p := Project{
 		ID: id, Slug: slug, DirName: slug + "-" + id[len(id)-8:],
-		Details: Details{Name: strings.TrimSpace(d.Name), Notes: d.Notes}, Brief: d.Brief,
-		Source: d.Source, WorkBranch: "main", Agents: d.Agents, Delivery: d.Delivery,
+		Details: Details{Name: strings.TrimSpace(d.Name), Notes: d.Notes},
+		Source:  d.Source, WorkBranch: "main", Agents: d.Agents, Delivery: d.Delivery,
 		Phase: PhaseSetup, State: StateActive, Version: 1,
 		CreatedAt: now, UpdatedAt: now,
+		Work: &Work{Stage: WorkSetup, Batches: []Batch{{Settings: d.Work}}},
 	}
 	if d.Source == SourceGit {
 		p.RepoURL, p.BaseBranch = strings.TrimSpace(d.RepoURL), d.BaseBranch
 		p.WorkBranch = BranchFolder + "/" + p.DirName
-		if d.Improvement != nil {
-			p.Brief = ""
-			p.Improvement = &Improvement{Stage: ImprovementSetup, Batches: []Batch{{Settings: *d.Improvement}}}
-		}
 	}
 	return p, Event{ProjectID: id, Type: EventCreated, Message: "Project created", Actor: actor, CreatedAt: now}, nil
 }

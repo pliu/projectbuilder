@@ -6,11 +6,10 @@ import "github.com/pliu/projectbuilder/internal/project"
 
 // CreateProjectRequest is the body of POST /api/projects.
 type CreateProjectRequest struct {
-	Improvement      *ImprovementSettings `json:"improvement,omitempty"`
+	Work             WorkSettings         `json:"work"`
 	PullRequest      bool                 `json:"pull_request,omitempty"`
 	ExpectedDelivery project.DeliveryKind `json:"expected_delivery,omitempty"`
 	Name             string               `json:"name"`
-	Brief            string               `json:"brief,omitempty"`
 	Notes            string               `json:"notes,omitempty"`
 	Source           SourceRequest        `json:"source"`
 	Agents           Agents               `json:"agents"`
@@ -35,12 +34,6 @@ type AnswersRequest struct {
 	Answers map[string]string `json:"answers"`
 }
 
-// ContinueRequest names the version of the project that the owner has seen.
-type ContinueRequest struct {
-	Version int    `json:"version"`
-	Brief   string `json:"brief"`
-}
-
 type ApproveRequest struct {
 	Hashes   []string `json:"hashes"`
 	Revision int      `json:"revision"`
@@ -57,11 +50,6 @@ type CommentRequest struct {
 	Body     string `json:"body"`
 }
 
-// BuildRequest names the current build.
-type BuildRequest struct {
-	Build int `json:"build"`
-}
-
 // DiscardWorkRequest names the version of the project that the owner has seen.
 type DiscardWorkRequest struct {
 	Version int `json:"version"`
@@ -75,18 +63,12 @@ type Selection struct {
 	Proposal string `json:"proposal"`
 	Text     string `json:"text,omitempty"`
 }
-type Improve struct {
+type WorkRequest struct {
 	Items []Selection `json:"items,omitempty"`
 
-	Version   int                          `json:"version"`
-	Operation project.ImprovementOperation `json:"operation"`
-	Settings  ImprovementSettings          `json:"settings,omitempty"`
-	Proposal  string                       `json:"proposal,omitempty"`
-	Text      string                       `json:"text,omitempty"`
-}
-
-type ProductReviewRequest struct {
-	Version  int                     `json:"version"`
-	Decision project.ProductDecision `json:"decision"`
-	Guidance string                  `json:"guidance,omitempty"`
+	Version   int                   `json:"version"`
+	Operation project.WorkOperation `json:"operation"`
+	Settings  WorkSettings          `json:"settings,omitempty"`
+	Proposal  string                `json:"proposal,omitempty"`
+	Text      string                `json:"text,omitempty"`
 }

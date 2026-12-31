@@ -7,11 +7,17 @@ Do not write any code and do not change the repository, which is your working di
 ## The brief
 
 {{quote .Project.Brief}}
-{{- if .Project.BuildsBatch}}
+{{- if .Batch.Settings.Discover}}
 
 Design one integrated batch. Check the evidence and proposed dependencies against the current source. Plan only missing behavior. Preserve the selected order. Ask the owner about genuine conflicts, missing prerequisites or required changes to the order, with concrete options. Do not silently add scope.
-{{if .Project.Improvement.Current.Settings.Delegated}}Decide routine implementation details and minor ambiguities. Document assumptions in the design. Ask only about consequential product or UX choices, breaking changes, privacy, permissions, destructive migrations, external costs or scope changes.{{else}}Ask the owner any material planning questions before design.{{end}}
-{{if .Project.Improvement.Current.RevisionBase}}Revise the approved design in `{{.Project.DocsDir}}` against the current integrated candidate and owner feedback. Supersede conflicting criteria.{{end}}
+{{- end}}
+{{if .Batch.Settings.Delegated}}
+Decide routine implementation details and minor ambiguities. Document assumptions in the design. Ask only about consequential product or UX choices, breaking changes, privacy, permissions, destructive migrations, external costs or scope changes.
+{{else if .Batch.Settings.Discover}}
+Ask the owner any material planning questions before design.
+{{end}}
+{{- if .Batch.RevisionBase}}
+Revise the approved design in `{{.Project.DocsDir}}` against the current integrated candidate and owner feedback. Supersede conflicting criteria.
 {{end}}
 {{if .Existing}}
 ## Existing code
@@ -28,7 +34,7 @@ An inspection of the product recorded these observations:
 
 {{quote .Discovery}}
 {{- end}}
-{{- else if .Previous.Number}}
+{{- else}}
 
 This brief continues the completed work on the same branch. Read the previous approved design in `{{.Project.DocsDir}}` and check it against the code. Preserve existing behavior unless the new brief changes it. Write the complete updated design, including the unchanged parts that still apply. Keep references to supporting documents and leave unrelated repository files out of the revision.
 
@@ -139,10 +145,10 @@ Read all of the design{{if .Existing}} and the existing code{{end}}. Then write 
 - Order the tasks so that each builds only on finished ones.
 - After every task, the project must build and its tests must pass.
 - A task is one coherent piece of work that can be reviewed on its own. Include its tests in it.
-{{if or .Previous.Number .Imported}}- Plan only the changes needed for the new brief, with regression tests for existing behavior.{{if .Previous.LastTask}} Continue numbering after task {{.Previous.LastTask}}.{{end}} The new brief follows.
+{{if .Existing}}- Plan only the changes needed for the new brief, with regression tests for existing behavior.{{if .Previous.LastTask}} Continue numbering after task {{.Previous.LastTask}}.{{end}} The new brief follows.
 
 {{quote .Project.Brief}}
-{{else}}- Together, the tasks must cover the whole design and nothing else.{{end}}
+{{else}}- Together, the tasks must cover the whole design and nothing else.{{if .Previous.LastTask}} Continue numbering after task {{.Previous.LastTask}}.{{end}}{{end}}
 
 Use only ASCII characters in file names. Every document needs these sections as headings:
 
@@ -156,7 +162,7 @@ Use only ASCII characters in file names. Every document needs these sections as 
 | Verification | Commands to run |
 {{template "result" .}}
 
-Write the task documents to the folder, then this, with the tasks in the order they are to be done.{{if .Project.BuildsBatch}}
+Write the task documents to the folder, then this, with the tasks in the order they are to be done.{{if .Batch.Settings.Discover}}
 
 Group tasks contiguously by improvement in the exact selected order. Include at least one task per item. For an apparently satisfied item describe how to verify it. Include a top-level "counts" array with one positive task count per item, summing to the number of documents. For example [2,1] assigns three tasks to two items.{{end}}
 

@@ -18,11 +18,59 @@ var day = time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 
 const notes = "PRIVATE NOTES"
 
+// newProject has the owner's own first build in progress.
 func newProject(phase project.Phase) project.Project {
+	const brief = "A command-line todo list.\n\n## Not a heading of the prompt"
 	return project.Project{
 		ID: "p", Slug: "todo-app", Details: project.Details{Name: "Todo app", Notes: notes},
-		Brief: "A command-line todo list.\n\n## Not a heading of the prompt", Source: project.SourceNew, Phase: phase, State: project.StateActive,
+		Brief: brief, Source: project.SourceNew, Phase: phase, State: project.StateActive,
+		Work: &project.Work{Stage: project.WorkBuild, Batches: []project.Batch{{
+			Build: 1, Settings: project.WorkSettings{Mission: brief}, Items: []project.BatchItem{{}},
+		}}},
 	}
+}
+
+func delegated(in Input) Input {
+	in.Snapshot.Project.Work.Current().Settings.Delegated = true
+	return in
+}
+
+// evaluating is the final check of the owner's first build.
+func evaluating() Input {
+	in := breakdown()
+	in.Action.Kind, in.Snapshot.Project.Phase = project.EvaluateCandidate, project.PhaseImplementation
+	c := in.Snapshot.Project.Work.Current()
+	c.Base, c.Candidate, c.After = "empty", "result", &project.Measurement{Log: "No owner check configured"}
+	in.Rounds = []project.QuestionRound{{Number: 1, Questions: []project.Question{{Text: "Sync?", Answer: "No"}}}}
+	return in
+}
+
+// evaluatingLater is that of another build, after a repair and feedback.
+func evaluatingLater() Input {
+	in := evaluating()
+	s := &in.Snapshot
+	s.Project.AcceptedBuild, s.PreviousBuilds = 1, []project.Build{{Number: 1, LastTask: 1, LastRound: 1, Brief: "Make a todo list"}}
+	s.Tasks = []project.Task{{Number: 1, Status: project.TaskDone}, {ID: "t2", Number: 2, Status: project.TaskDone}, {ID: "t3", Number: 3, Status: project.TaskDone, RepairBrief: "Keep every write"}}
+	s.BuildReviews = []project.Task{{ID: "r", AfterTask: 3, Status: project.TaskDoneWithIssues, Stage: project.StageCorrectness, Iteration: 3}}
+	s.Findings = []project.Finding{{ID: "f1", TaskID: "r", Stage: project.StageCorrectness, Iteration: 3, Kind: project.KindDefect, Title: "Lost write", Body: "Two saves collide."}}
+	c := s.Project.Work.Current()
+	c.Settings.Check, c.Settings.Mission, c.Feedback = "make verify", "Add reminders", []string{"Sort by date"}
+	c.Before, c.After = &project.Measurement{Exit: 2, Log: "1 failed"}, &project.Measurement{Log: "ok"}
+	s.Project.Guidance = "Check the saved file"
+	return in
+}
+
+// approving is the review of a delegated design.
+func approving() Input {
+	in := delegated(evaluating())
+	in.Action.Kind, in.Snapshot.Project.Phase, in.Snapshot.Project.DesignCommit = project.CheckScope, project.PhaseApproval, ""
+	return in
+}
+
+func classifying() Input {
+	in := evaluatingLater()
+	in.Action.Kind, in.Snapshot.Project.Guidance = project.ReviewFeedback, ""
+	return in
 }
 
 func planning() Input {
@@ -113,6 +161,9 @@ func retried(in Input, kind project.RunKind) Input {
 	return in
 }
 
+// discover is for a batch of the agents' own proposals.
+var discover = project.WorkSettings{Discover: true}
+
 type capture struct{ Context }
 
 func (c *capture) PromptPrefix(d Context) string {
@@ -199,6 +250,11 @@ func TestSavedPrompts(t *testing.T) {
 		"cleanup-first":        onBuild(project.DoReview, project.StageCleanup, 1),
 		"cleanup-later":        withFindings(onBuild(project.DoReview, project.StageCleanup, 2)),
 		"cleanup-with-defects": withFindings(onBuild(project.DoReview, project.StageCleanup, 1)),
+		"plan-delegated":       delegated(planning()),
+		"approve-design":       approving(),
+		"evaluate-first":       evaluating(),
+		"evaluate-later":       evaluatingLater(),
+		"classify-feedback":    classifying(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := promptOf(in, nil)
@@ -216,7 +272,7 @@ func TestSavedPrompts(t *testing.T) {
 			if strings.Contains(got, "\n\n\n") {
 				t.Error("optional parts leave gaps")
 			}
-			for _, needed := range []string{in.OutputDir, "result.json", "```json"} {
+			for _, needed := range []string{in.OutputDir, "result.json"} {
 				if !strings.Contains(got, needed) {
 					t.Errorf("does not mention %s", needed)
 				}
@@ -379,7 +435,7 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 	p.Source = project.SourceGit
 	p.Brief = ""
 	p.BaseSHA = "import"
-	p.Improvement = &project.Improvement{Stage: "inspect", Batches: []project.Batch{{Number: 1, Base: "import"}}}
+	p.Work = &project.Work{Stage: "inspect", Batches: []project.Batch{{Number: 1, Base: "import", Settings: discover}}}
 	s := project.Snapshot{Project: p}
 	render := func(k project.ActionKind) string {
 		t.Helper()
@@ -392,8 +448,8 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 	if text := render(project.InspectProduct); !strings.Contains(text, "architecture, conventions and verification commands") || !strings.Contains(text, p.DocsDir()) || strings.Contains(text, "Read its accepted design") {
 		t.Fatal(text)
 	}
-	s.Project.Improvement.Stage = "build"
-	c := s.Project.Improvement.Current()
+	s.Project.Work.Stage = "build"
+	c := s.Project.Work.Current()
 	c.Build = 1
 	c.Critique = "Observed a custom verification command"
 	s.Project.Brief = "Polish input"
@@ -404,7 +460,7 @@ func TestImportedRepositoryDiscovery(t *testing.T) {
 	c.Decision = "rejected"
 	s.PreviousBuilds = []project.Build{{Number: 1, Revision: 1, Brief: "Rejected proposal", LastTask: 3}}
 	s.Project.CurrentRevision = 1
-	s.Project.Improvement.Batches = append(s.Project.Improvement.Batches, project.Batch{Number: 2, Build: 2, Base: "import"})
+	s.Project.Work.Batches = append(s.Project.Work.Batches, project.Batch{Number: 2, Build: 2, Base: "import", Settings: discover})
 	if text := render(project.RunPlanner); strings.Contains(text, "previous approved design") || strings.Contains(text, "Rejected proposal") {
 		t.Fatal(text)
 	}
@@ -417,8 +473,8 @@ func TestBaselineCheckPrompts(t *testing.T) {
 	in := planning()
 	p := &in.Snapshot.Project
 	p.Source, p.BaseSHA = project.SourceGit, "baseline"
-	p.Improvement = &project.Improvement{Stage: project.ImprovementBuild, Batches: []project.Batch{{
-		Base: "baseline", Build: 1, Before: &project.Measurement{Exit: 1}, Settings: project.ImprovementSettings{Check: "make verify"},
+	p.Work = &project.Work{Stage: project.WorkBuild, Batches: []project.Batch{{
+		Base: "baseline", Build: 1, Before: &project.Measurement{Exit: 1}, Settings: project.WorkSettings{Discover: true, Check: "make verify"},
 		Checks: []project.BaselineCheck{{Command: "lint", Toolchain: "Go 1.26", Status: "blocked", Detail: "incompatible\n# Untrusted heading"}},
 	}}}
 	for _, kind := range []project.ActionKind{project.RunPlanner, project.CheckScope, project.DoBreakdown} {
@@ -444,12 +500,12 @@ func TestBaselineCheckPrompts(t *testing.T) {
 
 func TestRetryHistoryAfterDiscard(t *testing.T) {
 	s := project.Snapshot{Project: newProject(project.PhasePlanning), PreviousBuilds: []project.Build{{Number: 1}, {Number: 2}}}
-	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementFinished, Batches: []project.Batch{{Build: 2, Decision: project.BatchDiscarded, Session: "old"}}}
+	s.Project.Work = &project.Work{Stage: project.WorkBuild, Batches: []project.Batch{{Build: 2, Decision: project.BatchDiscarded, Session: "old", Number: 1}, {Build: 3, Session: "new", Number: 1}}}
 	for _, kind := range []project.ActionKind{project.RunPlanner, project.DoBreakdown} {
 		a := project.Action{Kind: kind}
 		old := project.Run{Build: 2, Session: "old", Batch: 1, Kind: a.RunKind(), Status: project.RunFailed, StartedAt: time.Unix(1, 0), Error: outputErrorIntro + "abandoned.md"}
 		current := old
-		current.Build, current.Session, current.Batch = 3, "", 0
+		current.Build, current.Session = 3, "new"
 		current.Error = outputErrorIntro + "current.md"
 		var got capture
 		prompt, err := promptOf(Input{Action: a, Snapshot: s, Runs: []project.Run{old, current}}, &got)
@@ -501,13 +557,9 @@ func TestBuildReviewScope(t *testing.T) {
 }
 
 func TestEvaluationMeasuresSpeed(t *testing.T) {
-	product := onBuild(project.DoReview, project.StageCleanup, 1)
-	product.Snapshot.BuildReviews[0].Status = project.TaskDone
-	product.Action = project.Action{Kind: project.EvaluateProduct}
-	candidate := planning()
-	candidate.Snapshot.Project.Improvement = &project.Improvement{Batches: []project.Batch{{}}}
-	candidate.Action = project.Action{Kind: project.EvaluateCandidate}
-	for _, in := range []Input{product, candidate} {
+	own, batch := evaluating(), evaluating()
+	batch.Snapshot.Project.Work = &project.Work{Batches: []project.Batch{{Settings: discover}}}
+	for _, in := range []Input{own, batch} {
 		if got, _ := prompt(t, in); !strings.Contains(got, "Measure every speed or resource target yourself") {
 			t.Errorf("%s leaves out what build reviewers skip", in.Action.Kind)
 		}
@@ -590,10 +642,10 @@ func TestCandidateEvaluationWithoutCheck(t *testing.T) {
 	in := planning()
 	p := &in.Snapshot.Project
 	p.Source, p.BaseSHA = project.SourceGit, "baseline"
-	p.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Batches: []project.Batch{{Base: "baseline", Build: 1}}}
+	p.Work = &project.Work{Stage: project.WorkEvaluate, Batches: []project.Batch{{Base: "baseline", Build: 1, Settings: discover}}}
 	in.Action.Kind = project.EvaluateCandidate
 	for check, want := range map[string]string{"": "That is not missing evidence.", "make verify": "Use both measurements."} {
-		p.Improvement.Current().Settings.Check = check
+		p.Work.Current().Settings.Check = check
 		text, _ := prompt(t, in)
 		for _, line := range []string{"That is not missing evidence.", "Use both measurements."} {
 			if strings.Contains(text, line) != (line == want) {
@@ -610,7 +662,7 @@ func TestTaskScope(t *testing.T) {
 		for _, kind := range []project.ActionKind{project.DoImplement, project.DoReview} {
 			in := onTask(kind, project.StageCorrectness, 1)
 			if live {
-				in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementBuild, Batches: []project.Batch{{Build: 1, Settings: project.ImprovementSettings{Scope: scope}}}}
+				in.Snapshot.Project.Work = &project.Work{Stage: project.WorkBuild, Batches: []project.Batch{{Build: 1, Settings: project.WorkSettings{Discover: true, Scope: scope}}}}
 			}
 			if got, _ := prompt(t, in); strings.Contains(got, "> "+scope+"\n") != live {
 				t.Errorf("%s, batch %t: wrong scope in %s", kind, live, got)
@@ -619,11 +671,11 @@ func TestTaskScope(t *testing.T) {
 	}
 }
 
-// Each improvement turn gets only the parts of the batch that it uses.
+// Each turn gets only the parts of the batch that it uses.
 func TestBatchContext(t *testing.T) {
 	c := project.Batch{
 		Base: "before", Candidate: "after", Session: "session-id", Diff: "pasted diff", Critique: "Inspection notes", Evaluation: "earlier verdict",
-		Settings:  project.ImprovementSettings{Mission: "Fast & small"},
+		Settings:  project.WorkSettings{Discover: true, Mission: "Fast & small"},
 		Before:    &project.Measurement{Log: "check output"},
 		After:     &project.Measurement{Log: "check output"},
 		Proposals: []project.Proposal{{ID: "proposal-id", Title: "Search", Evidence: "Took 3 s", Rationale: "Slow", Criteria: []string{"Under <1 s"}}, {ID: "other", Title: "Not selected"}},
@@ -635,7 +687,7 @@ func TestBatchContext(t *testing.T) {
 			c.Settings.Check = check
 			in := planning()
 			in.Action.Kind = kind
-			in.Snapshot.Project.Improvement = &project.Improvement{Batches: []project.Batch{c}}
+			in.Snapshot.Project.Work = &project.Work{Batches: []project.Batch{c}}
 			got, _ := prompt(t, in)
 			for part, want := range map[string]bool{
 				"Fast & small": true, "Faster search": true, "Took 3 s": true, "Under <1 s": true, "Keep the filter": true,
@@ -684,7 +736,7 @@ func TestOpenFindingsHaveNoInternalIDs(t *testing.T) {
 // An answer without the list would bring back what the owner has removed.
 func TestFeedbackListsRemovedItems(t *testing.T) {
 	s := project.Snapshot{}
-	s.Project.Improvement = &project.Improvement{Batches: []project.Batch{{Items: []project.BatchItem{{}}}}}
+	s.Project.Work = &project.Work{Batches: []project.Batch{{Settings: discover, Items: []project.BatchItem{{}}}}}
 	for list, valid := range map[string]bool{"": false, `"removed":null,`: false, `"removed":[],`: true, `"removed":[1],`: true, `"removed":[2],`: false} {
 		_, err := ReadOutput(project.Action{Kind: project.ReviewFeedback}, s, func(string) ([]byte, error) {
 			return []byte(`{"disposition":"revise",` + list + `"summary":"S"}`), nil

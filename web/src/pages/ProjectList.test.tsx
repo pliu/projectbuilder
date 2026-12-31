@@ -18,6 +18,7 @@ const statuses: [string, Partial<ProjectSummary>][] = [
   ["Completed", { phase: "completed", run_state: "finished", tasks_total: 1, tasks_finished: 1 }],
   ["Completed with open issues", { phase: "completed", run_state: "finished", has_issues: true }],
   ["Cancelled", { phase: "cancelled", run_state: "finished" }],
+  ["Nothing built yet", { phase: "completed", run_state: "finished", blank: true }],
 ];
 
 test("shows every status, with the projects that need the user first", async () => {

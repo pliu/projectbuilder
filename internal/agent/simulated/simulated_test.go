@@ -37,7 +37,7 @@ type simulation struct {
 func newSimulation(t *testing.T, brief string) *simulation {
 	t.Helper()
 	p, _, err := project.New(project.Draft{
-		Details: project.Details{Name: "Todo app"}, Brief: brief, Source: project.SourceNew,
+		Details: project.Details{Name: "Todo app"}, Work: project.WorkSettings{Mission: brief}, Source: project.SourceNew,
 		Agents: project.Agents{Planner: Name, Implementer: Name, Reviewer: Name},
 	}, "local", time.Unix(0, 0))
 	if err != nil {
@@ -92,6 +92,8 @@ func (s *simulation) step(a project.Action) {
 	switch a.Kind {
 	case project.PrepareRepo:
 		o.Result = project.RepoPrepared{BaseSHA: "base"}
+	case project.MeasureBaseline:
+		o.Result = project.WorkResult{Action: a.Kind}
 	case project.PublishDesign:
 		o.Result = project.DesignPublished{Commit: "design"}
 	default:

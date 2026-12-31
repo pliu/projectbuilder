@@ -82,7 +82,7 @@ func TestBuildReviewCheckpoints(t *testing.T) {
 		t.Fatal(rounds)
 	}
 	r := s.ReviewAfter(3)
-	if s.Project.DesignCommit != design || r.BaseSHA != s.Tasks[2].CommitSHA || r.CommitSHA != s.Build().EndSHA || r.CommitSHA != s.Project.ProductReview.Commit || r.CommitSHA != b.git(id, "rev-parse", "HEAD") {
+	if s.Project.DesignCommit != design || r.BaseSHA != s.Tasks[2].CommitSHA || r.CommitSHA != s.Build().EndSHA || r.CommitSHA != s.Project.Work.Current().Candidate || r.CommitSHA != b.git(id, "rev-parse", "HEAD") {
 		t.Fatalf("wrong review boundaries %+v", r)
 	}
 	if got := b.git(id, "diff", "--name-only", r.BaseSHA, r.CommitSHA); got != "cleanup.txt\ncorrectness.txt" {
@@ -119,7 +119,7 @@ func TestParallelBuildReviews(t *testing.T) {
 		program.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 			if !h.BuildReview {
 				want := "claude"
-				if h.Kind == "review" || h.Kind == "product" {
+				if h.Kind == "review" || h.Kind == "evaluate" {
 					want = "codex"
 				}
 				if name != want || h.Kind == "review" && h.Stage != "correctness" {
@@ -358,7 +358,7 @@ func TestCancelRemovesSuspendedReview(t *testing.T) {
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("a retry could not continue the review: %v", err)
 	}
-	b.command(id, project.Cancel{Build: 1})
+	b.command(id, discardBuild)
 	b.eventually("the checkout is removed", func() bool {
 		_, err := os.Stat(dir)
 		return errors.Is(err, os.ErrNotExist)

@@ -27,7 +27,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	d := Draft{
-		Details: Details{Name: "Todo app"}, Brief: "A todo list", Source: SourceNew,
+		Details: Details{Name: "Todo app"}, Work: WorkSettings{Mission: "A todo list"}, Source: SourceNew,
 		Agents: Agents{"claude", "claude", "codex"},
 	}
 	p, _, err := New(d, "local", t0)
@@ -118,6 +118,13 @@ func (w *world) advance(r Result) {
 	w.commit(c)
 }
 
+// prepare sets up the repo and takes the first build to its planner.
+func (w *world) prepare(base string) {
+	w.t.Helper()
+	w.advance(RepoPrepared{BaseSHA: base})
+	w.advance(WorkResult{Action: MeasureBaseline})
+}
+
 func (w *world) expect(p Phase, s RunState, a ActionKind) {
 	w.t.Helper()
 	if got := Next(w.s).Kind; w.s.Project.Phase != p || w.s.Project.State != s || got != a {
@@ -128,7 +135,7 @@ func (w *world) expect(p Phase, s RunState, a ActionKind) {
 // startFirstTask skips ahead to a project with n tasks, the first one started.
 func (w *world) startFirstTask(n int) {
 	w.t.Helper()
-	w.advance(RepoPrepared{BaseSHA: "base"})
+	w.prepare("base")
 	w.advance(DesignWritten{Summary: "design", Documents: []Document{{"overview.md", "Overview"}}})
 	w.must(Approve{Revision: 1})
 	w.advance(DesignPublished{"d1"})
@@ -169,7 +176,7 @@ var (
 func TestWholeProject(t *testing.T) {
 	w := newWorld(t)
 	w.expect(PhaseSetup, StateActive, PrepareRepo)
-	w.advance(RepoPrepared{BaseSHA: "base"})
+	w.prepare("base")
 	w.expect(PhasePlanning, StateActive, RunPlanner)
 
 	for round := 1; round <= 2; round++ {
@@ -231,10 +238,12 @@ func TestWholeProject(t *testing.T) {
 		w.advance(Reviewed{})
 	}
 	w.advance(TaskFinalized{"f"})
-	w.expect(PhaseImplementation, StateActive, EvaluateProduct)
-	w.advance(ProductReview{Verdict: VerdictPass, Summary: "Ready", Evidence: []string{"Verified both tasks together"}})
-	w.expect(PhaseDelivery, StateActive, PromoteBuild)
-	w.advance(BuildPromoted{})
+	w.expect(PhaseImplementation, StateActive, MeasureCandidate)
+	w.advance(WorkResult{Action: MeasureCandidate, Measurement: &Measurement{}, Candidate: "f", Diff: "product"})
+	w.expect(PhaseImplementation, StateActive, EvaluateCandidate)
+	w.advance(WorkResult{Action: EvaluateCandidate, Verdict: VerdictPass, Summary: "Ready", Evidence: []string{"Verified both tasks together"}})
+	w.expect(PhaseImplementation, StateActive, PromoteCandidate)
+	w.advance(WorkResult{Action: PromoteCandidate})
 	w.expect(PhaseCompleted, StateFinished, Wait)
 	if w.s.Project.FinishedAt.IsZero() || w.s.Tasks[0].Status != TaskDone {
 		t.Fatalf("project %+v", w.s.Project)
@@ -249,7 +258,7 @@ func TestWholeProject(t *testing.T) {
 func TestNextCoversEveryState(t *testing.T) {
 	active := map[Phase]ActionKind{
 		PhaseSetup: PrepareRepo, PhasePlanning: RunPlanner, PhaseApproval: Wait, PhaseBreakdown: PublishDesign,
-		PhaseImplementation: EvaluateProduct, PhaseDelivery: PromoteBuild, PhaseCompleted: Wait, PhaseCancelled: Wait,
+		PhaseImplementation: MeasureCandidate, PhaseCompleted: Wait, PhaseCancelled: Wait,
 	}
 	for _, p := range phases {
 		for _, st := range states {
@@ -276,18 +285,16 @@ func TestNextCoversEveryState(t *testing.T) {
 }
 
 var (
-	phases = []Phase{PhaseSetup, PhasePlanning, PhaseApproval, PhaseBreakdown, PhaseImplementation, PhaseDelivery, PhaseCompleted, PhaseCancelled}
+	phases = []Phase{PhaseSetup, PhasePlanning, PhaseApproval, PhaseBreakdown, PhaseImplementation, PhaseCompleted, PhaseCancelled}
 	states = []RunState{StateActive, StateWaiting, StatePaused, StateFailed, StateFinished}
 )
 
 func TestApplyInEveryState(t *testing.T) {
 	requests := []Request{
-		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, DiscardWork{Runs: []string{"r"}}, Retry{}, Cancel{Build: 1}, FinishLocal{Build: 1}, Continue{Brief: "next"},
+		SubmitAnswers{Round: 1}, Approve{Revision: 1}, RequestChanges{1, []NewComment{{"", "x"}}}, Pause{}, Resume{}, DiscardWork{Runs: []string{"r"}}, Retry{}, Cancel{},
 	}
 	want := func(a ActionName, p Phase, s RunState) bool {
 		switch a {
-		case ActionContinue:
-			return p == PhaseCompleted && s == StateFinished
 		case ActionAnswers:
 			return p == PhasePlanning && s == StateWaiting
 		case ActionApprove, ActionFeedback:
@@ -298,10 +305,8 @@ func TestApplyInEveryState(t *testing.T) {
 			return s == StatePaused
 		case ActionRetry:
 			return s == StateFailed
-		case ActionFinishLocal:
-			return false // the repo doesn't have the build yet
 		case ActionCancel:
-			return s != StateFinished && (p != PhaseDelivery || s != StateActive)
+			return p == PhaseSetup
 		default:
 			return s != StateFinished
 		}
@@ -331,7 +336,7 @@ func TestApplyInEveryState(t *testing.T) {
 
 func TestStaleAndInvalidInput(t *testing.T) {
 	w := newWorld(t)
-	w.advance(RepoPrepared{"base"})
+	w.prepare("base")
 	w.advance(QuestionsAsked{Questions: []Question{{Text: "?"}}})
 	if err := w.apply(SubmitAnswers{Round: 2}); !errors.Is(err, ErrConflict) {
 		t.Errorf("wrong round: %v", err)
@@ -521,7 +526,7 @@ func TestGuidanceWaitsForAnAgent(t *testing.T) {
 	w := newWorld(t)
 	w.advance(Failed{Kind: FailureFatal, Message: "no access"})
 	w.must(Retry{"fixed the token"})
-	w.advance(RepoPrepared{"base"})
+	w.prepare("base")
 	if w.s.Project.Guidance == "" {
 		t.Error("a step without an agent used up the guidance")
 	}
@@ -531,9 +536,9 @@ func TestGuidanceWaitsForAnAgent(t *testing.T) {
 	}
 }
 
-func TestPauseAndCancel(t *testing.T) {
+func TestPause(t *testing.T) {
 	w := newWorld(t)
-	w.advance(RepoPrepared{"base"})
+	w.prepare("base")
 	stale, action := w.s, Next(w.s)
 	w.must(Pause{})
 	w.expect(PhasePlanning, StatePaused, Wait)
@@ -548,10 +553,8 @@ func TestPauseAndCancel(t *testing.T) {
 	}
 	w.must(Resume{})
 	w.expect(PhasePlanning, StateActive, RunPlanner)
-	w.must(Cancel{Build: 1})
-	w.expect(PhaseCancelled, StateFinished, Wait)
-	if e := w.events[len(w.events)-1]; !strings.Contains(e.Message, "planning") {
-		t.Errorf("the event should name the phase: %q", e.Message)
+	if err := w.apply(Cancel{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("cancelled after the setup: %v", err)
 	}
 }
 
@@ -578,7 +581,7 @@ func TestAdvanceRejectsWrongResults(t *testing.T) {
 			t.Errorf("setup accepted %T", r)
 		}
 	}
-	w.advance(RepoPrepared{"b"})
+	w.prepare("b")
 	if _, err := Advance(w.s, Next(w.s), Outcome{Result: QuestionsAsked{}}); err == nil {
 		t.Error("an empty question round was accepted")
 	}
@@ -593,7 +596,7 @@ func TestAdvanceRejectsWrongResults(t *testing.T) {
 // engine may still discard them.
 func TestInputIsNotModified(t *testing.T) {
 	w := newWorld(t)
-	w.advance(RepoPrepared{"b"})
+	w.prepare("b")
 	w.advance(QuestionsAsked{Questions: []Question{{Text: "?"}}})
 	if _, err := Apply(w.s, Command{Request: SubmitAnswers{1, map[string]string{w.s.Round.Questions[0].ID: "a"}}}); err != nil {
 		t.Fatal(err)
@@ -631,6 +634,7 @@ func TestTransitionsAreRepeatable(t *testing.T) {
 		same(func() (Change, error) { return Advance(w.s, Next(w.s), Outcome{Now: t0, Result: r}) })
 	}
 	advance(RepoPrepared{"b"})
+	advance(WorkResult{Action: MeasureBaseline})
 	advance(QuestionsAsked{Questions: []Question{{Text: "a"}, {Text: "b"}}})
 	w.must(SubmitAnswers{Round: 1})
 	advance(QuestionsAsked{Questions: []Question{{Text: "a"}}})
@@ -664,7 +668,7 @@ func TestTransitionsAreRepeatable(t *testing.T) {
 func TestCancellingClearsTheError(t *testing.T) {
 	w := newWorld(t)
 	w.advance(Failed{Kind: FailureFatal, Message: "no access"})
-	w.must(Cancel{Build: 1})
+	w.must(Cancel{})
 	if w.s.Project.Error != "" {
 		t.Errorf("error left: %q", w.s.Project.Error)
 	}
@@ -674,7 +678,8 @@ func TestDeliveredMustFitTheKind(t *testing.T) {
 	none, text, full, blank, blankURL := Delivered{}, Delivered{PRTitle: "t", PRBody: "b"}, Delivered{"u", "t", "b"}, Delivered{" ", " ", "\n"}, Delivered{" ", "t", "b"}
 	for kind, want := range map[DeliveryKind]Delivered{DeliveryDryRun: text, DeliveryPullRequest: full} {
 		for _, r := range []Delivered{none, text, full, blank, blankURL} {
-			s := Snapshot{Project: Project{Phase: PhaseDelivery, State: StateActive, Delivery: kind, AcceptedBuild: 1, AcceptedSHA: "promoted"}}
+			s := Snapshot{Project: Project{Phase: PhaseCompleted, State: StateActive, Delivery: kind, Brief: "b", AcceptedBuild: 1, AcceptedSHA: "promoted",
+				Work: &Work{Stage: WorkFinished, Operation: PublishWork, Unpublished: []int{1}}}}
 			c, err := Advance(s, Next(s), Outcome{Result: r})
 			if (err == nil) != (r == want) {
 				t.Errorf("%s with %+v: %v", kind, r, err)

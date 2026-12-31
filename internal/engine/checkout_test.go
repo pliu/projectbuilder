@@ -30,10 +30,19 @@ func TestCancelImplement(t *testing.T) {
 	}
 	id := b.approved(scratch, "x")
 	<-editing
-	b.command(id, project.Cancel{Build: 1})
+	b.command(id, discardBuild)
 	b.eventually("turn stops", func() bool { return b.lastRun(id).Ended() })
 	b.stopAndRestart()
+	if got := runGit(t, b.repoDir(id), "status", "--porcelain"); got != "" {
+		t.Errorf("the owner's copy has %s", got)
+	}
+	b.agent.hook = nil
+	b.command(id, ownWork("Start over [sim:one-task]"))
+	b.untilDesign(id)
+	b.command(id, project.Approve{Revision: 2})
+	b.completed(b.settle(id), project.TaskImplementing, project.TaskPending, project.TaskPending, done)
 	b.expectClean(id)
+	b.expectNowhere(id, "partial.txt")
 }
 
 // Model an existing PR on the work branch with a different base. The provider
@@ -48,7 +57,9 @@ func TestTargetConflict(t *testing.T) {
 	p := b.untilDesign(id).Project
 	runGit(t, dir, "branch", p.WorkBranch, p.BaseSHA)
 	b.command(id, project.Approve{Revision: p.CurrentRevision})
-	b.expect(id, project.PhaseDelivery, project.StateFailed)
+	b.expect(id, project.PhaseCompleted, project.StateFinished)
+	b.command(id, project.Operate{Operation: project.PublishWork})
+	b.expect(id, project.PhaseCompleted, project.StateFailed)
 	if got := runGit(t, dir, "rev-parse", p.WorkBranch); got != p.BaseSHA {
 		t.Errorf("rejected delivery still moved the remote branch from %s to %s", p.BaseSHA, got)
 	}
@@ -62,7 +73,8 @@ func TestFollowupPublication(t *testing.T) {
 	d.Delivery = project.DeliveryPullRequest
 	id, first := b.build(d, "first [sim:one-task]")
 	b.completed(first, done)
-	b.command(id, project.Continue{Brief: "follow-up [sim:never-pass]"})
+	first = b.operate(id, project.PublishWork)
+	b.command(id, ownWork("follow-up [sim:never-pass]"))
 	s := b.untilDesign(id)
 	b.stop()
 	b.command(id, project.Approve{Revision: 2})
@@ -87,7 +99,9 @@ func TestFollowupPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.command(id, project.Retry{})
-	next := b.expect(id, project.PhaseCompleted, project.StateFinished)
+	b.expect(id, project.PhaseImplementation, project.StateWaiting) // the final check failed
+	b.operate(id, project.AcceptBatch)
+	next := b.operate(id, project.PublishWork)
 	if got := b.git(id, "show", "HEAD:"+s.Project.DocsDir()+"/overview.md"); !strings.Contains(got, "follow-up") || strings.Contains(got, "later edit") {
 		t.Fatal(got)
 	}
@@ -126,11 +140,13 @@ func TestStrayFilesInCandidate(t *testing.T) {
 		b.command(id, project.Resume{})
 		check(b, id)
 	})
-	t.Run("request fixes", func(t *testing.T) {
+	t.Run("request changes", func(t *testing.T) {
 		b := newBench(t)
-		id, s := b.build(scratch, "[sim:one-task] [sim:product-fail]")
+		id, _ := b.build(scratch, "[sim:one-task] [sim:inconclusive]")
 		stray(b, id)
-		b.command(id, project.DecideProductReview{Version: s.Project.Version, Decision: project.RequestProductFix})
+		b.command(id, project.Operate{Operation: project.RequestBatchChanges, Text: "Sort them"})
+		b.expect(id, project.PhaseImplementation, project.StateWaiting)
+		b.operate(id, project.AcceptBatch)
 		check(b, id)
 	})
 }

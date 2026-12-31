@@ -9,6 +9,6 @@ export function outcome({ kind, repository }: DeliveryPreview): string {
     case "dry_run":
       return "Simulated agents: nothing will be pushed.";
     case "pull_request":
-      return "Pushes a branch and opens a pull request on " + repository + ".";
+      return `Accepted work stays local until you publish it. That pushes a branch and opens a pull request on ${repository}.`;
   }
 }

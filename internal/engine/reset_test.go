@@ -20,7 +20,7 @@ import (
 // If the server dies while the design is being restored, its files are gone from the
 // index.
 func TestDesignIsRestoredAfterACrash(t *testing.T) {
-	b, id := stoppedReview(t, project.Cancel{Build: 1})
+	b, id := stoppedReview(t, project.Pause{})
 	b.restart()
 	b.start()
 	b.stop()
@@ -30,7 +30,7 @@ func TestDesignIsRestoredAfterACrash(t *testing.T) {
 		t.Fatalf("task %+v", task)
 	}
 	err := b.engine.whole(t.Context(), s.Project, func(context.Context, string) error {
-		b.git(id, "rm", "-r", "-q", "--cached", s.Project.DocsDir())
+		runGit(t, b.candidateDir(id), "rm", "-r", "-q", "--cached", s.Project.DocsDir())
 		return os.ErrClosed
 	})
 	if err == nil {
@@ -72,8 +72,8 @@ func TestPublishingStartsOverAfterACrash(t *testing.T) {
 	}
 }
 
-// Nothing of a cancelled review stays, also if git ignores it.
-func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
+// Nothing of a stopped review without a session stays, also if git ignores it.
+func TestStoppedReviewLeavesNoIgnoredFiles(t *testing.T) {
 	b := newBench(t)
 	const extra = "docs/architecture/todo-app/extra.md"
 	reviewing := make(chan struct{})
@@ -97,12 +97,12 @@ func TestCancelledReviewLeavesNoIgnoredFiles(t *testing.T) {
 	}
 	id := b.approved(scratch, "x")
 	<-reviewing
-	b.command(id, project.Cancel{Build: 1})
+	b.command(id, project.Pause{})
 	b.eventually("the review is undone", func() bool { return !b.engine.Busy(id) })
 	b.stop()
 	b.expectClean(id)
 	for _, name := range []string{extra, "new"} {
-		if _, err := os.Stat(filepath.Join(b.savedDir(id), name)); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(b.candidateDir(id), name)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s is still there: %v", name, err)
 		}
 	}
@@ -161,8 +161,8 @@ func addFile(t *testing.T, d project.Draft, name, content string) {
 	runGit(t, work, "push", "-q")
 }
 
-// A cancel must not kill git while it commits, since that leaves locks behind.
-func TestCancelWhileCommitting(t *testing.T) {
+// A pause must not kill git while it commits, since that leaves locks behind.
+func TestPauseWhileCommitting(t *testing.T) {
 	real, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -188,8 +188,8 @@ exec "$REAL_GIT" "$@"
 			id := b.approved(scratch, "x")
 			exists := func(name string) bool { _, err := os.Stat(filepath.Join(bin, name)); return err == nil }
 			b.eventually("git commits", func() bool { return exists("started") })
-			b.command(id, project.Cancel{Build: 1})
-			time.Sleep(200 * time.Millisecond) // for git to be killed, if the cancel does that
+			b.command(id, project.Pause{})
+			time.Sleep(200 * time.Millisecond) // for git to be killed, if the pause does that
 			if err := os.WriteFile(filepath.Join(bin, "go"), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -199,17 +199,16 @@ exec "$REAL_GIT" "$@"
 			}
 			b.restart()
 			b.start()
-			b.stop()
-			if got, want := b.git(id, "rev-parse", "HEAD"), b.snapshot(id).SavedCommit(); got != want {
-				t.Errorf("discarded commit %s still checked out after restart, want %s", got, want)
-			}
+			b.command(id, project.Resume{})
+			task := b.untilFirstTask(id)
+			b.expectCommitSubjects(id, task.CommitSHA, "Task 1: Storage\nAdd the architecture of Todo app\nInitial commit")
 		})
 	}
 }
 
 // Agents can write to the project folder.
 func TestPlantedResetFile(t *testing.T) {
-	b, id := stoppedReview(t, project.Cancel{Build: 1})
+	b, id := stoppedReview(t, project.Pause{})
 	file := filepath.Join(b.workspace.ProjectDir(b.snapshot(id).Project), "reset-candidate")
 	outside := filepath.Join(t.TempDir(), "x")
 	for name, plant := range map[string]func() error{

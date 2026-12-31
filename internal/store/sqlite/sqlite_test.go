@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func TestReopen(t *testing.T) {
 	s := open(t, path)
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	p, ev, err := project.New(project.Draft{
-		Details: project.Details{Name: "n"}, Brief: "b", Source: project.SourceNew, Delivery: project.DeliveryNone, Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"},
+		Details: project.Details{Name: "n"}, Work: project.WorkSettings{Mission: "b"}, Source: project.SourceNew, Delivery: project.DeliveryNone, Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"},
 	}, "me", now)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +52,7 @@ func TestReopen(t *testing.T) {
 		t.Fatalf("the database is in the wrong place: %v", err)
 	}
 	s = open(t, path)
-	if got, err := s.Snapshot(t.Context(), p.ID); err != nil || got.Project != p {
+	if got, err := s.Snapshot(t.Context(), p.ID); err != nil || !reflect.DeepEqual(got.Project, p) {
 		t.Errorf("after reopening: %+v, %v", got.Project, err)
 	}
 	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "user_version": fmt.Sprint(schemaVersion)} {
@@ -125,20 +126,20 @@ func historyFixture(t *testing.T, n int) (*Store, string, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	p, ev, err := project.New(project.Draft{Details: project.Details{Name: "Example"}, Source: project.SourceNew, Delivery: project.DeliveryNone, Brief: "First", Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"}}, "owner", time.Now())
+	p, ev, err := project.New(project.Draft{Details: project.Details{Name: "Example"}, Source: project.SourceNew, Delivery: project.DeliveryNone, Work: project.WorkSettings{Mission: "First"}, Agents: project.Agents{Planner: "a", Implementer: "a", Reviewer: "a"}}, "owner", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.Phase = project.PhaseCompleted
-	p.Improvement = &project.Improvement{Stage: project.ImprovementInspect}
+	p.Work = &project.Work{Stage: project.WorkInspect}
 	for j := 1; j <= n; j++ {
-		p.Improvement.Batches = append(p.Improvement.Batches, project.Batch{
+		p.Work.Batches = append(p.Work.Batches, project.Batch{
 			Number: j, Build: j, Decision: project.BatchAccepted, Base: "base", Candidate: "head",
 			Items: []project.BatchItem{{Proposal: "selected", Status: "passed"}}, Proposals: []project.Proposal{{ID: "selected", Title: "Keep this"}},
 			Diff: strings.Repeat("a", 24000), After: &project.Measurement{Log: strings.Repeat("b", 8192)},
 		})
 	}
-	p.Improvement.Batches = append(p.Improvement.Batches, project.Batch{Session: "new", Number: 1})
+	p.Work.Batches = append(p.Work.Batches, project.Batch{Session: "new", Number: 1})
 	if err := db.CreateProject(t.Context(), p, ev); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestWorkerCommitsPreserveArchivedEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := r.Project
-		c := p.Improvement.Batches[0]
+		c := p.Work.Batches[0]
 		proposal := c.ItemProposal(c.Items[0])
 		if c.Build != 1 || c.Base != "base" || c.Candidate != "head" || c.Decision != project.BatchAccepted ||
 			proposal == nil || proposal.Title != "Keep this" {
@@ -172,7 +173,7 @@ func TestWorkerCommitsPreserveArchivedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batches := r.Project.Improvement.Batches
+	batches := r.Project.Work.Batches
 	if len(batches) != 101 || batches[99].Number != 100 || len(batches[0].Diff) != 24000 || batches[99].After == nil || len(batches[99].After.Log) != 8192 || batches[100].Session != "new" {
 		t.Fatal("lost or reordered history")
 	}

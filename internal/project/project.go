@@ -26,9 +26,8 @@ const (
 	PhaseApproval       Phase = "approval"
 	PhaseBreakdown      Phase = "breakdown"
 	PhaseImplementation Phase = "implementation"
-	PhaseDelivery       Phase = "delivery"
-	PhaseCompleted      Phase = "completed"
-	PhaseCancelled      Phase = "cancelled"
+	PhaseCompleted      Phase = "completed" // no build is in progress
+	PhaseCancelled      Phase = "cancelled" // during setup, before there was anything to go back to
 )
 
 // RunState says whether anything is happening in the current phase.
@@ -38,7 +37,7 @@ const (
 	StateActive   RunState = "active"   // the engine has work to do
 	StateWaiting  RunState = "waiting"  // a human must answer or review
 	StatePaused   RunState = "paused"   // a human paused it
-	StateFailed   RunState = "failed"   // a human must retry or cancel
+	StateFailed   RunState = "failed"   // a human must retry or give up
 	StateFinished RunState = "finished" // this build has ended
 )
 
@@ -97,20 +96,19 @@ type Details struct {
 
 // Project is one project's workflow state. A zero time means "not yet".
 type Project struct {
-	ProductReview *ProductReview
-	Improvement   *Improvement
-	ID            string
-	Slug          string
-	DirName       string // folder name, unique
+	Work    *Work
+	ID      string
+	Slug    string
+	DirName string // folder name, unique
 	Details
-	Brief string
+	Brief string // of the latest build; empty until there is one
 
 	Source     SourceKind
 	RepoURL    string // empty for a new project
 	BaseBranch string // empty for a new project
 	BaseSHA    string // commit the work starts from
 	WorkBranch string
-	// The latest accepted result: build 0 is the imported repository.
+	// The latest accepted result: build 0 is what the project started from.
 	AcceptedBuild int
 	AcceptedSHA   string
 	Agents        Agents
@@ -252,7 +250,7 @@ type Task struct {
 	CheckpointSHA         string
 	PreviousCheckpointSHA string
 	CommitSHA             string
-	RepairBrief           string // owner-requested task recorded inline after product review
+	RepairBrief           string // of a task that was added after the final check
 	ImplementerSummary    string
 }
 
@@ -301,8 +299,7 @@ const ActorSystem = "system"
 type EventType string
 
 const (
-	EventProductReview    EventType = "product_review"
-	EventImprovement      EventType = "improvement"
+	EventWork             EventType = "work"
 	EventCreated          EventType = "created"
 	EventRepoReady        EventType = "repo_ready"
 	EventQuestionsAsked   EventType = "questions_asked"
@@ -316,8 +313,6 @@ const (
 	EventTaskImplemented  EventType = "task_implemented"
 	EventTaskReviewed     EventType = "task_reviewed"
 	EventTaskFinished     EventType = "task_finished"
-	EventDeliveryStarted  EventType = "delivery_started"
-	EventCompleted        EventType = "completed"
 	EventContinued        EventType = "continued"
 	EventPaused           EventType = "paused"
 	EventResumed          EventType = "resumed"
@@ -355,7 +350,7 @@ type Progress struct {
 	HasIssues                 bool
 }
 
-// IsRepair identifies an inline, owner-requested task.
+// IsRepair identifies a task that was added after the final check.
 func (t Task) IsRepair() bool { return t.RepairBrief != "" }
 
 // CurrentTask returns the first unfinished task.
@@ -416,7 +411,7 @@ func (t Task) findingOpen(f Finding) bool {
 // Records with an id that already exists replace the stored ones.
 type Change struct {
 	Publication *Build  // delivery targeting an archived accepted build
-	Archive     *Build  // saved when the next brief is accepted
+	Archive     *Build  // saved when the next build begins
 	BaseVersion int     // version the change is based on
 	Project     Project // new state; its Details are not written
 	Round       *QuestionRound

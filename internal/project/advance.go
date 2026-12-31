@@ -49,10 +49,8 @@ type (
 		Findings []Finding
 	}
 	TaskFinalized struct{ Commit string }
-	// BuildPromoted means that the owner's repo has the finished build.
-	BuildPromoted struct{}
-	// Delivered describes the pull request, if there is one. In a dry run only
-	// the title and body are set.
+	// Delivered describes the pull request. In a dry run only the title and body
+	// are set.
 	Delivered struct{ PRURL, PRTitle, PRBody string }
 	Failed    struct {
 		Kind    FailureKind
@@ -78,8 +76,8 @@ const (
 // listed above give Wait, which no result can come from.
 func origin(r Result) ActionKind {
 	switch r.(type) {
-	case ImprovementResult:
-		return r.(ImprovementResult).Action
+	case WorkResult:
+		return r.(WorkResult).Action
 	case RepoPrepared:
 		return PrepareRepo
 	case QuestionsAsked, DesignWritten:
@@ -96,10 +94,6 @@ func origin(r Result) ActionKind {
 		return DoReview
 	case TaskFinalized:
 		return FinalizeTask
-	case ProductReview:
-		return EvaluateProduct
-	case BuildPromoted:
-		return PromoteBuild
 	case Delivered:
 		return Deliver
 	}
@@ -109,9 +103,7 @@ func origin(r Result) ActionKind {
 // summary describes a turn's result for its run record.
 func summary(r Result) string {
 	switch r := r.(type) {
-	case ProductReview:
-		return r.Report()
-	case ImprovementResult:
+	case WorkResult:
 		return r.Summary
 	case QuestionsAsked:
 		return "Asked " + count(len(r.Questions), "question")
@@ -192,16 +184,12 @@ func (run *Run) Finish(result Result, now time.Time) {
 func (b *builder) succeed(s Snapshot, result Result) error {
 	p := &b.Project
 	switch r := result.(type) {
-	case ImprovementResult:
-		return b.advanceImprovement(s, r)
+	case WorkResult:
+		return b.advanceWork(s, r)
 	case RepoPrepared:
-		p.BaseSHA, p.AcceptedSHA, p.Phase = r.BaseSHA, r.BaseSHA, PhasePlanning
-		b.event(EventRepoReady, "Repository ready")
-		if i := p.Improvement; i != nil && i.Stage == ImprovementSetup {
-			p.Phase = PhaseCompleted
-			b.startImprovement(i.Current().Settings, r.BaseSHA)
-			b.event(EventImprovement, "Assessing the imported repository at %s", r.BaseSHA)
-		}
+		p.BaseSHA, p.AcceptedSHA, p.Phase = r.BaseSHA, r.BaseSHA, PhaseCompleted
+		b.startWork(p.Work.Current().Settings, r.BaseSHA)
+		b.event(EventRepoReady, "Repository ready at %s", r.BaseSHA)
 	case QuestionsAsked:
 		p.recordChecks(RunPlanner, r.Checks)
 		return b.ask(s, r)
@@ -210,8 +198,7 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		return b.design(s, r)
 	case DesignPublished:
 		p.DesignCommit = r.Commit
-		if p.BuildsBatch() && p.Improvement.Current().RevisionBase != "" {
-			c := p.Improvement.Current()
+		if c := p.Work.Current(); c.RevisionBase != "" {
 			b.repairBatch(s, "Implement revised design", c.Feedback[len(c.Feedback)-1])
 			b.Tasks[0].CheckpointSHA = r.Commit
 		}
@@ -220,31 +207,14 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		if len(r.Tasks) == 0 {
 			return errors.New("the breakdown has no tasks")
 		}
-		if p.BuildsBatch() {
-			if err := b.assignTasks(s, r); err != nil {
-				return err
-			}
+		if err := b.assignTasks(s, r); err != nil {
+			return err
 		}
 		for _, d := range r.Tasks {
 			b.appendTask(s, d, "")
 		}
 		p.Phase = PhaseImplementation
 		b.event(EventTasksReady, "Planned %s", count(len(r.Tasks), "task"))
-	case ProductReview:
-		return b.reviewProduct(s, r)
-	case BuildPromoted:
-		p.AcceptedBuild, p.AcceptedSHA = s.BuildNumber(), s.SavedCommit()
-		switch {
-		case p.Improvement != nil && len(p.Improvement.Unpublished) > 0:
-			p.hold(s.BuildNumber())
-			b.finish(PhaseCompleted)
-			b.event(EventCompleted, "Kept build %d local with the other unpublished changes", s.BuildNumber())
-		case !p.published():
-			b.finish(PhaseCompleted)
-			b.event(EventCompleted, "%s", completions[p.Delivery])
-		default:
-			b.event(EventDeliveryStarted, "Updated the project repo to build %d", s.BuildNumber())
-		}
 	case Delivered:
 		if err := r.check(p.Delivery); err != nil {
 			return err
@@ -255,14 +225,9 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		} else {
 			p.PRURL, p.PRTitle, p.PRBody = r.PRURL, r.PRTitle, r.PRBody
 		}
-		if p.Improvement.Publishing() {
-			p.Improvement.Unpublished = nil
-			p.endOperation()
-			b.event(EventImprovement, "Published the accepted changes")
-			break
-		}
-		b.finish(PhaseCompleted)
-		b.event(EventCompleted, "%s", completions[p.Delivery])
+		p.Work.Unpublished = nil
+		p.endOperation()
+		b.event(EventWork, "%s", publications[p.Delivery])
 	case TaskStarted, Implemented, Reviewed, TaskFinalized:
 		t, _ := s.CurrentTask() // it exists, since Next took the action from it
 		if err := b.advanceTask(s, &t, r); err != nil {
@@ -272,11 +237,9 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		if t.IsBuildReview() {
 			break
 		}
-		if p.BuildsBatch() {
-			b.trackItem(s, t)
-		}
+		b.trackItem(s, t)
 		if t.Finished() && t.Number == s.Tasks[len(s.Tasks)-1].Number {
-			if p.BuildsBatch() && !p.Improvement.Current().changed() {
+			if !p.Work.Current().changed() {
 				b.finishBatch(BatchNoChange, "No product changes to apply", false)
 			} else {
 				b.startBuildReview(s, t)
@@ -298,11 +261,9 @@ func (r Delivered) check(d DeliveryKind) error {
 	return fmt.Errorf("the pull request details do not fit the delivery kind %s", d)
 }
 
-var completions = map[DeliveryKind]string{
-	DeliveryNone:        "Completed; the work is on the main branch",
-	DeliveryLocalBranch: "Completed; the work is on its local branch",
-	DeliveryDryRun:      "Completed; a pull request was prepared but not opened",
-	DeliveryPullRequest: "Completed; opened a pull request",
+var publications = map[DeliveryKind]string{
+	DeliveryDryRun:      "Prepared a pull request without opening it",
+	DeliveryPullRequest: "Published the accepted changes",
 }
 
 func (b *builder) ask(s Snapshot, r QuestionsAsked) error {
@@ -355,8 +316,8 @@ func (b *builder) design(s Snapshot, r DesignWritten) error {
 		CreatedAt: b.now, Decision: DecisionPending,
 	})
 	p.Phase, p.State = PhaseApproval, StateWaiting
-	if p.BuildsBatch() && p.Improvement.Current().Settings.Delegated {
-		p.Improvement.Stage, p.State = ImprovementScope, StateActive
+	if p.Work.Current().Settings.Delegated {
+		p.Work.Stage, p.State = WorkScope, StateActive
 	}
 	b.event(EventDesignReady, "Design revision %d is ready for review", p.CurrentRevision)
 	return nil

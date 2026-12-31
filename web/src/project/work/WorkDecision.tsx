@@ -1,38 +1,68 @@
-import type { ImproveFields } from "../../api/queries";
-import type { Batch, ImprovementOperation, Project } from "../../api/types";
+import type { OperationFields } from "../../api/queries";
+import type { Batch, Project, WorkOperation } from "../../api/types";
 import { ConfirmButton } from "../../components/Confirm";
+import { Field } from "../../components/Field";
 import { useSharedDraft } from "../../draft";
-import { Evidence } from "./ImprovementHistory";
+import { Evidence } from "./WorkHistory";
 
 /** Resolves to whether the server accepted it. */
-export type Send = (operation: ImprovementOperation, fields?: ImproveFields) => Promise<boolean>;
+export type Send = (operation: WorkOperation, fields?: OperationFields) => Promise<boolean>;
 
 type Props = { project: Project; batch: Batch; send: Send };
 
 const draftKey = (kind: string, p: Project, b: Batch) => `draft:${kind}:${p.id}:${b.session}:${b.number}`;
 
+// The key of the feedback on the whole result. The others are ids of proposals.
+const overall = "";
+
+/** Asks for the owner's decision on a finished result. */
 export function Comparison({ project, batch, send }: Props) {
   const [notes, change, clear] = useSharedDraft<Record<string,string>>(draftKey("batch-feedback", project, batch), {});
-  const feedback = batch.items.flatMap(({ proposal }) => {
+  const { discover } = batch.settings;
+  const what = discover ? "batch" : "build";
+  const note = (id: string) => (e: { target: { value: string } }) => change(now => ({ ...now, [id]: e.target.value }));
+  const items = !discover ? [] : batch.items.flatMap(({ proposal }) => {
     const text = notes[proposal]?.trim();
     return text ? [{ proposal, text }] : [];
   });
-  const can = (op: ImprovementOperation) => project.allowed_improvements.includes(op);
+  const text = notes[overall]?.trim() ?? "";
+  const written = items.length > 0 || text !== "";
+  const failed = batch.verdict === "fail";
+  const can = (op: WorkOperation) => project.allowed_operations.includes(op);
+  const sendNotes = async (op: WorkOperation) => {
+    if (await send(op, { ...(text && { text }), ...(items.length > 0 && { items }) })) clear();
+  };
   return (
     <div>
-      <h3>Review batch</h3>
+      <h3>Review the result</h3>
       <Evidence id={project.id} batch={batch} feedback={(id, title) =>
         <label>Feedback on {title}
-          <textarea rows={2} value={notes[id] ?? ""} onChange={e => change(now => ({ ...now, [id]: e.target.value }))} />
+          <textarea rows={2} value={notes[id] ?? ""} onChange={note(id)} />
         </label>} />
-      <p>Acceptance applies the entire batch locally. To adjust or remove an improvement, give feedback above and request changes.</p>
+      <p>
+        To try it yourself, open <code>{project.folder}/candidate</code>. Changes that you make there are not kept.
+        Your own copy in <code>repo</code> is updated once you accept the {what}.
+      </p>
       {batch.verdict === "inconclusive" && <p>Verify the result yourself before accepting.</p>}
+      {failed && (can("accept")
+        ? <p>You can accept the {what} as it is. A pull request will list its open defects and the failed check.</p>
+        : <p>This {what} can’t be accepted until the problem is fixed.</p>)}
+      <Field label="Feedback or guidance" hint="Say what to change, or what the reviewer should know when the final check runs again.">
+        {control => <textarea {...control} rows={3} value={notes[overall] ?? ""} onChange={note(overall)} />}
+      </Field>
       <div className="buttons">
-        {can("accept") && <button className="button button-primary" disabled={feedback.length > 0} onClick={() => send("accept")}>Accept batch</button>}
-        {can("changes") && <button className="button" disabled={!feedback.length} onClick={async () => { if (await send("changes", { items: feedback })) clear(); }}>Request changes</button>}
-        {can("rerun") && <button className="button" disabled={feedback.length > 0} onClick={() => send("rerun")}>Rerun evaluation</button>}
-        <ConfirmButton key={project.version} label="Reject batch" question="Reject all work in this batch and assess the accepted version again?"
-          confirm="Reject all" refuse="Keep reviewing" onConfirm={() => send("reject")} />
+        {can("accept") && (failed
+          ? <ConfirmButton key={"accept" + project.version} label="Accept with known defects" disabled={written}
+              question={`Accept this ${what} although its final check failed?`}
+              confirm="Accept it" refuse="Keep reviewing" onConfirm={() => send("accept")} />
+          : <button className="button button-primary" disabled={written} onClick={() => send("accept")}>Accept {what}</button>)}
+        {can("changes") && <button className="button" disabled={!written} onClick={() => sendNotes("changes")}>Request changes</button>}
+        {can("rerun") && <button className="button" disabled={items.length > 0} onClick={() => sendNotes("rerun")}>Rerun the final check</button>}
+        <ConfirmButton key={project.version} label={`Reject ${what}`}
+          question={discover ? "Reject all work in this batch and assess the accepted version again?"
+            : project.blank ? "Reject this build? You can then start over with another brief."
+            : "Reject this build? The project returns to the last accepted version."}
+          confirm={discover ? "Reject all" : "Reject it"} refuse="Keep reviewing" onConfirm={() => send("reject")} />
       </div>
     </div>
   );

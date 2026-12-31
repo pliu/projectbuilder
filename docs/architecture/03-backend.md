@@ -29,7 +29,7 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent`, `agent/routing` |
 | `internal/server` | HTTP, live updates, embedded UI | `control`, `project`, `agent` |
 
-`control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine. It checks the worker through `Busy` before discarding work or cancelling a delivery and to report that a step is still stopping, and ends an agent's wait through `LiftHold`.
+`control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine. It checks the worker through `Busy` before discarding work and to report that a step is still stopping, and ends an agent's wait through `LiftHold`.
 
 ## project
 
@@ -54,7 +54,7 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error)
 |---|---|
 | Run state is not `active` | `Wait` |
 | A sync or publication was requested | `SyncBranch` or `Deliver` |
-| Improvement batch, outside its build | The action of the batch's stage |
+| Work outside its build | The action of the work's stage |
 | `setup` | `PrepareRepo` |
 | `planning` | `RunPlanner` |
 | `breakdown`, design not committed | `PublishDesign` |
@@ -63,9 +63,7 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error)
 | `implementation`, task `implementing` | `DoImplement` |
 | `implementation`, task `reviewing` | `DoReview`, for the task's current stage |
 | `implementation`, task `finalizing` | `FinalizeTask` |
-| `implementation`, no unfinished task | `EvaluateProduct` for standard builds or `MeasureCandidate` for improvements |
-| `delivery`, repo without the build | `PromoteBuild` |
-| `delivery`, repo with the build | `Deliver` |
+| `implementation`, no unfinished task | `MeasureCandidate`, which leads to `EvaluateCandidate` |
 
 All three functions are pure, so the whole workflow can be tested with tables and without agents, git or a database.
 
@@ -95,7 +93,7 @@ Wraps the `git` command.
 
 The functions in [`internal/gitops`](../../internal/gitops) fall into three groups:
 
-- **Setup and delivery**, in `repo.go` and `candidate.go`: `Init` and `Import` make the owner's checkout, `Candidate` the one for a build, and `PlannerCheckout` a disposable one. `PrepareSync` merges upstream, `Promote` moves the owner's checkout forward, and `Push` publishes a commit.
+- **Setup, promotion and publishing**, in `repo.go` and `candidate.go`: `Init` and `Import` make the owner's checkout, `Candidate` the one for a build, and `PlannerCheckout` a disposable one. `PrepareSync` merges upstream, `Promote` moves the owner's checkout forward, and `Push` publishes a commit.
 - **Work in the candidate**: `ResetTo`, `CommitDesign`, `Checkpoint` and `Squash`. They first undo whatever an agent did to the repo's own data, so they must never run in the owner's checkout.
 - **Checks**, which change nothing: `CheckContinuation` and `Contains` for the owner's checkout, and `CheckUnfinished` and `AtCommit` for that of a stopped turn.
 
@@ -186,7 +184,7 @@ The registry identifies test agents by their optional `TestOnly` method. Creatio
 |---|---|---|
 | `PORT` | `8090` | Always bound to `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | Database and project folders |
-| `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones, required for pull request delivery |
+| `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones, required to open pull requests |
 | `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `claude`, `claude`, `codex` | Preselected in the form |
 | `CLAUDE_MODEL`, `CODEX_MODEL`, `AGY_MODEL` | `claude-opus-5-6`, `gpt-6.3-astra`, `gemini-4-neon-xhigh` | Model for each CLI |
 | `AGENT_TIMEOUT` | `60m` | Limit for one turn |
@@ -206,11 +204,11 @@ The limits in `project` allow three correctness reviews per task, each followed 
 | `store/sqlite` | Schema initialization, reopening, round trips and stale versions |
 | `gitops` | Real git against temporary local repos, including planted hooks |
 | `hosting` | A fake GitHub HTTP server |
-| `agent/cli` | Processes left in other groups and sessions, after the end, a cancellation and a killed server |
+| `agent/cli` | Processes left in other groups and sessions, after the end, an interruption and a killed server |
 | `agent/claude`, `agent/codex`, `agent/agy` | Fake programs that print what the real ones do |
 | `agent/pricing` | Each token type, unknown models, running totals across resumed and failed turns |
 | `engine` | Full projects with the simulated agent, real git and a temporary database |
-| Accounting | Failed, paused, cancelled and discarded turns keep their time and cost, and totals count each turn once |
+| Accounting | Failed, paused and discarded turns keep their time and cost, and totals count each turn once |
 | Recovery | Stop the engine before and after each commit point, restart, and check that the project finishes correctly |
 
 ## Main dependencies

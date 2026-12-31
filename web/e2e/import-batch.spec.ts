@@ -23,7 +23,7 @@ async function importProject(page: Page, app: App, mission: string) {
   await page.getByLabel("Existing git repo").check();
   await page.getByLabel("Address").fill(repo);
   await page.getByLabel("Base branch (optional)").fill("release");
-  await page.getByLabel("Improve existing project").check();
+  await page.getByLabel("Agents suggest it").check();
   await page.getByLabel("Improvement direction", {exact: true}).fill(mission);
   await page.getByLabel("Allowed scope").fill("Input only");
   await page.getByRole("button", {name: "Create project"}).click();
@@ -39,7 +39,7 @@ test("assesses an imported branch before creating the first design", async ({ pa
   const start = await get();
   expect(start.builds).toEqual([]);
   expect(start.revisions).toEqual([]);
-  expect(start.improvement?.batches[0]?.base).toBe(base);
+  expect(start.work.batches[0]?.base).toBe(base);
   await page.getByRole("checkbox",{name:"Simplify workflow 1"}).check();
   await page.getByRole("button",{name:"Start batch"}).click();
   await expect(page.getByRole("heading", {name:"Review revision 1"})).toBeVisible();
@@ -53,14 +53,15 @@ test("assesses an imported branch before creating the first design", async ({ pa
   expect(app.git(repo, "show-ref")).toBe(refs);
 });
 
-test("a no-op import can start a manual first build", async ({page,app}) => {
+test("an import without suggestions can start with the owner's own build", async ({page,app}) => {
   const {get,base} = await importProject(page,app,"Inspect [sim:no-op]");
   await completed(page);
   await page.reload();
   await expect(page.getByText(/Imported baseline/)).toBeVisible();
-  await page.getByRole("button",{name:"Continue building"}).click();
+  await page.getByRole("button",{name:"Start new work"}).click();
+  await page.getByLabel("I describe it").check();
   await page.getByLabel("What should change next?").fill("Add search");
-  await page.getByRole("button",{name:"Start next build"}).click();
+  await page.getByRole("button",{name:"Start build"}).click();
   await expect(page.getByRole("heading",{name:"3 questions for you"})).toBeVisible();
   expect((await get()).builds).toMatchObject([{number:1,start_sha:base,brief:"Add search"}]);
 });

@@ -66,11 +66,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("POST /api/projects/{id}/answers", action(a, func(ctx context.Context, id string, b AnswersRequest) error {
 		return a.Control.Do(ctx, id, project.SubmitAnswers(b))
 	}))
-	handle("POST /api/projects/{id}/product_review", action(a, func(ctx context.Context, id string, b ProductReviewRequest) error {
-		return a.Control.Do(ctx, id, project.DecideProductReview(b))
-	}))
-	handle("POST /api/projects/{id}/improve", action(a, func(ctx context.Context, id string, b Improve) error {
-		return a.Control.Do(ctx, id, project.Improve{Version: b.Version, Operation: b.Operation, Settings: project.ImprovementSettings(b.Settings), Proposal: b.Proposal, Text: b.Text, Items: each(b.Items, func(v Selection) project.Selection { return project.Selection(v) })})
+	handle("POST /api/projects/{id}/work", action(a, func(ctx context.Context, id string, b WorkRequest) error {
+		return a.Control.Do(ctx, id, project.Operate{Version: b.Version, Operation: b.Operation, Settings: project.WorkSettings(b.Settings), Proposal: b.Proposal, Text: b.Text, Items: each(b.Items, func(v Selection) project.Selection { return project.Selection(v) })})
 	}))
 	handle("GET /api/projects/{id}/screenshots/{name}", func(w http.ResponseWriter, r *http.Request) error {
 		data, err := a.Control.Screenshot(r.Context(), r.PathValue("id"), r.PathValue("name"))
@@ -81,9 +78,6 @@ func (a *api) routes(mux *http.ServeMux) {
 		_, err = w.Write(data)
 		return err
 	})
-	handle("POST /api/projects/{id}/continue", action(a, func(ctx context.Context, id string, b ContinueRequest) error {
-		return a.Control.Do(ctx, id, project.Continue(b))
-	}))
 	handle("POST /api/projects/{id}/approve", action(a, func(ctx context.Context, id string, b ApproveRequest) error {
 		return a.Control.Do(ctx, id, project.Approve{Revision: b.Revision, Hashes: b.Hashes})
 	}))
@@ -103,11 +97,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	handle("POST /api/projects/{id}/retry", action(a, func(ctx context.Context, id string, b RetryRequest) error {
 		return a.Control.Do(ctx, id, project.Retry(b))
 	}))
-	handle("POST /api/projects/{id}/cancel", action(a, func(ctx context.Context, id string, b BuildRequest) error {
-		return a.Control.Do(ctx, id, project.Cancel(b))
-	}))
-	handle("POST /api/projects/{id}/finish_local", action(a, func(ctx context.Context, id string, b BuildRequest) error {
-		return a.Control.Do(ctx, id, project.FinishLocal(b))
+	handle("POST /api/projects/{id}/cancel", action(a, func(ctx context.Context, id string, _ struct{}) error {
+		return a.Control.Do(ctx, id, project.Cancel{})
 	}))
 	handle("GET /api/projects/{id}/designs/{revision}/{path...}", a.design)
 	handle("GET /api/projects/{id}/tasks/{number}", a.task)
@@ -153,7 +144,7 @@ func action[T any](a *api, do func(ctx context.Context, id string, body T) error
 
 func (b CreateProjectRequest) newProject() control.NewProject {
 	return control.NewProject{ExpectedDelivery: b.ExpectedDelivery, PullRequest: b.PullRequest, Draft: project.Draft{
-		Improvement: (*project.ImprovementSettings)(b.Improvement), Details: project.Details{Name: b.Name, Notes: b.Notes}, Brief: b.Brief,
+		Work: project.WorkSettings(b.Work), Details: project.Details{Name: b.Name, Notes: b.Notes},
 		Source: b.Source.Kind, RepoURL: b.Source.URL, BaseBranch: b.Source.BaseBranch, Agents: project.Agents(b.Agents),
 	}}
 }

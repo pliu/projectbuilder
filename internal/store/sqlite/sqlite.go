@@ -18,7 +18,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 // Store keeps everything in one database file.
 type Store struct{ db *sql.DB }
@@ -39,7 +39,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// transactions simply wait for each other.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
-	if err := s.initialize(ctx); err != nil {
+	if err := s.initialize(ctx, path); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize database: %w", err)
 	}
@@ -48,12 +48,15 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-func (s *Store) initialize(ctx context.Context) error {
+func (s *Store) initialize(ctx context.Context, path string) error {
+	var version int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version == convertible {
+		return s.convert(ctx, path)
+	}
 	return s.tx(ctx, func(q querier) error {
-		var version int
-		if err := q.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-			return err
-		}
 		if version == schemaVersion {
 			return nil
 		}

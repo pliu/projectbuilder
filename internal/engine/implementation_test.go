@@ -308,8 +308,9 @@ func TestDelivery(t *testing.T) {
 		b := newBench(t)
 		dir, d := remote(t)
 		d.Delivery = project.DeliveryDryRun
-		_, s := b.build(d, "[sim:one-task] [sim:never-pass]")
-		b.completed(s, done)
+		id, _ := b.build(d, "[sim:one-task] [sim:never-pass]")
+		b.operate(id, project.AcceptBatch)
+		s := b.operate(id, project.PublishWork)
 		if got := branches(t, dir); got != untouched || len(b.hosting.open) > 0 {
 			t.Errorf("branches %s, pull requests %v", got, b.hosting.open)
 		}
@@ -320,36 +321,45 @@ func TestDelivery(t *testing.T) {
 	for _, c := range []struct {
 		brief string
 		draft bool
-		// How many correctness and cleanup reviews the build has.
+		// Finished tasks, with those that repair what the final check reported.
+		tasks int
+		// How many correctness and cleanup reviews the build has before that.
 		reviews [2]int
 	}{
-		{"x", false, [2]int{1, 1}},
-		{"[sim:never-clean]", false, [2]int{1, 3}},
-		{"[sim:never-pass]", true, [2]int{3, 1}},
-		{"[sim:cleanup-breaks]", true, [2]int{1, 3}},
+		{"x", false, 1, [2]int{1, 1}},
+		{"[sim:never-clean]", false, 1, [2]int{1, 3}},
+		{"[sim:never-pass]", true, 6, [2]int{3, 1}},
+		{"[sim:cleanup-breaks]", false, 2, [2]int{1, 3}},
 	} {
 		t.Run("pull request "+c.brief, func(t *testing.T) {
 			b := newBench(t)
 			dir, d := remote(t)
 			d.Delivery = project.DeliveryPullRequest
 			// Only here do the task's own reviews matter.
-			brief, tasks, tip := c.brief+" [sim:one-task]", []project.TaskStatus{done}, "Task 1: Storage"
+			brief, planned := c.brief+" [sim:one-task]", 1
 			if c.brief == "[sim:never-pass]" {
-				brief, tasks, tip = c.brief, []project.TaskStatus{done, done, done}, "Task 3: Finishing touches"
+				brief, planned = c.brief, 3
 			}
 			if c.brief == "x" {
 				b.hosting.nextErr = errors.New("connection reset")
 			}
 			id, s := b.build(d, brief)
-			b.completed(s, tasks...)
-			p := s.Project
-			if c.brief == "[sim:cleanup-breaks]" {
-				tip = "Address review findings for build 1"
+			if c.draft {
+				if s.Project.State != project.StateWaiting || s.Project.Work.Current().Reason != "Unresolved defects" {
+					t.Fatalf("accepted a build with defects: %+v", s.Project.Work.Current())
+				}
+				b.operate(id, project.AcceptBatch)
 			}
-			if got := branches(t, dir); got != p.WorkBranch+" "+tip+"\n"+untouched {
-				t.Errorf("branches %s", got)
+			s = b.operate(id, project.PublishWork)
+			b.completed(s, slices.Repeat([]project.TaskStatus{done}, c.tasks)...)
+			p := s.Project
+			if got := runGit(t, dir, "rev-parse", p.WorkBranch); got != s.Accepted().EndSHA || strings.Count(branches(t, dir), "\n") != 1 {
+				t.Errorf("branches %s", branches(t, dir))
 			}
 			want := hosting.PullRequest{Title: p.PRTitle, Body: p.PRBody, Head: p.WorkBranch, Base: "trunk", Draft: c.draft}
+			if len(b.hosting.open) == 1 {
+				b.hosting.open[0].AttemptedBody = "" // only matters if one is open already
+			}
 			if len(b.hosting.open) != 1 || b.hosting.open[0] != want || p.PRURL != "https://example.com/pr/1" {
 				t.Errorf("pull requests %+v, url %s", b.hosting.open, p.PRURL)
 			}
@@ -358,7 +368,7 @@ func TestDelivery(t *testing.T) {
 			}
 
 			// Each loop ends with a response, also at its limit.
-			review := s.ReviewAfter(len(tasks))
+			review := s.ReviewAfter(planned)
 			b.expectReviews(review, c.reviews[0], c.reviews[1])
 			fixes := func(taskID string) (iterations []int) {
 				for _, run := range b.runs(id) {
@@ -497,7 +507,7 @@ func stoppedReview(t *testing.T, request project.Request) (b *bench, id string) 
 	b.eventually("the review has ended", func() bool { return b.lastRun(id).Ended() })
 	b.stop()
 	b.rename(dir+".away", dir)
-	if b.git(id, "status", "--porcelain") == "" {
+	if runGit(t, b.candidateDir(id), "status", "--porcelain") == "" {
 		t.Fatal("the edit has no effect")
 	}
 	return b, id
@@ -513,8 +523,13 @@ func (b *bench) rename(from, to string) {
 // expectClean checks that nothing is left to commit.
 func (b *bench) expectClean(id string) {
 	b.Helper()
-	if got := b.git(id, "status", "--porcelain"); got != "" {
-		b.Errorf("left in the checkout: %s", got)
+	for _, dir := range []string{b.repoDir(id), b.candidateDir(id)} {
+		if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+			continue // there is no candidate yet
+		}
+		if got := runGit(b.T, dir, "status", "--porcelain"); got != "" {
+			b.Errorf("left in %s: %s", dir, got)
+		}
 	}
 }
 
@@ -535,6 +550,11 @@ func (b *bench) savedDir(id string) string { return b.workspace.SavedDir(b.snaps
 // repoDir is the owner's checkout.
 func (b *bench) repoDir(id string) string { return b.workspace.RepoDir(b.snapshot(id).Project) }
 
+// candidateDir is the checkout in which builds are made.
+func (b *bench) candidateDir(id string) string {
+	return b.workspace.CandidateDir(b.snapshot(id).Project)
+}
+
 func (b *bench) lastRun(id string) project.Run {
 	b.Helper()
 	runs := b.runs(id)
@@ -544,7 +564,7 @@ func (b *bench) lastRun(id string) project.Run {
 // startWithout starts the engine while the project's checkout is not there.
 func (b *bench) startWithout(id string) {
 	b.Helper()
-	dir := b.savedDir(id)
+	dir := b.candidateDir(id)
 	b.rename(dir, dir+".away")
 	b.restart()
 	b.start()
@@ -553,17 +573,13 @@ func (b *bench) startWithout(id string) {
 
 // Undoing a review is tried at each start until it succeeds.
 func TestReviewIsUndoneLater(t *testing.T) {
-	for name, request := range map[string]project.Request{"cancel": project.Cancel{Build: 1}, "pause": project.Pause{}} {
-		t.Run(name, func(t *testing.T) {
-			b, id := stoppedReview(t, request)
-			b.startWithout(id)
-			if r := b.lastRun(id); r.Status != interrupted {
-				t.Errorf("the review is %s", r.Status)
-			}
-			b.stopAndRestart()
-			b.expectClean(id)
-		})
+	b, id := stoppedReview(t, project.Pause{})
+	b.startWithout(id)
+	if r := b.lastRun(id); r.Status != interrupted {
+		t.Errorf("the review is %s", r.Status)
 	}
+	b.stopAndRestart()
+	b.expectClean(id)
 }
 
 // A review that could not be undone no longer matters once work has continued.
@@ -582,8 +598,9 @@ func TestRecovery(t *testing.T) {
 
 	t.Parallel()
 	plain := newSerialBench(t)
-	_, want := plain.build(d, "[sim:cleanup-breaks]")
-	plain.completed(want, done, done, done)
+	wantID, _ := plain.build(d, "[sim:cleanup-breaks]")
+	want := plain.operate(wantID, project.PublishWork)
+	plain.completed(want, done, done, done, done) // the last one repairs what the final check reported
 
 	b := newSerialBench(t)
 	all := &crashes{count: map[string]int{}}
@@ -621,10 +638,12 @@ func TestRecovery(t *testing.T) {
 	n := 0
 	for {
 		s := b.snapshot(id)
-		if s.Project.State == project.StateFinished && !current.hasCrashed() {
+		if s.Project.State == project.StateFinished && len(s.Project.Work.Unpublished) == 0 && !current.hasCrashed() {
 			break // also after a restart
 		}
 		switch {
+		case s.Project.State == project.StateFinished && len(s.Project.Work.Unpublished) > 0:
+			b.command(id, project.Operate{Operation: project.PublishWork})
 		case s.Project.State == project.StateFinished:
 		case s.Project.State == project.StateWaiting && s.Project.Phase == project.PhasePlanning:
 			b.command(id, project.SubmitAnswers{Round: s.Round.Number})
@@ -655,8 +674,8 @@ func TestRecovery(t *testing.T) {
 		n++
 	}
 	got := b.snapshot(id)
-	b.completed(got, done, done, done)
-	if !got.Progress().HasIssues || got.ReviewAfter(3).Status != issues {
+	b.completed(got, done, done, done, done)
+	if got.ReviewAfter(3).Status != issues || got.FinalReview().Status != done {
 		t.Error("lost the build defect after recovery")
 	}
 	if n < 100 || len(all.recorded) < 20 {
@@ -695,7 +714,7 @@ func TestRecovery(t *testing.T) {
 	if len(b.hosting.open) != 1 || got.Project.PRURL == "" {
 		t.Errorf("pull requests: %v", b.hosting.open)
 	}
-	if got := branches(t, dir); strings.Count(got, "Address review findings for build 1") != 2 { // one for each project
+	if got := branches(t, dir); strings.Count(got, "Task 4: Address the final check") != 2 { // one for each project
 		t.Errorf("branches: %s", got)
 	}
 }
@@ -780,7 +799,7 @@ func TestRepoIsTheOwners(t *testing.T) {
 		return run(ctx, turn)
 	}
 	b.command(id, project.Approve{Revision: 1})
-	failed := b.expect(id, project.PhaseDelivery, project.StateFailed)
+	failed := b.expect(id, project.PhaseImplementation, project.StateFailed)
 	if !strings.Contains(failed.Project.Error, "mine.txt") || runGit(t, repo, "rev-parse", "HEAD") != base {
 		t.Fatalf("finished beside the owner's work: %s", failed.Project.Error)
 	}
@@ -836,7 +855,7 @@ func TestInterruptedTurnContinues(t *testing.T) {
 			b.command(id, project.Resume{})
 		},
 	}
-	for _, kind := range []string{"plan", "breakdown", "implement", "review", "product"} {
+	for _, kind := range []string{"plan", "breakdown", "implement", "review", "evaluate"} {
 		for name, stop := range stops {
 			if kind != "implement" && name != "pause" && name != "shutdown" {
 				continue // the ways to stop don't depend on the kind of turn
@@ -873,7 +892,7 @@ func TestInterruptedTurnContinues(t *testing.T) {
 					return run(ctx, turn)
 				}
 				b.start()
-				id := b.create("Continue after an interruption" + map[bool]string{true: " [sim:one-task]"}[kind == "product"])
+				id := b.create("Continue after an interruption" + map[bool]string{true: " [sim:one-task]"}[kind == "evaluate"])
 				if kind != "plan" {
 					b.untilDesign(id)
 					b.command(id, project.Approve{Revision: 1})
@@ -886,7 +905,7 @@ func TestInterruptedTurnContinues(t *testing.T) {
 				case "breakdown":
 					b.untilTasks(id)
 					b.stop()
-				case "product":
+				case "evaluate":
 					b.completed(b.settle(id), done)
 					b.expectClean(id)
 				default:
@@ -968,13 +987,15 @@ func TestDiscardWork(t *testing.T) {
 	}
 }
 
-func TestCancelDiscardsPausedWork(t *testing.T) {
-	b, id := interruptedImplementer(t, func(int, agent.Turn) { t.Error("worked on a cancelled project") })
+func TestDiscardedBuildLosesPausedWork(t *testing.T) {
+	b, id := interruptedImplementer(t, func(int, agent.Turn) { t.Error("worked on a discarded build") })
 	b.command(id, project.Pause{})
 	b.eventually("paused", func() bool { return !b.engine.Busy(id) })
-	b.command(id, project.Cancel{Build: 1})
-	b.eventually("cancelled", func() bool { return !b.engine.Busy(id) })
-	b.expectClean(id)
+	b.command(id, discardBuild)
+	b.eventually("discarded", func() bool { return !b.engine.Busy(id) })
+	if p, err := b.control().Project(t.Context(), id); err != nil || slices.Contains(p.AllowedActions, project.ActionDiscardWork) || p.Stopping {
+		t.Errorf("kept the unfinished work: %v", err)
+	}
 }
 
 // A killed server leaves no end of the turn. Something that it started could still be

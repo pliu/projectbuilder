@@ -123,7 +123,7 @@ export const test = base.extend<{ app: App }>({
 });
 
 /** Fills in the form for a new project and returns the project's id. */
-export async function createProject(page: Page, app: App, brief: string, repo?: string): Promise<string> {
+export async function createProject(page: Page, app: App, brief: string, repo?: string, delegated = false): Promise<string> {
   await page.goto(app.url);
   await page.getByRole("link", { name: "New project" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Todo app");
@@ -132,6 +132,7 @@ export async function createProject(page: Page, app: App, brief: string, repo?: 
     await page.getByLabel("Existing git repo").check();
     await page.getByLabel("Address").fill(repo);
   }
+  if (delegated) await page.getByLabel("The result (delegated)").check();
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Todo app" })).toBeVisible();
   return new URL(page.url()).pathname.split("/")[2]!;

@@ -8,7 +8,7 @@ import (
 )
 
 // The last batch stays mutable for owner decisions and publication.
-func currentImprovement(i *project.Improvement) ([]byte, error) {
+func currentWork(i *project.Work) ([]byte, error) {
 	if i == nil || len(i.Batches) < 2 {
 		return json.Marshal(i)
 	}
@@ -18,12 +18,12 @@ func currentImprovement(i *project.Improvement) ([]byte, error) {
 }
 
 func archiveBatches(ctx context.Context, q querier, p project.Project) error {
-	i := p.Improvement
+	i := p.Work
 	if i == nil || len(i.Batches) < 2 {
 		return nil
 	}
 	var saved int
-	if err := q.QueryRowContext(ctx, "SELECT coalesce(max(ordinal),0) FROM improvement_history WHERE project_id=?", p.ID).Scan(&saved); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT coalesce(max(ordinal),0) FROM work_history WHERE project_id=?", p.ID).Scan(&saved); err != nil {
 		return err
 	}
 	for n := saved; n < len(i.Batches)-1; n++ {
@@ -31,7 +31,7 @@ func archiveBatches(ctx context.Context, q querier, p project.Project) error {
 		if err != nil {
 			return err
 		}
-		if _, err = q.ExecContext(ctx, "INSERT INTO improvement_history (project_id,ordinal,batch) VALUES (?,?,?)", p.ID, n+1, string(data)); err != nil {
+		if _, err = q.ExecContext(ctx, "INSERT INTO work_history (project_id,ordinal,batch) VALUES (?,?,?)", p.ID, n+1, string(data)); err != nil {
 			return err
 		}
 	}
@@ -39,7 +39,7 @@ func archiveBatches(ctx context.Context, q querier, p project.Project) error {
 }
 
 func loadBatches(ctx context.Context, q querier, p project.Project) error {
-	if p.Improvement == nil {
+	if p.Work == nil {
 		return nil
 	}
 	history, err := list(ctx, q, func(r scanner) (c project.Batch, err error) {
@@ -48,9 +48,9 @@ func loadBatches(ctx context.Context, q querier, p project.Project) error {
 			err = json.Unmarshal([]byte(data), &c)
 		}
 		return c, err
-	}, "SELECT batch FROM improvement_history WHERE project_id=? ORDER BY ordinal", p.ID)
+	}, "SELECT batch FROM work_history WHERE project_id=? ORDER BY ordinal", p.ID)
 	if err == nil && len(history) > 0 {
-		p.Improvement.Batches = append(history, p.Improvement.Batches...)
+		p.Work.Batches = append(history, p.Work.Batches...)
 	}
 	return err
 }

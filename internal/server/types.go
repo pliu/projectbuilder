@@ -45,6 +45,7 @@ type ProjectSummary struct {
 	TasksTotal    int              `json:"tasks_total"`
 	TasksFinished int              `json:"tasks_finished"`
 	HasIssues     bool             `json:"has_issues"`
+	Blank         bool             `json:"blank"` // nothing is built yet, and there was nothing to start from
 	CurrentRun    *CurrentRun      `json:"current_run"`
 	Usage         Usage            `json:"usage"`
 	UpdatedAt     time.Time        `json:"updated_at"`
@@ -59,60 +60,52 @@ type CurrentRun struct {
 
 // Project is everything the project page needs except document text.
 type Project struct {
-	BuildReviewers      []string                       `json:"build_reviewers"`
-	Version             int                            `json:"version"`
-	Improvement         *Improvement                   `json:"improvement"`
-	Spent               float64                        `json:"spent"`
-	Unknown             bool                           `json:"unknown"`
-	Accepted            int                            `json:"accepted"`
-	Stopping            bool                           `json:"stopping"`
-	TasksTotal          int                            `json:"tasks_total"`
-	TasksFinished       int                            `json:"tasks_finished"`
-	HasIssues           bool                           `json:"has_issues"`
-	Builds              []Build                        `json:"builds"`
-	ID                  string                         `json:"id"`
-	Name                string                         `json:"name"`
-	Notes               string                         `json:"notes"`
-	Folder              string                         `json:"folder"`
-	Source              Source                         `json:"source"`
-	Agents              Agents                         `json:"agents"`
-	Phase               project.Phase                  `json:"phase"`
-	RunState            project.RunState               `json:"run_state"`
-	Error               string                         `json:"error"`
-	AllowedImprovements []project.ImprovementOperation `json:"allowed_improvements"`
-	AllowedActions      []project.ActionName           `json:"allowed_actions"`
-	CurrentRun          *Run                           `json:"current_run"`
-	CurrentRuns         []Run                          `json:"current_runs"`
-	Rounds              []Round                        `json:"rounds"`
-	Revisions           []Revision                     `json:"revisions"`
-	BuildReviews        []Task                         `json:"build_reviews"`
-	Tasks               []Task                         `json:"tasks"`
-	Usage               Usage                          `json:"usage"`
-	UsageByRole         map[project.Role]Usage         `json:"usage_by_role" tstype:"{ [K in Role]?: Usage }"`
-	UsageByAgent        map[string]Usage               `json:"usage_by_agent"`
-	Delivery            Delivery                       `json:"delivery"`
-	UpdatedAt           time.Time                      `json:"updated_at"`
-}
-
-// ProductReview is the latest whole-product evaluation of a standard build.
-type ProductReview struct {
-	Commit   string          `json:"commit"`
-	Verdict  project.Verdict `json:"verdict" tstype:"Verdict | ''"`
-	Summary  string          `json:"summary"`
-	Evidence []string        `json:"evidence"`
+	BuildReviewers    []string                `json:"build_reviewers"`
+	Version           int                     `json:"version"`
+	Work              Work                    `json:"work"`
+	Spent             float64                 `json:"spent"`
+	Unknown           bool                    `json:"unknown"`
+	Accepted          int                     `json:"accepted"`
+	Stopping          bool                    `json:"stopping"`
+	TasksTotal        int                     `json:"tasks_total"`
+	TasksFinished     int                     `json:"tasks_finished"`
+	HasIssues         bool                    `json:"has_issues"`
+	Blank             bool                    `json:"blank"`
+	Builds            []Build                 `json:"builds"`
+	ID                string                  `json:"id"`
+	Name              string                  `json:"name"`
+	Notes             string                  `json:"notes"`
+	Folder            string                  `json:"folder"`
+	Source            Source                  `json:"source"`
+	Agents            Agents                  `json:"agents"`
+	Phase             project.Phase           `json:"phase"`
+	RunState          project.RunState        `json:"run_state"`
+	Error             string                  `json:"error"`
+	AllowedOperations []project.WorkOperation `json:"allowed_operations"`
+	AllowedActions    []project.ActionName    `json:"allowed_actions"`
+	CurrentRun        *Run                    `json:"current_run"`
+	CurrentRuns       []Run                   `json:"current_runs"`
+	Rounds            []Round                 `json:"rounds"`
+	Revisions         []Revision              `json:"revisions"`
+	BuildReviews      []Task                  `json:"build_reviews"`
+	Tasks             []Task                  `json:"tasks"`
+	Usage             Usage                   `json:"usage"`
+	UsageByRole       map[project.Role]Usage  `json:"usage_by_role" tstype:"{ [K in Role]?: Usage }"`
+	UsageByAgent      map[string]Usage        `json:"usage_by_agent"`
+	Delivery          Delivery                `json:"delivery"`
+	UpdatedAt         time.Time               `json:"updated_at"`
 }
 
 // Build is one brief, its history boundaries and its commit range.
 type Build struct {
-	ProductReview *ProductReview `json:"product_review"`
-	Number        int            `json:"number"`
-	Brief         string         `json:"brief"`
-	StartSHA      string         `json:"start_sha"`
-	EndSHA        string         `json:"end_sha"`
-	Revision      int            `json:"revision"`
-	LastTask      int            `json:"last_task"`
-	PRURL         string         `json:"pr_url"`
-	FinishedAt    *time.Time     `json:"finished_at"`
+	Number     int        `json:"number"`
+	Brief      string     `json:"brief"`
+	StartSHA   string     `json:"start_sha"`
+	EndSHA     string     `json:"end_sha"`
+	Revision   int        `json:"revision"`
+	LastTask   int        `json:"last_task"`
+	PRURL      string     `json:"pr_url"`
+	FinishedAt *time.Time `json:"finished_at"`
 }
 
 type Source struct {
@@ -306,12 +299,14 @@ type ErrorDetails struct {
 	Fields  map[string]string `json:"fields"`
 }
 
-type ImprovementSettings struct {
+// WorkSettings holds the owner's brief, or if the agents are to discover work, the
+// direction and scope for that.
+type WorkSettings struct {
+	Discover  bool   `json:"discover"`
 	Mission   string `json:"mission"`
 	Scope     string `json:"scope"`
 	Delegated bool   `json:"delegated"`
-
-	Check string `json:"check"`
+	Check     string `json:"check"`
 }
 
 type Proposal struct {
@@ -347,14 +342,14 @@ type Batch struct {
 	Feedback []string    `json:"feedback"`
 	Verify   string      `json:"verify"`
 
-	Session   string              `json:"session"`
-	Number    int                 `json:"number"`
-	Settings  ImprovementSettings `json:"settings"`
-	Base      string              `json:"base"`
-	Build     int                 `json:"build"`
-	Candidate string              `json:"candidate"`
-	Critique  string              `json:"critique"`
-	Proposals []Proposal          `json:"proposals"`
+	Session   string       `json:"session"`
+	Number    int          `json:"number"`
+	Settings  WorkSettings `json:"settings"`
+	Base      string       `json:"base"`
+	Build     int          `json:"build"`
+	Candidate string       `json:"candidate"`
+	Critique  string       `json:"critique"`
+	Proposals []Proposal   `json:"proposals"`
 
 	Before     *Measurement          `json:"before"`
 	After      *Measurement          `json:"after"`
@@ -366,10 +361,10 @@ type Batch struct {
 	Reason     string                `json:"reason"`
 }
 
-type Improvement struct {
-	Operation project.ImprovementOperation `json:"operation" tstype:"'' | 'sync' | 'publish'"`
-	Stage     project.ImprovementStage     `json:"stage"`
-	Batches   []Batch                      `json:"batches"`
+type Work struct {
+	Operation project.WorkOperation `json:"operation" tstype:"'' | 'sync' | 'publish'"`
+	Stage     project.WorkStage     `json:"stage"`
+	Batches   []Batch               `json:"batches"`
 
 	Unpublished []int `json:"unpublished"`
 }

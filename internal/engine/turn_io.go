@@ -16,7 +16,7 @@ import (
 
 func (a *action) turnCommit() string {
 	if a.Kind == project.InspectProduct {
-		return a.snapshot.Project.Improvement.Current().Base
+		return a.snapshot.Project.Work.Current().Base
 	}
 	return a.snapshot.SavedCommit()
 }

@@ -59,14 +59,14 @@ Prompts are Go templates embedded in the binary, one per turn kind. They follow 
 - **Use full instructions for a new stage or session.** Build reviews, ordinary retries, owner guidance outside a suspended turn and recovery after a checkout reset also use the complete prompt.
 - **Keep a complete fallback.** A suspended turn with its workspace intact receives `Continue.`, preceded by any owner guidance. If the CLI reports a missing conversation, the adapter restores the full instructions before starting a fresh session.
 - **Documents are passed by path**, not pasted, except for short items such as findings, comments and answers.
-- **Leave out what the agent can get itself.** An evaluator receives the two commits to compare and not the diff. Improvement turns receive only the parts of the batch they use.
-- **Say each rule once.** Summaries are short, because later turns receive them. A failed evaluation becomes the repair task, so its summary starts with what must change.
+- **Leave out what the agent can get itself.** An evaluator receives the two commits to compare and not the diff. Turns receive only the parts of a batch they use.
+- **Say each rule once.** Summaries are short, because later turns receive them. A failed final check becomes the repair task, so its summary starts with what must change.
 - **Guidance** from a human retry appears in its own clearly marked section.
 - **Text from outside**, such as the contents of a cloned repo, is described as material to work on and not as instructions.
 
 ## Role contracts
 
-### Baseline checks during improvement planning
+### Baseline checks during planning
 
 Inspection, design (including questions) and delegated scope review
 can add a top-level `checks` array to `result.json`. Each entry describes a
@@ -91,17 +91,17 @@ for the batch's product commit. Breakdown also sees the approved design
 commit. Agents compare inputs and environment before reusing evidence and
 can investigate gaps with focused checks. A new batch starts empty even if
 the commit is unchanged. These reports never determine approval or acceptance.
-Owner verification, task review and candidate evaluation remain independent.
+Owner verification, task review and the final check remain independent.
 
-### Improvement assessment
+### Inspection
 
 Two turns inspect the accepted checkout, first by the planner and then by the
 reviewer. Each starts a fresh conversation and returns a single result with a
 `summary` and a `proposals` array in descending priority order. Each proposal
 includes a title, priority, rationale for that priority, evidence, benefit,
 effort, suggested dependencies and one to eight criteria. An empty final list
-ends the assessment. Otherwise the owner selects and orders the work before
-planning starts in either review mode.
+ends the session. Otherwise the owner selects and orders the work before
+planning starts, in assisted and delegated work.
 
 The second turn also receives the summary and proposals of the first. It
 inspects the product itself, checks those proposals and returns one merged list.
@@ -111,9 +111,15 @@ covers, and `own_finding`, which says whether its own inspection found it too.
 the first turn must appear in one of the two. The server records the agents that
 suggested each proposal and adds the dropped ones to the summary.
 
-### Batch results
+### Final check and batch results
 
-Breakdown of a batch returns `counts`, a positive task count per improvement in order. The implementer checks for existing behavior during each task. An item whose tasks leave the checkpoint unchanged is recorded as `satisfied`. Integrated evaluation reports evidence per selected item and a `verify` guide for the owner. Feedback classification chooses `revise` for targeted edits or `replan` to reopen design review.
+The final check receives the brief or the selected items, the commit the work started from and the candidate. It returns a verdict (`pass`, `fail` or `inconclusive`), a summary, evidence and a `verify` guide for the owner. For a batch, the evidence has one entry per item, in order. A first build from scratch is described as having no earlier version to compare with.
+
+Breakdown of a batch returns `counts`, a positive task count per item in order. The implementer checks for existing behavior during each task. An item whose tasks leave the checkpoint unchanged is recorded as `satisfied`. Feedback classification chooses `revise` for targeted edits or `replan` to reopen design review.
+
+### Reviewer: delegated design
+
+In delegated work, the reviewer approves the design in place of the owner. It checks the design against the brief or the selected items and the owner's answers, and that nothing consequential was decided without the owner. Routine details and minor documented assumptions need no separate authorization. Anything but `pass` leaves the design to the owner.
 
 ### Planner: plan
 
@@ -271,6 +277,7 @@ Default behavior, always the same for the same project:
 | Implement | Writes or updates a placeholder file for the task |
 | Correctness review | Task 1 passes on iteration 1, task 2 on iteration 2, task 3 on iteration 3 |
 | Build reviews | The integrated build passes correctness and cleanup on their first rounds |
+| Final check | Passes |
 
 Adding a directive such as `[sim:never-pass]` to the project brief triggers the less common paths, from the UI or from a test. The [README](../../README.md#trying-the-less-common-paths) lists them.
 

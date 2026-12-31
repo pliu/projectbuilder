@@ -1,4 +1,4 @@
-import { initialSettings } from "../project/improvement/ImprovementFields";
+import { emptyWork } from "../project/work/WorkFields";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { Failure, fakeServer, later, meta, project, renderApp } from "../testing";
@@ -40,7 +40,7 @@ test("creates a project from scratch and opens it", async () => {
   expect(sent()).toEqual([
     {
       name: "Todo app",
-      brief: "A todo list",
+      work: { discover: false, mission: "A todo list", scope: "", delegated: false, check: "" },
       notes: "mine",
       source: { kind: "new", url: "", base_branch: "" },
       agents: { planner: "simulated", implementer: "simulated", reviewer: "simulated" },
@@ -56,17 +56,17 @@ test("says what will happen as choices change", async () => {
   type("Address", "https://github.com/me/todo");
   type("Base branch (optional)", "dev");
   expect(await screen.findByText("Simulated agents: nothing will be pushed.")).toBeInTheDocument();
-  expect(screen.queryByLabelText(/Push a branch/)).toBeNull();
+  expect(screen.queryByLabelText(/Let me publish/)).toBeNull();
   for (const role of ["Planner", "Implementer", "Reviewer"]) type(role, "claude");
-  const publish = await screen.findByLabelText(/Push a branch/);
+  const publish = await screen.findByLabelText(/Let me publish/);
   expect(publish).not.toBeChecked();
   fireEvent.click(publish);
-  expect(await screen.findByText(/Pushes a branch/)).toBeInTheDocument();
+  expect(await screen.findByText(/pushes a branch/)).toBeInTheDocument();
   type("Address", "https://github.com/other/todo");
-  expect(await screen.findByLabelText(/Push a branch/)).not.toBeChecked();
+  expect(await screen.findByLabelText(/Let me publish/)).not.toBeChecked();
   type("Address", "https://github.com/me/todo");
-  fireEvent.click(await screen.findByLabelText(/Push a branch/));
-  expect(await screen.findByText("Pushes a branch and opens a pull request on me/todo.")).toBeInTheDocument();
+  fireEvent.click(await screen.findByLabelText(/Let me publish/));
+  expect(await screen.findByText("Accepted work stays local until you publish it. That pushes a branch and opens a pull request on me/todo.")).toBeInTheDocument();
   submit();
   await waitFor(() =>
     expect(sent()).toMatchObject([
@@ -81,7 +81,7 @@ test("without a GitHub token an SSH repo can still be built locally", async () =
   }) });
   fireEvent.click(screen.getByLabelText("Existing git repo"));
   type("Address", "git@github.com:me/todo.git");
-  expect(await screen.findByLabelText(/Push a branch/)).toBeDisabled();
+  expect(await screen.findByLabelText(/Let me publish/)).toBeDisabled();
   expect(screen.getByText(/saved credentials or SSH key/)).toBeInTheDocument();
   expect(screen.getByText(/new branch in a local copy/)).toBeInTheDocument();
   submit();
@@ -109,9 +109,9 @@ test("a normal server offers only registered agents", async () => {
 });
 
 test("a saved test agent is never silently replaced by a paid agent", async () => {
-  localStorage.setItem("draft:create-project", JSON.stringify({
-    name: "Saved", brief: "Try it", notes: "", kind: "new", url: "", branch: "", agents: { planner: "simulated" },
-    improve: false, pullRequest: false, settings: initialSettings,
+  localStorage.setItem("draft:new-project", JSON.stringify({
+    name: "Saved", work: { ...emptyWork, brief: "Try it" }, notes: "", kind: "new", url: "", branch: "", agents: { planner: "simulated" },
+    pullRequest: false,
   }));
   const { sent } = await open({ "GET /meta": () => meta({
     agents: meta().agents.filter((a) => !a.test_only),
@@ -126,7 +126,7 @@ test("a saved test agent is never silently replaced by a paid agent", async () =
 
 test("errors appear at their fields, and nothing is lost", async () => {
   await open({
-    "POST /projects": () => new Failure(400, "Some of the input is not valid.", { brief: "is required", "source.url": "does not exist" }),
+    "POST /projects": () => new Failure(400, "Some of the input is not valid.", { "work.mission": "is required", "source.url": "does not exist" }),
   });
   type("Name", "Todo app");
   fireEvent.click(screen.getByLabelText("Existing git repo"));
@@ -201,7 +201,7 @@ test("coming back while the project is being created", async () => {
   expect(screen.getByLabelText("Name")).toHaveValue("Todo app");
   fireEvent.submit(document.querySelector("form")!);
   expect(sent()).toHaveLength(1);
-  await act(async () => answer!(new Failure(400, "x", { brief: "is required" })));
+  await act(async () => answer!(new Failure(400, "x", { "work.mission": "is required" })));
   await waitFor(() => expect(screen.getByLabelText("What should be built?")).toHaveAccessibleDescription(/is required$/));
 
   submit();
@@ -221,10 +221,10 @@ test("a newer draft from another tab is kept", async () => {
   await open();
   type("Name", "Todo app");
   const other = JSON.stringify({ name: "Other" });
-  localStorage.setItem("draft:create-project", other);
+  localStorage.setItem("draft:new-project", other);
   submit();
   expect(await screen.findByRole("heading", { name: "Todo app" })).toBeInTheDocument();
-  expect(localStorage.getItem("draft:create-project")).toBe(other);
+  expect(localStorage.getItem("draft:new-project")).toBe(other);
 });
 
 test("a server policy change refreshes the preview before a mixed project can be resubmitted", async () => {
@@ -247,19 +247,20 @@ test("a server policy change refreshes the preview before a mixed project can be
   expect(sent()).toMatchObject([{ expected_delivery: "dry_run" }]);
 });
 
-test("imports for assessment without sending the hidden brief", async () => {
+test("agents can suggest the work in an existing repo only, and the brief is kept", async () => {
   const { sent } = await open();
-  expect(screen.queryByLabelText("Improve existing project")).toBeNull();
+  expect(screen.queryByLabelText("Agents suggest it")).toBeNull();
   type("Name", "Review");
   type("What should be built?", "Preserve this draft");
+  fireEvent.click(screen.getByLabelText("The result (delegated)"));
+  type("Verification command (optional)", "make test");
   fireEvent.click(screen.getByLabelText("Existing git repo"));
-  expect(screen.getByLabelText("Build from a brief")).toBeChecked();
+  expect(screen.getByLabelText("I describe it")).toBeChecked();
   type("Address", "/tmp/existing");
-  fireEvent.click(screen.getByLabelText("Improve existing project"));
+  fireEvent.click(screen.getByLabelText("Agents suggest it"));
   expect(screen.queryByLabelText("What should be built?")).toBeNull();
   type("Improvement direction", "Faster search");
   type("Allowed scope (optional)", "Search");
-  type("Review mode", "delegated");
   fireEvent.click(screen.getByLabelText("Scratch"));
   expect(screen.getByLabelText("What should be built?")).toHaveValue("Preserve this draft");
   fireEvent.click(screen.getByLabelText("Existing git repo"));
@@ -267,10 +268,9 @@ test("imports for assessment without sending the hidden brief", async () => {
   await waitFor(() => expect(screen.getByRole("button", { name: "Create project" })).toBeEnabled());
   submit();
   await waitFor(() => expect(sent()).toHaveLength(1));
-  expect(sent()[0]).not.toHaveProperty("brief");
   expect(sent()[0]).toMatchObject({
     source: {kind: "git", url: "/tmp/existing"},
-    improvement: {mission: "Faster search", scope: "Search", delegated: true},
+    work: { discover: true, mission: "Faster search", scope: "Search", delegated: true, check: "make test" },
   });
 });
 

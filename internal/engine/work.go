@@ -22,16 +22,8 @@ func (a *action) withAuthority(result project.Result) project.Result {
 		return result
 	}
 	const note = "A simulated reviewer cannot approve real work. "
-	switch r := result.(type) {
-	case project.ProductReview:
-		if r.Verdict == project.VerdictPass {
-			r.Verdict, r.Summary = project.VerdictInconclusive, note+r.Summary
-		}
-		return r
-	case project.ImprovementResult:
-		if r.Verdict == project.VerdictPass {
-			r.Verdict, r.Summary = project.VerdictInconclusive, note+r.Summary
-		}
+	if r, ok := result.(project.WorkResult); ok && r.Verdict == project.VerdictPass {
+		r.Verdict, r.Summary = project.VerdictInconclusive, note+r.Summary
 		return r
 	}
 	return result
@@ -50,7 +42,7 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 		rev.Hashes = append(rev.Hashes, workspace.DocumentHash(d.Path, data))
 	}
 	result, err := a.evaluate(ctx)
-	checked, ok := result.(project.ImprovementResult)
+	checked, ok := result.(project.WorkResult)
 	if !ok || err != nil || checked.Verdict != project.VerdictPass {
 		return result, err
 	}
@@ -60,21 +52,28 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 
 // measureBaseline records what the owner's check says about the version to improve.
 func (a *action) measureBaseline(ctx context.Context) (project.Result, error) {
-	base := a.snapshot.Project.Improvement.Current().Base
-	if err := a.requireClean(ctx, base); err != nil {
-		return nil, err
+	p := a.snapshot.Project
+	c := p.Work.Current()
+	base := c.Base
+	if c.Settings.Discover { // the owner's own work was only just started, with the same check
+		if err := a.requireClean(ctx, base); err != nil {
+			return nil, err
+		}
+	}
+	if p.Blank() {
+		return project.WorkResult{Action: a.Kind, Summary: "Starting from scratch"}, nil
 	}
 	m, err := a.measure(ctx, base)
 	if err != nil {
 		return nil, err
 	}
-	return project.ImprovementResult{Action: a.Kind, Measurement: m, Summary: "Recorded the baseline"}, nil
+	return project.WorkResult{Action: a.Kind, Measurement: m, Summary: "Recorded the baseline"}, nil
 }
 
 func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
-	c := p.Improvement.Current()
-	r := project.ImprovementResult{Action: a.Kind}
+	c := p.Work.Current()
+	r := project.WorkResult{Action: a.Kind}
 	r.Candidate = a.snapshot.SavedCommit()
 	diff, err := gitops.CandidateDiff(ctx, a.Workspace.CandidateDir(p), c.Base, r.Candidate, p.DocsDir())
 	if err != nil {
@@ -94,12 +93,12 @@ func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
 // accepted branch there.
 func (a *action) syncBranch(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
-	base, dir, target := a.snapshot.Accepted().EndSHA, a.Workspace.CandidateDir(p), p.Improvement.SyncTarget
+	base, dir, target := a.snapshot.Accepted().EndSHA, a.Workspace.CandidateDir(p), p.Work.SyncTarget
 	if target != "" {
 		if err := a.promote(ctx, base, target); err != nil {
 			return nil, err
 		}
-		return project.ImprovementResult{Action: a.Kind, Candidate: target}, nil
+		return project.WorkResult{Action: a.Kind, Candidate: target}, nil
 	}
 	if err := a.requireClean(ctx, base); err != nil {
 		return nil, err
@@ -108,13 +107,13 @@ func (a *action) syncBranch(ctx context.Context) (project.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return project.ImprovementResult{Action: a.Kind, Candidate: target}, nil
+	return project.WorkResult{Action: a.Kind, Candidate: target}, nil
 }
 
 func (a *action) promoteCandidate(ctx context.Context) (project.Result, error) {
-	c := a.snapshot.Project.Improvement.Current()
+	c := a.snapshot.Project.Work.Current()
 	if err := a.promote(ctx, c.Base, c.Candidate); err != nil {
 		return nil, err
 	}
-	return project.ImprovementResult{Action: a.Kind, Summary: "Promoted " + c.Candidate}, nil
+	return project.WorkResult{Action: a.Kind, Summary: "Promoted " + c.Candidate}, nil
 }

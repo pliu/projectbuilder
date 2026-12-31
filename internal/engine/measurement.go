@@ -32,7 +32,7 @@ func (l *checkLog) Write(p []byte) (int, error) {
 // Only the owner's command is executed. Each side starts from a new clone.
 func (a *action) measure(ctx context.Context, sha string) (*project.Measurement, error) {
 	p := a.snapshot.Project
-	check := p.Improvement.Current().Settings.Check
+	check := p.Work.Current().Settings.Check
 	m := &project.Measurement{}
 	if strings.TrimSpace(check) == "" {
 		m.Log = "No owner check configured"

@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import type { Project } from "../api/types";
-import { Failure, fakeProject, fakeServer, later, project, renderApp, revision, summary, task } from "../testing";
+import type { Batch, Project } from "../api/types";
+import { batch, Failure, fakeProject, fakeServer, later, project, renderApp, revision, settings, summary, task } from "../testing";
 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
@@ -23,7 +23,6 @@ test("shows how far the project is", async () => {
     "Approval (done)",
     "Breakdown (done)",
     "Implementation1 of 3 tasks",
-    "Delivery",
   ]);
   expect(phases[4]).toHaveAttribute("aria-current", "step");
 });
@@ -31,7 +30,7 @@ test("shows how far the project is", async () => {
 test("a completed project has no current phase", async () => {
   await open({ phase: "completed", run_state: "finished", build_reviews: [task({ number: 0, after_task: 1, status: "done_with_issues" })] });
   expect(screen.getByText("Completed with open issues", { selector: ".status" })).toBeInTheDocument();
-  expect(screen.getByText("Delivery")).toHaveTextContent("Delivery (done)");
+  expect(screen.getByText("Implementation")).toHaveTextContent("Implementation (done)");
   expect(document.querySelector("[aria-current=step]")).toBeNull();
 });
 
@@ -73,7 +72,7 @@ test("asks within the page before it cancels", async () => {
   click("Cancel");
   click("Cancel the project");
   expect(await screen.findByRole("heading", { name: "Cancelled" })).toBeInTheDocument();
-  expect(sent()).toEqual([["/projects/p1/cancel", { build: 1 }]]);
+  expect(sent()).toEqual([["/projects/p1/cancel", {}]]);
   expect(screen.queryByRole("button", { name: /Cancel|Pause|Resume/ })).not.toBeInTheDocument();
 });
 
@@ -321,32 +320,25 @@ test("rechecks a step that is still stopping even without another workflow event
   await waitFor(() => expect(screen.queryByText(/still stopping/)).toBeNull(), { timeout: 3000 });
 });
 
-test("a build that is in the repo can finish without its pull request", async () => {
-  const { sent } = await open({ phase: "delivery", run_state: "failed", allowed_actions: ["retry", "finish_local"] },
-    { finish_local: { phase: "completed", run_state: "finished", allowed_actions: ["continue"] } });
-  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Finish without publishing" }));
-  expect(sent()).toEqual([]);
-  fireEvent.click(screen.getByRole("button", { name: "Finish the build" }));
-  await waitFor(() => expect(sent()).toEqual([["/projects/p1/finish_local", { build: 1 }]]));
-});
-
-const emptyBatch = { session: "s", number: 0, build: 0, settings: { mission: "x", scope: "x", check: "" }, items: [], proposals: [], feedback: [], evidence: [], checks: [],
-  before: null, after: null, base: "", candidate: "", verify: "", critique: "", diff: "", verdict: "", evaluation: "", decision: "", reason: "" };
-
 test("shows commits only for builds that are in the repo", async () => {
   const build = (number: number) => ({ number, brief: "x", start_sha: "a".repeat(40), end_sha: String(number).repeat(40), revision: number, last_task: number,
     pr_url: "", finished_at: "2026-12-03T10:00:00Z" });
-  const batch = (number: number, decision: string) => ({ ...emptyBatch, number, build: number, decision });
+const decided = (number: number, decision: Batch["decision"]) => batch({ number, build: number, decision, settings: settings({ discover: true }) });
   await open({
     phase: "completed", run_state: "finished", accepted: 1, builds: [build(1), build(2), build(3)] as unknown as Project["builds"],
-    improvement: { stage: "finished", unpublished: [], batches: [batch(1, "accepted"), batch(2, "rejected"), batch(3, "discarded")] } as unknown as Project["improvement"],
+    work: { operation: "", stage: "finished", unpublished: [], batches: [decided(1, "accepted"), decided(2, "rejected"), decided(3, "discarded")] },
   });
   expect(screen.getByText(`${"a".repeat(10)}..${"1".repeat(10)}`)).toBeInTheDocument();
   expect(screen.queryByText(/\.\.[23]/)).toBeNull();
 });
 
-test("an import has no batch yet", async () => {
-  await open({ phase: "setup", improvement: { stage: "setup", batches: [emptyBatch], unpublished: [] } as unknown as Project["improvement"] });
+test("names a batch, but only the builds of the owner's own work", async () => {
+  const setup: Project["work"] = { operation: "", stage: "setup", unpublished: [], batches: [batch({ build: 0 })] };
+  const server = await open({ phase: "setup", work: setup });
+  expect(screen.queryByText(/^(Batch|Next build)/)).toBeNull();
+  server.change({ work: { ...setup, stage: "inspect", batches: [batch({ build: 0, number: 2, settings: settings({ discover: true }) })] } });
+  expect(await screen.findByText("Batch 2", { selector: "span" })).toBeInTheDocument();
+  server.change({ work: { ...setup, stage: "build", batches: [batch()] } });
+  expect(await screen.findByRole("heading", { name: "Build 1" })).toBeInTheDocument();
   expect(screen.queryByText(/^Batch/)).toBeNull();
 });

@@ -9,7 +9,6 @@ import (
 // Build records a brief and the work it produced. Round, revision and task
 // numbers keep increasing so old links and decisions stay unambiguous.
 type Build struct {
-	ProductReview                 *ProductReview
 	Number                        int
 	Brief                         string
 	StartSHA, EndSHA              string
@@ -29,19 +28,19 @@ func (s Snapshot) Previous() Build {
 // BuildNumber identifies the current brief, including before its first revision.
 func (s Snapshot) BuildNumber() int { return len(s.PreviousBuilds) + 1 }
 
-// A repository imported for assessment has no brief or build yet. Its
-// checked-out commit can be used even if the first session finds no work.
-func (p Project) ImportOnly() bool {
-	return p.Source == SourceGit && p.Improvement != nil && p.Brief == ""
-}
+// HasBuild reports whether any build has begun. An assessment can end without one.
+func (p Project) HasBuild() bool { return p.Brief != "" }
 
-// Build returns the current build, or the unnumbered imported baseline.
+// Blank reports whether the project has nothing yet that agents could inspect.
+func (p Project) Blank() bool { return p.Source == SourceNew && p.AcceptedBuild == 0 }
+
+// Build returns the current build, or unnumbered what the project started from.
 func (s Snapshot) Build() Build {
 	p := s.Project
-	if p.ImportOnly() {
+	if !p.HasBuild() {
 		return Build{EndSHA: p.BaseSHA}
 	}
-	b := Build{ProductReview: p.ProductReview, Number: s.BuildNumber(), Brief: p.Brief, StartSHA: p.BaseSHA,
+	b := Build{Number: s.BuildNumber(), Brief: p.Brief, StartSHA: p.BaseSHA,
 		Revision: p.CurrentRevision, PRURL: p.PRURL, PRTitle: p.PRTitle, PRBody: p.PRBody, FinishedAt: p.FinishedAt}
 	if s.Round != nil {
 		b.LastRound = s.Round.Number
@@ -153,8 +152,8 @@ func (s Snapshot) SavedCommit() string {
 
 // DesignBase returns the commit that the design is added to.
 func (p Project) DesignBase() string {
-	if p.BuildsBatch() && p.Improvement.Current().RevisionBase != "" {
-		return p.Improvement.Current().RevisionBase
+	if p.BuildsBatch() && p.Work.Current().RevisionBase != "" {
+		return p.Work.Current().RevisionBase
 	}
 	return p.BaseSHA
 }
@@ -165,22 +164,12 @@ func (p Project) InCandidate() bool {
 	return p.Phase != PhaseCompleted && (p.DesignCommit != "" || p.DesignBase() != p.BaseSHA)
 }
 
-// awaitsPromotion reports whether a finished build is still to be moved to the repo. Every
-// build starts from the accepted commit, and accepting its result changes that.
-func (p Project) awaitsPromotion() bool {
-	return p.Phase == PhaseDelivery && p.AcceptedSHA == p.BaseSHA
-}
-
-// published reports whether finished builds go out as a pull request, if only as a dry run.
+// published reports whether accepted builds can go out as a pull request, if only as a dry run.
 func (p Project) published() bool {
 	return p.Delivery == DeliveryPullRequest || p.Delivery == DeliveryDryRun
 }
 
-// hold keeps an accepted build local until the owner publishes it. Later builds then wait
-// too, since pushing them would publish it.
+// hold keeps an accepted build local until the owner publishes it.
 func (p *Project) hold(build int) {
-	if p.Improvement == nil {
-		p.Improvement = &Improvement{Stage: ImprovementFinished}
-	}
-	p.Improvement.Unpublished = append(p.Improvement.Unpublished, build)
+	p.Work.Unpublished = append(p.Work.Unpublished, build)
 }

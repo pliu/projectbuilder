@@ -1,4 +1,4 @@
-import { maxIterations, type Phase, type Project, type ProjectSummary, type Run, type RunState, type Stage, type Task } from "./api/types";
+import { maxIterations, type Batch, type Phase, type Project, type ProjectSummary, type Run, type RunState, type Stage, type Task } from "./api/types";
 import { count, formatTime } from "./format";
 
 export interface Status {
@@ -14,6 +14,7 @@ interface State {
   run_state: RunState;
   current_run: Holdable | null;
   has_issues: boolean;
+  blank: boolean;
 }
 
 /** A turn that waits for a usage limit to reset. */
@@ -36,8 +37,15 @@ export function status(p: State): Status {
       return { kind: "paused", text: "Paused" };
     case "finished":
       if (p.phase === "cancelled") return { kind: "finished", text: "Cancelled" };
+      if (p.blank) return { kind: "finished", text: "Nothing built yet" };
       return { kind: "finished", text: p.has_issues ? "Completed with open issues" : "Completed" };
   }
+}
+
+/** What a piece of work is called. Only agents' proposals come in numbered batches. */
+export function workName(b: Batch): string {
+  if (b.settings.discover) return `Batch ${b.number}`;
+  return b.build ? `Build ${b.build}` : "Next build";
 }
 
 export const tasksOfBuild = (p: Project, build: number) => p.tasks.filter((task) => task.build === build);
@@ -87,7 +95,6 @@ export const phases: { phase: Phase; name: string }[] = [
   { phase: "approval", name: "Approval" },
   { phase: "breakdown", name: "Breakdown" },
   { phase: "implementation", name: "Implementation" },
-  { phase: "delivery", name: "Delivery" },
 ];
 
 /** The name of a phase, which a finished project doesn't have. */

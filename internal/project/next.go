@@ -21,8 +21,6 @@ const (
 	DoImplement       ActionKind = "run_implementer"
 	DoReview          ActionKind = "run_reviewer"
 	FinalizeTask      ActionKind = "finalize_task"
-	EvaluateProduct   ActionKind = "evaluate_product"
-	PromoteBuild      ActionKind = "promote_build"
 	Deliver           ActionKind = "deliver"
 )
 
@@ -38,13 +36,13 @@ func Next(s Snapshot) Action {
 	if p.State != StateActive {
 		return Action{Kind: Wait}
 	}
-	if i := p.Improvement; i != nil {
+	if i := p.Work; i != nil {
 		switch {
 		case i.Operation == SyncUpstream:
 			return Action{Kind: SyncBranch}
-		case i.Operation == PublishImprovements:
+		case i.Operation == PublishWork:
 			return Action{Kind: Deliver}
-		case i.Live() && i.Stage != ImprovementBuild:
+		case i.Live() && i.Stage != WorkBuild:
 			return Action{Kind: i.nextAction()}
 		}
 	}
@@ -61,17 +59,9 @@ func Next(s Snapshot) Action {
 	case PhaseImplementation:
 		t, ok := s.CurrentTask()
 		if !ok {
-			if p.BuildsBatch() {
-				return Action{Kind: MeasureCandidate}
-			}
-			return Action{Kind: EvaluateProduct}
+			return Action{Kind: MeasureCandidate}
 		}
 		return Action{Kind: taskActions[t.Status], TaskID: t.ID}
-	case PhaseDelivery:
-		if p.awaitsPromotion() {
-			return Action{Kind: PromoteBuild}
-		}
-		return Action{Kind: Deliver}
 	default:
 		return Action{Kind: Wait}
 	}
@@ -105,8 +95,6 @@ func (a Action) RunKind() RunKind {
 		return RunFeedback
 	case EvaluateCandidate:
 		return RunEvaluate
-	case EvaluateProduct:
-		return RunProduct
 	case RunPlanner:
 		return RunPlan
 	case DoBreakdown:

@@ -12,7 +12,7 @@ import (
 func TestProposalLimit(t *testing.T) {
 	in := planning()
 	in.Action.Kind = project.InspectProduct
-	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{{Base: "abc"}}}
+	in.Snapshot.Project.Work = &project.Work{Stage: project.WorkInspect, Batches: []project.Batch{{Base: "abc", Settings: discover}}}
 	if text, _ := prompt(t, in); !strings.Contains(text, "Rank up to 10 distinct improvements") {
 		t.Fatal("inspection prompt has the wrong proposal limit")
 	}
@@ -25,7 +25,7 @@ func TestProposalLimit(t *testing.T) {
 		r, problems := read(t, in, map[string]string{"result.json": raw})
 		if n == 11 {
 			expect(t, "over limit", problems, "zero to 10 proposals")
-		} else if len(problems) != 0 || len(r.(project.ImprovementResult).Proposals) != n {
+		} else if len(problems) != 0 || len(r.(project.WorkResult).Proposals) != n {
 			t.Fatalf("expected %d proposals, got %v with problems %v", n, r, problems)
 		}
 	}
@@ -34,7 +34,7 @@ func TestProposalLimit(t *testing.T) {
 func TestInspectionRequiresProposalsAndRationale(t *testing.T) {
 	in := planning()
 	in.Action.Kind = project.InspectProduct
-	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{{Base: "abc"}}}
+	in.Snapshot.Project.Work = &project.Work{Stage: project.WorkInspect, Batches: []project.Batch{{Base: "abc", Settings: discover}}}
 	_, problems := read(t, in, map[string]string{"result.json": `{"summary":"observations only"}`})
 	expect(t, "missing proposals", problems, "zero to 10 proposals")
 	raw := `{"summary":"ranked","proposals":[{"priority":"medium","title":"Less input","evidence":"Extra step","benefit":"Faster","effort":"small","criteria":["One click"]}]}`
@@ -47,11 +47,11 @@ func TestMergedInspection(t *testing.T) {
 	p := &in.Snapshot.Project
 	p.Agents = project.Agents{Planner: "claude", Implementer: "claude", Reviewer: "codex"}
 	in.Action.Kind = project.InspectProduct
-	p.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{{Base: "abc"}}}
+	p.Work = &project.Work{Stage: project.WorkInspect, Batches: []project.Batch{{Base: "abc", Settings: discover}}}
 	if text, _ := prompt(t, in); strings.Contains(text, "first_report") || strings.Contains(text, "Merge the first inspection") {
 		t.Fatal("the first inspection was told to merge")
 	}
-	c := p.Improvement.Current()
+	c := p.Work.Current()
 	c.Inspection = &project.Inspection{Summary: "Tried the form", Proposals: []project.Proposal{{Title: "Fewer fields"}, {Title: "Dark mode"}}}
 	if text, _ := prompt(t, in); strings.Count(text, "Dark mode") != 1 || !strings.Contains(text, "Tried the form") || !strings.Contains(text, `"dropped":[`) {
 		t.Fatal("missing first inspection", text)
@@ -67,7 +67,7 @@ func TestMergedInspection(t *testing.T) {
 	if len(problems) != 0 {
 		t.Fatal(problems)
 	}
-	got := r.(project.ImprovementResult)
+	got := r.(project.WorkResult)
 	for i, want := range []string{"claude codex", "claude", "codex"} {
 		if by := strings.Join(got.Proposals[i].SuggestedBy, " "); by != want {
 			t.Errorf("proposal %d suggested by %q, want %q", i+1, by, want)
@@ -95,13 +95,13 @@ func TestMergedInspection(t *testing.T) {
 func TestInspectionPriorities(t *testing.T) {
 	in := planning()
 	in.Action.Kind = project.InspectProduct
-	in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{{Base: "abc"}}}
+	in.Snapshot.Project.Work = &project.Work{Stage: project.WorkInspect, Batches: []project.Batch{{Base: "abc", Settings: discover}}}
 	for _, priority := range []string{"high", "medium", "low", "", "urgent"} {
 		raw := fmt.Sprintf(`{"summary":"ranked","proposals":[{"priority":%q,"title":"Less input","rationale":"Affects every entry","evidence":"Extra step","benefit":"Faster","effort":"small","criteria":["One click"]}]}`, priority)
 		r, problems := read(t, in, map[string]string{"result.json": raw})
 		if priority == "" || priority == "urgent" {
 			expect(t, priority, problems, "priority")
-		} else if len(problems) != 0 || r.(project.ImprovementResult).Proposals[0].Priority != priority {
+		} else if len(problems) != 0 || r.(project.WorkResult).Proposals[0].Priority != priority {
 			t.Fatal(priority, problems)
 		}
 	}
@@ -116,16 +116,16 @@ func TestBacklogContext(t *testing.T) {
 	acted := a
 	acted.ID = "new-id"
 	acted.Status = "rejected"
-	i := &project.Improvement{Stage: project.ImprovementInspect, Batches: []project.Batch{
-		{Proposals: []project.Proposal{a, b}}, {Proposals: []project.Proposal{acted, b}}, {Base: p.BaseSHA},
+	i := &project.Work{Stage: project.WorkInspect, Batches: []project.Batch{
+		{Proposals: []project.Proposal{a, b}}, {Proposals: []project.Proposal{acted, b}}, {Base: p.BaseSHA, Settings: discover},
 	}}
-	p.Improvement = i
+	p.Work = i
 	in.Action.Kind = project.InspectProduct
 	text, _ := prompt(t, in)
 	if strings.Count(text, a.Title) != 1 || strings.Count(text, b.Title) != 1 || strings.Contains(text, `"status":"open"`) || !strings.Contains(text, `"status":"rejected"`) {
 		t.Fatal("stale backlog", text)
 	}
-	i.Stage = project.ImprovementBuild
+	i.Stage = project.WorkBuild
 	c := i.Current()
 	c.Items = []project.BatchItem{{Proposal: b.ID, Brief: b.Title}}
 	c.Build, c.Proposals = 1, []project.Proposal{a, b}

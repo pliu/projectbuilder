@@ -339,9 +339,9 @@ test("continue an existing repo on the same branch across a restart", async ({ p
   const first = await app.get<Project>(path);
   const checkout = join(first.folder, "repo");
   const end = app.git(checkout, "rev-parse", "HEAD");
-  await page.getByRole("button", { name: "Continue building" }).click();
+  await page.getByRole("button", { name: "Start new work" }).click();
   await page.getByLabel("What should change next?").fill("Add email reminders");
-  await page.getByRole("button", { name: "Start next build" }).click();
+  await page.getByRole("button", { name: "Start build" }).click();
   await skipQuestions(page);
   await expect(page.getByRole("heading", { name: "Review revision 2" })).toBeVisible();
   expect(app.git(checkout, "rev-parse", "HEAD")).toBe(end);
@@ -370,18 +370,41 @@ test("continue an existing repo on the same branch across a restart", async ({ p
   await expect(page.getByRole("link", { name: "4. Storage" })).toBeVisible();
 });
 
-test("an owner can request fixes after a failed product review", async ({ page, app }) => {
-  test.setTimeout(150000);
-  const id = await createApprovedProject(page, app, "Save items [sim:product-fail]");
-  await expect(page.getByRole("heading", { name: "Review the finished product" })).toBeVisible({ timeout: 75000 });
-  await expect(page.getByText(/Saved an item and reopened/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Approve delivery" })).toHaveCount(0);
-  await page.getByLabel(/Guidance for fixes/).fill("Check persistence after reload");
-  await page.getByRole("button", { name: "Request fixes" }).click();
+test("a delegated build is repaired, changed and accepted", async ({ page, app }) => {
+  test.setTimeout(150_000);
+  const id = await createProject(page, app, "Save items [sim:one-task] [sim:fail-once]", undefined, true);
+  const accept = page.getByRole("button", { name: "Accept build" });
+  await expect(accept).toBeVisible({ timeout: 75_000 });
+  const waiting = await app.get<Project>("/projects/" + id);
+  expect(waiting.revisions[0]?.decision).toBe("approved");
+  expect(waiting.tasks.map((t) => t.title)).toEqual(["Storage", "Address the final check"]);
+  expect(waiting.accepted).toBe(0);
+  await page.getByLabel("Feedback or guidance").fill("Check persistence after reload");
+  await expect(accept).toBeDisabled();
+  await page.getByRole("button", { name: "Request changes" }).click();
+  await expect(page.getByText("Revision 1 · Check persistence after reload").first()).toBeVisible();
+  await accept.click({ timeout: 60_000 });
   await completed(page);
   const project = await app.get<Project>("/projects/" + id);
-  expect(project.tasks).toHaveLength(4);
-  expect(project.build_reviews.map(r => r.after_task)).toEqual([3, 4]);
-  expect(project.builds[0]?.product_review).toMatchObject({ verdict: "pass", commit: project.builds[0]?.end_sha });
-  expect((await app.runs(id)).filter(r => r.kind === "product")).toHaveLength(2);
+  expect(project.tasks).toHaveLength(3);
+  expect(project.builds[0]?.end_sha).toBe(app.git(join(project.folder, "repo"), "rev-parse", "HEAD"));
+  expect((await app.runs(id)).filter((r) => r.kind === "evaluate")).toHaveLength(3);
+});
+
+test("a first build that fails can be rejected and started over", async ({ page, app }) => {
+  test.setTimeout(180_000);
+  const id = await createApprovedProject(page, app, "First idea [sim:one-task] [sim:reject]");
+  await expect(page.getByRole("button", { name: "Accept with known defects" })).toBeVisible({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Reject build" }).click();
+  await page.getByRole("button", { name: "Reject it" }).click();
+  await expect(page.locator(".project-title").getByText("Nothing built yet")).toBeVisible();
+  await expect(page.getByLabel("Agents suggest it")).toHaveCount(0);
+  await page.getByLabel("What should be built?").fill("Second idea [sim:one-task]");
+  await page.getByRole("button", { name: "Start build" }).click();
+  await skipQuestions(page);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await completed(page);
+  const project = await app.get<Project>("/projects/" + id);
+  expect(project.accepted).toBe(2);
+  expect(commitSubjects(app, project.folder, "main")).toHaveLength(3);
 });

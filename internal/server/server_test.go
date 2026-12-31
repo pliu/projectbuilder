@@ -208,7 +208,7 @@ func (b *bench) create(brief string) Project {
 
 func request(brief string) CreateProjectRequest {
 	return CreateProjectRequest{
-		Name: "Todo app", Brief: brief, Notes: "mine", Source: SourceRequest{Kind: project.SourceNew},
+		Name: "Todo app", Work: WorkSettings{Mission: brief}, Notes: "mine", Source: SourceRequest{Kind: project.SourceNew},
 		Agents: Agents{Planner: simulated.Name, Implementer: simulated.Name, Reviewer: simulated.Name},
 	}
 }
@@ -345,7 +345,7 @@ func TestWholeProject(t *testing.T) {
 	b.fails("POST", base+"/approve", ApproveRequest{Revision: 2}, 409, "conflict")
 	b.post(base+"/approve", ApproveRequest{Revision: 2, Hashes: p.Revisions[1].Hashes})
 	p = b.settle(p.ID)
-	if p.Phase != project.PhaseCompleted || len(p.Builds) != 1 || p.Builds[0].FinishedAt == nil || len(p.Tasks) != 3 || p.CurrentRun != nil || !slices.Equal(p.AllowedActions, []project.ActionName{project.ActionContinue}) {
+	if p.Phase != project.PhaseCompleted || len(p.Builds) != 1 || p.Builds[0].FinishedAt == nil || len(p.Tasks) != 3 || p.CurrentRun != nil || len(p.AllowedActions) != 0 || !slices.Equal(p.AllowedOperations, []project.WorkOperation{project.StartWork}) {
 		t.Fatalf("got %+v", p)
 	}
 
@@ -385,7 +385,7 @@ func TestWholeProject(t *testing.T) {
 		t.Error("no prompt")
 	}
 	run := runs[0]
-	if run.Task != 0 || run.Kind != project.RunProduct || run.Build != 1 || p.Builds[0].ProductReview == nil || p.Builds[0].ProductReview.Commit != p.Builds[0].EndSHA || p.Builds[0].ProductReview.Verdict != project.VerdictPass {
+	if run.Task != 0 || run.Kind != project.RunEvaluate || run.Build != 1 || p.Work.Batches[0].Candidate != p.Builds[0].EndSHA || p.Work.Batches[0].Verdict != project.VerdictPass {
 		t.Errorf("run %+v", run)
 	}
 	resp, log := b.do("GET", "/api/runs/"+run.ID+"/log", "")
@@ -448,10 +448,10 @@ func TestActions(t *testing.T) {
 		t.Errorf("got %+v", e)
 	}
 
-	if p := b.post(base+"/cancel", BuildRequest{Build: 1}); p.Phase != project.PhaseCancelled {
+	if p := b.post(base+"/cancel", struct{}{}); p.Phase != project.PhaseCancelled {
 		t.Errorf("cancelled: %s", p.Phase)
 	}
-	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "discard_work", "retry", "cancel", "continue"} {
+	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "discard_work", "retry", "cancel", "work"} {
 		b.fails("POST", base+"/"+name, struct{}{}, 409, "conflict")
 		b.fails("POST", "/api/projects/x/"+name, struct{}{}, 404, "not_found")
 	}
@@ -530,7 +530,7 @@ func TestErrors(t *testing.T) {
 	}
 	for body, message := range map[string]string{
 		``: "empty", `{`: "unexpected EOF", `{} {}`: "follows", `{"nme": "x"}`: `unknown field "nme"`, `{"name": 1}`: "number",
-		`{"brief": "` + strings.Repeat("x", maxBody) + `"}`: "larger than 8 MB",
+		`{"notes": "` + strings.Repeat("x", maxBody) + `"}`: "larger than 8 MB",
 	} {
 		resp, text := b.do("POST", "/api/projects", body)
 		var e ErrorResponse
@@ -758,7 +758,11 @@ func TestDeliveryPreview(t *testing.T) {
 	}
 }
 
-func TestContinueBuild(t *testing.T) {
+func ownWork(version int, brief string) WorkRequest {
+	return WorkRequest{Version: version, Operation: project.StartWork, Settings: WorkSettings{Mission: brief}}
+}
+
+func TestLaterBuild(t *testing.T) {
 	t.Parallel()
 	b := newBench(t, true)
 	p := b.create("Initial feature")
@@ -772,13 +776,12 @@ func TestContinueBuild(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	next := ContinueRequest{Version: p.Version, Brief: "Add reminders"}
-	b.fails("POST", base+"/continue", next, 409, "conflict")
+	next := ownWork(p.Version, "Add reminders")
+	b.fails("POST", base+"/work", next, 409, "conflict")
 	var first Build
 	var oldText, oldTask string
 	for build := 1; build <= 2; build++ {
 		if build == 2 {
-			b.fails("POST", base+"/cancel", BuildRequest{Build: 1}, 409, "conflict")
 			b.fails("POST", base+"/cancel", struct{}{}, 409, "conflict")
 		}
 		for round := 1; round <= 2; round++ {
@@ -825,8 +828,8 @@ func TestContinueBuild(t *testing.T) {
 		task := get[TaskDetails](b, base+"/tasks/1")
 		if build == 1 {
 			first, oldText, oldTask = got, text, task.Document
-			b.fails("POST", base+"/continue", ContinueRequest{Version: p.Version, Brief: "  "}, 400, "invalid")
-			b.fails("POST", base+"/continue", next, 409, "conflict") // from before the build
+			b.fails("POST", base+"/work", ownWork(p.Version, "  "), 400, "invalid")
+			b.fails("POST", base+"/work", next, 409, "conflict") // from before the build
 			next.Version = p.Version
 			file := filepath.Join(repo, "simulated", "task-1.md")
 			original, err := os.ReadFile(file)
@@ -836,18 +839,18 @@ func TestContinueBuild(t *testing.T) {
 			if err := os.WriteFile(file, []byte("mine"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			b.fails("POST", base+"/continue", next, 409, "conflict")
+			b.fails("POST", base+"/work", next, 409, "conflict")
 			if read, _ := os.ReadFile(file); string(read) != "mine" {
 				t.Fatal("edits lost")
 			}
 			if err := os.WriteFile(file, original, 0600); err != nil {
 				t.Fatal(err)
 			}
-			p = b.post(base+"/continue", next)
-			if p.TasksTotal != 0 || p.TasksFinished != 0 || p.HasIssues || p.Phase != project.PhasePlanning || len(p.Builds) != 2 || p.Builds[1].Brief != next.Brief {
+			p = b.post(base+"/work", next)
+			if p.RunState != project.StateActive || p.HasIssues || len(p.Work.Batches) != 2 || p.Work.Batches[1].Settings.Mission != next.Settings.Mission {
 				t.Fatalf("continued: %s %s", p.Phase, p.Error)
 			}
-			b.fails("POST", base+"/continue", next, 409, "conflict")
+			b.fails("POST", base+"/work", next, 409, "conflict")
 			continue
 		}
 		if p.Builds[0].Brief != first.Brief || p.Builds[0].EndSHA != first.EndSHA || got.StartSHA != first.EndSHA || text != oldText || task.Document != oldTask {
@@ -856,13 +859,13 @@ func TestContinueBuild(t *testing.T) {
 		if !strings.Contains(get[TaskDetails](b, base+"/tasks/4").Document, "task-4.md") {
 			t.Error("new task reads the old document")
 		}
-		if !strings.Contains(git("show", "HEAD:docs/architecture/todo-app/overview.md"), next.Brief) {
+		if !strings.Contains(git("show", "HEAD:docs/architecture/todo-app/overview.md"), next.Settings.Mission) {
 			t.Error("new design missing")
 		}
 		if list := get[[]ProjectSummary](b, "/api/projects"); len(list) != 1 || list[0].TasksTotal != 3 || list[0].TasksFinished != 3 {
 			t.Errorf("project progress %+v", list)
 		}
-		b.fails("POST", base+"/continue", next, 409, "conflict")
+		b.fails("POST", base+"/work", next, 409, "conflict")
 	}
 
 	if p.TasksTotal != 3 || p.TasksFinished != 3 || p.Tasks[0].Build != 1 || p.Tasks[3].Build != 2 {
@@ -882,7 +885,8 @@ func TestContinueBuild(t *testing.T) {
 		t.Fatalf("got %d planner turns", len(plans))
 	}
 	second := p.Builds[1]
-	p = b.post(base+"/continue", ContinueRequest{Version: p.Version, Brief: "Add search"})
+	b.post(base+"/work", ownWork(p.Version, "Add search"))
+	p = b.settle(p.ID)
 	if len(p.Builds) != 3 || p.Builds[1].Revision != 3 || p.Builds[2].StartSHA != second.EndSHA {
 		t.Fatalf("third build did not start at the second result: %+v", p.Builds)
 	}

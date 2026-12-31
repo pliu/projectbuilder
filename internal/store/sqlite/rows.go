@@ -96,30 +96,23 @@ var (
 
 const projectColumns = `id, slug, dir_name, name, notes, brief, source_kind, repo_url, base_branch, base_sha, work_branch, accepted_build, accepted_sha,
 	planner_agent, implementer_agent, reviewer_agent, phase, run_state, error, guidance, attempt, current_revision,
-	design_commit, delivery_kind, pr_url, pr_title, pr_body, state_version, created_at, updated_at, finished_at, improvement, product_review`
+	design_commit, delivery_kind, pr_url, pr_title, pr_body, state_version, created_at, updated_at, finished_at, work`
 
 func scanProject(r scanner) (p project.Project, err error) {
-	var improvement, review string
+	var work string
 	err = r.Scan(&p.ID, &p.Slug, &p.DirName, &p.Name, &p.Notes, &p.Brief, &p.Source, &p.RepoURL, &p.BaseBranch, &p.BaseSHA, &p.WorkBranch, &p.AcceptedBuild, &p.AcceptedSHA,
 		&p.Agents.Planner, &p.Agents.Implementer, &p.Agents.Reviewer, &p.Phase, &p.State, &p.Error, &p.Guidance, &p.Attempt, &p.CurrentRevision,
-		&p.DesignCommit, &p.Delivery, &p.PRURL, &p.PRTitle, &p.PRBody, &p.Version, timeInto{&p.CreatedAt}, timeInto{&p.UpdatedAt}, timeInto{&p.FinishedAt}, &improvement, &review)
-	if err == nil && improvement != "null" {
-		err = json.Unmarshal([]byte(improvement), &p.Improvement)
-	}
-	if err == nil && review != "null" {
-		err = json.Unmarshal([]byte(review), &p.ProductReview)
+		&p.DesignCommit, &p.Delivery, &p.PRURL, &p.PRTitle, &p.PRBody, &p.Version, timeInto{&p.CreatedAt}, timeInto{&p.UpdatedAt}, timeInto{&p.FinishedAt}, &work)
+	if err == nil {
+		err = json.Unmarshal([]byte(work), &p.Work)
 	}
 	return p, err
 }
 
-const buildColumns = "number, brief, start_sha, end_sha, last_round, revision, last_task, pr_url, pr_title, pr_body, finished_at, product_review"
+const buildColumns = "number, brief, start_sha, end_sha, last_round, revision, last_task, pr_url, pr_title, pr_body, finished_at"
 
 func scanBuild(r scanner) (v project.Build, err error) {
-	var review string
-	err = r.Scan(&v.Number, &v.Brief, &v.StartSHA, &v.EndSHA, &v.LastRound, &v.Revision, &v.LastTask, &v.PRURL, &v.PRTitle, &v.PRBody, timeInto{&v.FinishedAt}, &review)
-	if err == nil && review != "null" {
-		err = json.Unmarshal([]byte(review), &v.ProductReview)
-	}
+	err = r.Scan(&v.Number, &v.Brief, &v.StartSHA, &v.EndSHA, &v.LastRound, &v.Revision, &v.LastTask, &v.PRURL, &v.PRTitle, &v.PRBody, timeInto{&v.FinishedAt})
 	return v, err
 }
 

@@ -15,7 +15,7 @@ CREATE TABLE projects (
     planner_agent     TEXT NOT NULL,
     implementer_agent TEXT NOT NULL,
     reviewer_agent    TEXT NOT NULL,
-    phase             TEXT NOT NULL CHECK (phase IN ('setup', 'planning', 'approval', 'breakdown', 'implementation', 'delivery', 'completed', 'cancelled')),
+    phase             TEXT NOT NULL CHECK (phase IN ('setup', 'planning', 'approval', 'breakdown', 'implementation', 'completed', 'cancelled')),
     run_state         TEXT NOT NULL CHECK (run_state IN ('active', 'waiting', 'paused', 'failed', 'finished')),
     error             TEXT NOT NULL,
     guidance          TEXT NOT NULL,
@@ -30,8 +30,7 @@ CREATE TABLE projects (
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL,
     finished_at       TEXT,
-    improvement       TEXT NOT NULL,
-    product_review    TEXT NOT NULL
+    work              TEXT NOT NULL
 );
 
 -- The current build is on projects until another brief takes its place.
@@ -48,12 +47,11 @@ CREATE TABLE previous_builds (
     pr_title    TEXT NOT NULL,
     pr_body     TEXT NOT NULL,
     finished_at TEXT NOT NULL,
-    product_review TEXT NOT NULL,
     PRIMARY KEY (project_id, number)
 );
 
 -- Only the last batch can change. Keep older evidence out of the project row.
-CREATE TABLE improvement_history (
+CREATE TABLE work_history (
     project_id TEXT NOT NULL REFERENCES projects(id),
     ordinal INTEGER NOT NULL,
     batch TEXT NOT NULL,
@@ -161,7 +159,7 @@ CREATE TABLE runs (
     task_id             TEXT,
     stage               TEXT CHECK (stage IN ('correctness', 'cleanup')),
     iteration           INTEGER,
-    kind                TEXT NOT NULL CHECK (kind IN ('plan', 'breakdown', 'implement', 'review', 'inspect', 'scope', 'feedback', 'evaluate', 'product')),
+    kind                TEXT NOT NULL CHECK (kind IN ('plan', 'breakdown', 'implement', 'review', 'inspect', 'scope', 'feedback', 'evaluate')),
     agent               TEXT NOT NULL,
     status              TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'limited', 'interrupted')),
     not_before          TEXT,
@@ -193,7 +191,7 @@ CREATE INDEX open_runs ON runs (status) WHERE status IN ('queued', 'running');
 CREATE TABLE events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id TEXT NOT NULL REFERENCES projects (id),
-    type       TEXT NOT NULL CHECK (type IN ('created', 'repo_ready', 'questions_asked', 'answered', 'design_ready', 'changes_requested', 'approved', 'design_published', 'tasks_ready', 'task_started', 'task_implemented', 'task_reviewed', 'task_finished', 'delivery_started', 'completed', 'paused', 'resumed', 'attempt_failed', 'limited', 'failed', 'retried', 'cancelled', 'run_changed', 'details_changed', 'continued', 'improvement', 'product_review')),
+    type       TEXT NOT NULL CHECK (type IN ('created', 'repo_ready', 'questions_asked', 'answered', 'design_ready', 'changes_requested', 'approved', 'design_published', 'tasks_ready', 'task_started', 'task_implemented', 'task_reviewed', 'task_finished', 'paused', 'resumed', 'attempt_failed', 'limited', 'failed', 'retried', 'cancelled', 'run_changed', 'details_changed', 'continued', 'work')),
     message    TEXT NOT NULL,
     actor      TEXT NOT NULL,
     created_at TEXT NOT NULL,

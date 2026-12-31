@@ -2,7 +2,6 @@ package roles
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/pliu/projectbuilder/internal/markdown"
@@ -19,28 +18,19 @@ const (
 type PullRequest struct {
 	Title, Body string
 	HasDefects  bool // some are unresolved, and the body lists them
-	// Attempted is the body from a delivery that failed before the owner finished the build
-	// without publishing it. The pull request may already have it.
+	// Attempted is the body if only the first of these builds was published. The pull request
+	// may have it already, from an attempt that failed before that was recorded.
 	Attempted string
 }
 
-// DescribePullRequest writes the pull request for a finished build, or for all accepted
-// changes that the owner publishes together.
+// DescribePullRequest writes the pull request for all accepted builds that the owner publishes
+// together.
 func DescribePullRequest(s project.Snapshot, revisions []project.DesignRevision) PullRequest {
-	pr := PullRequest{Title: markdown.Shorten(markdown.OneLine(s.Project.Name), maxTitle)}
 	c := changes{s, revisions}
-	if i := s.Project.Improvement; !i.Publishing() {
-		pr.Body, pr.HasDefects = fit(func(limit int) (string, bool) { return c.build(s.BuildNumber(), limit) })
-	} else {
-		pr.Body, pr.HasDefects = fit(c.accepted)
-		// Only the first one can have been tried, since those after it wait for it.
-		if first := i.Unpublished[0]; c.batch(first) == nil {
-			body, defects := fit(func(limit int) (string, bool) { return c.build(first, limit) })
-			if pr.Attempted = body; len(i.Unpublished) == 1 {
-				pr.Body, pr.HasDefects = body, defects
-			}
-		}
-	}
+	builds := s.Project.Work.Unpublished
+	pr := PullRequest{Title: markdown.Shorten(markdown.OneLine(s.Project.Name), maxTitle)}
+	pr.Body, pr.HasDefects = fit(func(limit int) (string, bool) { return c.describe(builds, limit) })
+	pr.Attempted, _ = fit(func(limit int) (string, bool) { return c.describe(builds[:1], limit) })
 	return pr
 }
 
@@ -61,14 +51,18 @@ type changes struct {
 	revisions []project.DesignRevision
 }
 
-// batch returns the accepted batch that a build made, or nil if it is the owner's own.
-func (c changes) batch(build int) *project.Batch {
-	batches := c.Project.Improvement.Batches
-	i := slices.IndexFunc(batches, func(b project.Batch) bool { return b.Build == build && b.Decision == project.BatchAccepted })
-	if i < 0 {
-		return nil
+// describe says more about a single build of the owner's own than about several.
+func (c changes) describe(builds []int, limit int) (body string, hasDefects bool) {
+	if len(builds) == 1 && !c.discovered(builds[0]) {
+		return c.build(builds[0], limit)
 	}
-	return &batches[i]
+	return c.accepted(builds, limit)
+}
+
+// discovered reports whether a build made the agents' own proposals.
+func (c changes) discovered(build int) bool {
+	b := c.Project.AcceptedBatch(build)
+	return b != nil && b.Settings.Discover
 }
 
 // find returns a build with its tasks and the summary of its design.
@@ -91,32 +85,52 @@ func (c changes) find(number int) (b project.Build, tasks []project.Task, summar
 
 // accepted lists what has been accepted since the last publication. It leaves out the design,
 // tasks and defects of a later attempt that was rejected.
-func (c changes) accepted(limit int) (body string, hasDefects bool) {
+func (c changes) accepted(builds []int, limit int) (body string, hasDefects bool) {
 	var out strings.Builder
-	var defects string
+	var open, failed string
 	out.WriteString("## Accepted changes\n\n")
-	for _, number := range c.Project.Improvement.Unpublished {
-		// The next build is reviewed with what this one left open.
-		defects = ""
-		if batch := c.batch(number); batch != nil {
+	for _, number := range builds {
+		b, tasks, summary := c.find(number)
+		if batch := c.Project.AcceptedBatch(number); c.discovered(number) {
 			for _, item := range batch.Items {
 				if v := batch.ItemProposal(item); v != nil && item.Status == project.ItemPassed && !item.Removed {
 					fmt.Fprintf(&out, "- Build %d · %s (%s)\n", number, markdown.Escape(markdown.OneLine(v.Title)), batch.Candidate)
 				}
 			}
-			continue
+		} else {
+			fmt.Fprintf(&out, "- Build %d · %s (%s)\n", number, markdown.Escape(short(summary, limit)), b.EndSHA)
+			for _, t := range tasks {
+				fmt.Fprintf(&out, "  - %s\n", markdown.Escape(short(t.Title, limit)))
+			}
 		}
-		b, tasks, summary := c.find(number)
-		fmt.Fprintf(&out, "- Build %d · %s (%s)\n", number, markdown.Escape(short(summary, limit)), b.EndSHA)
-		for _, t := range tasks {
-			fmt.Fprintf(&out, "  - %s\n", markdown.Escape(short(t.Title, limit)))
-		}
-		// Unlike a batch, it is accepted even with open defects.
-		defects = openDefects(c.Snapshot, number, c.ReviewAfter(b.LastTask), limit)
+		// The next build is reviewed with the defects that this one left open.
+		open = openDefects(c.Snapshot, number, c.ReviewAfter(b.LastTask), limit)
+		failed += c.failedCheck(number, limit)
 	}
 	out.WriteString("\n")
-	out.WriteString(unresolved(defects))
-	return out.String(), defects != ""
+	out.WriteString(unresolved(open + failed))
+	return out.String(), open+failed != ""
+}
+
+// failedCheck says why the final check of a build failed that the owner accepted anyway.
+func (c changes) failedCheck(build, limit int) string {
+	batch := c.Project.AcceptedBatch(build)
+	if batch == nil || batch.FailedEvaluation() == "" {
+		return ""
+	}
+	return fmt.Sprintf("- Build %d: The final check failed\n", build) + details(limit, long(batch.Evaluation, limit))
+}
+
+// details belong to a list item, so they are indented. They are left out if there is no room.
+func details(limit int, texts ...string) string {
+	if limit < minDetail {
+		return ""
+	}
+	var out strings.Builder
+	for _, t := range texts {
+		out.WriteString("\n  " + strings.ReplaceAll(t, "\n", "\n  ") + "\n")
+	}
+	return out.String() + "\n"
 }
 
 // minDetail is the shortest text that is worth including besides a title.
@@ -133,7 +147,7 @@ func (c changes) build(number, limit int) (body string, hasDefects bool) {
 	for _, t := range tasks {
 		fmt.Fprintf(&out, "%d. %s (done)\n", t.Number, markdown.Escape(short(t.Title, limit)))
 	}
-	defects := openDefects(c.Snapshot, number, c.ReviewAfter(b.LastTask), limit)
+	defects := openDefects(c.Snapshot, number, c.ReviewAfter(b.LastTask), limit) + c.failedCheck(number, limit)
 	if defects != "" {
 		out.WriteString("\n" + unresolved(defects))
 	}
@@ -150,7 +164,7 @@ func unresolved(defects string) string {
 	if defects == "" {
 		return ""
 	}
-	return "## Unresolved defects\n\nThe reviews ended with these problems still open.\n\n" + defects
+	return "## Unresolved defects\n\nThese problems were still open when the owner accepted the changes.\n\n" + defects
 }
 
 // openDefects lists what the final review of a build left open.
@@ -158,26 +172,19 @@ func openDefects(s project.Snapshot, build int, review project.Task, limit int) 
 	var defects strings.Builder
 	for _, f := range s.OpenDefects(review) {
 		fmt.Fprintf(&defects, "- Build %d: %s\n", build, markdown.Escape(short(f.Title, limit)))
-		if limit < minDetail {
-			continue
-		}
-		var details []string
+		var parts []string
 		if f.File != "" {
 			location := short(strings.ReplaceAll(f.File, "`", "'"), limit)
 			if f.Line > 0 {
 				location = fmt.Sprintf("%s:%d", location, f.Line)
 			}
-			details = append(details, "`"+location+"`")
+			parts = append(parts, "`"+location+"`")
 		}
-		details = append(details, long(f.Body, limit))
+		parts = append(parts, long(f.Body, limit))
 		if f.ResponseAction == project.ResponseDisputed {
-			details = append(details, "The implementer disagreed:", long(f.ResponseNote, limit))
+			parts = append(parts, "The implementer disagreed:", long(f.ResponseNote, limit))
 		}
-		for _, d := range details {
-			// Indented text belongs to the list item.
-			defects.WriteString("\n  " + strings.ReplaceAll(d, "\n", "\n  ") + "\n")
-		}
-		defects.WriteString("\n")
+		defects.WriteString(details(limit, parts...))
 	}
 	return defects.String()
 }

@@ -1,55 +1,70 @@
 package roles
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-func TestProductReviewPrompt(t *testing.T) {
-	a := project.Action{Kind: project.EvaluateProduct}
-	p := project.Project{Slug: "sample", Brief: "Allow export", Details: project.Details{Notes: "private note"}, ProductReview: &project.ProductReview{Summary: "prior verdict"}}
-	p.AcceptedBuild = 1
-	s := project.Snapshot{Project: p, PreviousBuilds: []project.Build{{Number: 1, LastRound: 1, Brief: "Make notes"}}}
-	in := Input{Action: a, Snapshot: s, Rounds: []project.QuestionRound{
-		{Number: 1, Questions: []project.Question{{Text: "Old question", Answer: "stale answer"}}},
-		{Number: 2, Questions: []project.Question{{Text: "Format", Answer: "CSV"}}},
-	}}
-	prompt, err := promptOf(in, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, part := range []string{"Allow export", "docs/architecture/sample", "CSV", "end to end", "inconclusive", "Make notes"} {
-		if !strings.Contains(prompt, part) {
-			t.Errorf("missing %q in product prompt", part)
-		}
-	}
-	for _, part := range []string{"stale answer", "private note", "prior verdict"} {
-		if strings.Contains(prompt, part) {
-			t.Errorf("leaked %q", part)
+// The evaluator of the owner's own build gets what it is judged against, in plain sections.
+func TestOwnEvaluationPrompt(t *testing.T) {
+	first, _ := prompt(t, evaluating())
+	later, _ := prompt(t, evaluatingLater())
+	for part, in := range map[string][2]bool{
+		"docs/architecture/todo-app": {true, true}, "end to end": {true, true}, "numbered owner verification steps": {true, true},
+		"Reject changes that neither the brief nor the approved design calls for": {true, true}, "1 to 20 observations": {true, true},
+		"Sync?": {true, false}, "git diff empty result": {false, true}, "Make a todo list": {false, true}, "Sort by date": {false, true},
+		"Keep every write": {false, true}, "Lost write": {false, true}, "Check the saved file": {false, true}, "exit code 2": {false, true}, "1 failed": {false, true},
+		"No owner check configured": {false, false}, "batch.": {false, false}, "per selected item": {false, false}, notes: {false, false},
+	} {
+		if strings.Contains(first, part) != in[0] || strings.Contains(later, part) != in[1] {
+			t.Errorf("%q: first %v, later %v, want %v", part, !in[0], !in[1], in)
 		}
 	}
 }
 
-func TestProductReviewOutput(t *testing.T) {
-	parse := func(raw string) (project.Result, error) {
-		return ReadOutput(project.Action{Kind: project.EvaluateProduct}, project.Snapshot{}, func(string) ([]byte, error) { return []byte(raw), nil })
+func TestDelegatedPrompts(t *testing.T) {
+	const routine = "Decide routine implementation details"
+	assisted, _ := prompt(t, planning())
+	got, _ := prompt(t, delegated(planning()))
+	if strings.Contains(assisted, routine) || !strings.Contains(got, routine) || strings.Contains(got, "Design one integrated batch") {
+		t.Errorf("planner of a delegated build: %s", got)
 	}
-	for _, raw := range []string{
-		`{"verdict":"pass","summary":"ok"}`,
-		`{"verdict":"fail","summary":" ","evidence":["ok"]}`,
-		`{"verdict":"pass","summary":"ok","evidence":[" "]}`,
-		`{"verdict":"maybe","summary":"ok","evidence":["ok"]}`,
-		`{"verdict":"pass","summary":"ok","evidence":["` + strings.Repeat("x", 16000) + `"]}`,
+	in := approving()
+	if got, _ := prompt(t, in); !strings.Contains(got, in.DesignDir) || !strings.Contains(got, "the brief or the owner's answers call for everything") || !strings.Contains(got, "Sync?") || strings.Contains(got, "accepted design") {
+		t.Errorf("approval: %s", got)
+	}
+}
+
+func TestEvaluationOutput(t *testing.T) {
+	in := evaluating()
+	parse := func(verdict, summary string, evidence ...string) []string {
+		data, err := json.Marshal(map[string]any{"verdict": verdict, "summary": summary, "evidence": evidence, "verify": "1. Open it"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, problems := read(t, in, map[string]string{"result.json": string(data)})
+		return problems
+	}
+	for name, problems := range map[string][]string{
+		"no evidence":    parse("pass", "ok"),
+		"blank summary":  parse("fail", " ", "ok"),
+		"blank evidence": parse("pass", "ok", " "),
+		"bad verdict":    parse("maybe", "ok", "ok"),
+		"too much":       parse("pass", "ok", make([]string, 21)...),
 	} {
-		if _, err := parse(raw); err == nil {
-			t.Error("accepted invalid review")
+		if len(problems) == 0 {
+			t.Errorf("accepted %s", name)
 		}
 	}
-	r, err := parse(`{"verdict":"inconclusive","summary":"Cannot verify","evidence":["browser unavailable"]}`)
-	if err != nil || r.(project.ProductReview).Verdict != project.VerdictInconclusive {
-		t.Fatal(r, err)
+	if problems := parse("inconclusive", "Cannot verify", "browser unavailable", "tests pass"); problems != nil {
+		t.Error(problems)
+	}
+	in.Snapshot.Project.Work.Current().Settings.Discover = true
+	if parse("pass", "ok", "one", "two") == nil {
+		t.Error("accepted two observations for one item")
 	}
 }
 
@@ -71,9 +86,9 @@ func TestProductRepairPrompts(t *testing.T) {
 
 func TestCandidateCombinesProductAndBaselineReview(t *testing.T) {
 	in := Input{Action: project.Action{Kind: project.EvaluateCandidate}}
-	in.Snapshot.Project.Improvement = &project.Improvement{
-		Stage:   project.ImprovementEvaluate,
-		Batches: []project.Batch{{Base: "baseline-commit", Verdict: project.VerdictPass, Evaluation: "previous verdict"}},
+	in.Snapshot.Project.Work = &project.Work{
+		Stage:   project.WorkEvaluate,
+		Batches: []project.Batch{{Settings: discover, Base: "baseline-commit", Verdict: project.VerdictPass, Evaluation: "previous verdict"}},
 	}
 	in.Snapshot.Tasks = []project.Task{{Number: 1, RepairBrief: "Restore keyboard focus"}}
 	prompt, err := promptOf(in, nil)
@@ -83,15 +98,10 @@ func TestCandidateCombinesProductAndBaselineReview(t *testing.T) {
 }
 
 func TestReviewersReceiveOnlyCurrentAnswers(t *testing.T) {
-	for _, kind := range []project.ActionKind{project.CheckScope, project.EvaluateCandidate, project.EvaluateProduct} {
+	for _, kind := range []project.ActionKind{project.CheckScope, project.EvaluateCandidate, project.ReviewFeedback} {
 		in := Input{Action: project.Action{Kind: kind}, Rounds: []project.QuestionRound{{Number: 1, Questions: []project.Question{{Answer: "obsolete"}}}, {Number: 2, Questions: []project.Question{{Text: "Format", Answer: "CSV only"}}}}}
 		in.Snapshot.PreviousBuilds = []project.Build{{Number: 1, LastRound: 1}}
-		if kind != project.EvaluateProduct {
-			in.Snapshot.Project.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Batches: []project.Batch{{Build: 2, Session: "active"}}}
-			if kind == project.CheckScope {
-				in.Snapshot.Project.Improvement.Stage = project.ImprovementScope
-			}
-		}
+		in.Snapshot.Project.Work = &project.Work{Stage: project.WorkEvaluate, Batches: []project.Batch{{Build: 2, Session: "active"}}}
 		prompt, err := promptOf(in, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -147,12 +157,11 @@ func TestRepairReviewContext(t *testing.T) {
 	check([]string{"retain CSV"})
 	r.Status, r.Stage, r.Iteration = project.TaskDone, project.StageCleanup, 3
 	s.Findings = append(s.Findings, project.Finding{TaskID: r.ID, Stage: r.Stage, Iteration: 3, Kind: project.KindCleanup, Title: "optional refactor"})
-	in.Action = project.Action{Kind: project.EvaluateProduct}
+	in.Action = project.Action{Kind: project.EvaluateCandidate}
 	check([]string{"retain CSV"}, "previous build defect")
 	if s.Progress().HasIssues {
 		t.Fatal("superseded defects count after a clean review")
 	}
-	in.Action.Kind = project.EvaluateCandidate
-	s.Project.Improvement = &project.Improvement{Stage: project.ImprovementEvaluate, Batches: []project.Batch{{Build: 2}}}
+	s.Project.Work = &project.Work{Stage: project.WorkEvaluate, Batches: []project.Batch{{Build: 2, Settings: discover}}}
 	check(nil, "previous build defect")
 }

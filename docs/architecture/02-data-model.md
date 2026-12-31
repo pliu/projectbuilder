@@ -57,7 +57,7 @@ project 1--* question_round 1--* question
         1--* task 1--* finding
         1--* run
         1--* previous_build
-        1--* improvement_history (one per earlier batch)
+        1--* work_history (one per earlier batch)
         1--* event
 ```
 
@@ -77,7 +77,7 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `planner_agent`, `implementer_agent`, `reviewer_agent` | Agent names, fixed at creation |
 | `phase`, `run_state` | See [01-workflow.md](01-workflow.md#state) |
 | `error` | Why it is `failed`; empty otherwise |
-| `guidance` | Retry instructions, kept until an agent turn succeeds or the delivery, batch or operation ends |
+| `guidance` | Retry instructions, kept until an agent turn succeeds or the batch or operation ends |
 | `attempt` | Failed attempts at the current action; reset on success and on retry |
 | `current_revision` | 0 until a design exists |
 | `design_commit` | Set when the approved design is committed |
@@ -86,14 +86,13 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `state_version` | Increases with every workflow change; see below |
 | `accepted_build`, `accepted_sha` | The result the next build starts from. Build 0 is the imported repository. A sync changes only the commit |
 | `created_at`, `updated_at`, `finished_at` | |
-| `product_review` | Latest standard build verdict, commit and evidence, or JSON `null` |
-| `improvement` | Session state and latest batch, or JSON `null` |
+| `work` | Stage of the current work and its latest batch |
 
-### improvement_history
+### work_history
 
-The latest batch keeps ranked `proposals` and ordered `items`. Each item carries the numbers of its first and last task, its status and whether feedback has removed it. Archiving and starting a fresh assessment are atomic.
+Every [piece of work](01-workflow.md#pieces-of-work) is a batch. Its `settings` say who chose the work (`discover`), the brief or direction (`mission`), the `scope`, whether it is `delegated`, and the verification command (`check`). Its `items` carry the numbers of their first and last task, their status and whether feedback has removed them. A brief of the owner is a batch with a single item and number 0. Discovered work also keeps its ranked `proposals`. A project has a batch from its creation on, which holds the first settings during `setup`.
 
-Each row holds an earlier batch in full, including its comparison. The project ID and ordinal identify the row.
+Each row holds an earlier batch in full, including its comparison. The project ID and ordinal identify the row. Archiving a batch and starting the next are atomic.
 
 ### question_rounds and questions
 
@@ -102,9 +101,9 @@ Each row holds an earlier batch in full, including its comparison. The project I
 
 ### previous_builds
 
-Starting another build archives the completed build here. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields, product review and completion time. Build numbers start at 1. The current build uses the project’s brief and base SHA. Its end SHA is the final reviewed commit, including any build review fixes.
+Starting another build archives the last one here. Each row holds its number, brief, start and end commit IDs, last question round, approved revision, last task, PR fields and completion time. Build numbers start at 1. The current build uses the project’s brief and base SHA. Its end SHA is the final reviewed commit, including any build review fixes.
 
-The transaction that accepts a follow-up brief archives the previous build, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. Every build uses a separate candidate checkout until its result is promoted.
+The transaction that starts a follow-up build archives the previous build, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. Every build uses a separate candidate checkout until its result is promoted.
 
 ### design_revisions, design_documents and design_comments
 
@@ -149,8 +148,8 @@ One row per agent attempt.
 |---|---|
 | `id`, `project_id`, `task_id`, `stage`, `iteration` | The last three are empty for planner runs |
 | `output_run_id` | The attempt that owns the output directory. An attempt that continues a suspended turn keeps the original ID. |
-| `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `scope`, `feedback`, `evaluate` (a batch) or `product` (a standard build). |
-| `build`, `session`, `batch` | Owner of the run. Assessment runs before selection have build number zero |
+| `kind` | `plan`, `breakdown`, `implement`, `review`, `inspect`, `scope`, `feedback`, or `evaluate` (the final check). |
+| `build`, `session`, `batch` | Owner of the run. `batch` is zero for work that the owner described. Inspections have build number zero |
 | `agent` | Name of the agent used |
 | `status` | `queued`, `running`, `succeeded`, `failed`, `limited`, `interrupted` |
 | `not_before` | When the agent can work again, if the run is waiting for a usage limit or met one. Cleared when a waiting run starts; otherwise kept, so that the hold survives a restart. Lifting a hold moves later times to the present |
@@ -181,7 +180,7 @@ The history shown in the UI is assembled from `question_rounds`, `design_revisio
 
 ## Concurrent changes
 
-A human can pause or cancel while a turn is finishing. Every workflow change therefore states the `state_version` it was based on, and fails if the stored one differs. When the engine loses that race, it discards the turn's result and reloads the project.
+A human can pause or discard while a turn is finishing. Every workflow change therefore states the `state_version` it was based on, and fails if the stored one differs. When the engine loses that race, it discards the turn's result and reloads the project.
 
 Edits to the name and notes do not touch `state_version`, so typing a note can never discard an agent's work. If they change anything, they add an event in the same transaction.
 
@@ -201,4 +200,6 @@ A crash before step 3 leaves the old state, and repeating the action overwrites 
 
 ## Database initialization
 
-The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with the current schema version and refuses all others. SQLite uses WAL mode and enforces foreign keys.
+The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with the current schema version and refuses all others, with one exception. SQLite uses WAL mode and enforces foreign keys.
+
+**Version 5** is converted once, because it kept the owner's briefs apart from discovered work. The server first saves a copy of the database beside it, `projectbuilder.db.v5-<time>`. Then one transaction creates the current tables and copies every row, turning each build from a brief into a batch with its brief, commits, tasks and last review. If a project is unfinished, the server names it and leaves the database unchanged. [convert.go](../../internal/store/sqlite/convert.go) can be deleted when no such database is left.
