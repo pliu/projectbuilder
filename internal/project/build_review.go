@@ -130,6 +130,10 @@ func (s Snapshot) Progress() Progress {
 		}
 	}
 	p.HasIssues = s.LastReview(tasks).Status == TaskDoneWithIssues
+	if s.Project.Phase == PhaseCompleted {
+		accepted := s.Project.AcceptedBatch(s.Project.AcceptedBuild)
+		p.HasIssues = p.HasIssues || accepted != nil && accepted.FailedEvaluation() != ""
+	}
 	return p
 }
 

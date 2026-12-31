@@ -49,7 +49,7 @@ test("assesses an imported branch before creating the first design", async ({ pa
   const done = await get();
   expect(done.accepted).toBe(1);
   expect(done.builds).toHaveLength(1);
-  expect(done.builds[0]?.start_sha).toBe(base);
+  expect(done.work.batches[0]?.base).toBe(base);
   expect(app.git(repo, "show-ref")).toBe(refs);
 });
 
@@ -63,5 +63,7 @@ test("an import without suggestions can start with the owner's own build", async
   await page.getByLabel("What should change next?").fill("Add search");
   await page.getByRole("button",{name:"Start build"}).click();
   await expect(page.getByRole("heading",{name:"3 questions for you"})).toBeVisible();
-  expect((await get()).builds).toMatchObject([{number:1,start_sha:base,brief:"Add search"}]);
+  const p = await get();
+  expect(p.builds).toMatchObject([{number:1,brief:"Add search"}]);
+  expect(p.work.batches.at(-1)?.base).toBe(base);
 });

@@ -6,7 +6,7 @@ import { ConfirmButton } from "../../components/Confirm";
 import { ErrorNotice } from "../../components/Notice";
 import { readDraft, useDraft } from "../../draft";
 import { formatDollars } from "../../format";
-import { workName } from "../../status";
+import { currentBatch, workName } from "../../status";
 import { DeliveryResult } from "./DeliveryResult";
 import { Comparison, ProposalSelection, type Send } from "./WorkDecision";
 import { settingsFrom, workAfter, WorkFields } from "./WorkFields";
@@ -20,7 +20,7 @@ export function WorkPanel({ project: p, actions }: Props) {
   const [open, setOpen] = useState(() => readDraft(draftKey) !== undefined);
   const asking = open || p.blank;
   const { work } = p;
-  const batch = work.batches.at(-1);
+  const batch = currentBatch(p);
   const can = (operation: WorkOperation) => p.allowed_operations.includes(operation);
   const send: Send = async (operation, fields) => {
     const ok = await actions.run("work", { operation, version: p.version, ...fields });
@@ -34,7 +34,7 @@ export function WorkPanel({ project: p, actions }: Props) {
   );
   if (can("start")) return (
     <section className="panel work">
-      {batch?.reason && <p><strong>{batch.reason}</strong>{!p.blank && <> · {p.accepted ? "Accepted build " + p.accepted : "Imported baseline"}</>}</p>}
+      {batch.reason && <p><strong>{batch.reason}</strong>{!p.blank && <> · {p.accepted ? "Accepted build " + p.accepted : "Imported baseline"}</>}</p>}
       <div className="buttons">
         {publish}
         {can("sync") && <ConfirmButton label="Sync with upstream" disabled={actions.pending}
@@ -47,7 +47,7 @@ export function WorkPanel({ project: p, actions }: Props) {
   );
   if (work.operation) return can("discard") ?
     <button className="button" onClick={() => send("discard")}>Stop {work.operation}</button> : null;
-  if (!batch || work.stage === "finished" || work.stage === "setup") return null;
+  if (work.stage === "finished" || work.stage === "setup") return null;
   const { discover, delegated, mission, scope } = batch.settings;
   const error = actions.error instanceof ApiError ? actions.error.fields["work"] : undefined;
   const selecting = can("select");
@@ -92,14 +92,14 @@ export function WorkPanel({ project: p, actions }: Props) {
 interface StartProps {
   project: Project;
   draftKey: string;
-  previous: Batch | undefined;
+  previous: Batch;
   actions: ProjectActions;
   send: Send;
   close: () => void;
 }
 
 function Start({ project: p, draftKey, previous, actions, send, close }: StartProps) {
-  const [draft, setDraft, clear] = useDraft(draftKey, workAfter(previous?.settings));
+  const [draft, setDraft, clear] = useDraft(draftKey, workAfter(previous.settings));
   const errors = actions.error instanceof ApiError ? actions.error.fields : {};
   const settings = settingsFrom(draft, p.blank);
   return (

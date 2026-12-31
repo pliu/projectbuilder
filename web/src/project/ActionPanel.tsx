@@ -15,6 +15,7 @@ import { Decision, type ReviewActions } from "./Decision";
 import { turnsPath } from "../routes";
 import { OpenDefects } from "./OpenDefects";
 import { QuestionForm } from "./QuestionForm";
+import { ReviewerConcern } from "./ReviewerConcern";
 
 interface Props {
   project: Project;
@@ -138,6 +139,7 @@ function Review({ project: p, actions }: Props) {
   return (
     <Panel title={`Review revision ${latest.number}`} needsYou>
       <p>Read the design, then approve it or ask for changes.</p>
+      <ReviewerConcern project={p} />
       {!reading && (
         <>
           <p>
@@ -193,10 +195,18 @@ function Cancelled({ project: p }: { project: Project }) {
 function Completed({ project: p }: { project: Project }) {
   const review = p.build_reviews.findLast(r => r.build === p.accepted);
   const issues = review?.status === "done_with_issues";
+  // One with another reason failed for its open defects.
+  const check = p.work.batches.find(b => p.accepted > 0 && b.build === p.accepted && b.verdict === "fail" && !b.reason);
   return (
     <Panel title={status(p).text}>
       {p.blank ? <p>Describe what to build.</p> : <DeliveryResult project={p} />}
       {issues && <OpenDefects review={review} />}
+      {check && (
+        <section>
+          <h3>Failed final check of build {check.build}</h3>
+          <p className="text">{check.evaluation}</p>
+        </section>
+      )}
     </Panel>
   );
 }

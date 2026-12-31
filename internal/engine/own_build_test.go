@@ -116,6 +116,9 @@ func TestBuildReviewDiffs(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(turn.WorkDir, name), []byte(name), 0600); err != nil {
 				return nil, err
 			}
+			if h.Iteration == 2 { // the next review's diff starts at the commit that this replaces
+				runGit(t, turn.WorkDir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--amend", "-m", "mine")
+			}
 		}
 		if h.BuildReview && h.Kind == "review" {
 			m := command.FindStringSubmatch(turn.Prompt)

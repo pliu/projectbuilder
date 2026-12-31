@@ -93,8 +93,8 @@ Wraps the `git` command.
 
 The functions in [`internal/gitops`](../../internal/gitops) fall into three groups:
 
-- **Setup, promotion and publishing**, in `repo.go` and `candidate.go`: `Init` and `Import` make the owner's checkout, `Candidate` the one for a build, and `PlannerCheckout` a disposable one. `PrepareSync` merges upstream, `Promote` moves the owner's checkout forward, and `Push` publishes a commit.
-- **Work in the candidate**: `ResetTo`, `CommitDesign`, `Checkpoint` and `Squash`. They first undo whatever an agent did to the repo's own data, so they must never run in the owner's checkout.
+- **Setup, promotion and publishing**, in `repo.go` and `candidate.go`: `Init` and `Import` make the owner's checkout, `Candidate` the one for a build, and `DisposableCheckout` a disposable one. `PrepareSync` merges upstream, `Promote` moves the owner's checkout forward, and `Push` publishes a commit.
+- **Work in the candidate**: `ResetTo`, `ResetAll`, `CommitDesign`, `Checkpoint` and `Squash`. They first undo whatever an agent did to the repo's own data, so they must never run in the owner's checkout.
 - **Checks**, which change nothing: `CheckContinuation` and `Contains` for the owner's checkout, and `CheckUnfinished` and `AtCommit` for that of a stopped turn.
 
 `Source` is a URL plus an optional token. Safety rules:
@@ -105,7 +105,7 @@ The functions in [`internal/gitops`](../../internal/gitops) fall into three grou
 - **With a token, git contacts the address that was checked.** The user's own `insteadOf` settings don't apply, and redirects are not followed with the token. If a repo on GitHub was renamed, git is given its new address, as long as that is on GitHub too.
 - **Only** `https`, `ssh` and local paths are accepted as sources.
 
-`Checkpoint` stages everything except new files that the repo ignores, including changes the agent committed itself and renames that change only upper and lower case. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn. `Checkpoint` first restores the design's folder to the approved commit. In every checkout, git stores and checks out that folder byte for byte, so that neither an agent's attributes nor those of the repo convert it. `Promote` is the only function that changes the owner's checkout. It accepts only a clean one, runs a fast-forward that refuses to overwrite ignored files, and does nothing if the branch already has the commit. If git stops halfway, the error says so and how to undo the partial update.
+`Checkpoint` stages everything except new files that the repo ignores, including changes the agent committed itself and renames that change only upper and lower case. `ResetTo` keeps ignored files such as `node_modules`, so dependencies aren't reinstalled each turn. `ResetAll` removes them too, when work resumes after the owner could try the candidate. `Checkpoint` first restores the design's folder to the approved commit. In every checkout, git stores and checks out that folder byte for byte, so that neither an agent's attributes nor those of the repo convert it. `Promote` is the only function that changes the owner's checkout. It accepts only a clean one, runs a fast-forward that refuses to overwrite ignored files, and does nothing if the branch already has the commit. If git stops halfway, the error says so and how to undo the partial update.
 
 ## hosting
 
@@ -188,6 +188,7 @@ The registry identifies test agents by their optional `TestOnly` method. Creatio
 | `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `claude`, `claude`, `codex` | Preselected in the form |
 | `CLAUDE_MODEL`, `CODEX_MODEL`, `AGY_MODEL` | `claude-opus-5-6`, `gpt-6.3-astra`, `gemini-4-neon-xhigh` | Model for each CLI |
 | `AGENT_TIMEOUT` | `60m` | Limit for one turn |
+| `CHECK_TIMEOUT` | `30m` | Limit for one run of a verification command |
 | `MAX_CONCURRENCY` | `2` | Simultaneous turns per agent |
 | `LIMIT_COOLDOWN` | `1h` | Hold time when a usage limit gives no reset time |
 | `ENABLE_SIMULATED_AGENT` | `false` | Register the simulator. The development launcher defaults to true. |

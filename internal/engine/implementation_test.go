@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -308,13 +309,12 @@ func TestDelivery(t *testing.T) {
 		b := newBench(t)
 		dir, d := remote(t)
 		d.Delivery = project.DeliveryDryRun
-		id, _ := b.build(d, "[sim:one-task] [sim:never-pass]")
-		b.operate(id, project.AcceptBatch)
+		id, _ := b.build(d, "[sim:one-task]")
 		s := b.operate(id, project.PublishWork)
 		if got := branches(t, dir); got != untouched || len(b.hosting.open) > 0 {
 			t.Errorf("branches %s, pull requests %v", got, b.hosting.open)
 		}
-		if p := s.Project; p.PRTitle != "Todo app" || !strings.Contains(p.PRBody, "Unresolved defects") || p.PRURL != "" {
+		if p := s.Project; p.PRTitle != "Todo app" || p.PRBody == "" || p.PRURL != "" {
 			t.Errorf("pull request %q %q %q", p.PRTitle, p.PRBody, p.PRURL)
 		}
 	})
@@ -357,10 +357,7 @@ func TestDelivery(t *testing.T) {
 				t.Errorf("branches %s", branches(t, dir))
 			}
 			want := hosting.PullRequest{Title: p.PRTitle, Body: p.PRBody, Head: p.WorkBranch, Base: "trunk", Draft: c.draft}
-			if len(b.hosting.open) == 1 {
-				b.hosting.open[0].AttemptedBody = "" // only matters if one is open already
-			}
-			if len(b.hosting.open) != 1 || b.hosting.open[0] != want || p.PRURL != "https://example.com/pr/1" {
+			if len(b.hosting.open) != 1 || !reflect.DeepEqual(b.hosting.open[0], want) || p.PRURL != "https://example.com/pr/1" {
 				t.Errorf("pull requests %+v, url %s", b.hosting.open, p.PRURL)
 			}
 			if c.draft != strings.Contains(p.PRBody, "Unresolved defects") {

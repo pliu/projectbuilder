@@ -86,7 +86,7 @@ func newBench(t *testing.T, run bool) *bench {
 	disk := workspace.NewDisk(dir)
 	eng := engine.New(engine.Deps{
 		Store: db, Workspace: disk, Agents: agents, Hosting: github, Log: slog.New(slog.DiscardHandler),
-		AgentTimeout: time.Minute, MaxConcurrency: 2, LimitCooldown: time.Hour,
+		AgentTimeout: time.Minute, CheckTimeout: time.Minute, MaxConcurrency: 2, LimitCooldown: time.Hour,
 	})
 	b.engine = eng
 	if run {
@@ -385,7 +385,7 @@ func TestWholeProject(t *testing.T) {
 		t.Error("no prompt")
 	}
 	run := runs[0]
-	if run.Task != 0 || run.Kind != project.RunEvaluate || run.Build != 1 || p.Work.Batches[0].Candidate != p.Builds[0].EndSHA || p.Work.Batches[0].Verdict != project.VerdictPass {
+	if run.Task != 0 || run.Kind != project.RunEvaluate || run.Build != 1 || p.Work.Batches[0].Candidate != p.Tasks[len(p.Tasks)-1].Commit || p.Work.Batches[0].Verdict != project.VerdictPass {
 		t.Errorf("run %+v", run)
 	}
 	resp, log := b.do("GET", "/api/runs/"+run.ID+"/log", "")
@@ -454,6 +454,21 @@ func TestActions(t *testing.T) {
 	for _, name := range []string{"answers", "approve", "feedback", "pause", "resume", "discard_work", "retry", "cancel", "work"} {
 		b.fails("POST", base+"/"+name, struct{}{}, 409, "conflict")
 		b.fails("POST", "/api/projects/x/"+name, struct{}{}, 404, "not_found")
+	}
+}
+
+func TestDesignLeftToTheOwner(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, true)
+	req := request("Save notes [sim:scope]")
+	req.Work.Delegated = true
+	var p Project
+	b.call("POST", "/api/projects", req, 201, &p)
+	for p = b.settle(p.ID); p.Phase == project.PhasePlanning; p = b.settle(p.ID) {
+		b.post("/api/projects/"+p.ID+"/answers", AnswersRequest{Round: len(p.Rounds)})
+	}
+	if p.Phase != project.PhaseApproval || p.Work.Batches[0].Escalation != "Review the proposed scope." {
+		t.Errorf("%s %s: %+v", p.Phase, p.Error, p.Work.Batches[0])
 	}
 }
 
@@ -779,6 +794,7 @@ func TestLaterBuild(t *testing.T) {
 	next := ownWork(p.Version, "Add reminders")
 	b.fails("POST", base+"/work", next, 409, "conflict")
 	var first Build
+	var accepted Batch
 	var oldText, oldTask string
 	for build := 1; build <= 2; build++ {
 		if build == 2 {
@@ -820,14 +836,14 @@ func TestLaterBuild(t *testing.T) {
 		if p.Phase != project.PhaseCompleted || len(p.Builds) != build || len(p.Tasks) != 3*build {
 			t.Fatalf("build %d: %s %s (%d tasks)", build, p.Phase, p.Error, len(p.Tasks))
 		}
-		got := p.Builds[build-1]
-		if got.Number != build || got.EndSHA == "" || got.EndSHA != git("rev-parse", "HEAD") || got.EndSHA != p.Tasks[3*build-1].Commit || got.StartSHA != git("rev-parse", "HEAD~4") || git("branch", "--show-current") != "main" {
-			t.Fatalf("commit range: %+v", got)
+		got, work := p.Builds[build-1], p.Work.Batches[build-1]
+		if got.Number != build || work.Build != build || work.Candidate == "" || work.Candidate != git("rev-parse", "HEAD") || work.Candidate != p.Tasks[3*build-1].Commit || work.Base != git("rev-parse", "HEAD~4") || git("branch", "--show-current") != "main" {
+			t.Fatalf("commit range: %+v, %+v", got, work)
 		}
 		_, text := b.do("GET", base+"/designs/1/overview.md", "")
 		task := get[TaskDetails](b, base+"/tasks/1")
 		if build == 1 {
-			first, oldText, oldTask = got, text, task.Document
+			first, accepted, oldText, oldTask = got, work, text, task.Document
 			b.fails("POST", base+"/work", ownWork(p.Version, "  "), 400, "invalid")
 			b.fails("POST", base+"/work", next, 409, "conflict") // from before the build
 			next.Version = p.Version
@@ -853,7 +869,7 @@ func TestLaterBuild(t *testing.T) {
 			b.fails("POST", base+"/work", next, 409, "conflict")
 			continue
 		}
-		if p.Builds[0].Brief != first.Brief || p.Builds[0].EndSHA != first.EndSHA || got.StartSHA != first.EndSHA || text != oldText || task.Document != oldTask {
+		if p.Builds[0].Brief != first.Brief || p.Work.Batches[0].Candidate != accepted.Candidate || work.Base != accepted.Candidate || text != oldText || task.Document != oldTask {
 			t.Fatal("earlier build changed")
 		}
 		if !strings.Contains(get[TaskDetails](b, base+"/tasks/4").Document, "task-4.md") {
@@ -884,10 +900,10 @@ func TestLaterBuild(t *testing.T) {
 	if len(plans) != 7 {
 		t.Fatalf("got %d planner turns", len(plans))
 	}
-	second := p.Builds[1]
+	second := p.Work.Batches[1]
 	b.post(base+"/work", ownWork(p.Version, "Add search"))
 	p = b.settle(p.ID)
-	if len(p.Builds) != 3 || p.Builds[1].Revision != 3 || p.Builds[2].StartSHA != second.EndSHA {
+	if len(p.Builds) != 3 || p.Builds[1].Revision != 3 || p.Work.Batches[2].Base != second.Candidate {
 		t.Fatalf("third build did not start at the second result: %+v", p.Builds)
 	}
 	_, approved := b.do("GET", base+"/designs/3/overview.md", "")

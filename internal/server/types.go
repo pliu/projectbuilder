@@ -100,8 +100,6 @@ type Project struct {
 type Build struct {
 	Number     int        `json:"number"`
 	Brief      string     `json:"brief"`
-	StartSHA   string     `json:"start_sha"`
-	EndSHA     string     `json:"end_sha"`
 	Revision   int        `json:"revision"`
 	LastTask   int        `json:"last_task"`
 	PRURL      string     `json:"pr_url"`
@@ -321,7 +319,6 @@ type Proposal struct {
 	Effort       string                 `json:"effort"`
 	Criteria     []string               `json:"criteria"`
 	Status       project.ProposalStatus `json:"status"`
-	Reason       string                 `json:"reason"`
 }
 
 type Measurement struct {
@@ -359,6 +356,7 @@ type Batch struct {
 	Evidence   []string              `json:"evidence"`
 	Decision   project.BatchDecision `json:"decision" tstype:"BatchDecision | ''"`
 	Reason     string                `json:"reason"`
+	Escalation string                `json:"escalation"`
 }
 
 type Work struct {

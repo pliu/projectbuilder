@@ -137,7 +137,7 @@ func (s Snapshot) operate(cmd Command, r Operate) (Change, error) {
 		case DismissProposal:
 			v.Status, v.Reason = ProposalDismissed, text
 			if !slices.ContainsFunc(i.Current().Proposals, func(v Proposal) bool { return v.Status != ProposalDismissed }) {
-				b.finishBatch(BatchNoChange, "All proposals dismissed", true)
+				b.finishBatch(BatchNoChange, "All proposals dismissed")
 			}
 		case DeferProposal:
 			v.Status, v.Reason = ProposalDeferred, text
@@ -147,7 +147,7 @@ func (s Snapshot) operate(cmd Command, r Operate) (Change, error) {
 	case RerunEvaluation:
 		i.Stage, p.State, p.Guidance = WorkMeasure, StateActive, text
 	case RejectBatch:
-		b.finishBatch(BatchRejected, "Rejected by owner", false)
+		b.finishBatch(BatchRejected, "Rejected by owner")
 	case RequestBatchChanges:
 		if err := b.requestFeedback(r.Items, text); err != nil {
 			return Change{}, err
@@ -156,7 +156,7 @@ func (s Snapshot) operate(cmd Command, r Operate) (Change, error) {
 		if i.Operation != "" {
 			p.endOperation()
 		} else {
-			b.finishBatch(BatchDiscarded, "Stopped by owner", true)
+			b.finishBatch(BatchDiscarded, "Stopped by owner")
 		}
 	}
 	b.event(EventWork, "Owner request · %s", r.Operation)

@@ -235,12 +235,15 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		}
 		b.Tasks = []Task{t}
 		if t.IsBuildReview() {
+			if t.Finished() {
+				p.Work.Stage = WorkMeasure
+			}
 			break
 		}
 		b.trackItem(s, t)
 		if t.Finished() && t.Number == s.Tasks[len(s.Tasks)-1].Number {
 			if !p.Work.Current().changed() {
-				b.finishBatch(BatchNoChange, "No product changes to apply", false)
+				b.finishBatch(BatchNoChange, "No product changes to apply")
 			} else {
 				b.startBuildReview(s, t)
 			}
@@ -288,6 +291,7 @@ func (b *builder) ask(s Snapshot, r QuestionsAsked) error {
 func (b *builder) design(s Snapshot, r DesignWritten) error {
 	p := &b.Project
 	p.CurrentRevision++
+	p.Work.Current().Escalation = ""
 	if current := s.BuildRevision(); current != nil && len(current.Comments) > 0 {
 		previous := *current
 		answers, err := byID(r.Responses)

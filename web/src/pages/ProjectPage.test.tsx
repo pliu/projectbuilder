@@ -321,15 +321,42 @@ test("rechecks a step that is still stopping even without another workflow event
 });
 
 test("shows commits only for builds that are in the repo", async () => {
-  const build = (number: number) => ({ number, brief: "x", start_sha: "a".repeat(40), end_sha: String(number).repeat(40), revision: number, last_task: number,
+  const build = (number: number) => ({ number, brief: "x", revision: number, last_task: number,
     pr_url: "", finished_at: "2026-12-03T10:00:00Z" });
-const decided = (number: number, decision: Batch["decision"]) => batch({ number, build: number, decision, settings: settings({ discover: true }) });
+  const decided = (number: number, decision: Batch["decision"]) =>
+    batch({ number, build: number, decision, base: "a".repeat(40), candidate: String(number).repeat(40), settings: settings({ discover: true }) });
   await open({
     phase: "completed", run_state: "finished", accepted: 1, builds: [build(1), build(2), build(3)] as unknown as Project["builds"],
     work: { operation: "", stage: "finished", batches: [decided(1, "accepted"), decided(2, "rejected"), decided(3, "discarded")] },
   });
   expect(screen.getByText(`${"a".repeat(10)}..${"1".repeat(10)}`)).toBeInTheDocument();
   expect(screen.queryByText(/\.\.[23]/)).toBeNull();
+  expect(screen.getAllByText("a".repeat(10))).toHaveLength(2); // where the others began
+  expect(screen.getByText("Build 1", { selector: ".project-title span" })).toBeInTheDocument(); // not a rejected one
+});
+
+test("the next brief is shown before its build begins", async () => {
+  const built = { number: 1, brief: "Old", revision: 1, last_task: 1, pr_url: "", finished_at: "2026-12-03T10:00:00Z" };
+  const next = (change: Partial<Batch>): Project["work"] => ({ operation: "", stage: "prepare", batches: [
+    batch({ build: 1, decision: "accepted", settings: settings({ mission: "Old" }) }), batch({ build: 0, settings: settings({ mission: "New" }), ...change }),
+  ] });
+  const server = await open({ builds: [built], work: next({}) });
+  const brief = () => screen.getByRole("heading", { name: /brief|assessment/i }).closest("section")!;
+  expect(brief()).toHaveTextContent("Current briefNew");
+  expect(screen.queryByText("Build 1", { selector: ".project-title span" })).toBeNull();
+  server.change({ builds: [built], work: next({ settings: settings({ discover: true, mission: "Faster" }) }) });
+  await waitFor(() => expect(brief()).toHaveTextContent("Repository assessmentFaster"));
+  server.change({ phase: "completed", run_state: "finished", builds: [built], work: next({ decision: "discarded" }) });
+  await waitFor(() => expect(brief()).toHaveTextContent("Old"));
+});
+
+test("no phase is done while agents inspect a project without a build", async () => {
+  const inspecting: Partial<Project> = { phase: "completed", accepted: 0,
+    work: { operation: "", stage: "inspect", batches: [batch({ build: 0, number: 1, settings: settings({ discover: true }) })] } };
+  const server = await open(inspecting);
+  expect(screen.queryByRole("list", { name: "Phases" })).toBeNull();
+  server.change({ ...inspecting, accepted: 1 });
+  expect(await screen.findByRole("list", { name: "Phases" })).toBeInTheDocument();
 });
 
 test("names a batch, but only the builds of the owner's own work", async () => {

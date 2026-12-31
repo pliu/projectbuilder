@@ -50,7 +50,7 @@ func (a *action) checkScope(ctx context.Context) (project.Result, error) {
 	return checked, a.Workspace.SaveApproval(p, rev)
 }
 
-// measureBaseline records what the owner's check says about the version to improve.
+// measureBaseline records what the owner's check says about the version that the work starts from.
 func (a *action) measureBaseline(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	c := p.Work.Current()
@@ -70,11 +70,24 @@ func (a *action) measureBaseline(ctx context.Context) (project.Result, error) {
 	return project.WorkResult{Action: a.Kind, Measurement: m, Summary: "Recorded the baseline"}, nil
 }
 
+// reviewFeedback decides whether the owner's feedback needs a new design.
+func (a *action) reviewFeedback(ctx context.Context) (project.Result, error) {
+	if err := a.resetAll(ctx, a.snapshot.Project, a.snapshot.SavedCommit()); err != nil {
+		return nil, err
+	}
+	return a.turn(ctx)
+}
+
 func (a *action) measureCandidate(ctx context.Context) (project.Result, error) {
 	p := a.snapshot.Project
 	c := p.Work.Current()
 	r := project.WorkResult{Action: a.Kind}
 	r.Candidate = a.snapshot.SavedCommit()
+	if c.After != nil { // the owner has asked for another check
+		if err := a.resetAll(ctx, p, r.Candidate); err != nil {
+			return nil, err
+		}
+	}
 	diff, err := gitops.CandidateDiff(ctx, a.Workspace.CandidateDir(p), c.Base, r.Candidate, p.DocsDir())
 	if err != nil {
 		return nil, err

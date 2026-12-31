@@ -50,8 +50,8 @@ const (
 	ItemSatisfied ItemStatus = "satisfied" // without changes to the product
 )
 
-// ProposalStatus says what has become of a proposal. A selected one takes the status of
-// its finished item and then the decision on the batch.
+// ProposalStatus says what has become of a proposal. A selected one keeps that status until
+// the decision on its batch.
 type ProposalStatus string
 
 const (
@@ -59,7 +59,6 @@ const (
 	ProposalDeferred  ProposalStatus = "deferred"
 	ProposalDismissed ProposalStatus = "dismissed"
 	ProposalSelected  ProposalStatus = "selected"
-	ProposalPassed    ProposalStatus = "passed"
 	ProposalSatisfied ProposalStatus = "satisfied"
 	ProposalAccepted  ProposalStatus = "accepted"
 	ProposalRejected  ProposalStatus = "rejected"
@@ -140,6 +139,8 @@ type Batch struct {
 	Build     int             `json:"build"`
 	Candidate string          `json:"candidate"`
 	Critique  string          `json:"critique"`
+	// Escalation says why the reviewer left the approval of a delegated design to the owner.
+	Escalation string `json:"escalation,omitempty"`
 	// Inspection is only set between the two inspections.
 	Inspection *Inspection `json:"inspection,omitempty"`
 	Proposals  []Proposal  `json:"proposals"`

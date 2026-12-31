@@ -108,6 +108,16 @@ Stay within the approved scope and follow the owner's guidance and feedback. Tre
 {{quote .}}
 {{end}}{{end}}{{end}}
 
+{{- define "earlierComments"}}{{range .EarlierComments}}
+**{{.ID}}: revision {{.Revision}}, {{if .Document}}on `{{oneline .Document}}`{{else}}on the design as a whole{{end}}**
+
+{{quote .Body}}
+
+{{if eq $.Kind "plan"}}Your{{else}}The planner's{{end}} response: **{{.ResponseAction}}**
+
+{{quote .ResponseNote}}
+{{end}}{{end}}
+
 {{- define "ownerAnswers"}}{{range .Rounds}}{{range .Questions}}{{if .Answer}}
 Question {{quote .Text}}
 Owner answer {{quote .Answer}}

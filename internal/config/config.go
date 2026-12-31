@@ -24,6 +24,7 @@ type Config struct {
 	CodexModel           string
 	AgyModel             string
 	AgentTimeout         time.Duration
+	CheckTimeout         time.Duration
 	MaxConcurrency       int
 	LimitCooldown        time.Duration
 	EnableSimulatedAgent bool
@@ -48,6 +49,7 @@ func Load(getenv func(string) string) (Config, error) {
 		CodexModel:             r.text("CODEX_MODEL", "gpt-6.3-astra"),
 		AgyModel:               r.text("AGY_MODEL", "gemini-4-neon-xhigh"),
 		AgentTimeout:           r.duration("AGENT_TIMEOUT", "60m", false),
+		CheckTimeout:           r.duration("CHECK_TIMEOUT", "30m", false),
 		MaxConcurrency:         r.positive("MAX_CONCURRENCY", "2"),
 		LimitCooldown:          r.duration("LIMIT_COOLDOWN", "1h", false),
 		EnableSimulatedAgent:   r.boolean("ENABLE_SIMULATED_AGENT", "false"),

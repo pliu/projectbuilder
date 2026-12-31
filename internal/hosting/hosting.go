@@ -28,8 +28,9 @@ type PullRequest struct {
 	Draft       bool
 	// Only replace text known to have been generated for the preceding build.
 	PreviousTitle, PreviousBody string
-	// An earlier attempt may have published this one without being recorded.
-	AttemptedBody string
+	// An earlier attempt may have published one of these without being recorded. A longer one
+	// comes before those that it contains.
+	AttemptedBodies []string
 }
 
 // Provider is a hosting service.

@@ -202,11 +202,11 @@ func Apply(s Snapshot, c Command) (Change, error) {
 		b.event(EventPaused, "Discarded the unfinished work. The turn starts over")
 	case Retry:
 		p.State, p.Attempt, p.Error = StateActive, 0, ""
-		p.Guidance = strings.TrimSpace(r.Guidance)
-		if p.Guidance == "" {
+		if guidance := strings.TrimSpace(r.Guidance); guidance != "" {
+			p.Guidance = guidance
+			b.event(EventRetried, "Retried with guidance: %s", guidance)
+		} else { // guidance that no agent has used yet still applies
 			b.event(EventRetried, "Retried")
-		} else {
-			b.event(EventRetried, "Retried with guidance: %s", p.Guidance)
 		}
 	case Cancel:
 		b.event(EventCancelled, "Cancelled during %s", p.Phase)

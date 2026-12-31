@@ -635,7 +635,7 @@ func testRecovery(t *testing.T, s store.Store) {
 	ok(t, s.InterruptOpenRuns(ctx))
 	ids, holds, err := s.Recovery(ctx)
 	ok(t, err)
-	equal(t, "projects to tidy up", ids, []string{"active"})
+	equal(t, "projects to tidy up", ids, []string{"active", "done"})
 	equal(t, "holds", holds, map[string]time.Time{"a": at(8), "b": at(5)})
 
 	ok(t, s.LiftHold(ctx, "a", at(6)))
@@ -724,6 +724,25 @@ func testListBuildProgress(t *testing.T, s store.Store) {
 	details := get[project.Snapshot](t)(s.Snapshot(ctx, p.ID))
 	equal(t, "accepted build", details.Progress(), project.Progress{TasksTotal: 1, TasksFinished: 1})
 	equal(t, "list", get[[]project.Summary](t)(s.ListProjects(ctx))[0].Progress, details.Progress())
+
+	// The batch of the accepted build, whose final check failed, is in the archive too.
+	c = change(create(t, s, full("q")))
+	c.Archive = &project.Build{Number: 1, Revision: 1, FinishedAt: at(2)}
+	c.Project.AcceptedBuild, c.Project.Phase, c.Project.State = 1, project.PhaseCompleted, project.StateFinished
+	c.Project.Work = &project.Work{Stage: project.WorkFinished, Batches: []project.Batch{
+		{Number: 1, Build: 1, Decision: project.BatchAccepted, Verdict: project.VerdictFail, Evaluation: "Reload loses notes"},
+		{Number: 2, Build: 2, Decision: project.BatchRejected},
+	}}
+	ok(t, s.Commit(ctx, "q", c))
+	details = get[project.Snapshot](t)(s.Snapshot(ctx, "q"))
+	if !details.Progress().HasIssues {
+		t.Error("the failed final check is not an open issue")
+	}
+	for _, listed := range get[[]project.Summary](t)(s.ListProjects(ctx)) {
+		if listed.Project.ID == "q" {
+			equal(t, "list with a failed check", listed.Progress, details.Progress())
+		}
+	}
 }
 
 func testActiveProjects(t *testing.T, s store.Store) {

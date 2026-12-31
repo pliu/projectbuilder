@@ -42,6 +42,9 @@ export function status(p: State): Status {
   }
 }
 
+/** The last work of a project, which always has some. */
+export const currentBatch = (p: Pick<Project, "work">): Batch => p.work.batches.at(-1)!;
+
 /** What a piece of work is called. Only agents' proposals come in numbered batches. */
 export function workName(b: Batch): string {
   if (b.settings.discover) return `Batch ${b.number}`;

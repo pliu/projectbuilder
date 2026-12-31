@@ -40,19 +40,19 @@ export function Evidence({ id, batch: b, feedback }: { id: string; batch: Batch;
   </>;
 }
 
-/** The commits of a build. Those of rejected or discarded work were never in the repo. */
-export function CommitRange({ build, decision }: { build: Project["builds"][number]; decision: Batch["decision"] | undefined }) {
-  if (!build.end_sha || decision === "rejected" || decision === "discarded") return null;
+/** The commits of accepted work. Others were never in the repo. */
+export function CommitRange({ batch: { base, candidate, decision } }: { batch: Batch }) {
+  if (decision !== "accepted") return null;
   return (
     <details className="commit-range">
       <summary>
-        Commits <code>{build.start_sha.slice(0, 10)}..{build.end_sha.slice(0, 10)}</code>
+        Commits <code>{base.slice(0, 10)}..{candidate.slice(0, 10)}</code>
       </summary>
       <dl className="facts">
         <dt>Start</dt>
-        <dd><code>{build.start_sha}</code></dd>
+        <dd><code>{base}</code></dd>
         <dt>End</dt>
-        <dd><code>{build.end_sha}</code></dd>
+        <dd><code>{candidate}</code></dd>
       </dl>
     </details>
   );
@@ -65,7 +65,6 @@ function Build({ project: p, batch }: { project: Project; batch: Batch }) {
   const firstTask = tasksOfBuild(p, build.number)[0]?.number;
   return <>
     {build.finished_at && <p className="quiet">Finished {formatTime(build.finished_at)}</p>}
-    <CommitRange build={build} decision={batch.decision} />
     <div className="buttons">
       {build.revision > (p.builds[build.number - 2]?.revision ?? 0) && <Link to={`/projects/${p.id}/design?revision=${build.revision}`}>Design revision {build.revision}</Link>}
       {firstTask && <Link to={`/projects/${p.id}/tasks#build-${build.number}`}>
@@ -88,7 +87,8 @@ export function WorkHistory({ project: p }: { project: Project }) {
         <p className="text">{b.settings.mission}</p>
         <p className="quiet">{b.settings.discover && (b.settings.scope || "Project-wide") + " · "}{b.settings.delegated ? "Delegated" : "Assisted"}</p>
         <Build project={p} batch={b} />
-        <p>{b.base && <>Baseline <code>{b.base.slice(0,10)}</code></>}{b.candidate && <> · Candidate <code>{b.candidate.slice(0,10)}</code></>}</p>
+        <CommitRange batch={b} />
+        {b.decision !== "accepted" && b.base && <p>Baseline <code>{b.base.slice(0,10)}</code></p>}
         <Evidence id={p.id} batch={b} />
         {b.proposals.filter(v => !b.items.some(it => it.proposal === v.id)).map(v => <p key={v.id}>{v.title} · {v.status}</p>)}
       </details>

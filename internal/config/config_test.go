@@ -24,7 +24,7 @@ func TestDefaults(t *testing.T) {
 		Port: 8090, DataDir: "/home/me/projectbuilder",
 		DefaultPlanner: "claude", DefaultImplementer: "claude", DefaultReviewer: "codex",
 		ClaudeModel: "claude-opus-5-6", CodexModel: "gpt-6.3-astra", AgyModel: "gemini-4-neon-xhigh",
-		AgentTimeout: time.Hour, MaxConcurrency: 2, LimitCooldown: time.Hour,
+		AgentTimeout: time.Hour, CheckTimeout: 30 * time.Minute, MaxConcurrency: 2, LimitCooldown: time.Hour,
 		SimulatedDelay: 2 * time.Second,
 	}
 	if got != want {
@@ -37,7 +37,7 @@ func TestAllValuesSet(t *testing.T) {
 		"PORT": "9000", "DATA_DIR": "/srv/pb", "GITHUB_TOKEN": " tok\n",
 		"DEFAULT_PLANNER": "claude", "DEFAULT_IMPLEMENTER": "agy", "DEFAULT_REVIEWER": "codex",
 		"CLAUDE_MODEL": "sonnet", "CODEX_MODEL": "gpt-6.2-astra", "AGY_MODEL": "gemini-4-carbon-high",
-		"AGENT_TIMEOUT": "45m", "MAX_CONCURRENCY": "5", "LIMIT_COOLDOWN": "10m",
+		"AGENT_TIMEOUT": "45m", "CHECK_TIMEOUT": "90m", "MAX_CONCURRENCY": "5", "LIMIT_COOLDOWN": "10m",
 		"ENABLE_SIMULATED_AGENT": "true", "SIMULATED_DELAY": "0s", "ALLOW_SIMULATED_DELIVERY": "true",
 	}))
 	if err != nil {
@@ -47,7 +47,7 @@ func TestAllValuesSet(t *testing.T) {
 		Port: 9000, DataDir: "/srv/pb", GitHubToken: "tok",
 		DefaultPlanner: "claude", DefaultImplementer: "agy", DefaultReviewer: "codex",
 		ClaudeModel: "sonnet", CodexModel: "gpt-6.2-astra", AgyModel: "gemini-4-carbon-high",
-		AgentTimeout: 45 * time.Minute, MaxConcurrency: 5, LimitCooldown: 10 * time.Minute,
+		AgentTimeout: 45 * time.Minute, CheckTimeout: 90 * time.Minute, MaxConcurrency: 5, LimitCooldown: 10 * time.Minute,
 		EnableSimulatedAgent: true, AllowSimulatedDelivery: true,
 	}
 	if got != want {
@@ -60,6 +60,7 @@ func TestInvalidValues(t *testing.T) {
 		{"PORT", "web"}, {"PORT", "0"}, {"PORT", "65536"}, {"PORT", "+9000"}, {"PORT", " 9000"}, {"PORT", "\u00859000\u0085"},
 		{"DATA_DIR", "~someone/data"},
 		{"AGENT_TIMEOUT", "30"}, {"AGENT_TIMEOUT", "0s"}, {"AGENT_TIMEOUT", "-1m"},
+		{"CHECK_TIMEOUT", "30"}, {"CHECK_TIMEOUT", "0s"},
 		{"MAX_CONCURRENCY", "0"}, {"MAX_CONCURRENCY", "many"},
 		{"LIMIT_COOLDOWN", "soon"}, {"LIMIT_COOLDOWN", "0s"},
 		{"ENABLE_SIMULATED_AGENT", "maybe"}, {"SIMULATED_DELAY", "-1s"}, {"SIMULATED_DELAY", "x"},

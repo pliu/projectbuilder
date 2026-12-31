@@ -22,7 +22,7 @@ Open <http://127.0.0.1:8090>. Press Ctrl+C to stop. Work in progress continues t
 3. Open the design and read its documents and diagrams. Comment on a document or on the whole design and choose **Request changes**, or choose **Approve**. The next revision starts with a response to each comment.
 4. Watch the tasks being implemented, or leave. You can pause and resume while agents are working. Pausing stops the agent and keeps its unfinished work. When you resume, it continues in the same session. To start the turn over instead, choose **Discard unfinished work** while the project is paused. **Discard** gives up the whole build and returns to the last accepted version, so that you can start something else. Agents work in `candidate/`, so don't edit that folder while a turn is unfinished. You can look at a build and try it there, but your own changes in it are not kept. `repo/` stays as it is until the build is finished. If the project stops on a problem, you can retry it with guidance.
 5. Each task gets up to three rounds of implementation followed by correctness review. The first review covers the task. Follow-ups check the latest changes, findings, disputes and any regressions. If the third review has findings, the implementer responds once more. The server commits the task and continues.
-6. After all tasks, reviewers audit the entire repository for correctness, then for architecture and cleanup, with up to three rounds each. The first two rounds of each include unchanged modules and pre-existing issues, even outside the build diff. The third checks only the latest fixes. The implementer responds to every round with findings, including round three. A clean review ends the stage immediately. The server commits any resulting fixes together.
+6. After all tasks, reviewers audit the entire repository for correctness, then for architecture and cleanup, with up to three rounds each. The first two rounds of each include unchanged modules and pre-existing issues, even outside the build diff. The third checks only the latest fixes. The implementer responds to every round with findings, including round three. A clean review ends the stage immediately. The server commits any resulting fixes together. If no task changed anything, the build ends here without an audit, and your accepted version stays as it is.
 7. The reviewer then runs the [final check](#final-check) on the finished build. A pass is accepted and added to `repo/`. If problems remain after three automatic repairs, or the reviewer needs your judgment, the project waits for you.
 8. Choose **Start new work** for the next build.
 
@@ -37,7 +37,7 @@ The other tabs keep everything that was said and done:
 
 For GitHub, enter an HTTPS or SSH URL. Without `GITHUB_TOKEN`, Git can use your saved HTTPS credentials or SSH key. Make sure Git can read the repo without prompting for sign-in. If you set a token, ProjectBuilder uses it for GitHub HTTPS access.
 
-Changes stay local by default. To publish, set `GITHUB_TOKEN` before starting the server and select **Push a branch and open a pull request on GitHub** when creating the project. This choice applies to later builds too. Accepted work is only pushed when you choose [**Publish accepted changes**](#publishing).
+Changes stay local by default. To publish, set `GITHUB_TOKEN` before starting the server and select **Let me publish accepted work as a pull request on GitHub** when creating the project. This choice applies to later builds too. Accepted work is only pushed when you choose [**Publish accepted changes**](#publishing).
 
 | Start | Result |
 |---|---|
@@ -105,8 +105,8 @@ When a decision is needed, the overview shows the summary, verification steps, e
 
 - **Accept build** or **Accept batch** adds the whole result to `repo/`.
 - **Accept with known defects** does the same after a failed check. The open defects and the failed check are listed in the pull request. This isn't offered if the verification command failed or the build changed nothing.
-- **Request changes** sends your feedback. For a batch you can also leave it beside an item, to adjust or remove that one. Material changes reopen the design. Minor ones go directly to a repair task.
-- **Rerun the final check** checks the same commit again, with your guidance if you give any.
+- **Request changes** sends your feedback. Files that you left in `candidate/` are removed first, including those that git ignores. For a batch you can also leave it beside an item, to adjust or remove that one. Material changes reopen the design. Minor ones go directly to a repair task.
+- **Rerun the final check** checks the same commit again, with your guidance if you give any. It also cleans up `candidate/`.
 - **Reject build** or **Reject batch** keeps the version you had.
 
 If an agent is blocked or a turn keeps failing, the build stops, shows the reason and waits for you. **Retry** with guidance to continue from the same task, or discard the build.
@@ -122,14 +122,14 @@ automatic performance threshold.
 
 The optional verification command works for your own briefs and for
 suggestions. It runs via `/bin/sh` in fresh local clones of the version
-before and after the work, with a five-minute timeout on each side. Include dependency
+before and after the work, each time for up to 30 minutes (`CHECK_TIMEOUT`). Include dependency
 setup and fixtures, for example `npm ci && npm test`. Use a repeatable
 browser journey for UI work. It can write a PNG up to 1 MiB to
 `$PB_SCREENSHOT` for a side-by-side comparison. The first build of a project
 from scratch has nothing to compare with, so the command only runs at the end. The first 8 KiB of
 combined output, elapsed time and exit status are recorded for each run.
-If a command fails and its screenshot is invalid, the failure still counts.
-A timeout follows the usual retry policy. ProjectBuilder stops background
+An invalid screenshot makes the check fail. So does a command that runs into the
+timeout, which is recorded as exit status 124. ProjectBuilder stops background
 helpers when the command exits.
 Commands and logs can appear in agent prompts, so keep credentials out of
 them. Use only trusted projects and commands. Agents and checks run with
@@ -218,6 +218,7 @@ Set these as environment variables:
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
 | `AGY_MODEL` | `gemini-4-neon-xhigh` | Antigravity model ID including effort |
 | `AGENT_TIMEOUT` | `60m` | The limit for one agent turn |
+| `CHECK_TIMEOUT` | `30m` | The limit for one run of a verification command. One that takes longer counts as failed |
 | `MAX_CONCURRENCY` | `2` | How many turns each agent may run at once |
 | `LIMIT_COOLDOWN` | `1h` | How long to wait after a usage limit that names no time |
 | `ENABLE_SIMULATED_AGENT` | `false` | Register the simulated agent for testing and development |
@@ -234,7 +235,7 @@ ProjectBuilder passes `--model` to each CLI, overriding their local model defaul
 
 ## Where things are
 
-Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a database there and reopens it on later runs. It refuses a database with another schema version, except the previous one, version 5. It converts that once, after saving a copy beside it as `projectbuilder.db.v5-<time>`. All projects in it must be finished first. If one isn't, the server names it and doesn't start, so you can finish it with the version that began it.
+Set `DATA_DIR` to a fresh directory for the first run. ProjectBuilder creates a database there and reopens it on later runs. It refuses a database with another schema version.
 
 ```
 ~/projectbuilder/

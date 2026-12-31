@@ -18,9 +18,9 @@ const (
 type PullRequest struct {
 	Title, Body string
 	HasDefects  bool // some are unresolved, and the body lists them
-	// Attempted is the body if only the first of these builds was published. The pull request
-	// may have it already, from an attempt that failed before that was recorded.
-	Attempted string
+	// Attempted has the bodies for fewer of these builds, the longest first. The pull request
+	// may have one already, from an attempt that failed before that was recorded.
+	Attempted []string
 }
 
 // DescribePullRequest writes the pull request for all accepted builds that the owner publishes
@@ -30,7 +30,10 @@ func DescribePullRequest(s project.Snapshot, revisions []project.DesignRevision)
 	builds := s.Project.Work.Unpublished
 	pr := PullRequest{Title: markdown.Shorten(markdown.OneLine(s.Project.Name), maxTitle)}
 	pr.Body, pr.HasDefects = fit(func(limit int) (string, bool) { return c.describe(builds, limit) })
-	pr.Attempted, _ = fit(func(limit int) (string, bool) { return c.describe(builds[:1], limit) })
+	for n := len(builds) - 1; n > 0; n-- {
+		body, _ := fit(func(limit int) (string, bool) { return c.describe(builds[:n], limit) })
+		pr.Attempted = append(pr.Attempted, body)
+	}
 	return pr
 }
 
@@ -70,17 +73,12 @@ func (c changes) find(number int) (b project.Build, tasks []project.Task, summar
 	if b = c.Build(); number < b.Number {
 		b = c.PreviousBuilds[number-1]
 	}
-	for _, t := range c.Tasks {
-		if c.TaskBuild(t.Number) == number {
-			tasks = append(tasks, t)
-		}
-	}
 	for _, r := range c.revisions {
 		if r.Number == b.Revision {
 			summary = r.Summary
 		}
 	}
-	return b, tasks, summary
+	return b, c.TasksOfBuild(number), summary
 }
 
 // accepted lists what has been accepted since the last publication. It leaves out the design,

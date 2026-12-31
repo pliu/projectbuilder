@@ -18,6 +18,7 @@ func ownBuild(t *testing.T, delegated bool) *world {
 	w.s.Project.Phase = PhaseImplementation
 	w.s.Tasks = []Task{{Number: 1, ID: "first", Status: TaskDone, CommitSHA: "task"}}
 	w.s.BuildReviews = []Task{{ID: "review", AfterTask: 1, Status: TaskDone, CommitSHA: "saved"}}
+	w.s.Project.Work.Stage = WorkMeasure
 	w.s.Project.Work.Current().Items[0] = BatchItem{Status: ItemPassed, FirstTask: 1, LastTask: 1}
 	w.expect(PhaseImplementation, StateActive, MeasureCandidate)
 	return w
@@ -143,7 +144,7 @@ func TestOwnBuildIsRepaired(t *testing.T) {
 }
 
 // A repair task has the report once, with the open defects and the output of the owner's
-// command if there are any.
+// command if there is one.
 func TestRepairBrief(t *testing.T) {
 	repair := func(v Verdict, check string, defects ...Finding) string {
 		w := ownBuild(t, false)
@@ -152,14 +153,14 @@ func TestRepairBrief(t *testing.T) {
 			review := &w.s.BuildReviews[0]
 			review.Status, review.Stage, review.Iteration = TaskDoneWithIssues, StageCorrectness, 3
 		}
-		w.advance(WorkResult{Action: MeasureCandidate, Measurement: &Measurement{Log: "The log"}, Candidate: "saved", Diff: "product"})
+		w.advance(WorkResult{Action: MeasureCandidate, Measurement: &Measurement{Exit: 3, Log: "The log"}, Candidate: "saved", Diff: "product"})
 		w.advance(WorkResult{Action: EvaluateCandidate, Verdict: v, Summary: "The report"})
 		return w.s.Tasks[len(w.s.Tasks)-1].RepairBrief
 	}
 	if got := repair(VerdictFail, ""); strings.Count(got, "The report") != 1 || !strings.HasSuffix(got, "The report") {
 		t.Errorf("without a command: %s", got)
 	}
-	if got := repair(VerdictFail, "make verify"); strings.Count(got, "The report") != 1 || !strings.HasSuffix(got, "\nThe log") {
+	if got := repair(VerdictFail, "make verify"); strings.Count(got, "The report") != 1 || !strings.HasSuffix(got, "\nmake verify\n\nIt returned exit code 3 with this output\nThe log") {
 		t.Errorf("with a command: %s", got)
 	}
 	got := repair(VerdictPass, "", Finding{TaskID: "review", Kind: KindDefect, Stage: StageCorrectness, Iteration: 3, Title: "Loses data", Body: "Two saves collide.", File: "store.go", Line: 8})
@@ -209,6 +210,22 @@ func TestAcceptWithKnownDefects(t *testing.T) {
 		if b := w.s.Project.AcceptedBatch(1); b == nil || b.FailedEvaluation() != tc.failed {
 			t.Errorf("%s: accepted %+v", name, b)
 		}
+		issues := func() bool { return w.s.Progress().HasIssues }
+		if want := tc.failed != "" || tc.defects; issues() != want {
+			t.Errorf("%s: open issues %v", name, issues())
+		}
+		if tc.failed == "" || tc.defects {
+			continue
+		}
+		w.must(ownWork(w.s.Project.Version, "Fix it"))
+		w.advance(WorkResult{Action: MeasureBaseline, Measurement: &Measurement{}})
+		if issues() {
+			t.Errorf("%s: the next build already has its issues", name)
+		}
+		w.mustOperate(DiscardBatch)
+		if !issues() {
+			t.Errorf("%s: lost after a discarded build", name)
+		}
 	}
 }
 
@@ -218,9 +235,16 @@ func TestOwnBuildFeedback(t *testing.T) {
 	if err := w.operate(RerunEvaluation, "Check the saved file"); err != nil {
 		t.Fatal(err)
 	}
+	w.advance(Failed{Kind: FailureFatal, Message: "No disk space"})
+	w.must(Retry{})
 	w.advance(WorkResult{Action: MeasureCandidate, Measurement: &Measurement{}, Candidate: "saved", Diff: "product"})
 	if w.s.Project.Guidance != "Check the saved file" {
 		t.Fatal("the evaluator doesn't get the guidance")
+	}
+	w.advance(Failed{Kind: FailureFatal, Message: "Logged out"})
+	w.must(Retry{Guidance: "Skip the login"})
+	if w.s.Project.Guidance != "Skip the login" {
+		t.Fatal("new guidance doesn't replace the old")
 	}
 	w.advance(WorkResult{Action: EvaluateCandidate, Verdict: VerdictPass, Summary: "ok"})
 	items := Operate{Version: w.s.Project.Version, Operation: RequestBatchChanges, Items: []Selection{{Text: "x"}}}

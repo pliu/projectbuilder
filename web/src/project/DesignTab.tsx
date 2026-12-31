@@ -11,6 +11,7 @@ import { CommentBoxes } from "./CommentBoxes";
 import { CommentList } from "./CommentList";
 import { useComments, type Comments } from "./comments";
 import { Decision, type ReviewActions } from "./Decision";
+import { ReviewerConcern } from "./ReviewerConcern";
 
 interface Props {
   project: Project;
@@ -69,6 +70,7 @@ function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
         </ul>
       </nav>
       <div className="design-body">
+        {reviewing && <ReviewerConcern project={p} />}
         <Summary project={p} revision={revision} />
         {document && (
           <DocumentView

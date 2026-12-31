@@ -2,26 +2,29 @@ import { useEffect, type SubmitEvent } from "react";
 import { ApiError } from "../api/client";
 import { useUpdateDetails } from "../api/queries";
 import type { Project } from "../api/types";
+import { currentBatch } from "../status";
 import { CommitRange, WorkHistory } from "./work/WorkHistory";
 import { Field } from "../components/Field";
 import { ErrorNotice } from "../components/Notice";
 import { useDraft } from "../draft";
 
-function briefHeading(p: Project) {
-  if (!p.builds.length && p.work.batches.at(-1)?.settings.discover) return "Repository assessment";
+function briefHeading(p: Project, prepared: boolean) {
+  if (!prepared) return currentBatch(p).settings.discover ? "Repository assessment" : p.builds.length ? "Current brief" : "Brief";
   if (p.phase === "completed" && p.accepted < p.builds.length) return "Last attempted brief";
   return p.builds.length > 1 ? "Current brief" : "Brief";
 }
 
 export function Overview({ project: p }: { project: Project }) {
-  const latest = p.builds.at(-1);
-  const decision = p.work.batches.find((b) => b.build === latest?.number)?.decision;
+  const current = currentBatch(p);
+  // New work has no build until it is prepared.
+  const latest = current.build || current.decision ? p.builds.at(-1) : undefined;
+  const work = latest && p.work.batches.find((b) => b.build === latest.number);
   return (
     <div className="overview">
       <section>
-        <h2>{briefHeading(p)}</h2>
-        <p className="text">{latest?.brief || p.work.batches.at(-1)?.settings.mission}</p>
-        {latest && <CommitRange build={latest} decision={decision} />}
+        <h2>{briefHeading(p, !!latest)}</h2>
+        <p className="text">{latest?.brief || current.settings.mission}</p>
+        {work && <CommitRange batch={work} />}
       </section>
       <WorkHistory project={p} />
     </div>

@@ -39,7 +39,7 @@ func (a *action) deliver(ctx context.Context) (project.Delivered, error) {
 	previous := a.snapshot.LastPublication()
 	pr := hosting.PullRequest{
 		Title: text.Title, Body: text.Body, Head: p.WorkBranch, Base: p.BaseBranch, Draft: text.HasDefects,
-		PreviousTitle: previous.PRTitle, PreviousBody: previous.PRBody, AttemptedBody: text.Attempted,
+		PreviousTitle: previous.PRTitle, PreviousBody: previous.PRBody, AttemptedBodies: text.Attempted,
 	}
 	url, err := a.publish(ctx, repo, gitops.Source{URL: p.RepoURL, Token: a.GitHubToken}, a.snapshot.Accepted().EndSHA, pr)
 	if err != nil {

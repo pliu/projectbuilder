@@ -22,7 +22,7 @@ test("a delegated batch respects order and acceptance authority", async ({ page,
   await page.getByRole("button", {name:"Start batch"}).click();
   const accept = page.getByRole("button", {name:"Accept batch"});
   await expect(accept).toBeVisible({timeout:90000});
-  expect(head()).toBe(initial.builds[0]!.end_sha);
+  expect(head()).toBe(initial.work.batches[0]!.candidate);
   await page.getByLabel("Feedback on Simplify workflow 1").fill("Improve contrast");
   await expect(accept).toBeDisabled();
   await expect(page.getByRole("button", { name: "Rerun the final check" })).toBeDisabled();

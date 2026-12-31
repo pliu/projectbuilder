@@ -136,7 +136,7 @@ func TestAssessmentStopsBeforeBuilding(t *testing.T) {
 func TestBaselineChecksAcrossPlanningTurns(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
-	d.Work = project.WorkSettings{Discover: true, Mission: "Simplify", Scope: "Input", Delegated: true, Check: "git rev-parse HEAD"}
+	d.Work = project.WorkSettings{Discover: true, Mission: "Simplify [sim:one-task]", Scope: "Input", Delegated: true, Check: "git rev-parse HEAD"}
 	stages := []string{"inspect", "plan", "scope", "breakdown"}
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		result, err := run(ctx, turn)
@@ -329,7 +329,7 @@ func TestPromotionRecovery(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
 			_, d := remote(t)
-			d.Work = project.WorkSettings{Discover: true, Mission: "Polish", Scope: "Input", Delegated: true}
+			d.Work = project.WorkSettings{Discover: true, Mission: "Polish [sim:one-task]", Scope: "Input", Delegated: true}
 			b.start()
 			id := b.createFrom(d, "")
 			b.expect(id, project.PhaseCompleted, project.StateWaiting)
@@ -434,7 +434,7 @@ func TestDesignOnlyCandidateCannotPass(t *testing.T) {
 		return result, err
 	}
 	_, d := remote(t)
-	d.Work = project.WorkSettings{Discover: true, Mission: "Polish", Scope: "Input", Delegated: true, Check: "true"}
+	d.Work = project.WorkSettings{Discover: true, Mission: "Polish [sim:one-task]", Scope: "Input", Delegated: true, Check: "true"}
 	b.start()
 	id := b.createFrom(d, "")
 	b.expect(id, project.PhaseCompleted, project.StateWaiting)
@@ -518,7 +518,7 @@ func TestDelegatedBatchFeedback(t *testing.T) {
 func TestLimitedScopeReviewStartsOver(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
-	d.Work = project.WorkSettings{Discover: true, Mission: "Improve input", Delegated: true}
+	d.Work = project.WorkSettings{Discover: true, Mission: "Improve input [sim:one-task]", Delegated: true}
 	var outputs []string
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Kind != "scope" {
@@ -563,7 +563,7 @@ func TestReplacedDocuments(t *testing.T) {
 func TestBatchDesignRevisionPreservesOriginalApproval(t *testing.T) {
 	b := newBench(t)
 	_, d := remote(t)
-	d.Work = project.WorkSettings{Discover: true, Mission: "Improve input", Delegated: true}
+	d.Work = project.WorkSettings{Discover: true, Mission: "Improve input [sim:one-task]", Delegated: true}
 	b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		r, err := run(ctx, turn)
 		if err == nil && h.Kind == "feedback" {

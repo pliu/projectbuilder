@@ -55,14 +55,11 @@ func Next(s Snapshot) Action {
 		}
 		return Action{Kind: DoBreakdown}
 	case PhaseImplementation:
-		t, ok := s.CurrentTask()
-		if !ok {
-			return Action{Kind: MeasureCandidate}
+		if t, ok := s.CurrentTask(); ok {
+			return Action{Kind: taskActions[t.Status], TaskID: t.ID}
 		}
-		return Action{Kind: taskActions[t.Status], TaskID: t.ID}
-	default:
-		return Action{Kind: Wait}
 	}
+	return Action{Kind: Wait}
 }
 
 var taskActions = map[TaskStatus]ActionKind{

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
+	"strings"
 )
 
 // Candidate creates the independent repository that a build works in, and removes the
@@ -55,9 +57,9 @@ func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string
 	if err := r.keepExact(docs); err != nil {
 		return err
 	}
-	c := r.command()
-	c.settings = mergeSettings(branch)
-	if _, err := c.run(ctx, "merge", "--ff-only", "--no-overwrite-ignore", "--no-edit", "--no-verify-signatures", sha); err != nil {
+	merge := r.command()
+	merge.settings = mergeSettings(branch)
+	if _, err := merge.run(ctx, "merge", "--ff-only", "--no-overwrite-ignore", "--no-edit", "--no-verify-signatures", sha); err != nil {
 		if left := CheckContinuation(ctx, dir, branch, base); left != nil {
 			// The checkout was clean before. The owner may have begun to work there since, so
 			// this is not undone here.
@@ -65,8 +67,32 @@ func Promote(ctx context.Context, dir, candidate, branch, base, sha, docs string
 		}
 		return err
 	}
-	_, err := checkBranch(ctx, dir, branch, sha)
+	c, err := checkBranch(ctx, dir, branch, sha)
+	if err != nil {
+		return err
+	}
+	left, err := undeleted(ctx, c, base, sha)
+	if err == nil && len(left) > 0 {
+		err = fmt.Errorf("the branch in %s has the new version, but git could not delete files that it no longer has. Delete them, then retry: %s", dir, strings.Join(left, ", "))
+	}
 	return err
+}
+
+// undeleted returns the files that a merge should have deleted. Git only warns if it can't.
+// Files of the owner's that were ignored before are none of these.
+func undeleted(ctx context.Context, c command, base, sha string) ([]string, error) {
+	deleted, err := c.run(ctx, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=D", base, sha)
+	if err != nil || deleted == "" {
+		return nil, err
+	}
+	untracked, err := c.run(ctx, "ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, err
+	}
+	names := strings.Split(deleted, "\x00")
+	return slices.DeleteFunc(strings.Split(untracked, "\x00"), func(name string) bool {
+		return name == "" || !slices.Contains(names, name)
+	}), nil
 }
 
 // mergeSettings undoes the options that the user's config gives for merges into a branch.

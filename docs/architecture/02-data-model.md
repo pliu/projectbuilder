@@ -200,6 +200,4 @@ A crash before step 3 leaves the old state, and repeating the action overwrites 
 
 ## Database initialization
 
-The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with the current schema version and refuses all others, with one exception. SQLite uses WAL mode and enforces foreign keys.
-
-**Version 5** is converted once, because it kept the owner's briefs apart from discovered work. The server first saves a copy of the database beside it, `projectbuilder.db.v5-<time>`. Then one transaction creates the current tables and copies every row, turning each build from a brief into a batch with its brief, commits, tasks and last review. If a project is unfinished, the server names it and leaves the database unchanged. [convert.go](../../internal/store/sqlite/convert.go) can be deleted when no such database is left.
+The server initializes an empty database in one transaction using [schema.sql](../../internal/store/sqlite/schema.sql). It reopens databases with the current schema version and refuses all others. SQLite uses WAL mode and enforces foreign keys.

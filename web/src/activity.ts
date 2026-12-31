@@ -1,7 +1,7 @@
 import type { Project, Run } from "./api/types";
 import { isHeld, iterationName, reviewIteration } from "./status";
 
-/** A batch can start before it has a build. The owner's own builds have no batch. */
+/** Discovered work has a batch before it has a build. The owner's own work is named by its build. */
 export function turnContext(run: Run): string {
   const parts = [];
   if (run.batch > 0) parts.push(`Batch ${run.batch}`);

@@ -232,12 +232,16 @@ func (r repo) removeFiles(ctx context.Context, path string) error {
 	return root.RemoveAll(path)
 }
 
-// removeUntracked removes everything that is neither tracked nor ignored.
-func (r repo) removeUntracked(ctx context.Context) error {
-	if err := r.removeUntrackedRules(ctx); err != nil {
+// removeUntracked removes everything that is not tracked. It keeps ignored files unless they
+// are to go too.
+func (r repo) removeUntracked(ctx context.Context, ignored bool) error {
+	args := []string{"clean", "--quiet", "-d", "--force", "--force"}
+	if ignored {
+		args = append(args, "-x")
+	} else if err := r.removeUntrackedRules(ctx); err != nil {
 		return err
 	}
-	_, err := r.git(ctx, "clean", "--quiet", "-d", "--force", "--force")
+	_, err := r.git(ctx, args...)
 	return err
 }
 

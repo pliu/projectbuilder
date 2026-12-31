@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
-	"github.com/pliu/projectbuilder/internal/agent/agy"
-	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/project"
@@ -291,7 +289,7 @@ func TestPauseKeepsSuspendedReview(t *testing.T) {
 			}
 			file := filepath.Join(turn.WorkDir, "partial.txt")
 			if first.CompareAndSwap(false, true) {
-				if name != agy.Name {
+				if name != "agy" {
 					<-ctx.Done()
 					return nil, ctx.Err()
 				}
@@ -300,7 +298,7 @@ func TestPauseKeepsSuspendedReview(t *testing.T) {
 				}
 				return &agent.Result{SessionID: "reviewer"}, &agent.LimitError{Agent: name}
 			}
-			if name == agy.Name {
+			if name == "agy" {
 				resumed.Store(true)
 				if _, err := os.Stat(file); err != nil || turn.SessionID != "reviewer" || !strings.HasSuffix(turn.Prompt, "Continue.") {
 					t.Errorf("did not continue the review in session %q: %v", turn.SessionID, err)
@@ -333,8 +331,13 @@ func TestPauseKeepsSuspendedReview(t *testing.T) {
 
 // The project can fail while a reviewer waits for its limit.
 func TestCancelRemovesSuspendedReview(t *testing.T) {
+	t.Run("at once", func(t *testing.T) { testCancelRemovesSuspendedReview(t, false) })
+	t.Run("at the next start", func(t *testing.T) { testCancelRemovesSuspendedReview(t, true) })
+}
+
+func testCancelRemovesSuspendedReview(t *testing.T, stopped bool) {
 	b, programs := reviewBench(t)
-	programs[agy.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+	programs["agy"].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if !h.BuildReview {
 			return run(ctx, turn)
 		}
@@ -342,9 +345,9 @@ func TestCancelRemovesSuspendedReview(t *testing.T) {
 		if err := errors.Join(os.MkdirAll(filepath.Join(turn.WorkDir, "cache/x"), 0700), os.Chmod(filepath.Join(turn.WorkDir, "cache"), 0500)); err != nil {
 			return nil, err
 		}
-		return &agent.Result{SessionID: "reviewer"}, &agent.LimitError{Agent: agy.Name}
+		return &agent.Result{SessionID: "reviewer"}, &agent.LimitError{Agent: "agy"}
 	}
-	programs[codex.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+	programs["codex"].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.BuildReview && h.Kind == "review" {
 			return nil, errUnavailable
 		}
@@ -354,11 +357,18 @@ func TestCancelRemovesSuspendedReview(t *testing.T) {
 	if s.Project.State != project.StateFailed {
 		t.Fatalf("the project is %s", s.Project.State)
 	}
-	dir := filepath.Join(b.engine.Workspace.ProjectDir(s.Project), "review-"+agy.Name)
+	dir := filepath.Join(b.engine.Workspace.ProjectDir(s.Project), "review-"+"agy")
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("a retry could not continue the review: %v", err)
 	}
+	if stopped {
+		b.stop()
+	}
 	b.command(id, discardBuild)
+	if stopped {
+		b.restart()
+		b.start()
+	}
 	b.eventually("the checkout is removed", func() bool {
 		_, err := os.Stat(dir)
 		return errors.Is(err, os.ErrNotExist)
@@ -369,16 +379,16 @@ func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {
 	b, programs := reviewBench(t)
 	b.engine.LimitCooldown = 50 * time.Millisecond
 	var attempts atomic.Int32
-	programs[agy.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+	programs["agy"].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.Stage == "correctness" {
 			switch attempts.Add(1) {
 			case 1:
-				return &agent.Result{SessionID: "first", ResumeState: "usage-1"}, &agent.LimitError{Agent: agy.Name}
+				return &agent.Result{SessionID: "first", ResumeState: "usage-1"}, &agent.LimitError{Agent: "agy"}
 			case 2:
 				if turn.SessionID != "first" || turn.ResumeState != "usage-1" {
 					t.Error("did not resume the limited reviewer")
 				}
-				return &agent.Result{SessionID: "second", ResumeState: "usage-2"}, &agent.LimitError{Agent: agy.Name}
+				return &agent.Result{SessionID: "second", ResumeState: "usage-2"}, &agent.LimitError{Agent: "agy"}
 			case 3:
 				if turn.SessionID != "second" || turn.ResumeState != "usage-2" {
 					t.Error("did not use the latest session after a second limit")
@@ -404,6 +414,41 @@ func TestParallelReviewRetriesOnlyMissingReport(t *testing.T) {
 	}
 	if limited != 2 || finished != 3 || attempts.Load() != 3 {
 		t.Fatalf("limited %d finished %d attempts %d", limited, finished, attempts.Load())
+	}
+}
+
+// A reviewer continues as soon as its own limit ends, even if another one has to wait longer.
+func TestLimitBesideHeldReviewer(t *testing.T) {
+	b, programs := reviewBench(t)
+	b.engine.LimitCooldown = 10 * time.Millisecond
+	b.engine.gates["agy"].hold(time.Now().Add(time.Hour))
+	var attempts atomic.Int32
+	programs["codex"].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+		if h.BuildReview && h.Stage == "correctness" && attempts.Add(1) == 1 {
+			return &agent.Result{SessionID: "limited"}, &agent.LimitError{Agent: "codex"}
+		}
+		return run(ctx, turn)
+	}
+	id := b.approved(scratch, "Wait for one of them [sim:one-task]")
+	b.eventually("the other reviewers are done", func() bool {
+		succeeded, held := 0, 0
+		for _, r := range b.runs(id) {
+			switch {
+			case r.Kind != project.RunReview || r.TaskID != b.snapshot(id).ReviewAfter(1).ID:
+			case r.Status == project.RunSucceeded:
+				succeeded++
+			case r.Status == project.RunQueued && r.Agent == "agy" && !r.NotBefore.IsZero():
+				held++
+			}
+		}
+		return succeeded == 2 && held == 1
+	})
+	if err := b.engine.LiftHold(t.Context(), "agy"); err != nil {
+		t.Fatal(err)
+	}
+	b.completed(b.settle(id), done)
+	if attempts.Load() != 2 {
+		t.Errorf("codex ran %d times", attempts.Load())
 	}
 }
 
@@ -438,7 +483,7 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			b, _ := reviewBench(t)
 			registry := b.engine.Agents
-			gate := b.engine.gates[agy.Name]
+			gate := b.engine.gates["agy"]
 			if err := gate.acquire(t.Context(), time.Time{}, func(time.Time) {}, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -490,7 +535,7 @@ func TestParallelReportsSurviveInterruption(t *testing.T) {
 				t.Fatal("wrong final history", its)
 			}
 			for _, r := range records.Runs {
-				if r.TaskID == rid && r.Status == project.RunInterrupted && (r.Agent != agy.Name || r.Error != "") {
+				if r.TaskID == rid && r.Status == project.RunInterrupted && (r.Agent != "agy" || r.Error != "") {
 					t.Errorf("unexpected interruption %+v", r)
 				}
 			}

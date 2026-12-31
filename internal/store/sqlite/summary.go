@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/project"
@@ -38,7 +39,7 @@ func (s *Store) ListProjects(ctx context.Context) (out []project.Summary, err er
 	return out, err
 }
 
-// Reconstruct only the build boundaries and task states used by Snapshot.Progress.
+// Reconstruct only what Snapshot.Progress uses.
 func loadProgress(ctx context.Context, q querier, index map[string]*project.Summary) error {
 	type boundary struct {
 		id string
@@ -54,6 +55,9 @@ func loadProgress(ctx context.Context, q querier, index map[string]*project.Summ
 	snapshots := map[string]*project.Snapshot{}
 	for id, sum := range index {
 		snapshots[id] = &project.Snapshot{Project: sum.Project}
+	}
+	if err := loadAccepted(ctx, q, snapshots); err != nil {
+		return err
 	}
 	for _, v := range ends {
 		s := snapshots[v.id]
@@ -75,6 +79,29 @@ func loadProgress(ctx context.Context, q querier, index map[string]*project.Summ
 		index[id].Progress = s.Progress()
 	}
 	return nil
+}
+
+// loadAccepted adds the batches of accepted builds that are no longer the project's last one.
+func loadAccepted(ctx context.Context, q querier, snapshots map[string]*project.Snapshot) error {
+	type archived struct {
+		id string
+		b  project.Batch
+	}
+	found, err := list(ctx, q, func(r scanner) (v archived, err error) {
+		var data string
+		if err = r.Scan(&v.id, &data); err == nil {
+			err = json.Unmarshal([]byte(data), &v.b)
+		}
+		return v, err
+	}, `SELECT p.id, h.batch FROM projects p JOIN work_history h ON h.project_id = p.id
+  WHERE h.batch ->> 'build' = p.accepted_build AND h.batch ->> 'decision' = 'accepted'`)
+	for _, v := range found {
+		s := snapshots[v.id]
+		work := *s.Project.Work
+		work.Batches = append([]project.Batch{v.b}, work.Batches...)
+		s.Project.Work = &work
+	}
+	return err
 }
 
 func scanTaskSummary(r scanner) (t project.Task, err error) {
@@ -110,13 +137,13 @@ func loadUsage(ctx context.Context, q querier, index map[string]*project.Summary
 	return rows.Err()
 }
 
-// Recovery leaves out completed projects, whose checkouts are in order. A provider
-// hold survives even when the project that incurred it has completed. A run that only waited
-// for one says nothing new, and may not know that the owner has lifted it.
+// Recovery includes completed projects, since the server can stop before it has tidied up after
+// a discard. A run that only waited for a hold says nothing new about it, and may not know that
+// the owner has lifted it.
 func (s *Store) Recovery(ctx context.Context) (ids []string, holds map[string]time.Time, err error) {
 	err = s.tx(ctx, func(q querier) error {
 		var err error
-		ids, err = list(ctx, q, scanString, `SELECT id FROM projects WHERE phase!='completed'`)
+		ids, err = list(ctx, q, scanString, `SELECT id FROM projects ORDER BY id`)
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -75,8 +76,25 @@ func TestFailedCheckKeepsExitWithInvalidScreenshot(t *testing.T) {
 		}
 	}
 	p.Work.Current().Settings.Check = `printf bad > "$PB_SCREENSHOT"`
-	if _, err := a.measure(t.Context(), sha); err == nil {
-		t.Fatal("invalid evidence treated as success")
+	if m, err := a.measure(t.Context(), sha); err != nil || m.Exit != 1 || !strings.Contains(m.Log, "Screenshot unavailable") {
+		t.Fatalf("invalid evidence is not a failed check: %+v %v", m, err)
+	}
+}
+
+// A command that hangs is a failed check, which can be repaired. One that is interrupted says
+// nothing about the product.
+func TestCheckThatHangs(t *testing.T) {
+	b := newBench(t, func(e *Engine) { e.CheckTimeout = 200 * time.Millisecond })
+	a, sha := measurementFixture(t, b)
+	a.snapshot.Project.Work.Current().Settings.Check = "echo started; sleep 20"
+	if m, err := a.measure(t.Context(), sha); err != nil || m.Exit != exitTimedOut || m.Log != "started\n\nStopped after the limit of 200ms" {
+		t.Errorf("got %+v, %v", m, err)
+	}
+	b.engine.CheckTimeout = time.Minute
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if m, err := a.measure(ctx, sha); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %+v, %v", m, err)
 	}
 }
 

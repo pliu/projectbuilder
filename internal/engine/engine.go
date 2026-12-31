@@ -28,6 +28,7 @@ type Deps struct {
 
 	GitHubToken    string        // for cloning and pushing; may be empty
 	AgentTimeout   time.Duration // for one turn
+	CheckTimeout   time.Duration // for one run of an owner's verification command
 	MaxConcurrency int           // turns at once, for each agent
 	LimitCooldown  time.Duration // after a usage limit without a time
 }
@@ -83,7 +84,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	if err := e.Store.InterruptOpenRuns(ctx); err != nil {
 		return err
 	}
-	unfinished, holds, err := e.Store.Recovery(ctx)
+	projects, holds, err := e.Store.Recovery(ctx)
 	if err != nil {
 		return err
 	}
@@ -92,7 +93,7 @@ func (e *Engine) Start(ctx context.Context) error {
 			g.hold(until)
 		}
 	}
-	for _, id := range unfinished {
+	for _, id := range projects {
 		if r, err := e.Store.Records(ctx, id); err == nil {
 			e.tidy(ctx, r)
 		} else if ctx.Err() == nil {

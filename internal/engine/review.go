@@ -46,8 +46,8 @@ func (a *action) buildReview(ctx context.Context, buildReviewers []string) (proj
 		}
 		pending = append(pending, i)
 	}
-	// Once a reviewer has failed, those that wait for a usage limit give up their place, so
-	// that a retry or the owner doesn't have to wait for it too. They continue later.
+	// Once a reviewer has failed or met a limit, those that wait for theirs give up their place,
+	// so that nobody has to wait for them too. They continue later.
 	abandoned := make(chan struct{})
 	var once sync.Once
 	var group sync.WaitGroup
@@ -56,7 +56,7 @@ func (a *action) buildReview(ctx context.Context, buildReviewers []string) (proj
 			peer := *a
 			peer.reviewer, peer.abandoned = buildReviewers[i], abandoned
 			reports[i] = peer.reviewTurn(ctx)
-			if reports[i].err != nil {
+			if reports[i].err != nil || reports[i].failure != nil {
 				once.Do(func() { close(abandoned) })
 			}
 		})

@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/pliu/projectbuilder/internal/agent"
-	"github.com/pliu/projectbuilder/internal/agent/agy"
-	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/store"
@@ -322,20 +320,20 @@ func TestOwnCommitsAreKept(t *testing.T) {
 func TestFailureBesideHeldReviewer(t *testing.T) {
 	b, programs := reviewBench(t)
 	var limits, crashes atomic.Int32
-	programs[agy.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+	programs["agy"].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if !h.BuildReview || h.Stage != "correctness" {
 			return run(ctx, turn)
 		}
 		file := filepath.Join(turn.WorkDir, "partial.txt")
 		if limits.Add(1) == 1 {
-			return &agent.Result{SessionID: "held"}, errors.Join(os.WriteFile(file, nil, 0o600), &agent.LimitError{Agent: agy.Name, RetryAt: time.Now().Add(time.Hour)})
+			return &agent.Result{SessionID: "held"}, errors.Join(os.WriteFile(file, nil, 0o600), &agent.LimitError{Agent: "agy", RetryAt: time.Now().Add(time.Hour)})
 		}
 		if _, err := os.Stat(file); err != nil || turn.SessionID != "held" || !strings.HasSuffix(turn.Prompt, "Continue.") {
 			t.Errorf("did not continue in session %q: %v", turn.SessionID, err)
 		}
 		return run(ctx, turn)
 	}
-	programs[codex.Name].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+	programs["codex"].hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 		if h.BuildReview && h.Kind == "review" && crashes.Add(1) <= project.MaxAttempts {
 			return nil, errors.New("crashed")
 		}
@@ -345,7 +343,7 @@ func TestFailureBesideHeldReviewer(t *testing.T) {
 	if s.Project.State != project.StateFailed || !strings.Contains(s.Project.Error, "codex review: crashed") || strings.Contains(s.Project.Error, errAbandoned.Error()) {
 		t.Fatalf("the project is %s: %s", s.Project.State, s.Project.Error)
 	}
-	if err := b.engine.LiftHold(t.Context(), agy.Name); err != nil {
+	if err := b.engine.LiftHold(t.Context(), "agy"); err != nil {
 		t.Fatal(err)
 	}
 	b.command(id, project.Retry{})

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
-import type { Batch, Comment, Finding, LiveEvent, Meta, Project, ProjectSummary, Revision, Run, Task, Usage, Work, WorkSettings } from "./api/types";
+import type { Batch, Comment, Finding, LiveEvent, Meta, Project, ProjectSummary, Revision, Run, Task, Usage, WorkSettings } from "./api/types";
 import { App } from "./App";
 
 interface Request {
@@ -247,13 +247,11 @@ export const settings = (change: Partial<WorkSettings> = {}): WorkSettings =>
 
 export const batch = (change: Partial<Batch> = {}): Batch => ({
   session: "s", number: 0, settings: settings(), base: "abc", build: 1, candidate: "", critique: "", proposals: [], before: null, after: null,
-  diff: "", verdict: "", evaluation: "", evidence: [], verify: "", feedback: [], items: [], decision: "", reason: "", ...change,
+  diff: "", verdict: "", evaluation: "", evidence: [], verify: "", feedback: [], items: [], decision: "", reason: "", escalation: "", ...change,
 });
 
-const noWork: Work = { operation: "", stage: "setup", batches: [] };
-
 export const project = (change: Partial<Project> = {}): Project => ({
-  work: noWork, allowed_operations: [], spent: 0, unknown: false, accepted: 1, version: 1,
+  work: { operation: "", stage: "setup", batches: [batch({ build: 0 })] }, allowed_operations: [], spent: 0, unknown: false, accepted: 1, version: 1,
   ...common(),
   error: "",
   builds: [],

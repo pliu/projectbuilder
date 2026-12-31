@@ -173,28 +173,6 @@ test("diagrams of every kind are drawn, and load nothing from elsewhere", async 
   }
 });
 
-test("an existing repo gets a branch and is left alone", async ({ page, app }) => {
-  const repo = join(app.dir, "theirs");
-  mkdirSync(repo);
-  writeFileSync(join(repo, "README.md"), "Theirs\n");
-  app.git(repo, "init", "-q", "-b", "trunk");
-  app.git(repo, "add", "-A");
-  app.git(repo, "commit", "-q", "-m", "Theirs");
-  const before = app.git(repo, "show-ref");
-
-  const id = await createApprovedProject(page, app, "Improve it", repo);
-  await completed(page);
-  const p = await app.get<Project>(`/projects/${id}`);
-  expect(p.source.base_branch).toBe("trunk");
-  await expect(page.getByRole("region", { name: "Completed" }).getByText(p.source.work_branch)).toBeVisible();
-  const details = page.getByRole("complementary", { name: "Project details" });
-  await expect(details.getByText(p.source.work_branch)).toBeHidden();
-  await details.getByText("Repository and agents").click();
-  await expect(details.getByText(p.source.work_branch)).toBeVisible();
-  expect(commitSubjects(app, p.folder, p.source.work_branch)).toEqual([...commits, "Theirs"]);
-  expect(app.git(repo, "show-ref")).toBe(before);
-});
-
 test("GitHub without a token uses Git configuration and keeps the build local", async ({ page, app }) => {
   // Exercise normal delivery with simulated agents and a local stand-in for GitHub.
   await app.stop();
@@ -337,6 +315,11 @@ test("continue an existing repo on the same branch across a restart", async ({ p
   await completed(page);
   const path = `/projects/${id}`;
   const first = await app.get<Project>(path);
+  expect(first.source.base_branch).toBe("trunk");
+  const details = page.getByRole("complementary", { name: "Project details" });
+  await expect(details.getByText(first.source.work_branch)).toBeHidden();
+  await details.getByText("Repository and agents").click();
+  await expect(details.getByText(first.source.work_branch)).toBeVisible();
   const checkout = join(first.folder, "repo");
   const end = app.git(checkout, "rev-parse", "HEAD");
   await page.getByRole("button", { name: "Start new work" }).click();
@@ -357,8 +340,8 @@ test("continue an existing repo on the same branch across a restart", async ({ p
   expect(second.builds).toHaveLength(2);
   expect(second.build_reviews.map(r => [r.build, r.after_task])).toEqual([[1, 3], [2, 6]]);
   expect(second.builds[0]).toEqual(first.builds[0]);
-  expect(second.builds[1]?.start_sha).toBe(end);
-  expect(second.builds[1]?.end_sha).toBe(app.git(checkout, "rev-parse", "HEAD"));
+  expect(second.work.batches[1]?.base).toBe(end);
+  expect(second.work.batches[1]?.candidate).toBe(app.git(checkout, "rev-parse", "HEAD"));
   expect(app.git(checkout, "branch", "--show-current")).toBe(first.source.work_branch);
   expect(app.git(checkout, "rev-list", "--count", `${end}..HEAD`)).toBe("4");
   expect(app.git(repo, "show-ref")).toBe(original);
@@ -387,7 +370,7 @@ test("a delegated build is repaired, changed and accepted", async ({ page, app }
   await completed(page);
   const project = await app.get<Project>("/projects/" + id);
   expect(project.tasks).toHaveLength(3);
-  expect(project.builds[0]?.end_sha).toBe(app.git(join(project.folder, "repo"), "rev-parse", "HEAD"));
+  expect(project.work.batches[0]?.candidate).toBe(app.git(join(project.folder, "repo"), "rev-parse", "HEAD"));
   expect((await app.runs(id)).filter((r) => r.kind === "evaluate")).toHaveLength(3);
 });
 

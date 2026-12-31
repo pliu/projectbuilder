@@ -117,7 +117,7 @@ func (d *Context) describeBatch(s project.Snapshot) error {
 	if d.Kind == project.RunFeedback || d.Kind == project.RunEvaluate {
 		open = openFindings(s.OpenDefects(s.LastReview(s.BuildTasks())))
 	} else {
-		open = openFindings(s.OpenFindings(s.LastReview(s.AcceptedTasks())))
+		open = openFindings(s.OpenFindings(s.LastReview(s.TasksOfBuild(s.Project.AcceptedBuild))))
 	}
 	var err error
 	d.BatchJSON, err = readable(struct {

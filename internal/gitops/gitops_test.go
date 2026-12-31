@@ -500,6 +500,10 @@ func TestResetRemovesWhatOnlyTheTurnIgnored(t *testing.T) {
 	if !exists(filepath.Join(r.Dir, "cache/keep.bin")) || exists(filepath.Join(r.Dir, "cache/.gitignore")) {
 		t.Error("the turn's rules were used")
 	}
+	ok(t, ResetAll(t.Context(), r.Dir, base, "docs/d"))
+	if got := git(t, r.Dir, "status", "--porcelain", "--ignored"); got != "" {
+		t.Errorf("ResetAll left behind: %s", got)
+	}
 }
 
 func TestReadOnlyFolders(t *testing.T) {
@@ -1132,18 +1136,18 @@ func TestCommittedDocuments(t *testing.T) {
 	}
 }
 
-func TestPlannerCheckout(t *testing.T) {
+func TestDisposableCheckout(t *testing.T) {
 	r, base := clone(t)
 	dir := filepath.Join(t.TempDir(), "planner")
 	write(t, r.Dir, map[string]string{"docs/a.md": "approved"})
 	design := checkpoint(t, r)
 	write(t, r.Dir, map[string]string{"docs/a.md": "user edit"})
-	ok(t, PlannerCheckout(t.Context(), r.Dir, dir, base, "docs"))
+	ok(t, DisposableCheckout(t.Context(), r.Dir, dir, "docs", base))
 	if got := git(t, dir, "rev-parse", "HEAD"); got != base {
 		t.Fatalf("planning started at %s", got)
 	}
 	for range 2 {
-		ok(t, PlannerCheckout(t.Context(), r.Dir, dir, design, "docs"))
+		ok(t, DisposableCheckout(t.Context(), r.Dir, dir, "docs", design))
 		if got, err := os.ReadFile(filepath.Join(dir, "docs/a.md")); err != nil || string(got) != "approved" {
 			t.Fatalf("breakdown read %q: %v", got, err)
 		}

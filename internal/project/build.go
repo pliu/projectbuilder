@@ -55,19 +55,23 @@ func (s Snapshot) Build() Build {
 	return b
 }
 
-// BuildTasks returns only tasks belonging to this brief.
-func (s Snapshot) BuildTasks() []Task {
-	if len(s.PreviousBuilds) == 0 {
-		return s.Tasks
+// TasksOfBuild returns the tasks of a build. Build 0, what the project started from, has none.
+func (s Snapshot) TasksOfBuild(number int) []Task {
+	if number == 0 {
+		return nil
 	}
-	last := s.Previous().LastTask
-	for i, t := range s.Tasks {
-		if t.Number > last {
-			return s.Tasks[i:]
-		}
+	first, last := 0, len(s.Tasks)
+	if number > 1 {
+		first = s.PreviousBuilds[number-2].LastTask
 	}
-	return nil
+	if number <= len(s.PreviousBuilds) {
+		last = s.PreviousBuilds[number-1].LastTask
+	}
+	return s.Tasks[first:last]
 }
+
+// BuildTasks returns only tasks belonging to this brief.
+func (s Snapshot) BuildTasks() []Task { return s.TasksOfBuild(s.BuildNumber()) }
 
 // ProgressTasks shows the accepted result between builds, including an
 // imported baseline with no tasks. While building, report current progress.
@@ -75,20 +79,7 @@ func (s Snapshot) ProgressTasks() []Task {
 	if s.Project.Phase != PhaseCompleted {
 		return s.BuildTasks()
 	}
-	return s.AcceptedTasks()
-}
-
-// AcceptedTasks returns the tasks of the accepted build. An imported baseline has none.
-func (s Snapshot) AcceptedTasks() []Task {
-	b := s.Accepted()
-	if b.Number == s.BuildNumber() {
-		return s.BuildTasks()
-	}
-	first := 0
-	if b.Number > 1 {
-		first = s.PreviousBuilds[b.Number-2].LastTask
-	}
-	return s.Tasks[first:b.LastTask]
+	return s.TasksOfBuild(s.Project.AcceptedBuild)
 }
 
 // BuildRevision returns the latest design revision of the current brief, or nil if it has

@@ -17,7 +17,7 @@ Decide routine implementation details and minor ambiguities. Document assumption
 Ask the owner any material planning questions before design.
 {{end}}
 {{- if .Batch.RevisionBase}}
-Revise the approved design in `{{.Project.DocsDir}}` against the current integrated candidate and owner feedback. Supersede conflicting criteria.
+Revise the approved design in `{{.Project.DocsDir}}` against the current integrated candidate and owner feedback. Supersede conflicting criteria. Your working directory has that candidate, with everything built so far.{{if not .Existing}} Study it before you ask or write anything. {{template "untrusted" .}}{{end}}
 {{end}}
 {{if .Existing}}
 ## Existing code
@@ -42,7 +42,7 @@ The previous brief provides context for what has already been built.
 
 {{quote .AcceptedBrief}}
 {{end}}
-{{else}}
+{{else if not .Batch.RevisionBase}}
 The project starts from scratch, so the repository is empty.
 {{end}}
 {{- template "baseline" .}}
@@ -74,15 +74,7 @@ Every comment needs a response: what you changed, or why nothing needed to chang
 ### Comments on earlier revisions
 
 You have already dealt with these. Keep to what was agreed.
-{{range .EarlierComments}}
-**{{.ID}}: revision {{.Revision}}, {{if .Document}}on `{{oneline .Document}}`{{else}}on the design as a whole{{end}}**
-
-{{quote .Body}}
-
-Your response: **{{.ResponseAction}}**
-
-{{quote .ResponseNote}}
-{{end}}{{end}}
+{{template "earlierComments" .}}{{end}}
 ## What to do
 
 Choose one of these:

@@ -158,7 +158,7 @@ func TestAbandonedRevision(t *testing.T) {
 }
 
 func TestProgressAfterRejectedBuild(t *testing.T) {
-	s := Snapshot{Project: Project{Phase: PhaseCompleted, AcceptedBuild: 1},
+	s := Snapshot{Project: Project{Phase: PhaseCompleted, AcceptedBuild: 1, Work: &Work{}},
 		PreviousBuilds: []Build{{Number: 1, LastTask: 1}, {Number: 2, LastTask: 2}}, Tasks: []Task{{Number: 1, Status: TaskDone}, {Number: 2, Status: TaskDone}},
 		BuildReviews: []Task{{AfterTask: 1, Status: TaskDone}, {AfterTask: 2, Status: TaskDoneWithIssues}}}
 	if got := s.Progress(); got != (Progress{TasksTotal: 1, TasksFinished: 1}) {
@@ -197,10 +197,13 @@ func TestPublicationReturnsToSelection(t *testing.T) {
 }
 
 func TestUndoneBatchOffersItsSatisfiedProposals(t *testing.T) {
-	for decision, want := range map[BatchDecision]ProposalStatus{BatchAccepted: "satisfied", BatchDiscarded: "discarded", BatchRejected: "rejected"} {
+	for decision, want := range map[BatchDecision]ProposalStatus{BatchAccepted: "satisfied", BatchNoChange: "satisfied", BatchDiscarded: "discarded", BatchRejected: "rejected"} {
 		b := &builder{}
-		b.Project.Work = &Work{Batches: []Batch{{Proposals: []Proposal{{Status: "passed"}, {Status: "satisfied"}}}}}
-		b.finishBatch(decision, "", true)
+		b.Project.Work = &Work{Batches: []Batch{{
+			Items:     []BatchItem{{Proposal: "a", Status: ItemPassed}, {Proposal: "b", Status: ItemSatisfied}},
+			Proposals: []Proposal{{ID: "a", Status: "selected"}, {ID: "b", Status: "selected"}},
+		}}}
+		b.finishBatch(decision, "")
 		if got := b.Project.Work.Current().Proposals[1].Status; got != want {
 			t.Errorf("after %s, the proposal is %s, want %s", decision, got, want)
 		}
@@ -297,7 +300,7 @@ func TestFeedbackRemovesItems(t *testing.T) {
 	if !c.Items[0].Removed || c.Items[1].Removed {
 		t.Fatal(c.Items)
 	}
-	c.ItemProposal(c.Items[1]).Status = ProposalPassed
+	c.Items[1].Status = ItemPassed
 	w.s.Project.Work.Stage = WorkPromote
 	w.advance(WorkResult{Action: PromoteCandidate})
 	done := w.s.Project.Work.Batches[1]
@@ -461,9 +464,44 @@ func TestUnclearScopeNeedsOwner(t *testing.T) {
 	i.Stage = "scope"
 	i.Current().Settings.Delegated = true
 	w.s.Project.Phase = PhaseApproval
-	w.advance(WorkResult{Action: CheckScope, Verdict: "inconclusive", Hashes: []string{"h"}})
+	w.advance(WorkResult{Action: CheckScope, Verdict: "inconclusive", Summary: "Drops a table", Hashes: []string{"h"}})
 	w.expect(PhaseApproval, StateWaiting, Wait)
-	if w.s.Project.Work.Stage != "build" {
-		t.Fatal("did not escalate to owner")
+	if i := w.s.Project.Work; i.Stage != "build" || i.Current().Escalation != "Drops a table" {
+		t.Fatalf("did not escalate to owner: %+v", i)
+	}
+	w.s.Project.Phase, w.s.Project.State = PhasePlanning, StateActive
+	w.advance(DesignWritten{Documents: []Document{{Path: "overview.md"}}})
+	if got := w.s.Project.Work.Current().Escalation; got != "" {
+		t.Fatalf("the reason is about an older revision: %s", got)
+	}
+}
+
+// Another inspection follows a build of proposals, but nothing that the owner has stopped.
+func TestWhatFollowsABatch(t *testing.T) {
+	dismiss := func(w *world) {
+		w.inspect(WorkResult{Action: InspectProduct, Proposals: []Proposal{{Title: "A"}}})
+		w.must(Operate{Version: w.s.Project.Version, Operation: DismissProposal, Proposal: w.s.Project.Work.Current().Proposals[0].ID})
+	}
+	decide := func(op WorkOperation) func(w *world) {
+		return func(w *world) {
+			w.s.Project.Work.Current().Build = 2
+			w.s.Project.Work.Stage, w.s.Project.State = WorkDecision, StateWaiting
+			w.mustOperate(op)
+		}
+	}
+	for name, c := range map[string]struct {
+		end   func(w *world)
+		again bool
+	}{
+		"all proposals dismissed": {dismiss, false},
+		"stopped inspection":      {func(w *world) { w.mustOperate(DiscardBatch) }, false},
+		"rejected build":          {decide(RejectBatch), true},
+		"discarded build":         {decide(DiscardBatch), false},
+	} {
+		w := newSession(t)
+		c.end(w)
+		if i := w.s.Project.Work; (len(i.Batches) == 3) != c.again || (i.Stage == WorkInspect) != c.again || (i.Stage == WorkFinished) == c.again {
+			t.Errorf("%s: %d batches, %s", name, len(i.Batches), i.Stage)
+		}
 	}
 }

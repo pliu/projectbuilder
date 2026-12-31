@@ -16,9 +16,7 @@ export interface WorkDraft {
 export const emptyWork: WorkDraft = { discover: false, brief: "", direction: "", scope: "", delegated: false, check: "" };
 
 /** The answers to start from after earlier work. Its brief is done. */
-export function workAfter(previous: WorkSettings | undefined): WorkDraft {
-  if (!previous) return emptyWork;
-  const { discover, mission, scope, delegated, check } = previous;
+export function workAfter({ discover, mission, scope, delegated, check }: WorkSettings): WorkDraft {
   return { ...emptyWork, discover, direction: discover ? mission : "", scope, delegated, check };
 }
 

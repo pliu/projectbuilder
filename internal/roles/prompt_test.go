@@ -576,6 +576,46 @@ func TestIncrementalNoChange(t *testing.T) {
 	}
 }
 
+// The owner has seen the first result and wants something else that needs a new design.
+func TestReplanOfFirstBuild(t *testing.T) {
+	const empty, candidate = "the repository is empty", "Your working directory has that candidate"
+	first := planning()
+	first.Snapshot.Project.CurrentRevision, first.Snapshot.Project.DesignCommit = 1, "d1"
+	first.Snapshot.Project.Work.Current().RevisionBase = "result"
+	if text, _ := prompt(t, first); strings.Contains(text, empty) || !strings.Contains(text, candidate) {
+		t.Error(text)
+	}
+	if text, _ := prompt(t, planning()); !strings.Contains(text, empty) || strings.Contains(text, candidate) {
+		t.Error("the first design has no candidate")
+	}
+	check := approving()
+	check.Snapshot.Project.Work.Current().RevisionBase = "result"
+	if text, _ := prompt(t, check); !strings.Contains(text, "The design that this build has followed so far is under") {
+		t.Error(text)
+	}
+}
+
+// The reviewer of a delegated design knows what the owner has asked for.
+func TestDesignReviewShowsComments(t *testing.T) {
+	const heading = "## The owner's comments on earlier revisions"
+	in := approving()
+	if text, _ := prompt(t, in); strings.Contains(text, heading) {
+		t.Error("there are no comments")
+	}
+	in.Snapshot.Project.CurrentRevision, in.Revisions = 3, append(afterFeedback().Revisions, project.DesignRevision{Number: 3})
+	in.Snapshot.Revision = &in.Revisions[2]
+	text, _ := prompt(t, in)
+	for _, part := range []string{heading, "Too big.", "The planner's response: **changed**", "Removed sync.", "Use SQLite.", "Simpler, please."} {
+		if !strings.Contains(text, part) {
+			t.Errorf("missing %q", part)
+		}
+	}
+	in.Snapshot.PreviousBuilds = []project.Build{{Number: 1, Revision: 1}}
+	if text, _ := prompt(t, in); strings.Contains(text, "Too big.") || !strings.Contains(text, "Use SQLite.") {
+		t.Error("shows comments on another build's design")
+	}
+}
+
 func TestFollowUpPrompts(t *testing.T) {
 	for _, tc := range []struct {
 		name string

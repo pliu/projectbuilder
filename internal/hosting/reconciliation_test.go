@@ -88,8 +88,10 @@ func TestExistingPRWithoutDraftSupport(t *testing.T) {
 // A delivery can update the pull request and fail before that is recorded. The owner may then
 // publish the build together with later ones.
 func TestAttemptedSummaryIsReplaced(t *testing.T) {
-	p := PullRequest{PreviousBody: "first", AttemptedBody: "second", Body: "second and third"}
-	for old, want := range map[string]string{"second\nnote": "second and third\nnote", "first\nnote": "second and third\nnote", "": "second and third"} {
+	p := PullRequest{PreviousBody: "first", AttemptedBodies: []string{"second\nthird", "second"}, Body: "second\nthird\nfourth"}
+	for old, want := range map[string]string{
+		"second\nnote": p.Body + "\nnote", "second\nthird\nnote": p.Body + "\nnote", "first\nnote": p.Body + "\nnote", "": p.Body,
+	} {
 		if got := p.updatedBody(old); got != want || p.updatedBody(got) != got {
 			t.Errorf("update %q => %q => %q", old, got, p.updatedBody(got))
 		}

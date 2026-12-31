@@ -65,7 +65,9 @@ func (a *action) perform(ctx context.Context) (result project.Result) {
 		result, err = a.prepareRepo(ctx)
 	case project.PublishDesign:
 		result, err = a.publishDesign(ctx)
-	case project.ReviewFeedback, project.RunPlanner, project.DoBreakdown, project.InspectProduct:
+	case project.ReviewFeedback:
+		result, err = a.reviewFeedback(ctx)
+	case project.RunPlanner, project.DoBreakdown, project.InspectProduct:
 		result, err = a.turn(ctx)
 	case project.StartTask:
 		result = project.TaskStarted{} // its first turn prepares the candidate
@@ -100,7 +102,7 @@ var (
 	errUnavailable = errors.New("is not available")
 	errInternal    = errors.New("internal error")
 	errNotSaved    = errors.New("the turn's usage could not be saved")
-	errAbandoned   = errors.New("another reviewer failed")
+	errAbandoned   = errors.New("another reviewer failed or met a limit")
 )
 
 func (a *action) panicked(value any) error {

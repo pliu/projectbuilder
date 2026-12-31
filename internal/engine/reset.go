@@ -33,6 +33,19 @@ func (e *Engine) reset(ctx context.Context, p project.Project, sha string) error
 	return e.Workspace.ClearReset(p)
 }
 
+// resetAll is like reset, but removes ignored files too. It is for work that goes on after the
+// owner has had the candidate to try. What they left there must not get into a commit if a
+// change to the ignore rules reveals it.
+func (e *Engine) resetAll(ctx context.Context, p project.Project, sha string) error {
+	err := e.whole(ctx, p, func(ctx context.Context, dir string) error {
+		return gitops.ResetAll(ctx, dir, sha, p.DocsDir())
+	})
+	if err != nil {
+		return err
+	}
+	return e.Workspace.ClearReset(p)
+}
+
 // beginReset returns the candidate to a commit for changes that must not last yet.
 func (e *Engine) beginReset(ctx context.Context, p project.Project, sha string) error {
 	return e.whole(ctx, p, func(ctx context.Context, dir string) error {

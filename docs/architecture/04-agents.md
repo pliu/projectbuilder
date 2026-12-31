@@ -69,7 +69,8 @@ Prompts are Go templates embedded in the binary, one per turn kind. They follow 
 ### Baseline checks during planning
 
 Inspection, design (including questions) and delegated scope review
-can add a top-level `checks` array to `result.json`. Each entry describes a
+of discovered work can add a top-level `checks` array to `result.json`. So can those
+of the owner's work if its verification command was measured at the start. Each entry describes a
 command the agent ran in its disposable checkout.
 
 ```json

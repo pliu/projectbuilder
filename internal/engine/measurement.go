@@ -15,9 +15,13 @@ import (
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
 	"github.com/pliu/projectbuilder/internal/subprocess"
+	"github.com/pliu/projectbuilder/internal/workspace"
 )
 
-const checkLogLimit = 8192
+const (
+	checkLogLimit = 8192
+	exitTimedOut  = 124 // what the timeout command returns
+)
 
 type checkLog struct{ data bytes.Buffer }
 
@@ -43,10 +47,10 @@ func (a *action) measure(ctx context.Context, sha string) (*project.Measurement,
 		return nil, err
 	}
 	defer cleanup(false)
-	if err = gitops.PlannerCheckout(ctx, a.Workspace.SavedDir(p), dir, sha, p.DocsDir()); err != nil {
+	if err = gitops.DisposableCheckout(ctx, a.Workspace.SavedDir(p), dir, p.DocsDir(), sha); err != nil {
 		return nil, err
 	}
-	limited, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	limited, cancel := context.WithTimeout(ctx, a.CheckTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(limited, "/bin/sh", "-c", check)
 	cmd.Dir = dir
@@ -60,24 +64,35 @@ func (a *action) measure(ctx context.Context, sha string) (*project.Measurement,
 	start := time.Now()
 	err = subprocess.Run(limited, cmd, syscall.SIGKILL)
 	m.Milliseconds = time.Since(start).Milliseconds()
-	if limited.Err() != nil {
-		return nil, fmt.Errorf("check interrupted: %w", limited.Err())
-	}
-	if err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
-			return nil, err
-		}
-		m.Exit = exit.ExitCode()
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("check interrupted: %w", ctx.Err())
 	}
 	m.Log = strings.ToValidUTF8(log.data.String(), "�")
-	m.Screenshot, err = a.Workspace.ImportScreenshot(p, dir, screenshot)
-	if err != nil && m.Exit != 0 {
-		// Preserve the veto even if a secondary artifact could not be saved.
-		m.Screenshot = ""
-		warning := "\nScreenshot unavailable: " + err.Error()
-		m.Log = strings.ToValidUTF8(m.Log[:min(len(m.Log), max(0, checkLogLimit-len(warning)))], "") + warning
-		return m, nil
+	note := func(text string) {
+		text = "\n" + text
+		m.Log = strings.ToValidUTF8(m.Log[:min(len(m.Log), max(0, checkLogLimit-len(text)))], "") + text
 	}
-	return m, err
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+	case limited.Err() != nil: // its own limit, so repeating it would take as long
+		m.Exit = exitTimedOut
+		note(fmt.Sprintf("Stopped after the limit of %s", a.CheckTimeout))
+	case errors.As(err, &exit):
+		m.Exit = exit.ExitCode()
+	default:
+		return nil, err
+	}
+	m.Screenshot, err = a.Workspace.ImportScreenshot(p, dir, screenshot)
+	if err != nil {
+		if m.Exit == 0 {
+			if !errors.Is(err, workspace.ErrInvalidFile) {
+				return nil, err
+			}
+			m.Exit = 1
+		}
+		m.Screenshot = ""
+		note("Screenshot unavailable: " + err.Error())
+	}
+	return m, nil
 }

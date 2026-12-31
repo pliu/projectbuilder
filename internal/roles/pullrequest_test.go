@@ -171,7 +171,7 @@ func TestPullRequestForOwnBuilds(t *testing.T) {
 	first := finished()
 	batch := &first.Project.Work.Batches[0]
 	batch.Verdict, batch.Evaluation = project.VerdictFail, "Export fails"
-	if pr := describe(first); !pr.HasDefects || pr.Attempted != pr.Body || !strings.Contains(pr.Body, "- Build 1: Loses data\n") || !strings.Contains(pr.Body, "- Build 1: The final check failed\n\n  > Export fails\n") {
+	if pr := describe(first); !pr.HasDefects || len(pr.Attempted) != 0 || !strings.Contains(pr.Body, "- Build 1: Loses data\n") || !strings.Contains(pr.Body, "- Build 1: The final check failed\n\n  > Export fails\n") {
 		t.Fatalf("%s", pr.Body)
 	}
 	batch.Reason = "Unresolved defects" // the evaluator itself found nothing
@@ -185,8 +185,15 @@ func TestPullRequestForOwnBuilds(t *testing.T) {
 	s.Tasks = append(s.Tasks, project.Task{ID: "c", Number: 3, Status: project.TaskDone})
 	s.BuildReviews = append(s.BuildReviews, project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
 	if pr := describe(s); pr.HasDefects || strings.Contains(pr.Body, "Loses data") || strings.Contains(pr.Body, "First") || strings.Contains(pr.Body, "Private") ||
-		!strings.Contains(pr.Body, "- Build 1 · A CLI and a store. (") || !strings.Contains(pr.Body, "  - Task b\n- Build 2 · ") || !strings.HasPrefix(pr.Attempted, "> A CLI") {
+		!strings.Contains(pr.Body, "- Build 1 · A CLI and a store. (") || !strings.Contains(pr.Body, "  - Task b\n- Build 2 · ") || len(pr.Attempted) != 1 || !strings.HasPrefix(pr.Attempted[0], "> A CLI") {
 		t.Fatalf("published defects that are fixed: %+v", pr)
+	}
+	// An attempt may have published any number of the builds.
+	more := s
+	more.Project.Work = published(4, 2, 3, 4)
+	more.PreviousBuilds = append(slices.Clone(s.PreviousBuilds), project.Build{Number: 2, LastTask: 3}, project.Build{Number: 3, LastTask: 3})
+	if got := describe(more).Attempted; len(got) != 2 || !strings.Contains(got[0], "- Build 3 · ") || strings.Contains(got[0], "- Build 4 · ") || !strings.Contains(got[1], "3. ") {
+		t.Fatalf("attempted: %q", got)
 	}
 	// Without any open defect, a failed check alone makes it a draft. Only the builds that are
 	// published are listed.

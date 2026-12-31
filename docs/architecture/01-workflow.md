@@ -79,7 +79,7 @@ Each piece of work is stored as a batch of items. The owner's brief is a batch w
 | Inspect | Discovered work only. The planner inspects the baseline and returns ranked proposals with reasons. The reviewer then inspects it as well, checks those proposals and merges both into the list that the owner sees. The first result is saved, so a retry of the second turn does not repeat it. An empty merged list finishes. Otherwise both modes wait for selection. |
 | Select | Discovered work only. Validate an ordered list of one to ten distinct open or deferred proposal IDs. Freeze briefs and criteria. |
 | Prepare | Measure the baseline with the verification command, if there is one. A blank project has nothing to measure. Start one build. |
-| Scope | Delegated work only. The reviewer checks the design in place of the owner. It escalates ambiguity and consequential decisions. |
+| Scope | Delegated work only. The reviewer checks the design in place of the owner. It escalates ambiguity and consequential decisions, and the owner sees why. |
 | Build | The phases from planning to implementation. An item is building from its first task until its last one finishes. It then counts as passed, or as satisfied if its tasks changed nothing. A turn that is blocked or fails three times stops the project. The owner can retry it with guidance or discard the work. |
 | Measure and evaluate | The [final check](#final-check). |
 | Decide | The owner accepts, rejects, requests changes or has the check run again. |
@@ -92,7 +92,7 @@ For each build, the planner begins a new conversation with the brief, the last a
 
 **Discarding** stops the turn, gives up the work and returns to the last accepted version. A blank project then waits for another brief, and it starts over from its first commit. The candidate is replaced when the next build begins.
 
-[Owner commands](../../internal/project/work_commands.go) and [transitions, including acceptance](../../internal/project/work_advance.go) live in the domain model. The engine runs one persisted action at a time. SQLite archives the earlier batch in the same transaction that starts the next one. Retry prompts use build numbers for the owner's work and session and batch numbers for discovered work.
+[Owner commands](../../internal/project/work_commands.go) and [transitions, including acceptance](../../internal/project/work_advance.go) live in the domain model. The engine runs one persisted action at a time. SQLite archives the earlier batch in the same transaction that starts the next one. Retry prompts only describe earlier attempts of the same session and batch.
 
 ## Planning
 
@@ -133,7 +133,7 @@ The loop ends when a review is clean. After each review with findings, including
 
 ### Full build reviews
 
-The repository-wide review starts when the last task finishes. In the first two correctness and cleanup rounds, each reviewer inventories tracked files and inspects every area, including unchanged modules unrelated to the current build. The reviewer reports pre-existing problems as well as regressions and summarizes coverage, verification and any gaps. Correctness checks cover user journeys, cross-module behavior, failure paths, existing contracts and the requirements in the brief or of all selected items, owner answers and approved design. Reviewers, the build implementer and the final check receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final check. The diff from the design commit to the current checkpoint helps reviewers identify regressions. An empty diff still requires a full audit.
+The repository-wide review starts when the last task finishes. If no task changed anything, the build ends instead, without this review or a final check, and the accepted version stays. In the first two correctness and cleanup rounds, each reviewer inventories tracked files and inspects every area, including unchanged modules unrelated to the current build. The reviewer reports pre-existing problems as well as regressions and summarizes coverage, verification and any gaps. Correctness checks cover user journeys, cross-module behavior, failure paths, existing contracts and the requirements in the brief or of all selected items, owner answers and approved design. Reviewers, the build implementer and the final check receive this build’s inline repair instructions. Optional cleanup suggestions stay in history and are excluded from the final check. The diff from the design commit to the current checkpoint helps reviewers identify regressions. An empty diff still requires a full audit.
 
 Two kinds of review are narrower. Reviewers follow the effects of the diff into any module and still report other material problems they come across, but they don't audit unrelated code again.
 
@@ -180,7 +180,7 @@ Each cleanup reviewer starts independently of the correctness conversations.
 
 ## Final check
 
-After the build reviews, the engine runs the verification command, if there is one, on the candidate, and records the diff from the starting version. Without a command, nothing is measured and the reviewer relies on the journeys and tests it runs.
+After the build reviews, the engine runs the verification command, if there is one, on the candidate for up to `CHECK_TIMEOUT`, and records the diff from the starting version. Without a command, nothing is measured and the reviewer relies on the journeys and tests it runs.
 
 The configured reviewer then checks the reviewed commit with a fresh conversation in a disposable checkout. It compares the result with the starting version, checks the brief or every selected item, the owner's answers and the approved design against integrated behavior, and reports concrete observations and a guide for the owner to verify them. For a first build from scratch, the starting version is an empty commit. A malformed response follows the regular retry policy.
 
@@ -190,9 +190,9 @@ The configured reviewer then checks the reviewed commit with a fresh conversatio
 | Fail | Repair, at most three times, then the owner decides | The same |
 | Inconclusive | The owner decides | The same |
 
-A failed verification command, an empty diff and defects that the build review left open turn any other verdict into a failure. An empty diff isn't repaired.
+A failed verification command, including one that runs into the timeout or leaves an invalid screenshot, an empty diff and defects that the build review left open turn any other verdict into a failure. An empty diff isn't repaired. It means that the changes cancel out, because a build in which no task changed anything [ends earlier](#full-build-reviews).
 
-A repair is one added task with the report as its instructions, which are saved so that a restart can resume it. It starts from the reviewed commit. Anything that the owner left in the candidate while trying it out is discarded. The repair receives task correctness checks followed by a build correctness review of the repair and another final check. Requested changes run the same way, unless they need another design.
+A repair is one added task with the report as its instructions, which are saved so that a restart can resume it. It starts from the reviewed commit. Anything that the owner left in the candidate while trying it out is discarded, including files that Git ignores. The same happens before a rerun of the final check and before a revised design is committed. The repair receives task correctness checks followed by a build correctness review of the repair and another final check. Requested changes run the same way, unless they need another design.
 
 The owner can accept a result with known defects: open findings and a failed final check don't prevent it, and the pull request lists both. A failed verification command and an empty diff do.
 
@@ -200,7 +200,7 @@ A simulated reviewer cannot approve a real build, so its pass counts as inconclu
 
 ## Acceptance
 
-Accepting fast-forwards `repo/` to the candidate's reviewed commit and records it as the accepted version. If the branch has moved or has local changes, the project stops with an error until the owner has saved them elsewhere and retries. Repeating the step after a crash does nothing, even if the owner has gone on working there. A failed step can be discarded only while `repo/` doesn't have the build.
+Accepting fast-forwards `repo/` to the candidate's reviewed commit and records it as the accepted version. If the branch has moved or has local changes, the project stops with an error until the owner has saved them elsewhere and retries. Repeating the step after a crash does nothing, even if the owner has gone on working there. If Git was not allowed to delete a file, the step fails and names it. A failed step can be discarded only while `repo/` doesn't have the build.
 
 Rejected and discarded work stays in the history with its comparison and never becomes a baseline.
 

@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 import type { Project, Run } from "../api/types";
 import { formatTime } from "../format";
-import { Failure, fakeServer, finding, project, revision, run, task } from "../testing";
+import { batch, Failure, fakeServer, finding, project, revision, run, task } from "../testing";
 import { ActionPanel } from "./ActionPanel";
 
 function show(change: Partial<Project>, ok = true) {
@@ -123,12 +123,22 @@ test("waiting for review", async () => {
     revisions: [revision({ decision: "changes_requested" }), revision({ number: 2 })],
   });
   expect(title()).toBe("Review revision 2");
+  expect(screen.queryByText(/did not approve/)).toBeNull();
   expect(screen.getByRole("link", { name: "Open the design" })).toHaveAttribute("href", "/projects/p1/design");
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
   expect(screen.getByText(/Approve without sending 1 comment/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
   expect(actions.run).toHaveBeenCalledWith("feedback", draft);
   await waitFor(() => expect(localStorage).toHaveLength(0));
+});
+
+test("says why the reviewer left a design to the owner", () => {
+  show({
+    phase: "approval", run_state: "waiting", allowed_actions: ["approve", "feedback"], revisions: [revision()],
+    work: { operation: "", stage: "build", batches: [batch({ escalation: "It adds accounts." })] },
+  });
+  expect(screen.getByRole("heading", { name: "Why the reviewer did not approve it" })).toBeInTheDocument();
+  expect(screen.getByText("It adds accounts.")).toBeInTheDocument();
 });
 
 test("failed, with guidance for the retry", () => {
@@ -173,6 +183,19 @@ test("completed with a pull request and open issues", async () => {
   expect(await screen.findByText(/Finds nothing/)).toHaveTextContent("Finds nothing in search.go:7");
   const issues = within(screen.getByRole("list", { name: "Build 1" })).getAllByRole("listitem");
   expect(issues.map((i) => i.textContent)).toEqual(["Finds nothing in search.go:7", "Broke sorting"]);
+});
+
+test("completed although the final check failed", () => {
+  const failed = batch({ decision: "accepted", verdict: "fail", evaluation: "Reload loses notes" });
+  const work = (...batches: Project["work"]["batches"]): Project["work"] => ({ operation: "", stage: "finished", batches });
+  const heading = () => screen.queryByRole("heading", { name: "Failed final check of build 1" });
+  const first = show({ ...finished, has_issues: true, work: work(failed, batch({ build: 2, decision: "rejected", verdict: "fail" })) });
+  expect(title()).toBe("Completed with open issues");
+  expect(heading()).toBeInTheDocument();
+  expect(screen.getByText("Reload loses notes")).toBeInTheDocument();
+  first.unmount();
+  show({ ...finished, work: work({ ...failed, reason: "Unresolved defects" }) }); // these are listed
+  expect(heading()).toBeNull();
 });
 
 test("completed as a dry run", () => {

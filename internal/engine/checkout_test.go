@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,7 +75,7 @@ func TestFollowupPublication(t *testing.T) {
 	id, first := b.build(d, "first [sim:one-task]")
 	b.completed(first, done)
 	first = b.operate(id, project.PublishWork)
-	b.command(id, ownWork("follow-up [sim:never-pass]"))
+	b.command(id, ownWork("follow-up [sim:one-task]"))
 	s := b.untilDesign(id)
 	b.stop()
 	b.command(id, project.Approve{Revision: 2})
@@ -99,8 +100,7 @@ func TestFollowupPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.command(id, project.Retry{})
-	b.expect(id, project.PhaseImplementation, project.StateWaiting) // the final check failed
-	b.operate(id, project.AcceptBatch)
+	b.expect(id, project.PhaseCompleted, project.StateFinished)
 	next := b.operate(id, project.PublishWork)
 	if got := b.git(id, "show", "HEAD:"+s.Project.DocsDir()+"/overview.md"); !strings.Contains(got, "follow-up") || strings.Contains(got, "later edit") {
 		t.Fatal(got)
@@ -109,7 +109,7 @@ func TestFollowupPublication(t *testing.T) {
 		t.Fatalf("got %d open pull requests", len(b.hosting.open))
 	}
 	pr := b.hosting.open[0]
-	if !pr.Draft || pr.PreviousBody != first.Project.PRBody || pr.Body != next.Project.PRBody || !strings.Contains(pr.Body, "Unresolved defects") {
+	if pr.PreviousBody != first.Project.PRBody || pr.Body != next.Project.PRBody || pr.Body == pr.PreviousBody {
 		t.Fatalf("reused pull request %+v", pr)
 	}
 }
@@ -149,4 +149,59 @@ func TestStrayFilesInCandidate(t *testing.T) {
 		b.operate(id, project.AcceptBatch)
 		check(b, id)
 	})
+}
+
+// Ignored files that the owner left while they tried the candidate would get into a commit if
+// a later change makes git see them.
+func TestIgnoredFilesOfTheOwnerAreNotCommitted(t *testing.T) {
+	for _, op := range []string{"revise", "replan", "rerun"} {
+		t.Run(op, func(t *testing.T) {
+			b := newBench(t)
+			_, d := remote(t)
+			addFile(t, d, ".gitignore", "private\n")
+			b.agent.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
+				switch {
+				case h.Kind == "feedback":
+					data := fmt.Sprintf(`{"disposition":%q,"summary":"x"}`, op)
+					return &agent.Result{}, os.WriteFile(filepath.Join(turn.OutputDir, "result.json"), []byte(data), 0o600)
+				case h.Kind == "implement" && !h.BuildReview && h.Task > 1:
+					if err := os.WriteFile(filepath.Join(turn.WorkDir, ".gitignore"), nil, 0o600); err != nil {
+						return nil, err
+					}
+				}
+				return run(ctx, turn)
+			}
+			id, s := b.build(d, "[sim:one-task] [sim:inconclusive]")
+			private := filepath.Join(b.candidateDir(id), "private")
+			leave := func() {
+				if err := os.WriteFile(private, []byte("secret"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			leave()
+			if op == "rerun" {
+				b.command(id, project.Operate{Operation: project.RerunEvaluation})
+			} else {
+				b.command(id, project.Operate{Operation: project.RequestBatchChanges, Text: "Sort them"})
+			}
+			if op == "replan" {
+				s = b.expect(id, project.PhaseApproval, project.StateWaiting)
+				leave()
+				b.command(id, project.Approve{Revision: s.Project.CurrentRevision})
+			}
+			s = b.expect(id, project.PhaseImplementation, project.StateWaiting)
+			if _, err := os.Stat(private); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the file is still there: %v", err)
+			}
+			if got := runGit(t, b.candidateDir(id), "log", "--format=", "--name-only", s.Project.BaseSHA+".."+s.Project.Work.Current().Candidate, "--", "private"); got != "" {
+				t.Error("it was committed")
+			}
+			// It is only cleaned up when the work goes on, and not while the owner uses it.
+			leave()
+			b.stopAndRestart()
+			if _, err := os.Stat(private); err != nil {
+				t.Errorf("a restart removed it: %v", err)
+			}
+		})
+	}
 }

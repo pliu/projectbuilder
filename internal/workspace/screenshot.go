@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image/png"
 	"io/fs"
 
@@ -26,7 +27,7 @@ func (d Disk) ImportScreenshot(p project.Project, dir, name string) (string, err
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width > 8192 || cfg.Height > 8192 {
-		return "", errors.New("check screenshot must be a PNG up to 8192 pixels per side")
+		return "", fmt.Errorf("%w: the screenshot must be a PNG up to 8192 pixels per side", ErrInvalidFile)
 	}
 	dst, err := safefile.OpenDir(d.ProjectDir(p))
 	if err != nil {

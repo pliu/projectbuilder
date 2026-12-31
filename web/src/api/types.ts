@@ -18,7 +18,7 @@ export type WorkStage = "feedback" | "setup" | "inspect" | "select" | "prepare" 
 export type BatchDecision = "accepted" | "rejected" | "discarded" | "no_change";
 export type Verdict = "pass" | "fail" | "inconclusive";
 export type ItemStatus = "queued" | "building" | "passed" | "satisfied";
-export type ProposalStatus = "open" | "deferred" | "dismissed" | "selected" | "passed" | "satisfied" | "accepted" | "rejected" | "discarded";
+export type ProposalStatus = "open" | "deferred" | "dismissed" | "selected" | "satisfied" | "accepted" | "rejected" | "discarded";
 export type WorkOperation = "start" | "publish" | "select" | "dismiss" | "defer" | "accept" | "reject" | "rerun" | "changes" | "sync" | "discard";
 
 export const maxIterations: Record<Stage, number> = { correctness: 3, cleanup: 3 };
@@ -124,8 +124,6 @@ export interface Project {
 export interface Build {
   number: number /* int */;
   brief: string;
-  start_sha: string;
-  end_sha: string;
   revision: number /* int */;
   last_task: number /* int */;
   pr_url: string;
@@ -352,7 +350,6 @@ export interface Proposal {
   effort: string;
   criteria: string[];
   status: ProposalStatus;
-  reason: string;
 }
 export interface Measurement {
   exit: number /* int */;
@@ -386,6 +383,7 @@ export interface Batch {
   evidence: string[];
   decision: BatchDecision | '';
   reason: string;
+  escalation: string;
 }
 export interface Work {
   operation: '' | 'sync' | 'publish';

@@ -54,8 +54,8 @@ func newProject(p control.Project) Project {
 	out := Project{BuildReviewers: p.BuildReviewers, Version: p.Version, Work: newWork(*p.Work), Spent: p.Spent, Unknown: p.Unknown, Accepted: p.Accepted,
 		Stopping: p.Stopping, TasksTotal: p.TasksTotal, TasksFinished: p.TasksFinished, HasIssues: p.HasIssues, Blank: p.Blank(),
 		Builds: each(p.Builds, func(b project.Build) Build {
-			return Build{Number: b.Number, Brief: b.Brief, StartSHA: b.StartSHA, EndSHA: b.EndSHA,
-				Revision: b.Revision, LastTask: b.LastTask, PRURL: b.PRURL, FinishedAt: optional(b.FinishedAt)}
+			return Build{Number: b.Number, Brief: b.Brief, Revision: b.Revision,
+				LastTask: b.LastTask, PRURL: b.PRURL, FinishedAt: optional(b.FinishedAt)}
 		}),
 		ID: p.ID, Name: p.Name, Notes: p.Notes, Folder: p.Folder,
 		Source: Source{Kind: p.Source, URL: p.RepoURL, BaseBranch: p.BaseBranch, WorkBranch: p.WorkBranch},
@@ -167,15 +167,15 @@ func newWork(i project.Work) Work {
 				Session: c.Session, Number: c.Number, Settings: WorkSettings(c.Settings), Base: c.Base, Build: c.Build,
 				Candidate: c.Candidate, Critique: c.Critique,
 				Before: (*Measurement)(c.Before), After: (*Measurement)(c.After), Diff: c.Diff, Verdict: c.Verdict,
-				Evaluation: c.Evaluation, Evidence: append([]string{}, c.Evidence...), Decision: c.Decision, Reason: c.Reason,
+				Evaluation: c.Evaluation, Evidence: append([]string{}, c.Evidence...), Decision: c.Decision, Reason: c.Reason, Escalation: c.Escalation,
 				Verify: c.Verify, Feedback: append([]string{}, c.Feedback...),
 				Items: each(c.Items, func(it project.BatchItem) BatchItem {
 					return BatchItem{Proposal: it.Proposal, Brief: it.Brief, Status: it.Status, Removed: it.Removed}
 				}),
 				Proposals: each(c.Proposals, func(v project.Proposal) Proposal {
-					v.Dependencies = append([]string{}, v.Dependencies...)
-					v.Criteria = append([]string{}, v.Criteria...)
-					return Proposal(v)
+					return Proposal{ID: v.ID, Title: v.Title, Priority: v.Priority, Rationale: v.Rationale, Evidence: v.Evidence,
+						Benefit: v.Benefit, Effort: v.Effort, Status: v.Status, SuggestedBy: append([]string{}, v.SuggestedBy...),
+						Dependencies: append([]string{}, v.Dependencies...), Criteria: append([]string{}, v.Criteria...)}
 				}),
 			}
 		}),

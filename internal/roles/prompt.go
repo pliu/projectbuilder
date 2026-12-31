@@ -129,6 +129,9 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 		if in.Action.Kind == project.EvaluateCandidate {
 			d.repairs(in.Snapshot)
 		}
+		if in.Action.Kind == project.CheckScope {
+			d.earlierComments(in)
+		}
 		if !d.Batch.Settings.Discover {
 			if in.Action.Kind == project.EvaluateCandidate {
 				d.OpenDefects = in.Snapshot.BuildDefects()
@@ -226,6 +229,12 @@ func (d *Context) planning(in Input) {
 	if r := in.Snapshot.BuildRevision(); r != nil && r.Decision == project.DecisionChangesRequested {
 		d.Revision = r
 	}
+	d.earlierComments(in)
+}
+
+// earlierComments collects what the owner has said about this build's designs, except about the
+// one that is to be revised.
+func (d *Context) earlierComments(in Input) {
 	for _, r := range in.Revisions {
 		if r.Number <= d.Previous.Revision || (d.Revision != nil && r.Number == d.Revision.Number) {
 			continue

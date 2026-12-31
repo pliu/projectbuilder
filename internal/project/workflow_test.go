@@ -239,6 +239,9 @@ func TestWholeProject(t *testing.T) {
 	}
 	w.advance(TaskFinalized{"f"})
 	w.expect(PhaseImplementation, StateActive, MeasureCandidate)
+	if got := w.s.Project.Work.Stage; got != WorkMeasure {
+		t.Fatalf("the check runs in stage %s", got)
+	}
 	w.advance(WorkResult{Action: MeasureCandidate, Measurement: &Measurement{}, Candidate: "f", Diff: "product"})
 	w.expect(PhaseImplementation, StateActive, EvaluateCandidate)
 	w.advance(WorkResult{Action: EvaluateCandidate, Verdict: VerdictPass, Summary: "Ready", Evidence: []string{"Verified both tasks together"}})
@@ -261,7 +264,7 @@ func building() *Work { return &Work{Stage: WorkBuild, Batches: []Batch{{Build: 
 func TestNextCoversEveryState(t *testing.T) {
 	active := map[Phase]ActionKind{
 		PhaseSetup: PrepareRepo, PhasePlanning: RunPlanner, PhaseApproval: Wait, PhaseBreakdown: PublishDesign,
-		PhaseImplementation: MeasureCandidate, PhaseCompleted: Wait, PhaseCancelled: Wait,
+		PhaseImplementation: Wait, PhaseCompleted: Wait, PhaseCancelled: Wait,
 	}
 	for _, p := range phases {
 		for _, st := range states {

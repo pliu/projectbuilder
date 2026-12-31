@@ -19,7 +19,8 @@ const (
 	resetNote     = "reset-candidate"
 )
 
-// TurnDir gives concurrent build reviewers separate disposable checkouts.
+// TurnDir returns the place of a disposable checkout. Build reviewers work at the same time, so
+// each has its own.
 func (d Disk) TurnDir(p project.Project, reviewer string) (string, func(keep bool), error) {
 	name := plannerName
 	if reviewer != "" {

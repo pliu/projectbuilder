@@ -27,7 +27,12 @@ func (a *action) prepareCheckout(ctx context.Context, dir string) error {
 	if a.usesCandidate() {
 		return a.beginReset(ctx, p, a.turnCommit())
 	}
-	return gitops.PlannerCheckout(ctx, a.Workspace.SavedDir(p), dir, a.turnCommit(), p.DocsDir())
+	var extra []string
+	if a.Kind == project.DoReview {
+		// Its diff starts there. The implementer may have amended that commit.
+		extra = append(extra, a.snapshot.ReviewScope(a.task()).Base)
+	}
+	return gitops.DisposableCheckout(ctx, a.Workspace.SavedDir(p), dir, p.DocsDir(), a.turnCommit(), extra...)
 }
 
 // keepsWork reports whether a checkout still has what a suspended turn did there.

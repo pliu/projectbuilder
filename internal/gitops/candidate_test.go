@@ -86,11 +86,12 @@ func TestPromotionKeepsIgnoredFiles(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, _ := clone(t)
-			write(t, r.Dir, map[string]string{".gitignore": ".env\n/cache\n*.tmp\n"})
+			write(t, r.Dir, map[string]string{".gitignore": ".env\n/cache\n*.tmp\n", "deleted.txt": "x"})
 			base := checkpoint(t, r)
 			dir := filepath.Join(t.TempDir(), "candidate")
 			ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base, "docs/design"))
 			write(t, dir, c.change)
+			ok(t, os.Remove(filepath.Join(dir, "deleted.txt")))
 			git(t, dir, "add", "-Af")
 			git(t, dir, "commit", "-qm", "change")
 			sha := git(t, dir, "rev-parse", "HEAD")
@@ -225,12 +226,15 @@ func TestPartialPromotion(t *testing.T) {
 func TestSyncThatTheDiskCannotHold(t *testing.T) {
 	r, base := clone(t)
 	src := git(t, r.Dir, "config", "remote.origin.url")
-	blob := git(t, src, "hash-object", "-w", ".gitignore")
-	git(t, src, "update-index", "--add", "--cacheinfo", "100644,"+blob+",A.txt")
-	git(t, src, "commit", "-qm", "two spellings")
-	_, err := PrepareSync(t.Context(), Source{URL: src}, r.Dir, filepath.Join(t.TempDir(), "candidate"), r.Branch, "main", base, "docs/d")
-	if ignoresCase := exists(filepath.Join(r.Dir, "A.txt")); errors.Is(err, ErrMerge) != ignoresCase {
-		t.Errorf("the disk ignores case: %v, got %v", ignoresCase, err)
+	// With the same content, git sees no change.
+	for _, other := range []string{".gitignore", "a.txt"} {
+		blob := git(t, src, "hash-object", "-w", other)
+		git(t, src, "update-index", "--add", "--cacheinfo", "100644,"+blob+",A.txt")
+		git(t, src, "commit", "-qm", "two spellings")
+		_, err := PrepareSync(t.Context(), Source{URL: src}, r.Dir, filepath.Join(t.TempDir(), "candidate"), r.Branch, "main", base, "docs/d")
+		if ignoresCase := exists(filepath.Join(r.Dir, "A.txt")); errors.Is(err, ErrMerge) != ignoresCase {
+			t.Errorf("content of %s: the disk ignores case: %v, got %v", other, ignoresCase, err)
+		}
 	}
 }
 
@@ -241,10 +245,40 @@ func TestCheckoutAfterAmend(t *testing.T) {
 	sha := checkpoint(t, r)
 	git(t, r.Dir, "commit", "-q", "--amend", "-m", "mine")
 	dir := filepath.Join(t.TempDir(), "review")
-	ok(t, PlannerCheckout(t.Context(), r.Dir, dir, sha, "docs/d"))
+	ok(t, DisposableCheckout(t.Context(), r.Dir, dir, "docs/d", sha))
 	if !AtCommit(t.Context(), dir, sha) {
 		t.Error("wrong commit")
 	}
+	// Also a commit that the turn only needs for a diff.
+	mine := git(t, r.Dir, "rev-parse", "HEAD")
+	ok(t, DisposableCheckout(t.Context(), r.Dir, dir, "docs/d", mine, sha))
+	if !AtCommit(t.Context(), dir, mine) || git(t, dir, "rev-parse", "HEAD") == sha {
+		t.Error("wrong commit")
+	}
+	git(t, dir, "diff", sha, mine)
+}
+
+// Git only warns if it can't delete a file, and moves the branch all the same.
+func TestPromotionThatLeavesFiles(t *testing.T) {
+	r, _ := clone(t)
+	write(t, r.Dir, map[string]string{"locked/x.txt": "x"})
+	base := checkpoint(t, r)
+	dir := filepath.Join(t.TempDir(), "candidate")
+	ok(t, Candidate(t.Context(), r.Dir, dir, r.Branch, base, "docs/d"))
+	ok(t, os.RemoveAll(filepath.Join(dir, "locked")))
+	sha, err := Checkpoint(t.Context(), dir, base, "docs/d", "remove")
+	ok(t, err)
+	locked := filepath.Join(r.Dir, "locked")
+	ok(t, os.Chmod(locked, 0o500))
+	t.Cleanup(func() { os.Chmod(locked, 0o700) })
+	promote := func() error { return Promote(t.Context(), r.Dir, dir, r.Branch, base, sha, "docs/d") }
+	if err := promote(); err == nil || !strings.Contains(err.Error(), "retry: locked/x.txt") {
+		t.Errorf("got %v", err)
+	}
+	ok(t, os.Chmod(locked, 0o700))
+	ok(t, os.RemoveAll(locked))
+	ok(t, promote())
+	ok(t, CheckContinuation(t.Context(), r.Dir, r.Branch, sha))
 }
 
 func TestContains(t *testing.T) {

@@ -16,7 +16,7 @@ import { useDropAnswered } from "../project/QuestionForm";
 import { TaskList, TaskPage } from "../project/Tasks";
 import { TurnsTab } from "../project/TurnsTab";
 import { WorkPanel } from "../project/work/WorkPanel";
-import { status as projectStatus, workName } from "../status";
+import { currentBatch, status as projectStatus, workName } from "../status";
 import { NotFound } from "./NotFound";
 
 const tabs = [
@@ -42,9 +42,9 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
   const status = projectStatus(p);
   const overview = !!useMatch("/projects/:id");
   const design = !!useMatch("/projects/:id/design");
-  const build = p.builds.at(-1);
-  const batch = p.work.batches.at(-1);
-  const working = batch && p.work.stage !== "finished" && p.work.stage !== "setup";
+  const batch = currentBatch(p);
+  const working = p.work.stage !== "finished" && p.work.stage !== "setup";
+  const build = working ? batch.build : p.accepted;
   const choosing = p.allowed_operations.some(op => op === "select" || op === "reject" || op === "start");
   const work = <WorkPanel project={p} actions={actions} />;
   useDropAnswered(p);
@@ -55,7 +55,7 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
           <h1>{p.name}</h1>
           <StatusLabel status={status} />
           {working && batch.settings.discover && <span>{workName(batch)}</span>}
-          {build && (!working || batch.build === build.number) && <span>Build {build.number}</span>}
+          {build > 0 && <span>Build {build}</span>}
         </div>
         <UsageTotal usage={p.usage} />
         <Controls project={p} actions={actions} />
@@ -87,7 +87,7 @@ function Loaded({ project: p, outdated }: { project: Project; outdated: boolean 
       )}
       {/* Keep in-progress decisions and session edits when checking a log or design. */}
       <div hidden={!overview}>
-        {!(p.blank && p.phase === "completed") && <PhaseBar phase={p.phase} tasksFinished={p.tasks_finished} tasksTotal={p.tasks_total} />}
+        {(p.phase !== "completed" || p.accepted > 0) && <PhaseBar phase={p.phase} tasksFinished={p.tasks_finished} tasksTotal={p.tasks_total} />}
         <div className="project-board">
           <div className="project-work">
             {(overview || p.run_state !== "active") && <ActionPanel project={p} actions={actions} />}

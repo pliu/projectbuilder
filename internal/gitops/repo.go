@@ -110,6 +110,9 @@ func setUp(ctx context.Context, dir string, build func(tmp string) (string, erro
 // checkFresh checks a new checkout. The owner's would show the same changes and block builds.
 func checkFresh(ctx context.Context, dir, branch, sha string) error {
 	err := CheckContinuation(ctx, dir, branch, sha)
+	if err == nil {
+		err = repo{dir: dir}.checkNames(ctx)
+	}
 	if err != nil && ctx.Err() == nil {
 		err = fmt.Errorf("%w: %v", ErrUnclean, err)
 	}
@@ -155,9 +158,9 @@ func cloneInto(ctx context.Context, src Source, dir, base, workBranch, docs stri
 	return baseSHA, err
 }
 
-// PlannerCheckout makes an independent copy at a saved commit. A stable
-// working directory lets a CLI resume its conversation across attempts.
-func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error {
+// DisposableCheckout makes an independent copy at a saved commit, which also has the commits
+// in extra. A stable working directory lets a CLI resume its conversation across attempts.
+func DisposableCheckout(ctx context.Context, src, dir, docs, sha string, extra ...string) error {
 	return replace(dir, func(tmp string) error {
 		if _, err := (command{}).run(ctx, "clone", "--quiet", "--template=", "--no-local", "--no-checkout", "--", src, tmp); err != nil {
 			return err
@@ -166,8 +169,10 @@ func PlannerCheckout(ctx context.Context, src, dir, sha, docs string) error {
 		if err := r.keepExact(docs); err != nil {
 			return err
 		}
-		// The owner may have amended or moved the branch while the build waited for them.
-		if _, err := r.git(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", src, sha); err != nil {
+		// The owner or an agent may have amended or moved the branch, and a clone only has what
+		// is still on it.
+		fetch := append([]string{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", src, sha}, extra...)
+		if _, err := r.git(ctx, fetch...); err != nil {
 			return err
 		}
 		_, err := r.git(ctx, "checkout", "--quiet", "--detach", sha, "--")
@@ -338,6 +343,15 @@ func CheckDocuments(ctx context.Context, dir, sha, prefix string, files []string
 // exactly as it is there. It removes untracked files but keeps those that the commit
 // ignores, such as installed dependencies.
 func ResetTo(ctx context.Context, dir, sha, docs string) error {
+	return resetTo(ctx, dir, sha, docs, false)
+}
+
+// ResetAll is like ResetTo, but removes ignored files too.
+func ResetAll(ctx context.Context, dir, sha, docs string) error {
+	return resetTo(ctx, dir, sha, docs, true)
+}
+
+func resetTo(ctx context.Context, dir, sha, docs string, ignored bool) error {
 	r, err := open(ctx, dir, docs)
 	if err != nil {
 		return err
@@ -352,7 +366,7 @@ func ResetTo(ctx context.Context, dir, sha, docs string) error {
 		if err := r.restoreSpelling(ctx, docs); err != nil {
 			return err
 		}
-		if err := r.removeUntracked(ctx); err != nil {
+		if err := r.removeUntracked(ctx, ignored); err != nil {
 			return err
 		}
 		return r.emptySubmodules(ctx)

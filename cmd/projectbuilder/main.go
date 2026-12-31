@@ -97,7 +97,7 @@ func run(ctx context.Context) error {
 	logger := slog.Default()
 	eng := engine.New(engine.Deps{
 		Store: db, Workspace: disk, Agents: agents, Hosting: github, Log: logger,
-		GitHubToken: cfg.GitHubToken, AgentTimeout: cfg.AgentTimeout, MaxConcurrency: cfg.MaxConcurrency, LimitCooldown: cfg.LimitCooldown,
+		GitHubToken: cfg.GitHubToken, AgentTimeout: cfg.AgentTimeout, CheckTimeout: cfg.CheckTimeout, MaxConcurrency: cfg.MaxConcurrency, LimitCooldown: cfg.LimitCooldown,
 	})
 	service := control.New(control.Deps{
 		Store: db, Workspace: disk, Agents: agents, Hosting: github,

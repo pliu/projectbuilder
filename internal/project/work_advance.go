@@ -73,7 +73,7 @@ func (b *builder) advanceWork(s Snapshot, r WorkResult) error {
 			c.Proposals = append(c.Proposals, v)
 		}
 		if len(c.Proposals) == 0 {
-			b.finishBatch(BatchNoChange, r.Summary, true)
+			b.finishBatch(BatchNoChange, r.Summary)
 		} else {
 			i.Stage, p.State = WorkSelect, StateWaiting
 		}
@@ -84,7 +84,7 @@ func (b *builder) advanceWork(s Snapshot, r WorkResult) error {
 	case CheckScope:
 		i.Stage = WorkBuild
 		if r.Verdict != VerdictPass || len(r.Hashes) == 0 {
-			p.State = StateWaiting
+			p.State, c.Escalation = StateWaiting, r.Summary
 			break
 		}
 		if err := b.approve(s, p.CurrentRevision, r.Hashes); err != nil {
@@ -98,7 +98,7 @@ func (b *builder) advanceWork(s Snapshot, r WorkResult) error {
 	case EvaluateCandidate:
 		b.evaluateCandidate(s, r)
 	case PromoteCandidate:
-		b.finishBatch(BatchAccepted, c.Reason, false)
+		b.finishBatch(BatchAccepted, c.Reason)
 	}
 	return nil
 }
@@ -155,9 +155,6 @@ func (b *builder) trackItem(s Snapshot, t Task) {
 			for i := range c.Items {
 				if it := &c.Items[i]; it.Status == ItemSatisfied && !it.Removed {
 					it.Status = ItemPassed
-					if v := c.ItemProposal(*it); v != nil {
-						v.Status = ProposalPassed
-					}
 				}
 			}
 		}
@@ -174,9 +171,6 @@ func (b *builder) trackItem(s Snapshot, t Task) {
 	item.Status = ItemPassed
 	if t.CommitSHA == s.Tasks[item.FirstTask-1].BaseSHA {
 		item.Status = ItemSatisfied
-	}
-	if v := c.ItemProposal(*item); v != nil {
-		v.Status = ProposalStatus(item.Status)
 	}
 	b.task = 0
 	if c.Settings.Discover {
@@ -212,7 +206,7 @@ func (b *builder) evaluateCandidate(s Snapshot, r WorkResult) {
 		c.Repairs++
 		report := c.Reason + "\n" + defectList(s.OpenDefects(s.FinalReview())) + "\nEvaluation\n" + c.Evaluation
 		if c.Settings.Check != "" {
-			report += "\n" + c.After.Log
+			report += fmt.Sprintf("\n\nThe owner's verification command\n%s\n\nIt returned exit code %d with this output\n%s", c.Settings.Check, c.After.Exit, c.After.Log)
 		}
 		b.repairBatch(s, "Address the final check", strings.TrimSpace(report))
 	} else {
@@ -247,25 +241,23 @@ func (b *builder) repairBatch(s Snapshot, title, brief string) {
 	b.event(EventWork, "Added task %d · %s", b.task, title)
 }
 
-// finishBatch decides on the batch. Unless the session is to stop, another assessment follows
-// one that the agents' own proposals led to.
-func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) {
+// finishBatch decides on the batch. Another assessment follows a build of the agents' own
+// proposals, unless the owner has stopped it.
+func (b *builder) finishBatch(decision BatchDecision, reason string) {
 	p := &b.Project
 	i := p.Work
 	c := i.Current()
 	c.Decision, c.Reason, c.Inspection = decision, reason, nil
 
 	for _, it := range c.Items {
-		if it.Removed {
-			v := c.ItemProposal(it)
+		v := c.ItemProposal(it)
+		switch {
+		case v == nil: // the owner's own brief
+		case it.Removed:
 			v.Status, v.Reason = ProposalDismissed, "Removed after feedback"
-		}
-	}
-	for j := range c.Proposals {
-		v := &c.Proposals[j]
-		// Without the batch, a change that satisfied one of its other items is gone.
-		undone := v.Status == ProposalSatisfied && (decision == BatchDiscarded || decision == BatchRejected)
-		if v.Status == ProposalSelected || v.Status == ProposalPassed || undone {
+		case it.Status == ItemSatisfied && (decision == BatchAccepted || decision == BatchNoChange):
+			v.Status = ProposalSatisfied
+		default: // without the batch, a change that satisfied one of its other items is gone
 			v.Status = ProposalStatus(decision)
 		}
 	}
@@ -288,7 +280,7 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 		message += ". " + reason
 	}
 	b.event(EventWork, "%s", message)
-	if !stop && c.Settings.Discover {
+	if c.Settings.Discover && c.Build > 0 && decision != BatchDiscarded {
 		b.startBatch(Batch{Session: c.Session, Number: c.Number + 1, Base: base, Settings: c.Settings})
 		return
 	}

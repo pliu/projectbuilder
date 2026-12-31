@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path"
 	"strings"
@@ -12,6 +13,31 @@ func sameFile(root *os.Root, a, b string) bool {
 	x, errX := root.Lstat(a)
 	y, errY := root.Lstat(b)
 	return errX == nil && errY == nil && os.SameFile(x, y)
+}
+
+// checkNames fails if two tracked names are the same file on this disk. Git sees no changes as
+// long as both have the same content, but whoever edits one of them also changes the other.
+func (r repo) checkNames(ctx context.Context) error {
+	tracked, err := r.git(ctx, "ls-files", "-z")
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(r.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	seen := map[string][]string{}
+	for name := range strings.SplitSeq(tracked, "\x00") {
+		key := strings.ToLower(name)
+		for _, other := range seen[key] {
+			if sameFile(root, other, name) {
+				return fmt.Errorf("%s and %s are the same file on this disk", other, name)
+			}
+		}
+		seen[key] = append(seen[key], name)
+	}
+	return nil
 }
 
 // respelled is a tracked file that a disk which ignores case shows under another spelling.

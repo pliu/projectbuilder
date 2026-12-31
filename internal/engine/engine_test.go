@@ -114,7 +114,7 @@ func (b *bench) restart(change ...func(*Engine)) {
 	agents.Refresh(b.Context())
 	b.engine = New(Deps{
 		Store: b.store, Workspace: b.workspace, Agents: agents, Hosting: b.hosting, Log: slog.New(slog.NewTextHandler(b.Output(), nil)),
-		AgentTimeout: time.Minute, MaxConcurrency: b.slots, LimitCooldown: time.Hour,
+		AgentTimeout: time.Minute, CheckTimeout: time.Minute, MaxConcurrency: b.slots, LimitCooldown: time.Hour,
 	})
 	b.engine.retryDelay, b.engine.storeDelay = time.Millisecond, time.Millisecond
 	for _, c := range change {

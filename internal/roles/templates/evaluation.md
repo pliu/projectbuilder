@@ -58,7 +58,12 @@ Read all draft documents in {{.DesignDir}}. {{if .Batch.Settings.Discover}}Compa
 Pass only if every change is clearly authorized by the owner's scope, respects exclusions and covers the criteria as amended by explicit owner feedback.{{else}}Compare them with the owner's brief, answers and feedback{{if .Imported}} and with the existing repository{{else if .Existing}} and with the accepted design{{end}}.
 Pass only if the design covers the whole brief and the brief or the owner's answers call for everything in it. Feedback overrides conflicting parts of the brief. Routine details and minor documented assumptions need no separate authorization.{{end}}
 If a decision is missing or the scope is unclear, use inconclusive to ask for owner review.
-{{if .Imported}}Check the design's assumptions against the relevant source{{if and .Baseline .Baseline.Critique}}, starting from the inspection in `batch.critique`{{end}}.{{else if .Existing}}The accepted design is under `{{.Project.DocsDir}}`.{{end}}
+{{if .Imported}}Check the design's assumptions against the relevant source{{if and .Baseline .Baseline.Critique}}, starting from the inspection in `batch.critique`{{end}}.{{else if .Batch.RevisionBase}}The design that this build has followed so far is under `{{.Project.DocsDir}}`.{{else if .Existing}}The accepted design is under `{{.Project.DocsDir}}`.{{end}}
+{{- if .EarlierComments}}
+## The owner's comments on earlier revisions
+
+Check that the design does what they ask for. That is authorized, and it overrides conflicting parts of the brief.
+{{template "earlierComments" .}}{{end}}
 {{template "objective" .}}
 Return {"summary":"reason","verdict":"pass"} with verdict pass, fail or inconclusive.
 {{end}}
