@@ -323,15 +323,15 @@ func TestLinkedProjectFolder(t *testing.T) {
 func TestSavedDir(t *testing.T) {
 	f := setup(t)
 	batch := &project.Work{Stage: project.WorkBuild, Batches: []project.Batch{{Build: 2, RevisionBase: "evaluated"}}}
-	first := &project.Work{Stage: project.WorkEvaluate, Batches: []project.Batch{{Build: 1}}}
+	first := &project.Work{Stage: project.WorkBuild, Batches: []project.Batch{{Build: 1}}}
 	for name, c := range map[string]struct {
 		project   project.Project
 		candidate bool
 	}{
-		"planning":              {project.Project{Phase: project.PhasePlanning, BaseSHA: "base"}, false},
-		"design published":      {project.Project{Phase: project.PhaseBreakdown, BaseSHA: "base", DesignCommit: "design"}, true},
+		"planning":              {project.Project{Phase: project.PhasePlanning, BaseSHA: "base", Work: first}, false},
+		"design published":      {project.Project{Phase: project.PhaseBreakdown, BaseSHA: "base", DesignCommit: "design", Work: first}, true},
 		"evaluation":            {project.Project{Phase: project.PhaseImplementation, BaseSHA: "base", DesignCommit: "design", Work: first}, true},
-		"completed":             {project.Project{Phase: project.PhaseCompleted, BaseSHA: "base", DesignCommit: "design"}, false},
+		"completed":             {project.Project{Phase: project.PhaseCompleted, BaseSHA: "base", DesignCommit: "design", Work: first}, false},
 		"design to be replaced": {project.Project{Phase: project.PhasePlanning, BaseSHA: "base", Work: batch}, true},
 	} {
 		p := c.project

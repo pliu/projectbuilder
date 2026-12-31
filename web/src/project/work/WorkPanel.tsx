@@ -7,7 +7,7 @@ import { ErrorNotice } from "../../components/Notice";
 import { readDraft, useDraft } from "../../draft";
 import { formatDollars } from "../../format";
 import { workName } from "../../status";
-import { DeliveryResult } from "../DeliveryResult";
+import { DeliveryResult } from "./DeliveryResult";
 import { Comparison, ProposalSelection, type Send } from "./WorkDecision";
 import { settingsFrom, workAfter, WorkFields } from "./WorkFields";
 import { Evidence } from "./WorkHistory";

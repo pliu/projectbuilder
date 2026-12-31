@@ -250,7 +250,7 @@ export const batch = (change: Partial<Batch> = {}): Batch => ({
   diff: "", verdict: "", evaluation: "", evidence: [], verify: "", feedback: [], items: [], decision: "", reason: "", ...change,
 });
 
-const noWork: Work = { operation: "", stage: "setup", batches: [], unpublished: [] };
+const noWork: Work = { operation: "", stage: "setup", batches: [] };
 
 export const project = (change: Partial<Project> = {}): Project => ({
   work: noWork, allowed_operations: [], spent: 0, unknown: false, accepted: 1, version: 1,

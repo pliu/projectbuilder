@@ -36,15 +36,13 @@ func Next(s Snapshot) Action {
 	if p.State != StateActive {
 		return Action{Kind: Wait}
 	}
-	if i := p.Work; i != nil {
-		switch {
-		case i.Operation == SyncUpstream:
-			return Action{Kind: SyncBranch}
-		case i.Operation == PublishWork:
-			return Action{Kind: Deliver}
-		case i.Live() && i.Stage != WorkBuild:
-			return Action{Kind: i.nextAction()}
-		}
+	switch i := p.Work; {
+	case i.Operation == SyncUpstream:
+		return Action{Kind: SyncBranch}
+	case i.Operation == PublishWork:
+		return Action{Kind: Deliver}
+	case i.Live() && i.Stage != WorkBuild:
+		return Action{Kind: i.nextAction()}
 	}
 	switch p.Phase {
 	case PhaseSetup:

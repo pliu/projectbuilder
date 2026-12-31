@@ -1,5 +1,5 @@
-import type { Project } from "../api/types";
-import { Markdown } from "../components/Markdown";
+import type { Project } from "../../api/types";
+import { Markdown } from "../../components/Markdown";
 
 /** Where the accepted work is, and its pull request if there is one. */
 export function DeliveryResult({ project: p }: { project: Project }) {

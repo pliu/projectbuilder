@@ -164,7 +164,7 @@ func TestKeepFresh(t *testing.T) {
 		if r.Available("a") {
 			t.Error("checked too early")
 		}
-		time.Sleep(1)
+		time.Sleep(time.Nanosecond)
 		synctest.Wait()
 		if !r.Available("a") {
 			t.Error("the change was not noticed after a minute")

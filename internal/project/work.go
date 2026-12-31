@@ -167,42 +167,25 @@ type Work struct {
 }
 
 func (i *Work) Live() bool {
-	return i != nil && i.Stage != WorkFinished && i.Stage != WorkSetup
+	return i.Stage != WorkFinished && i.Stage != WorkSetup
 }
 
 func (i *Work) Current() *Batch { return &i.Batches[len(i.Batches)-1] }
 
 func (i *Work) clone() *Work {
-	if i == nil {
-		return nil
-	}
 	v := *i
 	v.Batches = slices.Clone(i.Batches)
-	if len(i.Batches) > 0 {
-		v.Current().Items = slices.Clone(i.Current().Items)
-		v.Current().Feedback = slices.Clone(i.Current().Feedback)
-		v.Current().Proposals = slices.Clone(i.Current().Proposals)
-	}
+	c := v.Current()
+	c.Items, c.Feedback, c.Proposals = slices.Clone(c.Items), slices.Clone(c.Feedback), slices.Clone(c.Proposals)
 	v.Unpublished = slices.Clone(i.Unpublished)
 	return &v
-}
-
-func (i *Work) Publishing() bool { return i != nil && i.Operation == PublishWork }
-
-// BuildsBatch reports whether the active build is that of a batch.
-func (p Project) BuildsBatch() bool {
-	i := p.Work
-	return i.Live() && i.Current().Build != 0 && i.Current().Decision == ""
 }
 
 // PlanningBaseline returns the product revision shared by this batch's
 // planning turns. Breakdown also sees the newly committed design documents.
 func (p Project) PlanningBaseline(kind ActionKind) *Batch {
-	if !p.Work.Live() {
-		return nil
-	}
 	c := p.Work.Current()
-	if c.Base == "" || !c.Settings.Discover && (c.Settings.Check == "" || c.Before == nil) {
+	if !c.Settings.Discover && (c.Settings.Check == "" || c.Before == nil) {
 		return nil
 	}
 	switch kind {
@@ -210,7 +193,7 @@ func (p Project) PlanningBaseline(kind ActionKind) *Batch {
 		// This checkout comes directly from c.Base, even after a rejected build.
 		return c
 	case RunPlanner, CheckScope, DoBreakdown:
-		if p.BuildsBatch() && p.DesignBase() == c.Base {
+		if c.RevisionBase == "" { // otherwise they work on the candidate
 			return c
 		}
 	}
@@ -279,9 +262,6 @@ func (i *Work) proposalStatus(v Proposal) ProposalStatus {
 // Spend sums the current session's turns that ended, including interrupted and
 // failed ones, which may have cost something too.
 func (i *Work) Spend(runs []Run) (spent float64, unknown bool) {
-	if i == nil || len(i.Batches) == 0 {
-		return 0, false
-	}
 	var u UsageTotals
 	for _, r := range runs {
 		if r.Session == i.Current().Session {
@@ -329,9 +309,6 @@ func (c *Batch) FailedEvaluation() string {
 
 // AcceptedBatch returns the batch that an accepted build came from.
 func (p Project) AcceptedBatch(build int) *Batch {
-	if p.Work == nil {
-		return nil
-	}
 	i := slices.IndexFunc(p.Work.Batches, func(c Batch) bool { return c.Build == build && c.Decision == BatchAccepted })
 	if i < 0 {
 		return nil

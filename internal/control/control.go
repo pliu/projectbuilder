@@ -64,21 +64,22 @@ func (s *Service) Do(ctx context.Context, id string, r project.Request) error {
 	defer s.changing.Unlock()
 	for {
 		var snapshot project.Snapshot
-		var err error
 		if discard, ok := r.(project.DiscardWork); ok {
 			// The end of a turn that is still stopping would restore its session.
 			if err := s.checkStopped(id); err != nil {
 				return err
 			}
-			var records project.Records
-			records, err = s.Store.Records(ctx, id)
+			records, err := s.Store.Records(ctx, id)
+			if err != nil {
+				return err
+			}
 			snapshot, discard.Runs = records.Snapshot(), records.Suspended()
 			r = discard
 		} else {
-			snapshot, err = s.Store.Snapshot(ctx, id)
-		}
-		if err != nil {
-			return err
+			var err error
+			if snapshot, err = s.Store.Snapshot(ctx, id); err != nil {
+				return err
+			}
 		}
 		change, err := project.Apply(snapshot, project.Command{Actor: actor, Now: time.Now(), Request: r})
 		if err != nil {

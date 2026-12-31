@@ -156,7 +156,7 @@ With `discover`, `mission` is a direction for the agents that inspect the projec
 }
 ```
 
-`work` in the project response is never null. `work.batches` holds every piece of work in chronological order, each with its `settings`. For work that the owner described, `number` is zero and `build` identifies it. An inspection contains up to ten ranked proposals, each with a `rationale` explaining its `priority`. `verdict`, `evaluation` and `evidence` hold the final check, and `reason` says if something else decided it. `accept` is available after a failed check too, unless the verification command failed or nothing changed. While a sync or publication runs or has failed, `work.operation` names it. `work.unpublished` lists the accepted builds that are still local.
+`work` in the project response is never null. `work.batches` holds every piece of work in chronological order, each with its `settings`. For work that the owner described, `number` is zero and `build` identifies it. An inspection contains up to ten ranked proposals, each with a `rationale` explaining its `priority`. `verdict`, `evaluation` and `evidence` hold the final check, and `reason` says if something else decided it. `accept` is available after a failed check too, unless the verification command failed or nothing changed. While a sync or publication runs or has failed, `work.operation` names it.
 
 ## Builds
 
@@ -181,7 +181,7 @@ An excerpt; `web/src/api/types.ts` has every field:
   "allowed_operations": ["discard"],
   "accepted": 0,
   "blank": false,
-  "work": { "operation": "", "stage": "build", "unpublished": [], "batches": [{ "number": 0, "build": 1, "decision": "", "...": "..." }] },
+  "work": { "operation": "", "stage": "build", "batches": [{ "number": 0, "build": 1, "decision": "", "...": "..." }] },
   "stopping": false,
   "tasks_total": 2,
   "tasks_finished": 1,

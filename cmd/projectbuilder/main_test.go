@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/agent/simulated"
 	"github.com/pliu/projectbuilder/internal/config"
 	"github.com/pliu/projectbuilder/internal/project"
@@ -17,7 +18,7 @@ func TestEnabledAgents(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"agy", "claude", "codex", simulated.Name} {
+		for _, name := range append(routing.RealBuildReviewers(), simulated.Name) {
 			ag, ok := registry.Get(name)
 			if ok != (name != simulated.Name || enabled) {
 				t.Fatalf("enabled=%v, registered %q=%v", enabled, name, ok)

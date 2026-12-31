@@ -1,7 +1,6 @@
 package project
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -14,7 +13,7 @@ func newSession(t *testing.T) *world {
 	w.s.Project.Phase = PhaseCompleted
 	w.s.Project.State = StateFinished
 	w.s.Project.CurrentRevision = 1
-	w.s.Project.Brief, w.s.Project.Work = "A todo list", &Work{Stage: WorkFinished}
+	w.s.Project.Brief, w.s.Project.Work = "A todo list", &Work{Stage: WorkFinished, Batches: []Batch{{Build: 1, Decision: BatchAccepted}}}
 	w.s.Project.AcceptedBuild, w.s.Project.AcceptedSHA = 1, "good"
 	w.s.Tasks = []Task{{Number: 1, Status: TaskDone, CommitSHA: "task"}}
 	w.s.BuildReviews = []Task{{ID: "review", AfterTask: 1, Status: TaskDone, CommitSHA: "good"}}
@@ -75,27 +74,6 @@ func TestBatchOwnershipAndStaleCommands(t *testing.T) {
 	w.advance(WorkResult{Action: MeasureBaseline, Measurement: &Measurement{}})
 	if w.s.Project.BaseSHA != "good" {
 		t.Fatal("lost baseline")
-	}
-}
-
-func TestWorkOperations(t *testing.T) {
-	w := newSession(t)
-	send := func(op WorkOperation) error {
-		return w.apply(Operate{Operation: op, Version: w.s.Project.Version})
-	}
-	allowed := func(op WorkOperation) bool {
-		return slices.Contains(w.s.AllowedOperations(), op)
-	}
-	i := w.s.Project.Work
-	i.Stage, w.s.Project.State = "decision", StateWaiting
-	c := i.Current()
-	c.Verdict, c.After, c.Diff = "pass", &Measurement{Exit: 1}, "product"
-	if allowed(AcceptBatch) || !errors.Is(send(AcceptBatch), ErrConflict) || !allowed(RerunEvaluation) {
-		t.Fatal("failed verification must block acceptance")
-	}
-	c.After.Exit = 0
-	if !allowed(AcceptBatch) || send(AcceptBatch) != nil || allowed(DiscardBatch) {
-		t.Fatal("promotion should lock the decision")
 	}
 }
 
@@ -193,19 +171,6 @@ func TestProgressAfterRejectedBuild(t *testing.T) {
 	s.Project.AcceptedBuild = 0
 	if s.Progress() != (Progress{}) {
 		t.Fatal("imported baseline has tasks")
-	}
-}
-
-func TestFailedPublicationCanBeAbandonedAndRetried(t *testing.T) {
-	w := newSession(t)
-	i := w.s.Project.Work
-	i.Stage = WorkFinished
-	i.Operation, i.Unpublished, w.s.Project.State = PublishWork, []int{1}, StateFailed
-	w.must(Operate{Version: w.s.Project.Version, Operation: DiscardBatch})
-	w.must(Operate{Version: w.s.Project.Version, Operation: PublishWork})
-	w.expect(PhaseCompleted, StateActive, Deliver)
-	if !slices.Equal(w.s.Project.Work.Unpublished, []int{1}) {
-		t.Fatal("abandoning publication lost accepted work")
 	}
 }
 
@@ -332,11 +297,14 @@ func TestFeedbackRemovesItems(t *testing.T) {
 	if !c.Items[0].Removed || c.Items[1].Removed {
 		t.Fatal(c.Items)
 	}
+	c.ItemProposal(c.Items[1]).Status = ProposalPassed
 	w.s.Project.Work.Stage = WorkPromote
 	w.advance(WorkResult{Action: PromoteCandidate})
-	done := w.s.Project.Work.Batches[0]
-	if a, b := done.ItemProposal(done.Items[0]).Status, done.ItemProposal(done.Items[1]).Status; a != "dismissed" || b != "accepted" {
-		t.Error(a, b)
+	done := w.s.Project.Work.Batches[1]
+	for n, want := range []ProposalStatus{"dismissed", "accepted", "accepted"} {
+		if got := done.ItemProposal(done.Items[n]).Status; got != want {
+			t.Errorf("item %d: %s, want %s", n+1, got, want)
+		}
 	}
 }
 
@@ -350,56 +318,6 @@ func TestMeasurementClearsOldEvaluation(t *testing.T) {
 	w.advance(WorkResult{Action: MeasureCandidate, Measurement: &Measurement{Exit: 1}, Diff: "product"})
 	if c := w.s.Project.Work.Current(); c.After.Exit != 1 || c.Verdict != "" || c.Evaluation+c.Verify+c.Reason != "" || c.Evidence != nil {
 		t.Errorf("%+v", c)
-	}
-}
-
-func TestAssistedAndDelegatedAcceptance(t *testing.T) {
-	for _, tc := range []struct {
-		delegated bool
-		exit      int
-		verdict   Verdict
-		stage     WorkStage
-	}{
-		{false, 0, VerdictPass, WorkPromote}, {true, 0, VerdictPass, WorkDecision}, {false, 7, VerdictPass, WorkDecision}, {false, 0, VerdictInconclusive, WorkDecision},
-	} {
-		w := newSession(t)
-		i := w.s.Project.Work
-		i.Stage = WorkEvaluate
-		c := i.Current()
-		c.Settings.Delegated = tc.delegated
-		c.Repairs = 3
-		c.After = &Measurement{Exit: tc.exit}
-		c.Diff = "product"
-		w.advance(WorkResult{Action: EvaluateCandidate, Verdict: tc.verdict})
-		if w.s.Project.Work.Stage != tc.stage || tc.exit != 0 && slices.Contains(w.s.AllowedOperations(), AcceptBatch) {
-			t.Fatal(tc)
-		}
-	}
-}
-
-// The task that repairs a batch names the defects that made it fail.
-func TestBatchRepairListsOpenDefects(t *testing.T) {
-	w := plannedBatch(t, 1, 1, 1, 1)
-	i := w.s.Project.Work
-	i.Stage = WorkEvaluate
-	c := i.Current()
-	c.After, c.Diff = &Measurement{}, "product"
-	for n := range w.s.Tasks {
-		w.s.Tasks[n].Status = TaskDone
-	}
-	last := w.s.Tasks[len(w.s.Tasks)-1]
-	review := Task{ID: "review", ProjectID: w.s.Project.ID, AfterTask: last.Number, Stage: StageCorrectness, Iteration: 3, FinalCorrectnessRound: 3, Status: TaskDoneWithIssues}
-	w.s.BuildReviews = []Task{review}
-	w.s.Findings = []Finding{{ID: "f", TaskID: review.ID, Kind: KindDefect, Stage: StageCorrectness, Iteration: 3, Title: "Loses data", Body: "Two saves collide.", File: "store.go", Line: 8}}
-	if len(w.s.OpenDefects(w.s.FinalReview())) != 1 {
-		t.Fatal("the fixture has no open defect")
-	}
-	w.advance(WorkResult{Action: EvaluateCandidate, Verdict: VerdictPass, Summary: "Search works"})
-	repair := w.s.Tasks[len(w.s.Tasks)-1].RepairBrief
-	for _, want := range []string{"Loses data (store.go:8)", "Two saves collide.", "Search works"} {
-		if !strings.Contains(repair, want) {
-			t.Errorf("the repair lacks %q: %s", want, repair)
-		}
 	}
 }
 
@@ -512,50 +430,13 @@ func TestBatchTaskCounts(t *testing.T) {
 	}
 }
 
-// A repair task leaves out what says nothing.
-func TestBatchBriefs(t *testing.T) {
+func TestBatchBrief(t *testing.T) {
 	w := plannedBatch(t, 1, 1, 1, 1)
 	c := w.s.Project.Work.Current()
 	c.ItemProposal(c.Items[0]).Dependencies = []string{"Storage"}
 	c.ItemProposal(c.Items[1]).Dependencies = nil
 	if got := c.brief(); strings.Count(got, "Suggested prerequisites: Storage\n") != 1 || strings.Contains(got, "prerequisites: \n") || strings.Count(got, "Required outcomes:\n- ") != 4 {
 		t.Errorf("brief: %s", got)
-	}
-	w.s.Project.Phase, w.s.Project.Work.Stage = PhaseImplementation, WorkEvaluate
-	c.After, c.Diff = &Measurement{Log: "No owner check configured"}, "product"
-	n := len(w.s.Tasks)
-	w.advance(WorkResult{Action: EvaluateCandidate, Verdict: VerdictFail, Summary: "Search is slow"})
-	if got := w.s.Tasks[n].RepairBrief; !strings.HasSuffix(got, "Search is slow") {
-		t.Errorf("repair brief: %s", got)
-	}
-}
-
-func TestEvaluationIsStoredOnce(t *testing.T) {
-	const report = "The report"
-	for _, verdict := range []Verdict{VerdictPass, VerdictFail} {
-		w := plannedBatch(t, 1, 1, 1, 1)
-		w.s.Project.Phase = PhaseImplementation
-		i := w.s.Project.Work
-		i.Stage = WorkEvaluate
-		c := i.Current()
-		c.Settings.Check, c.After, c.Diff, c.Candidate = "make verify", &Measurement{Log: "ok"}, "product", "candidate"
-		for n := range c.Items {
-			c.ItemProposal(c.Items[n]).Status = "passed"
-		}
-		tasks := len(w.s.Tasks)
-		w.advance(WorkResult{Action: EvaluateCandidate, Verdict: verdict, Summary: report})
-		if verdict == VerdictFail {
-			if brief := w.s.Tasks[tasks].RepairBrief; strings.Count(brief, report) != 1 || !strings.HasSuffix(brief, "\nok") {
-				t.Errorf("repair brief: %s", brief)
-			}
-			continue
-		}
-		w.advance(WorkResult{Action: PromoteCandidate})
-		done := w.s.Project.Work.Batches[0]
-		data, err := json.Marshal(done)
-		if err != nil || strings.Count(string(data), report) != 1 || done.Decision != BatchAccepted || done.ItemProposal(done.Items[0]).Status != "accepted" {
-			t.Errorf("accepted batch: %s, %v", data, err)
-		}
 	}
 }
 

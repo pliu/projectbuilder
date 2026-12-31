@@ -22,12 +22,12 @@ One Go process that serves the API and the UI and runs the engine.
 | `internal/agent/cli` | Run an agent CLI and collect its output | `agent`, `subprocess` |
 | `internal/agent/claude`, `internal/agent/codex`, `internal/agent/agy` | Adapters for each CLI | `agent`, `agent/cli`, `agent/pricing` |
 | `internal/agent/pricing` | Calculate costs from tokens | `agent` |
-| `internal/agent/routing` | Choose the reviewers of a whole build and the effort of each turn | `agent`, its adapters, `project` |
+| `internal/agent/routing` | Choose the reviewers of a whole build and the effort of each turn | `agent`, `project` |
 | `internal/agent/simulated` | Generate the simulator header, interpret test directives and write placeholder output | `agent`, `roles`, `project`, `safefile`, `markdown` |
 | `internal/roles` | Role prompts and output checks | `project`, `safefile`, `markdown` |
 | `internal/engine` | Carry out the next action for every active project | `agent`, `agent/routing`, `project`, `store`, `workspace`, `gitops`, `hosting`, `roles`, `markdown`, `subprocess` |
 | `internal/control` | Human commands and queries | `project`, `store`, `workspace`, `gitops`, `hosting`, `agent`, `agent/routing` |
-| `internal/server` | HTTP, live updates, embedded UI | `control`, `project`, `agent` |
+| `internal/server` | HTTP, live updates, embedded UI | `control`, `project` |
 
 `control` and `engine` don't import each other. `control` changes stored state and then calls small `Wake` and `Interrupt` functions that `main` connects to the engine. It checks the worker through `Busy` before discarding work and to report that a step is still stopping, and ends an agent's wait through `LiftHold`.
 

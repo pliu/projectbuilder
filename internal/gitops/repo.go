@@ -652,7 +652,7 @@ func CheckContinuation(ctx context.Context, dir, branch, sha string) error {
 	if hidden, err := c.hiddenPaths(ctx); err != nil {
 		return err
 	} else if hidden != "" {
-		return errors.New("Git is hiding tracked files. Clear skip-worktree and assume-unchanged flags and check the project checkout before continuing")
+		return errors.New("git is hiding tracked files. Clear skip-worktree and assume-unchanged flags and check the project checkout before continuing")
 	}
 	status, err := c.run(ctx, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 	if err != nil {

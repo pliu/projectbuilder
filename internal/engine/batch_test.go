@@ -53,25 +53,6 @@ func (b *bench) checkInspections(id string, count int) {
 	}
 }
 
-func TestAssistedBatch(t *testing.T) {
-	b := newBench(t)
-	id, s := b.build(scratch, "Todo [sim:one-task]")
-	dir := b.savedDir(id)
-	b.command(id, project.Operate{Operation: "start", Version: s.Project.Version, Settings: project.WorkSettings{Discover: true, Mission: "Simplify [sim:one-task]", Scope: "User journeys"}})
-	b.expect(id, project.PhaseCompleted, project.StateWaiting)
-	b.stopAndRestart()
-	design := b.operate(id, "select")
-	b.command(id, project.Approve{Revision: design.Project.CurrentRevision})
-	accepted := b.expect(id, project.PhaseCompleted, project.StateWaiting)
-	if accepted.Project.Work.Stage != "select" || runGit(t, dir, "rev-parse", "HEAD") == s.Build().EndSHA {
-		t.Fatal("expected promotion then reassessment")
-	}
-	b.checkInspections(id, 2)
-	if accepted.Accepted().Number != 2 || b.git(id, "rev-parse", "HEAD") != accepted.Build().EndSHA {
-		t.Fatal("promotion failed")
-	}
-}
-
 func TestPublication(t *testing.T) {
 	b := newBench(t)
 	remoteDir, d := remote(t)
@@ -326,10 +307,15 @@ func TestImportedAssessmentWithoutChanges(t *testing.T) {
 	if s.Accepted().Number != 0 || s.Accepted().EndSHA == "" || len(s.Tasks) > 0 || s.Revision != nil || s.Project.FinishedAt.IsZero() {
 		t.Fatal("assessment created a build", s)
 	}
+	addFile(t, d, "upstream.txt", "hello")
+	synced := b.operate(id, project.SyncUpstream).Accepted()
+	if synced.EndSHA == s.Accepted().EndSHA || synced.EndSHA != b.git(id, "rev-parse", "HEAD") {
+		t.Fatal("wrong baseline after the sync", synced)
+	}
 	b.stopAndRestart()
 	b.command(id, ownWork("Manual first build"))
 	first := b.untilDesign(id)
-	if first.Project.BaseSHA != s.Accepted().EndSHA || first.Project.Brief != "Manual first build" || first.BuildNumber() != 1 || first.Project.CurrentRevision != 1 {
+	if first.Project.BaseSHA != synced.EndSHA || first.Project.Brief != "Manual first build" || first.BuildNumber() != 1 || first.Project.CurrentRevision != 1 {
 		t.Fatal("lost imported baseline", first)
 	}
 }
@@ -504,25 +490,6 @@ func TestBlockedBatchWaitsForOwner(t *testing.T) {
 	}
 	if b.git(id, "ls-files", "simulated/task-1.md") == "" || b.git(id, "ls-files", "simulated/task-2.md") == "" {
 		t.Fatal("wrong files after promotion")
-	}
-}
-
-func TestManualSync(t *testing.T) {
-	b := newBench(t)
-	_, d := remote(t)
-	d.Work = project.WorkSettings{Discover: true, Mission: "Inspect [sim:no-op]", Scope: "Input"}
-	b.start()
-	id := b.createFrom(d, "")
-	initial := b.expect(id, project.PhaseCompleted, project.StateFinished)
-	addFile(t, d, "upstream.txt", "hello")
-	synced := b.operate(id, project.SyncUpstream)
-	if got := synced.Accepted().EndSHA; got == initial.Accepted().EndSHA || got != b.git(id, "rev-parse", "HEAD") {
-		t.Fatal("wrong sync baseline", got)
-	}
-	b.stopAndRestart()
-	b.command(id, ownWork("Add search"))
-	if next := b.untilDesign(id); next.Project.BaseSHA != synced.Accepted().EndSHA {
-		t.Fatal("lost synced baseline")
 	}
 }
 

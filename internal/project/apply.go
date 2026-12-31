@@ -316,19 +316,16 @@ func (b *builder) finish(p Phase) {
 	b.Project.Phase, b.Project.State, b.Project.FinishedAt = p, StateFinished, b.now
 }
 
-func (b *builder) continueBuild(s Snapshot, brief string) error {
+// startBuild begins the build of a batch at the accepted commit.
+func (b *builder) startBuild(s Snapshot, c *Batch) {
 	p := &b.Project
 	last := s.Build()
-	baseline := s.Accepted()
-	if baseline.EndSHA == "" || (baseline.Number != 0 && baseline.LastTask == 0) {
-		return fmt.Errorf("%w: the completed build has no saved commit", ErrConflict)
-	}
 	if last.Number > 0 {
 		b.Archive = &last
 	}
-	p.Brief, p.BaseSHA, p.DesignCommit = brief, baseline.EndSHA, ""
+	c.Build = last.Number + 1
+	p.Brief, p.BaseSHA, p.DesignCommit = c.brief(), c.Base, ""
 	p.PRURL, p.PRTitle, p.PRBody = "", "", ""
 	p.Phase, p.State, p.FinishedAt = PhasePlanning, StateActive, time.Time{}
-	b.event(EventContinued, "Started build %d from %s", last.Number+1, baseline.EndSHA)
-	return nil
+	b.event(EventContinued, "Started build %d from %s", c.Build, c.Base)
 }

@@ -152,24 +152,11 @@ func (s Snapshot) SavedCommit() string {
 
 // DesignBase returns the commit that the design is added to.
 func (p Project) DesignBase() string {
-	if p.BuildsBatch() && p.Work.Current().RevisionBase != "" {
-		return p.Work.Current().RevisionBase
-	}
-	return p.BaseSHA
+	return cmp.Or(p.Work.Current().RevisionBase, p.BaseSHA)
 }
 
 // InCandidate reports whether the project's saved commit is only in the candidate. A build
 // moves there when its design is committed, and its result is promoted when it is accepted.
 func (p Project) InCandidate() bool {
 	return p.Phase != PhaseCompleted && (p.DesignCommit != "" || p.DesignBase() != p.BaseSHA)
-}
-
-// published reports whether accepted builds can go out as a pull request, if only as a dry run.
-func (p Project) published() bool {
-	return p.Delivery == DeliveryPullRequest || p.Delivery == DeliveryDryRun
-}
-
-// hold keeps an accepted build local until the owner publishes it.
-func (p *Project) hold(build int) {
-	p.Work.Unpublished = append(p.Work.Unpublished, build)
 }

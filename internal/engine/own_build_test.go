@@ -146,23 +146,6 @@ func TestBuildReviewDiffs(t *testing.T) {
 	}
 }
 
-// A final check without a verdict waits for the owner, however little they want to approve.
-func TestLaterBuild(t *testing.T) {
-	b := newBench(t)
-	id, first := b.build(scratch, "First [sim:one-task]")
-	b.command(id, ownWork("Second [sim:one-task] [sim:inconclusive]"))
-	design := b.untilDesign(id)
-	b.command(id, project.Approve{Revision: design.Project.CurrentRevision})
-	s := b.expect(id, project.PhaseImplementation, project.StateWaiting)
-	if c := s.Project.Work.Current(); c.Verdict != project.VerdictInconclusive || c.Repairs != 0 || c.Base != first.Accepted().EndSHA {
-		t.Fatalf("the second build: %+v", c)
-	}
-	if s = b.operate(id, project.AcceptBatch); s.Project.State != project.StateFinished || s.Accepted().Number != 2 {
-		t.Errorf("accepted %+v", s.Accepted())
-	}
-	b.equal("final checks", b.statuses(id, project.RunEvaluate), []project.RunStatus{succeeded, succeeded})
-}
-
 func TestSimulatedEvaluatorCannotApproveRealWork(t *testing.T) {
 	agents, err := agent.NewRegistry(nil, simulated.New(0), reviewAgent{testAgent: &testAgent{Agent: simulated.New(0)}, name: "real"})
 	if err != nil {

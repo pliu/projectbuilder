@@ -3,7 +3,6 @@ package server
 import (
 	"time"
 
-	"github.com/pliu/projectbuilder/internal/agent"
 	"github.com/pliu/projectbuilder/internal/control"
 	"github.com/pliu/projectbuilder/internal/project"
 )
@@ -34,10 +33,11 @@ func optional(t time.Time) *time.Time {
 }
 
 func newMeta(m control.Meta) Meta {
-	return Meta{BuildReviewers: m.BuildReviewers,
-		Agents:   each(m.Agents, func(a agent.Status) AgentStatus { return AgentStatus(a) }),
-		Defaults: Agents(m.Defaults), HasGitHubToken: m.HasGitHubToken,
+	out := Meta{BuildReviewers: m.BuildReviewers, Agents: []AgentStatus{}, Defaults: Agents(m.Defaults), HasGitHubToken: m.HasGitHubToken}
+	for _, a := range m.Agents {
+		out.Agents = append(out.Agents, AgentStatus(a))
 	}
+	return out
 }
 
 func newSummary(p project.Summary) ProjectSummary {
@@ -161,7 +161,7 @@ func newEvent(e project.Event) Event {
 
 func newWork(i project.Work) Work {
 	return Work{
-		Operation: i.Operation, Stage: i.Stage, Unpublished: append([]int{}, i.Unpublished...),
+		Operation: i.Operation, Stage: i.Stage,
 		Batches: each(i.Batches, func(c project.Batch) Batch {
 			return Batch{
 				Session: c.Session, Number: c.Number, Settings: WorkSettings(c.Settings), Base: c.Base, Build: c.Build,

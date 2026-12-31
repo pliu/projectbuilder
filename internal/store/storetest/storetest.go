@@ -57,6 +57,7 @@ func full(id string) project.Project {
 		Phase:  project.PhaseImplementation, State: project.StateActive, Error: "e", Guidance: "g", Attempt: 1, CurrentRevision: 2,
 		DesignCommit: "d", Delivery: project.DeliveryPullRequest, PRURL: "pu", PRTitle: "pt", PRBody: "pb",
 		Version: 7, CreatedAt: at(0), UpdatedAt: at(1), FinishedAt: at(2),
+		Work: &project.Work{Stage: project.WorkBuild, Batches: []project.Batch{{Build: 1}}},
 	}
 }
 
@@ -165,8 +166,9 @@ func testRoundTrip(t *testing.T, s store.Store) {
 		Stage: project.WorkFinished, Batches: []project.Batch{}, Unpublished: []int{1},
 		Operation: project.SyncUpstream, SyncTarget: "target",
 	}
+	complete(t, fixture)
+	fixture.Work.Batches = []project.Batch{{Build: 1}}
 	p := create(t, s, fixture)
-	complete(t, p)
 	equal(t, "project", get[project.Snapshot](t)(s.Snapshot(ctx, "p")), project.Snapshot{Project: p})
 
 	round := project.QuestionRound{

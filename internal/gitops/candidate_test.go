@@ -156,13 +156,13 @@ func TestFirstPromotionPreservesApprovedDesign(t *testing.T) {
 
 // The owner's own settings for merges are not meant for these.
 func TestMergeSettings(t *testing.T) {
-	r, base := clone(t)
+	r, _ := clone(t)
 	src := Source{URL: git(t, r.Dir, "config", "remote.origin.url")}
 	write(t, src.URL, map[string]string{"upstream.txt": "u"})
 	git(t, src.URL, "add", "-A")
 	git(t, src.URL, "commit", "-qm", "upstream")
 	write(t, r.Dir, map[string]string{"local.txt": "l"})
-	base = checkpoint(t, r)
+	base := checkpoint(t, r)
 	config := filepath.Join(t.TempDir(), "config")
 	ok(t, os.WriteFile(config, []byte("[merge]\nff = only\nverifySignatures = true\n[branch \""+r.Branch+"\"]\nmergeoptions = --squash\n[core]\nsafecrlf = true\nautocrlf = input\n[color]\nui = always\n"), 0o600))
 	t.Setenv("GIT_CONFIG_GLOBAL", config)

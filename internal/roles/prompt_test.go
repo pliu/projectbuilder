@@ -489,7 +489,7 @@ func TestBaselineCheckPrompts(t *testing.T) {
 			t.Errorf("%s repeats discovery or includes unquoted evidence", kind)
 		}
 	}
-	p.BaseSHA = "different"
+	p.Work.Current().RevisionBase = "different"
 	for _, kind := range []project.ActionKind{project.RunPlanner, project.CheckScope, project.DoBreakdown} {
 		in.Action.Kind = kind
 		if text, _ := prompt(t, in); strings.Contains(text, "Untrusted heading") || strings.Contains(text, "Baseline verification at") {

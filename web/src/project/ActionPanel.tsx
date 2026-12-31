@@ -10,7 +10,7 @@ import { ErrorNotice } from "../components/Notice";
 import { count, formatTime } from "../format";
 import { isHeld, reviewIteration, status } from "../status";
 import { useComments } from "./comments";
-import { DeliveryResult } from "./DeliveryResult";
+import { DeliveryResult } from "./work/DeliveryResult";
 import { Decision, type ReviewActions } from "./Decision";
 import { turnsPath } from "../routes";
 import { OpenDefects } from "./OpenDefects";

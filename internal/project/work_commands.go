@@ -41,8 +41,7 @@ type Operate struct {
 // uninterruptible reports whether the owner can only retry, once the step has failed. It
 // moves the accepted branch, or publishes it.
 func (p Project) uninterruptible() bool {
-	i := p.Work
-	return i != nil && (i.Operation != "" || i.Stage == WorkPromote)
+	return p.Work.Operation != "" || p.Work.Stage == WorkPromote
 }
 
 func (s Snapshot) AllowedOperations() []WorkOperation {
@@ -56,7 +55,7 @@ func (s Snapshot) AllowedOperations() []WorkOperation {
 		return nil
 	}
 	if !i.Live() {
-		if p.Phase != PhaseCompleted || p.State != StateFinished || s.Accepted().EndSHA == "" {
+		if p.Phase != PhaseCompleted {
 			return nil
 		}
 		ops := []WorkOperation{StartWork}

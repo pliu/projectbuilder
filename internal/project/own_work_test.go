@@ -54,7 +54,7 @@ func TestAssistedOwnBuild(t *testing.T) {
 	w.advance(WorkResult{Action: PromoteCandidate})
 	w.expect(PhaseCompleted, StateFinished, Wait)
 	i := w.s.Project.Work
-	if a := w.s.Accepted(); a.Number != 1 || a.EndSHA != "saved" || len(i.Batches) != 1 || !slices.Equal(i.Unpublished, []int{1}) {
+	if a := w.s.Accepted(); a.Number != 1 || a.EndSHA != "saved" || len(i.Batches) != 1 || i.Batches[0].Reason != "" || !slices.Equal(i.Unpublished, []int{1}) {
 		t.Fatalf("accepted %+v, %+v", a, i)
 	}
 	if e := w.events[len(w.events)-1]; e.Message != "Build 1 accepted" {
@@ -107,6 +107,9 @@ func TestDelegatedOwnBuild(t *testing.T) {
 	w.evaluate(VerdictPass)
 	w.expect(PhaseImplementation, StateWaiting, Wait)
 	w.mustOperate(AcceptBatch)
+	if ops := w.s.AllowedOperations(); ops != nil {
+		t.Errorf("%v while the accepted branch moves", ops)
+	}
 	w.advance(WorkResult{Action: PromoteCandidate})
 	w.expect(PhaseCompleted, StateFinished, Wait)
 	if w.s.Project.AcceptedBuild != 1 {
@@ -139,6 +142,34 @@ func TestOwnBuildIsRepaired(t *testing.T) {
 	w.expect(PhaseImplementation, StateActive, PromoteCandidate)
 }
 
+// A repair task has the report once, with the open defects and the output of the owner's
+// command if there are any.
+func TestRepairBrief(t *testing.T) {
+	repair := func(v Verdict, check string, defects ...Finding) string {
+		w := ownBuild(t, false)
+		w.s.Project.Work.Current().Settings.Check = check
+		if w.s.Findings = defects; len(defects) > 0 {
+			review := &w.s.BuildReviews[0]
+			review.Status, review.Stage, review.Iteration = TaskDoneWithIssues, StageCorrectness, 3
+		}
+		w.advance(WorkResult{Action: MeasureCandidate, Measurement: &Measurement{Log: "The log"}, Candidate: "saved", Diff: "product"})
+		w.advance(WorkResult{Action: EvaluateCandidate, Verdict: v, Summary: "The report"})
+		return w.s.Tasks[len(w.s.Tasks)-1].RepairBrief
+	}
+	if got := repair(VerdictFail, ""); strings.Count(got, "The report") != 1 || !strings.HasSuffix(got, "The report") {
+		t.Errorf("without a command: %s", got)
+	}
+	if got := repair(VerdictFail, "make verify"); strings.Count(got, "The report") != 1 || !strings.HasSuffix(got, "\nThe log") {
+		t.Errorf("with a command: %s", got)
+	}
+	got := repair(VerdictPass, "", Finding{TaskID: "review", Kind: KindDefect, Stage: StageCorrectness, Iteration: 3, Title: "Loses data", Body: "Two saves collide.", File: "store.go", Line: 8})
+	for _, want := range []string{"Loses data (store.go:8)", "Two saves collide.", "The report"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the repair lacks %q: %s", want, got)
+		}
+	}
+}
+
 // The owner decides after the last automatic repair. They can accept known defects, but not
 // what their own command rejects, or nothing at all.
 func TestAcceptWithKnownDefects(t *testing.T) {
@@ -161,7 +192,9 @@ func TestAcceptWithKnownDefects(t *testing.T) {
 		if tc.defects {
 			w.s.BuildReviews[0].Status = TaskDoneWithIssues
 		}
-		w.s.Project.Work.Current().Repairs = MaxRepairRounds
+		if tc.verdict != VerdictInconclusive { // nothing to repair
+			w.s.Project.Work.Current().Repairs = MaxRepairRounds
+		}
 		w.advance(WorkResult{Action: MeasureCandidate, Measurement: &Measurement{Exit: tc.exit}, Candidate: "saved", Diff: tc.diff})
 		w.advance(WorkResult{Action: EvaluateCandidate, Verdict: tc.verdict, Summary: "Report"})
 		w.expect(PhaseImplementation, StateWaiting, Wait)

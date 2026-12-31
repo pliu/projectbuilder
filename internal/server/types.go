@@ -365,6 +365,4 @@ type Work struct {
 	Operation project.WorkOperation `json:"operation" tstype:"'' | 'sync' | 'publish'"`
 	Stage     project.WorkStage     `json:"stage"`
 	Batches   []Batch               `json:"batches"`
-
-	Unpublished []int `json:"unpublished"`
 }

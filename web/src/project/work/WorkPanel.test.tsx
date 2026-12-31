@@ -108,7 +108,7 @@ test("a question about rejecting a batch closes when the batch changes", () => {
   const actions = { pending: false, error: null, dismiss: vi.fn(), run: vi.fn().mockResolvedValue(true) };
   const p = project({
     version: 41, allowed_operations: ["reject"], run_state: "waiting",
-    work: { stage: "decision", unpublished: [], batches: [{
+    work: { stage: "decision", batches: [{
       session: "s", number: 1, base: "abc", candidate: "def", feedback: [], evidence: [], settings: { discover: true, mission: "Faster", check: "" }, proposals: [], items: [],
     }] } as unknown as Project["work"],
   });
@@ -141,7 +141,7 @@ const actions = () => ({ pending: false, error: null, dismiss: vi.fn(), run: vi.
 
 test("the next brief survives a reload and names the version that is shown", async () => {
   const finished = project({ phase: "completed", run_state: "finished", allowed_actions: [], allowed_operations: ["start"],
-    work: { operation: "", stage: "finished", unpublished: [], batches: [batch({ decision: "accepted", settings: settings({ delegated: true, check: "make test" }) })] } });
+    work: { operation: "", stage: "finished", batches: [batch({ decision: "accepted", settings: settings({ delegated: true, check: "make test" }) })] } });
   const first = render(<WorkPanel project={finished} actions={actions()} />);
   fireEvent.click(screen.getByRole("button", { name: "Start new work" }));
   const field = () => screen.getByLabelText("What should change next?");
@@ -167,7 +167,7 @@ test("a blank project asks for another brief only", () => {
 
 const deciding = (operations: Project["allowed_operations"], change = {}) => project({
   version: 42, run_state: "waiting", allowed_operations: operations,
-  work: { operation: "", stage: "decision", unpublished: [], batches: [batch({
+  work: { operation: "", stage: "decision", batches: [batch({
     build: 3, base: "abc", candidate: "def", evaluation: "Check saving", evidence: ["Reload lost the item"], items: [{ proposal: "", brief: "", status: "passed", removed: false }], ...change,
   })] },
 });

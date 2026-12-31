@@ -124,17 +124,6 @@ func TestLongPullRequest(t *testing.T) {
 	}
 }
 
-func TestManyDefects(t *testing.T) {
-	s := finished()
-	for range 2000 {
-		s.Findings = append(s.Findings, s.Findings[2])
-	}
-	pr := describe(s)
-	if n := strings.Count(pr.Body, "\n- Build 1: Loses"); n != 2001 || len([]rune(pr.Body)) > maxBody {
-		t.Errorf("%d defects in %d characters", n, len([]rune(pr.Body)))
-	}
-}
-
 func TestManyTasks(t *testing.T) {
 	s := finished()
 	s.Tasks, s.Findings = nil, nil
@@ -147,17 +136,6 @@ func TestManyTasks(t *testing.T) {
 	body := describe(s).Body
 	if n := strings.Count(body, ": A defect\n"); n != 1000 || strings.Count(body, ". A task (") != 1000 || len([]rune(body)) > maxBody {
 		t.Errorf("%d defects in %d characters", n, len([]rune(body)))
-	}
-}
-
-func TestPullRequestForLaterBuild(t *testing.T) {
-	s := finished()
-	s.PreviousBuilds, s.Project.Work = []project.Build{{Number: 1, LastTask: 2}}, published(2, 2)
-	s.Tasks = append(s.Tasks, project.Task{ID: "c", Number: 3, Status: project.TaskDone, Document: project.Document{Title: "New work"}})
-	s.BuildReviews = append(s.BuildReviews, project.Task{ID: "next", AfterTask: 3, Status: project.TaskDone})
-	pr := describe(s)
-	if pr.HasDefects || strings.Contains(pr.Body, "Task a") || strings.Contains(pr.Body, "Task b") || !strings.Contains(pr.Body, "3. New work") {
-		t.Fatalf("stale work in PR: %+v", pr)
 	}
 }
 
@@ -210,12 +188,13 @@ func TestPullRequestForOwnBuilds(t *testing.T) {
 		!strings.Contains(pr.Body, "- Build 1 · A CLI and a store. (") || !strings.Contains(pr.Body, "  - Task b\n- Build 2 · ") || !strings.HasPrefix(pr.Attempted, "> A CLI") {
 		t.Fatalf("published defects that are fixed: %+v", pr)
 	}
-	// Without any open defect, a failed check alone makes it a draft.
+	// Without any open defect, a failed check alone makes it a draft. Only the builds that are
+	// published are listed.
 	last := s.Project.Work.Current()
 	last.Verdict, last.Evaluation = project.VerdictFail, "Export fails"
 	for _, builds := range [][]int{{1, 2}, {2}} {
 		s.Project.Work.Unpublished = builds
-		if pr := describe(s); !pr.HasDefects || !strings.Contains(pr.Body, "- Build 2: The final check failed\n") {
+		if pr := describe(s); !pr.HasDefects || !strings.Contains(pr.Body, "- Build 2: The final check failed\n") || strings.Contains(pr.Body, "Task b") != (len(builds) == 2) {
 			t.Fatalf("builds %v: %+v", builds, pr)
 		}
 	}

@@ -79,10 +79,7 @@ func (b *builder) advanceWork(s Snapshot, r WorkResult) error {
 		}
 	case MeasureBaseline:
 		c.Before = r.Measurement
-		if err := b.continueBuild(s, c.brief()); err != nil {
-			return err
-		}
-		c.Build = s.Build().Number + 1
+		b.startBuild(s, c)
 		i.Stage = WorkBuild
 	case CheckScope:
 		i.Stage = WorkBuild
@@ -282,8 +279,8 @@ func (b *builder) finishBatch(decision BatchDecision, reason string, stop bool) 
 	if decision == BatchAccepted {
 		base = c.Candidate
 		p.AcceptedBuild, p.AcceptedSHA = c.Build, c.Candidate
-		if p.published() {
-			p.hold(c.Build)
+		if p.Delivery == DeliveryPullRequest || p.Delivery == DeliveryDryRun {
+			i.Unpublished = append(i.Unpublished, c.Build) // until the owner publishes it
 		}
 	}
 	message := fmt.Sprintf("%s %s", c.label(), decision)

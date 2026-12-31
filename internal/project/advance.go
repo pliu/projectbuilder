@@ -75,9 +75,9 @@ const (
 // origin returns the action a successful result comes from. Types that are not
 // listed above give Wait, which no result can come from.
 func origin(r Result) ActionKind {
-	switch r.(type) {
+	switch r := r.(type) {
 	case WorkResult:
-		return r.(WorkResult).Action
+		return r.Action
 	case RepoPrepared:
 		return PrepareRepo
 	case QuestionsAsked, DesignWritten:

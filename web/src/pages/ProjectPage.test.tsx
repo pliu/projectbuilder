@@ -326,14 +326,14 @@ test("shows commits only for builds that are in the repo", async () => {
 const decided = (number: number, decision: Batch["decision"]) => batch({ number, build: number, decision, settings: settings({ discover: true }) });
   await open({
     phase: "completed", run_state: "finished", accepted: 1, builds: [build(1), build(2), build(3)] as unknown as Project["builds"],
-    work: { operation: "", stage: "finished", unpublished: [], batches: [decided(1, "accepted"), decided(2, "rejected"), decided(3, "discarded")] },
+    work: { operation: "", stage: "finished", batches: [decided(1, "accepted"), decided(2, "rejected"), decided(3, "discarded")] },
   });
   expect(screen.getByText(`${"a".repeat(10)}..${"1".repeat(10)}`)).toBeInTheDocument();
   expect(screen.queryByText(/\.\.[23]/)).toBeNull();
 });
 
 test("names a batch, but only the builds of the owner's own work", async () => {
-  const setup: Project["work"] = { operation: "", stage: "setup", unpublished: [], batches: [batch({ build: 0 })] };
+  const setup: Project["work"] = { operation: "", stage: "setup", batches: [batch({ build: 0 })] };
   const server = await open({ phase: "setup", work: setup });
   expect(screen.queryByText(/^(Batch|Next build)/)).toBeNull();
   server.change({ work: { ...setup, stage: "inspect", batches: [batch({ build: 0, number: 2, settings: settings({ discover: true }) })] } });

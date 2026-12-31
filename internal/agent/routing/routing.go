@@ -4,16 +4,14 @@ package routing
 
 import (
 	"github.com/pliu/projectbuilder/internal/agent"
-	"github.com/pliu/projectbuilder/internal/agent/agy"
-	"github.com/pliu/projectbuilder/internal/agent/claude"
-	"github.com/pliu/projectbuilder/internal/agent/codex"
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
 // RealBuildReviewers lists the agents that check a whole build together, in the
-// order of their reports and findings.
+// order of their reports and findings. The names are those of the adapters, which this
+// package doesn't need to know.
 func RealBuildReviewers() []string {
-	return []string{claude.Name, codex.Name, agy.Name}
+	return []string{"claude", "codex", "agy"}
 }
 
 // BuildReviewers returns who checks the builds of a project with this reviewer.

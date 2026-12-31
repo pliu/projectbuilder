@@ -3,51 +3,51 @@ package roles
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/pliu/projectbuilder/internal/project"
 )
 
-func TestProposalLimit(t *testing.T) {
+func inspecting() Input {
 	in := planning()
 	in.Action.Kind = project.InspectProduct
 	in.Snapshot.Project.Work = &project.Work{Stage: project.WorkInspect, Batches: []project.Batch{{Base: "abc", Settings: discover}}}
+	return in
+}
+
+func TestInspectionOutput(t *testing.T) {
+	in := inspecting()
 	if text, _ := prompt(t, in); !strings.Contains(text, "Rank up to 10 distinct improvements") {
 		t.Fatal("inspection prompt has the wrong proposal limit")
 	}
-	var proposals []string
-	for i := range 11 {
-		proposals = append(proposals, fmt.Sprintf(`{"title":"Idea %d","priority":"medium","rationale":"Affects every entry","evidence":"Extra step","benefit":"Faster","effort":"small","criteria":["One click"]}`, i))
+	proposal := func(priority, rationale string) string {
+		return fmt.Sprintf(`{"title":"Less input","priority":%q,"rationale":%q,"evidence":"Extra step","benefit":"Faster","effort":"small","criteria":["One click"]}`, priority, rationale)
 	}
-	for _, n := range []int{0, 10, 11} {
-		raw := `{"summary":"ranked","proposals":[` + strings.Join(proposals[:n], ",") + `]}`
-		r, problems := read(t, in, map[string]string{"result.json": raw})
-		if n == 11 {
-			expect(t, "over limit", problems, "zero to 10 proposals")
-		} else if len(problems) != 0 || len(r.(project.WorkResult).Proposals) != n {
-			t.Fatalf("expected %d proposals, got %v with problems %v", n, r, problems)
+	good := []string{proposal("high", "r"), proposal("medium", "r"), proposal("low", "r")}
+	for _, c := range []struct {
+		proposals []string
+		problem   string
+	}{
+		{nil, ""}, {good, ""}, {slices.Repeat(good[:1], 10), ""}, {slices.Repeat(good[:1], 11), "zero to 10 proposals"},
+		{[]string{proposal("", "r")}, "priority"}, {[]string{proposal("urgent", "r")}, "priority"}, {[]string{proposal("low", "")}, "rationale"},
+	} {
+		r, problems := read(t, in, map[string]string{"result.json": `{"summary":"ranked","proposals":[` + strings.Join(c.proposals, ",") + `]}`})
+		if c.problem != "" {
+			expect(t, c.problem, problems, c.problem)
+		} else if len(problems) != 0 || len(r.(project.WorkResult).Proposals) != len(c.proposals) {
+			t.Errorf("%d proposals: %v with problems %v", len(c.proposals), r, problems)
 		}
 	}
-}
-
-func TestInspectionRequiresProposalsAndRationale(t *testing.T) {
-	in := planning()
-	in.Action.Kind = project.InspectProduct
-	in.Snapshot.Project.Work = &project.Work{Stage: project.WorkInspect, Batches: []project.Batch{{Base: "abc", Settings: discover}}}
 	_, problems := read(t, in, map[string]string{"result.json": `{"summary":"observations only"}`})
 	expect(t, "missing proposals", problems, "zero to 10 proposals")
-	raw := `{"summary":"ranked","proposals":[{"priority":"medium","title":"Less input","evidence":"Extra step","benefit":"Faster","effort":"small","criteria":["One click"]}]}`
-	_, problems = read(t, in, map[string]string{"result.json": raw})
-	expect(t, "missing rationale", problems, "rationale")
 }
 
 func TestMergedInspection(t *testing.T) {
-	in := planning()
+	in := inspecting()
 	p := &in.Snapshot.Project
 	p.Agents = project.Agents{Planner: "claude", Implementer: "claude", Reviewer: "codex"}
-	in.Action.Kind = project.InspectProduct
-	p.Work = &project.Work{Stage: project.WorkInspect, Batches: []project.Batch{{Base: "abc", Settings: discover}}}
 	if text, _ := prompt(t, in); strings.Contains(text, "first_report") || strings.Contains(text, "Merge the first inspection") {
 		t.Fatal("the first inspection was told to merge")
 	}
@@ -89,21 +89,6 @@ func TestMergedInspection(t *testing.T) {
 	raw = strings.Replace(result(proposal(`,"first_report":[1,2]`), ""), `"title":"T"`, `"title":5`, 1)
 	if _, problems := read(t, in, map[string]string{"result.json": raw}); len(problems) == 0 || !strings.Contains(problems[0], `"proposals[0].title" in result.json must be a string`) {
 		t.Errorf("wrong type in a proposal: %q", problems)
-	}
-}
-
-func TestInspectionPriorities(t *testing.T) {
-	in := planning()
-	in.Action.Kind = project.InspectProduct
-	in.Snapshot.Project.Work = &project.Work{Stage: project.WorkInspect, Batches: []project.Batch{{Base: "abc", Settings: discover}}}
-	for _, priority := range []string{"high", "medium", "low", "", "urgent"} {
-		raw := fmt.Sprintf(`{"summary":"ranked","proposals":[{"priority":%q,"title":"Less input","rationale":"Affects every entry","evidence":"Extra step","benefit":"Faster","effort":"small","criteria":["One click"]}]}`, priority)
-		r, problems := read(t, in, map[string]string{"result.json": raw})
-		if priority == "" || priority == "urgent" {
-			expect(t, priority, problems, "priority")
-		} else if len(problems) != 0 || r.(project.WorkResult).Proposals[0].Priority != priority {
-			t.Fatal(priority, problems)
-		}
 	}
 }
 

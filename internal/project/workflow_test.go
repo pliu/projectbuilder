@@ -255,6 +255,9 @@ func TestWholeProject(t *testing.T) {
 	}
 }
 
+// building is the work of a first build.
+func building() *Work { return &Work{Stage: WorkBuild, Batches: []Batch{{Build: 1}}} }
+
 func TestNextCoversEveryState(t *testing.T) {
 	active := map[Phase]ActionKind{
 		PhaseSetup: PrepareRepo, PhasePlanning: RunPlanner, PhaseApproval: Wait, PhaseBreakdown: PublishDesign,
@@ -266,7 +269,7 @@ func TestNextCoversEveryState(t *testing.T) {
 			if st == StateActive {
 				want = active[p]
 			}
-			if got := Next(Snapshot{Project: Project{Phase: p, State: st}}).Kind; got != want {
+			if got := Next(Snapshot{Project: Project{Phase: p, State: st, Work: building()}}).Kind; got != want {
 				t.Errorf("%s/%s: got %s, want %s", p, st, got, want)
 			}
 		}
@@ -275,7 +278,7 @@ func TestNextCoversEveryState(t *testing.T) {
 		TaskPending: StartTask, TaskImplementing: DoImplement, TaskReviewing: DoReview, TaskFinalizing: FinalizeTask,
 	} {
 		s := Snapshot{
-			Project: Project{Phase: PhaseImplementation, State: StateActive},
+			Project: Project{Phase: PhaseImplementation, State: StateActive, Work: building()},
 			Tasks:   []Task{{ID: "1", Status: TaskDone}, {ID: "2", Status: TaskDone}, {ID: "3", Status: status}, {ID: "4", Status: TaskPending}},
 		}
 		if got := Next(s); got != (Action{want, "3"}) {
@@ -314,7 +317,7 @@ func TestApplyInEveryState(t *testing.T) {
 	for _, p := range phases {
 		for _, st := range states {
 			s := Snapshot{
-				Project:      Project{Phase: p, State: st, CurrentRevision: 1, AcceptedBuild: 1, AcceptedSHA: "done", BaseSHA: "done"},
+				Project:      Project{Phase: p, State: st, CurrentRevision: 1, AcceptedBuild: 1, AcceptedSHA: "done", BaseSHA: "done", Work: building()},
 				Tasks:        []Task{{Number: 1, Status: TaskDone, CommitSHA: "task"}},
 				BuildReviews: []Task{{AfterTask: 1, Status: TaskDone, CommitSHA: "done"}},
 				Round:        &QuestionRound{Number: 1},
@@ -679,7 +682,7 @@ func TestDeliveredMustFitTheKind(t *testing.T) {
 	for kind, want := range map[DeliveryKind]Delivered{DeliveryDryRun: text, DeliveryPullRequest: full} {
 		for _, r := range []Delivered{none, text, full, blank, blankURL} {
 			s := Snapshot{Project: Project{Phase: PhaseCompleted, State: StateActive, Delivery: kind, Brief: "b", AcceptedBuild: 1, AcceptedSHA: "promoted",
-				Work: &Work{Stage: WorkFinished, Operation: PublishWork, Unpublished: []int{1}}}}
+				Work: &Work{Stage: WorkFinished, Operation: PublishWork, Unpublished: []int{1}, Batches: []Batch{{Build: 1, Decision: BatchAccepted}}}}}
 			c, err := Advance(s, Next(s), Outcome{Result: r})
 			if (err == nil) != (r == want) {
 				t.Errorf("%s with %+v: %v", kind, r, err)
