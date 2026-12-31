@@ -95,6 +95,19 @@ test("a broken diagram shows its source and error beside a working one", async (
   expect(comment).toHaveBeenCalledWith('The diagram that starts with "graph TD" can\'t be drawn:\nParse error on line 2');
 });
 
+test.each([
+  "Failed to fetch dynamically imported module: http://127.0.0.1:8090/assets/flowDiagram-1a.js",
+  "error loading dynamically imported module: http://127.0.0.1:8090/assets/flowDiagram-1a.js",
+  "Importing a module script failed.",
+])("a page from before an update asks for a reload: %s", async (message) => {
+  mermaid.render.mockRejectedValue(new TypeError(message));
+  show(diagram("graph LR"), { onDiagramError: vi.fn() });
+  expect(await screen.findByRole("button", { name: "Reload" })).toBeInTheDocument();
+  expect(screen.getByText("graph LR")).toBeInTheDocument();
+  expect(screen.queryByText(/can't be drawn/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Comment on this" })).toBeNull();
+});
+
 test("without a review, a broken diagram can't be commented on", async () => {
   show(diagram("broken"));
   await screen.findByText("Parse error on line 2");

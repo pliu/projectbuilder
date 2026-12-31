@@ -53,6 +53,12 @@ function naturalSize(svg: string): string {
   return template.innerHTML;
 }
 
+/**
+ * Whether a part of Mermaid could not be loaded, in the words of Chrome, Firefox or Safari. A
+ * page that was opened before an update asks for files that the server no longer has.
+ */
+const notLoaded = (error: string) => /dynamically imported module|Importing a module script failed/.test(error);
+
 interface Props {
   source: string;
   /** Offers to comment on a diagram that can't be drawn. */
@@ -79,18 +85,22 @@ export function Diagram({ source, onCommentError }: Props) {
   if (error !== undefined) {
     return (
       <figure className="diagram">
-        <div className="notice notice-error">
-          This diagram can't be drawn. <pre>{error}</pre>
-          {onCommentError && (
-            <button
-              type="button"
-              className="button"
-              onClick={() => onCommentError(`The diagram that starts with "${source.trim().split("\n")[0]}" can't be drawn:\n${error}`)}
-            >
-              Comment on this
-            </button>
-          )}
-        </div>
+        {notLoaded(error) ? (
+          <Outdated />
+        ) : (
+          <div className="notice notice-error">
+            This diagram can't be drawn. <pre>{error}</pre>
+            {onCommentError && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => onCommentError(`The diagram that starts with "${source.trim().split("\n")[0]}" can't be drawn:\n${error}`)}
+              >
+                Comment on this
+              </button>
+            )}
+          </div>
+        )}
         <Source text={source} />
       </figure>
     );
@@ -112,6 +122,17 @@ export function Diagram({ source, onCommentError }: Props) {
         {svg !== undefined && <FullScreen svg={svg} />}
       </div>
     </figure>
+  );
+}
+
+function Outdated() {
+  return (
+    <div className="notice notice-error">
+      <p>ProjectBuilder can't load its diagram library. It may have been updated. Reload the page.</p>
+      <button type="button" className="button" onClick={() => location.reload()}>
+        Reload
+      </button>
+    </div>
   );
 }
 

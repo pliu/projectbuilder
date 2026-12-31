@@ -157,6 +157,20 @@ test("diagrams of every kind are drawn, and load nothing from elsewhere", async 
   }
   elsewhere.close();
   expect(received).toEqual(["/control"]);
+
+  // After an update, the server no longer has the files that an open page loads when needed.
+  const reload = page.getByRole("button", { name: "Reload" });
+  for (const [file, count] of [["sequenceDiagram-", 1], ["mermaid.core-", diagrams.length + 1]] as const) {
+    const missing = `**/assets/${file}*`;
+    await page.route(missing, (route) => route.fulfill({ status: 404 }));
+    await page.reload();
+    await expect(reload).toHaveCount(count);
+    await expect(page.locator(".diagram-area svg")).toHaveCount(diagrams.length + 1 - count);
+    await expect(page.getByText("This diagram can't be drawn.")).toHaveCount(0);
+    await page.unroute(missing);
+    await reload.first().click();
+    await expect(page.locator(".diagram-area svg")).toHaveCount(diagrams.length + 1);
+  }
 });
 
 test("an existing repo gets a branch and is left alone", async ({ page, app }) => {
