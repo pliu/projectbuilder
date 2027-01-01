@@ -22,6 +22,10 @@ func (a *action) withAuthority(result project.Result) project.Result {
 		return result
 	}
 	const note = "A simulated reviewer cannot approve real work. "
+	if r, ok := result.(project.CorrectionReview); ok && r.Decision == project.CorrectionApproved {
+		r.Decision, r.Reason = project.CorrectionOwner, note+r.Reason
+		return r
+	}
 	if r, ok := result.(project.WorkResult); ok && r.Verdict == project.VerdictPass {
 		r.Verdict, r.Summary = project.VerdictInconclusive, note+r.Summary
 		return r

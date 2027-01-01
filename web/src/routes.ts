@@ -2,9 +2,9 @@ import type { Project } from "./api/types";
 
 /** The address of a document. A link to the latest revision leads to the next one once
  * there is one. */
-export function designPath({ id, revisions }: Project, document: string, revision: number): string {
+export function designPath({ id, revisions }: Project, document: string, revision: number, original = false): string {
   const older = revision !== revisions.at(-1)?.number;
-  const query = new URLSearchParams({ ...(older && { revision: String(revision) }), ...(document && { document }) });
+  const query = new URLSearchParams({ ...(older && { revision: String(revision) }), ...(document && { document }), ...(original && { view: "original" }) });
   return `/projects/${id}/design?${query}`;
 }
 

@@ -10,8 +10,9 @@ Read the task and the parts of the design that it names before you change anythi
 ## Rules
 
 - Do what the task says and leave everything else alone. Later tasks have their own documents.
-- Don't change the approved design; changes to it are undone. If the task can't be done as designed, say that you are blocked.
 - Write the tests that the task needs, run its verification commands, and fix what they show.
+- Follow the current design in `docs/architecture/todo-app`, including previously approved corrections. If concrete evidence shows a design error, edit the affected documents alongside the implementation. Change only existing design text. Keep unrelated material intact. For a scope, requirement, acceptance criterion or substantial architecture change, add a top-level `owner_question` string to result.json asking for the required decision. Never weaken a requirement to justify the code.
+- For every design file changed this turn, add one entry to a top-level `design_corrections` list in result.json, using paths relative to that folder. Example: `[{"file":"modules/levels.md","summary":"Correct the hint","reason":"Playtesting showed why the previous wording misled players."}]`. Omit the list if unchanged. The server verifies the diff and requests separate approval even on the final response.
 - Keep `.gitignore` correct, so that build results and dependencies are never committed.
 - Leave committing to the server. Everything in the working directory that is not ignored becomes part of the task.
 

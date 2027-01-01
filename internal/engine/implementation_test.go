@@ -212,7 +212,7 @@ func TestFailureDirectives(t *testing.T) {
 	})
 }
 
-// What agents must not change is undone.
+// Undeclared edits fail the attempt. Reviewer changes are undone.
 func TestForbiddenChanges(t *testing.T) {
 	b := newBench(t)
 	const overview = "docs/architecture/todo-app/overview.md"
@@ -224,8 +224,10 @@ func TestForbiddenChanges(t *testing.T) {
 		}
 		switch h.Kind {
 		case "implement":
-			write(overview, "changed")
-			write("docs/architecture/todo-app/new.md", "added")
+			if h.Task == 1 && h.Iteration == 1 && h.Attempt == 1 {
+				write(overview, "changed")
+				write("docs/architecture/todo-app/new.md", "added")
+			}
 			write(".gitignore", "ignored.txt\nignored.md\n")
 			write("ignored.txt", "kept")
 		case "review":
@@ -251,6 +253,9 @@ func TestForbiddenChanges(t *testing.T) {
 	}
 	id, s := b.build(scratch, "x")
 	b.completed(s, done, done, done)
+	if got := b.statuses(id, project.RunImplement); len(got) < 2 || got[0] != failed || got[1] != succeeded {
+		t.Fatalf("undeclared edit must retry: %v", got)
+	}
 	if got := b.git(id, "diff", "--name-only", s.Project.DesignCommit, "main"); got != ".gitignore\nsimulated/task-1.md\nsimulated/task-2.md\nsimulated/task-3.md" {
 		t.Errorf("changed files: %s", got)
 	}

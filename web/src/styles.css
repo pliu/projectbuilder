@@ -1098,3 +1098,25 @@ h4 {
   padding: 0.75rem 0;
   border-top: 1px solid var(--line);
 }
+
+.design-versions {
+  display: grid;
+  gap: .35rem;
+  margin-top: 1rem;
+}
+.corrections details {
+  border-top: 1px solid var(--line);
+  padding: .8rem 0;
+  overflow-wrap: anywhere;
+}
+.corrections pre {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: .8rem;
+  max-height: 28rem;
+  white-space: pre-wrap;
+}
+.corrections summary {
+  cursor: pointer;
+}

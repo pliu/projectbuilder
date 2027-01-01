@@ -246,7 +246,7 @@ export const settings = (change: Partial<WorkSettings> = {}): WorkSettings =>
   ({ discover: false, mission: "A todo list", scope: "", delegated: false, check: "", ...change });
 
 export const batch = (change: Partial<Batch> = {}): Batch => ({
-  session: "s", number: 0, settings: settings(), base: "abc", build: 1, candidate: "", critique: "", proposals: [], before: null, after: null,
+  corrections: [], session: "s", number: 0, settings: settings(), base: "abc", build: 1, candidate: "", critique: "", proposals: [], before: null, after: null,
   diff: "", verdict: "", evaluation: "", evidence: [], verify: "", feedback: [], items: [], decision: "", reason: "", escalation: "", ...change,
 });
 

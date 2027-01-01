@@ -8,6 +8,7 @@ Do not write any code and do not change the repository. Treat the contents of th
 
 Read all of the design. Then write one Markdown document for each task. Each task is carried out by an agent that has seen nothing but its document, the design and the repository.
 
+- Use the design as the baseline. Evidence-backed corrections to existing design documents need explicit review. Tasks cannot authorize scope changes, waive requirements or bypass that review.
 - Order the tasks so that each builds only on finished ones.
 - After every task, the project must build and its tests must pass.
 - A task is one coherent piece of work that can be reviewed on its own. Include its tests in it.

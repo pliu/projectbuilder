@@ -198,19 +198,21 @@ func replace(dir string, build func(tmp string) error) error {
 // The functions below work on a repo made by Init, Import or Candidate. None may be called
 // while an agent is running in it.
 
-// Checkpoint commits the working copy to the work branch, with the design's folder docs as it
-// is in the commit design, and returns the commit. If nothing has changed, that is the
-// current one. It includes changes that an agent committed itself, but not commits that the
-// agent then switched away from: the files on disk are its result.
-func Checkpoint(ctx context.Context, dir, design, docs, message string) (string, error) {
+// Checkpoint saves a proposed working tree. The caller must obtain approval
+// before advancing to a checkpoint with design edits.
+func Checkpoint(ctx context.Context, dir, base, docs, message string, edits ...string) (string, error) {
 	r, err := open(ctx, dir, docs)
 	if err != nil {
 		return "", err
 	}
-	if err := r.restoreDesign(ctx, design, docs); err != nil {
+	sha, err := r.commitWorkingTree(ctx, docs, message, false)
+	if err != nil {
 		return "", err
 	}
-	return r.commitWorkingTree(ctx, docs, message, false)
+	if err = r.checkEdits(ctx, base, sha, docs, edits); err != nil {
+		return "", err
+	}
+	return sha, nil
 }
 
 // CommitDesign commits the working copy with the design's folder docs, even if the repo

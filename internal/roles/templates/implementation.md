@@ -31,11 +31,11 @@ For a `cleanup`, make the smallest change that addresses the maintenance problem
 {{if .Task.IsBuildReview}}- Address only the current findings and their consequences, anywhere in the repository. Preserve working behavior.
 - Add regression coverage where appropriate and run the relevant checks, including cross-module checks.{{if .Task.FinalResponse}}
 - This is the final response for this stage. Run the repository's verification suite and the build's verification commands after editing. Only mark a finding fixed when you have verified the fix. Disputed defects remain open for evaluation.{{end}}
-- Don't change the approved design. If a fix needs a design decision or exceeds the owner's restrictions, say that you are blocked.{{else}}- Do what the task says and leave everything else alone. Later tasks have their own documents.{{if .Batch.Settings.Discover}}
+{{else}}- Do what the task says and leave everything else alone. Later tasks have their own documents.{{if .Batch.Settings.Discover}}
 - Check the current code, including earlier improvements, against the task before editing. Implement only missing behavior. If the task is already satisfied, run its verification commands and report concrete evidence in your summary without making changes.{{end}}
-- Don't change the approved design; changes to it are undone. If the task can't be done as designed, say that you are blocked.
 - Write the tests that the task needs, run its verification commands, and fix what they show.{{if .Task.FinalResponse}}
-- This is the final response for this task. No task review follows. Run its verification commands after editing. Only mark a finding fixed when you have verified the fix.{{end}}{{end}}
+- This is the final response for this task. Only proposed design corrections get further review for this task. Run its verification commands after editing. Only mark a finding fixed when you have verified the fix.{{end}}{{end}}
+{{template "correctionRules" .}}
 - Keep `.gitignore` correct, so that build results and dependencies are never committed.
 - Leave committing to the server. Everything in the working directory that is not ignored becomes part of the task.
 {{template "result" .}}

@@ -649,6 +649,10 @@ func TestPathIsExact(t *testing.T) {
 			sha, err := CommitDesign(t.Context(), r.Dir, "docs/d", "design")
 			ok(t, err)
 			write(t, r.Dir, map[string]string{".gitattributes": "docs/** " + attributes + "\n", "docs/d/a.md": "changed", "work.txt": "w"})
+			if _, err := Checkpoint(t.Context(), r.Dir, sha, "docs/d", "task"); !errors.Is(err, ErrDesignEdit) {
+				t.Fatalf("unauthorized edit: %v", err)
+			}
+			write(t, r.Dir, map[string]string{"docs/d/a.md": text})
 			got, err := Checkpoint(t.Context(), r.Dir, sha, "docs/d", "task")
 			ok(t, err)
 			if git(t, r.Dir, "rev-parse", got+":docs/d") != git(t, r.Dir, "rev-parse", sha+":docs/d") {
@@ -1440,5 +1444,32 @@ func TestAtCommit(t *testing.T) {
 	git(t, r.Dir, "commit", "-q", "--allow-empty", "-m", "x")
 	if AtCommit(t.Context(), r.Dir, base) || AtCommit(t.Context(), t.TempDir(), base) {
 		t.Error("accepted another commit or folder")
+	}
+}
+
+func TestDesignChange(t *testing.T) {
+	r, _ := clone(t)
+	const file = "docs/d/overview.md"
+	write(t, r.Dir, map[string]string{file: "original\n", ".gitignore": "docs/"})
+	original, err := CommitDesign(t.Context(), r.Dir, "docs/d", "initial")
+	ok(t, err)
+	if _, err = Checkpoint(t.Context(), r.Dir, original, "docs/d", "unchanged", "overview.md"); !errors.Is(err, ErrDesignEdit) {
+		t.Fatalf("missing edit: %v", err)
+	}
+	write(t, r.Dir, map[string]string{file: "first\n"})
+	first, err := Checkpoint(t.Context(), r.Dir, original, "docs/d", "first", "overview.md")
+	ok(t, err)
+	write(t, r.Dir, map[string]string{file: "second\n"})
+	next, err := Checkpoint(t.Context(), r.Dir, first, "docs/d", "second", "overview.md")
+	ok(t, err)
+	text, diff, all, err := DesignChange(t.Context(), r.Dir, original, first, next, file)
+	ok(t, err)
+	if text != "second\n" || !strings.Contains(diff, "-first\n+second") || !strings.Contains(all, "-original\n+second") {
+		t.Fatalf("snapshot %q, diff %q, cumulative %q", text, diff, all)
+	}
+	ok(t, os.Remove(filepath.Join(r.Dir, file)))
+	ok(t, os.Symlink("../other.md", filepath.Join(r.Dir, file)))
+	if _, err = Checkpoint(t.Context(), r.Dir, next, "docs/d", "link", "overview.md"); !errors.Is(err, ErrDesignEdit) {
+		t.Fatalf("accepted a link: %v", err)
 	}
 }

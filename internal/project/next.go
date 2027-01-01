@@ -18,6 +18,7 @@ const (
 	PublishDesign     ActionKind = "publish_design"
 	DoBreakdown       ActionKind = "run_breakdown"
 	StartTask         ActionKind = "start_task"
+	ReviewCorrection  ActionKind = "review_correction"
 	DoImplement       ActionKind = "run_implementer"
 	DoReview          ActionKind = "run_reviewer"
 	FinalizeTask      ActionKind = "finalize_task"
@@ -56,6 +57,9 @@ func Next(s Snapshot) Action {
 		return Action{Kind: DoBreakdown}
 	case PhaseImplementation:
 		if t, ok := s.CurrentTask(); ok {
+			if p.Work.Current().PendingImplementation != nil {
+				return Action{Kind: ReviewCorrection, TaskID: t.ID}
+			}
 			return Action{Kind: taskActions[t.Status], TaskID: t.ID}
 		}
 	}
@@ -84,7 +88,7 @@ func (a Action) RunKind() RunKind {
 	switch a.Kind {
 	case InspectProduct:
 		return RunInspect
-	case CheckScope:
+	case CheckScope, ReviewCorrection:
 		return RunScope
 	case ReviewFeedback:
 		return RunFeedback

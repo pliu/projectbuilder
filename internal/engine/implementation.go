@@ -2,11 +2,14 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/pliu/projectbuilder/internal/agent/routing"
 	"github.com/pliu/projectbuilder/internal/gitops"
 	"github.com/pliu/projectbuilder/internal/project"
+	"github.com/pliu/projectbuilder/internal/roles"
 )
 
 func (a *action) implement(ctx context.Context) (project.Result, error) {
@@ -22,10 +25,30 @@ func (a *action) implement(ctx context.Context) (project.Result, error) {
 		if t.IsBuildReview() {
 			label = "Review of " + t.Label()
 		}
+		var files []string
+		for _, edit := range done.Corrections {
+			if a.snapshot.Revision == nil || !slices.ContainsFunc(a.snapshot.Revision.Documents, func(d project.Document) bool { return d.Path == edit.File }) {
+				return fmt.Errorf("%w: %q is not a document of the approved revision", gitops.ErrDesignEdit, edit.File)
+			}
+			files = append(files, edit.File)
+		}
 		var err error
-		done.CheckpointSHA, err = gitops.Checkpoint(ctx, dir, p.DesignCommit, p.DocsDir(), fmt.Sprintf("%s: %s iteration %d", label, t.Stage, t.Iteration))
+		done.CheckpointSHA, err = gitops.Checkpoint(ctx, dir, t.CheckpointSHA, p.DocsDir(), fmt.Sprintf("%s: %s iteration %d", label, t.Stage, t.Iteration), files...)
+		if err != nil {
+			return err
+		}
+		for i := range done.Corrections {
+			e := &done.Corrections[i]
+			e.Text, e.Diff, e.Cumulative, err = gitops.DesignChange(ctx, dir, p.DesignCommit, t.CheckpointSHA, done.CheckpointSHA, p.DocsDir()+"/"+e.File)
+			if err != nil {
+				return err
+			}
+		}
 		return err
 	})
+	if errors.Is(err, gitops.ErrDesignEdit) {
+		return nil, &roles.OutputError{Problems: []string{err.Error()}}
+	}
 	return done, err
 }
 

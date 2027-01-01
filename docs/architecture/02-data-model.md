@@ -107,6 +107,12 @@ Starting another build archives the last one here. Each row holds its number, br
 
 The transaction that starts a follow-up build archives the previous build, changes the workflow state and appends a `continued` event. Existing questions, revisions, tasks, findings, runs and events keep their IDs. Their numbers identify the build through the archived boundaries. Each build has its own task directory and frozen design. Every build uses a separate candidate checkout until its result is promoted.
 
+### Design corrections
+
+The current batch in `projects.work` keeps a chronological `corrections` list. It moves to `work_history` with the batch. Each proposal records the revision, task or build review, stage, iteration, participants, timestamps, reasons, owner decision and Git references. Each changed document has a server-generated diff from the preceding checkpoint, a cumulative diff from the design commit and the proposed text. These survive task squashing and candidate replacement. Only approved versions supply current document text.
+
+While a proposal awaits review or an owner decision, `pending_implementation` holds the implementation result. Approval applies it and records the decision in the same transaction. Rejection or discard clears it. Existing batches without these fields have no corrections.
+
 ### design_revisions, design_documents and design_comments
 
 - `design_revisions`: `project_id`, `number`, `summary`, `created_at`, `decision` (`pending`, `approved` or `changes_requested`), `decided_by`, `decided_at`, `approved_hashes`

@@ -248,6 +248,10 @@ func (b *builder) finishBatch(decision BatchDecision, reason string) {
 	i := p.Work
 	c := i.Current()
 	c.Decision, c.Reason, c.Inspection = decision, reason, nil
+	if c.PendingImplementation != nil {
+		c.PendingImplementation = nil
+		c.LastCorrection().State, c.LastCorrection().DecidedAt = CorrectionDiscarded, b.now
+	}
 
 	for _, it := range c.Items {
 		v := c.ItemProposal(it)

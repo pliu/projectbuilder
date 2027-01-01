@@ -175,7 +175,7 @@ func (r Records) iterations(taskID string) []HistoryEntry {
 	byKey := map[iterationKey]*TaskIteration{}
 	for i := range r.Runs {
 		run := &r.Runs[i]
-		if run.TaskID == "" || run.Status != RunSucceeded || (taskID != "" && run.TaskID != taskID) {
+		if run.Kind == RunScope || run.TaskID == "" || run.Status != RunSucceeded || (taskID != "" && run.TaskID != taskID) {
 			continue
 		}
 		k := iterationKey{run.TaskID, run.Stage, run.Iteration}

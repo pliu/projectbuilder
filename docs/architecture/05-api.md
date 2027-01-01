@@ -84,7 +84,7 @@ Repeating an action gets a 409 if it is no longer allowed, or if its round or re
 
 | Method and path | Returns |
 |---|---|
-| `GET /api/projects/{id}/designs/{revision}/{path...}` | A design document as Markdown with its `X-Document-Hash` header |
+| `GET /api/projects/{id}/designs/{revision}/{path...}` | A design document as Markdown with its `X-Document-Hash` header. Use `?checkpoint=<sha>` for a version of that document from an approved correction to the revision |
 | `GET /api/projects/{id}/screenshots/{name}` | A PNG referenced by a measurement in this project |
 | `GET /api/projects/{id}/tasks/{number}` | The task, its document, and findings by stage and iteration |
 | `GET /api/projects/{id}/history` | Questions and answers, design comments and responses, review findings and responses, and failures and retries, oldest first |
@@ -137,6 +137,7 @@ With `discover`, `mission` is a direction for the agents that inspect the projec
 |---|---|---|
 | `start` | `settings` | Start new work |
 | `select` | `items` | Start a build from the proposals, in the order of the items. An empty text uses the suggested brief |
+| `approve_correction`, `reject_correction` | `proposal` (checkpoint SHA), optional `text` | Decide on all files in the pending correction and record an optional note |
 | `defer`, `dismiss` | `proposal`, optional `text` | Set one proposal aside |
 | `accept`, `reject` | | Decide on the result |
 | `changes` | `text`, or `items` with nonempty texts for discovered work | Request changes to the result |
@@ -155,6 +156,8 @@ With `discover`, `mission` is a direction for the agents that inspect the projec
   ]
 }
 ```
+
+Each batch includes a `corrections` array with the proposed changes, decisions, file diffs and commit references. An `owner` state requires a decision. The current design uses the latest `approved` correction per file in the selected revision.
 
 `work` in the project response is never null. `work.batches` holds every piece of work in chronological order, each with its `settings`. For work that the owner described, `number` is zero and `build` identifies it. An inspection contains up to ten ranked proposals, each with a `rationale` explaining its `priority`. `verdict`, `evaluation` and `evidence` hold the final check, and `reason` says if something else decided it. `escalation` says why the reviewer of a delegated design left its approval to the owner. `accept` is available after a failed check too, unless the verification command failed or nothing changed. While a sync or publication runs or has failed, `work.operation` names it.
 

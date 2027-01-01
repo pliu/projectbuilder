@@ -36,6 +36,11 @@ export function ActionPanel({ project: p, actions }: Props) {
   }
   switch (p.run_state) {
     case "waiting":
+      if (p.allowed_operations.includes("approve_correction")) return (
+        <Panel title="A design correction needs your decision" needsYou>
+          <Link className="button button-primary" to={`/projects/${p.id}/design`}>Review design correction</Link>
+        </Panel>
+      );
       if (!can("approve")) return null;
       return <Review project={p} actions={actions} />;
     case "failed":

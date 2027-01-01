@@ -215,6 +215,12 @@ It is told to run the verification commands, keep `.gitignore` correct, stay wit
 
 **Checks:** every finding it was given has a response, and every dispute has a note.
 
+### Design correction review
+
+An implementer editing an existing design document adds a `design_corrections` array to its done result. Each entry has a unique `file` relative to the design directory, a `summary` and an evidence-based `reason`. A top-level `owner_question` asks for an owner decision on the proposal. The server verifies the declared paths against the actual changes.
+
+The project reviewer runs a separate `scope` turn attached to the task. It returns `decision` (`approved`, `rejected` or `owner`) and a nonempty `reason` covering all the files. Only evidence-backed corrections within scope qualify for reviewer approval. The reviewer must refer changes to scope, requirements, acceptance criteria or substantial architectural decisions to the owner. Reviewer approval cannot waive an implementer's owner question.
+
 ### Reviewer: correctness
 
 **Receives:** the task document, the design, the commit range to inspect, the implementer's summary, and the previous findings with responses.

@@ -38,6 +38,8 @@ type (
 	}
 	TaskStarted struct{}
 	Implemented struct {
+		OwnerQuestion string
+		Corrections   []DesignEdit
 		Summary       string
 		CheckpointSHA string
 		Responses     []Response // one for each finding to address
@@ -88,6 +90,8 @@ func origin(r Result) ActionKind {
 		return DoBreakdown
 	case TaskStarted:
 		return StartTask
+	case CorrectionReview:
+		return ReviewCorrection
 	case Implemented:
 		return DoImplement
 	case Reviewed:
@@ -111,6 +115,8 @@ func summary(r Result) string {
 		return r.Summary
 	case TasksWritten:
 		return "Wrote " + count(len(r.Tasks), "task")
+	case CorrectionReview:
+		return r.Reason
 	case Implemented:
 		return r.Summary
 	case Reviewed:
@@ -137,7 +143,9 @@ func Advance(s Snapshot, a Action, o Outcome) (Change, error) {
 		if err := b.succeed(s, o.Result); err != nil {
 			return Change{}, err
 		}
-		b.Project.Attempt, b.Project.Error = 0, ""
+		if b.Project.State != StateFailed {
+			b.Project.Attempt, b.Project.Error = 0, ""
+		}
 		if a.IsTurn() {
 			// Guidance is meant for an agent, so other steps don't use it up.
 			b.Project.Guidance = ""
@@ -228,7 +236,12 @@ func (b *builder) succeed(s Snapshot, result Result) error {
 		p.Work.Unpublished = nil
 		p.endOperation()
 		b.event(EventWork, "%s", publications[p.Delivery])
+	case CorrectionReview:
+		return b.decideCorrection(s, r.Decision, r.Reason)
 	case TaskStarted, Implemented, Reviewed, TaskFinalized:
+		if impl, ok := r.(Implemented); ok && len(impl.Corrections) > 0 {
+			return b.propose(s, impl)
+		}
 		t, _ := s.CurrentTask() // it exists, since Next took the action from it
 		if err := b.advanceTask(s, &t, r); err != nil {
 			return err
@@ -369,6 +382,12 @@ func (b *builder) advanceTask(s Snapshot, t *Task, result Result) error {
 		return b.review(s, t, r)
 	case TaskFinalized:
 		t.Status, t.CommitSHA = TaskDone, r.Commit
+		for i := range b.Project.Work.Current().Corrections {
+			v := &b.Project.Work.Current().Corrections[i]
+			if v.Task == t.Number && v.AfterTask == t.AfterTask && v.State == CorrectionApproved {
+				v.Commit = r.Commit
+			}
+		}
 		// The task is finished either way, so its open findings don't change.
 		for _, f := range s.OpenFindings(*t) {
 			if f.Kind == KindDefect {

@@ -11,6 +11,7 @@ export function turnContext(run: Run): string {
 }
 
 export function turnAction(run: Run): string {
+  if (run.kind === "scope" && run.stage) return "Reviewing a design correction";
   if (run.task === 0 && run.stage) {
     const review = run.stage === "cleanup" ? "Cleanup review" : "Correctness review";
     const action = run.kind === "implement" ? `Response to ${review.toLowerCase()}` : review;
@@ -38,6 +39,7 @@ export function turnAction(run: Run): string {
 }
 
 function running(run: Run): string {
+  if (run.kind === "scope") return turnAction(run);
   const iteration = run.stage && reviewIteration(run.stage, run.iteration, run.task === 0);
   if (run.task === 0 && run.stage) {
     const action = run.kind === "implement" ? "Addressing findings from" : "Running";
@@ -45,7 +47,6 @@ function running(run: Run): string {
   }
   switch (run.kind) {
     case "inspect":
-    case "scope":
     case "feedback":
     case "evaluate":
       return turnAction(run);

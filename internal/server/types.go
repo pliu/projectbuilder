@@ -334,10 +334,41 @@ type BatchItem struct {
 	Status   project.ItemStatus `json:"status"`
 	Removed  bool               `json:"removed"`
 }
+type DesignEdit struct {
+	File       string `json:"file"`
+	Summary    string `json:"summary"`
+	Reason     string `json:"reason"`
+	Diff       string `json:"diff"`
+	Cumulative string `json:"cumulative"`
+}
+
+type Correction struct {
+	Revision      int                     `json:"revision"`
+	Task          int                     `json:"task"`
+	AfterTask     int                     `json:"after_task"`
+	Stage         project.Stage           `json:"stage"`
+	Iteration     int                     `json:"iteration"`
+	Base          string                  `json:"base"`
+	Checkpoint    string                  `json:"checkpoint"`
+	Commit        string                  `json:"commit"`
+	Proposer      string                  `json:"proposer"`
+	ProposedAt    time.Time               `json:"proposed_at"`
+	OwnerQuestion string                  `json:"owner_question"`
+	Files         []DesignEdit            `json:"files"`
+	Reviewer      string                  `json:"reviewer"`
+	Review        string                  `json:"review"`
+	ReviewedAt    *time.Time              `json:"reviewed_at"`
+	State         project.CorrectionState `json:"state"`
+	Owner         string                  `json:"owner"`
+	Note          string                  `json:"note"`
+	DecidedAt     *time.Time              `json:"decided_at"`
+}
+
 type Batch struct {
-	Items    []BatchItem `json:"items"`
-	Feedback []string    `json:"feedback"`
-	Verify   string      `json:"verify"`
+	Corrections []Correction `json:"corrections"`
+	Items       []BatchItem  `json:"items"`
+	Feedback    []string     `json:"feedback"`
+	Verify      string       `json:"verify"`
 
 	Session   string       `json:"session"`
 	Number    int          `json:"number"`

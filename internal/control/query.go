@@ -190,6 +190,12 @@ type Document struct {
 
 // Design returns a document of a design revision.
 func (s *Service) Design(ctx context.Context, id string, revision int, path string) (Document, error) {
+	return s.DesignAt(ctx, id, revision, path, "")
+}
+
+// DesignAt serves the original or a reviewed snapshot even after a later build
+// has replaced the candidate and its temporary Git checkpoints.
+func (s *Service) DesignAt(ctx context.Context, id string, revision int, path, checkpoint string) (Document, error) {
 	records, err := s.Store.Records(ctx, id)
 	if err != nil {
 		return Document{}, err
@@ -198,6 +204,22 @@ func (s *Service) Design(ctx context.Context, id string, revision int, path stri
 	i := slices.IndexFunc(revisions, func(r project.DesignRevision) bool { return r.Number == revision })
 	if i < 0 || !slices.ContainsFunc(revisions[i].Documents, func(d project.Document) bool { return d.Path == path }) {
 		return Document{}, fmt.Errorf("document %q of revision %d: %w", path, revision, ErrNotFound)
+	}
+	if checkpoint != "" {
+		for _, batch := range records.Project.Work.Batches {
+			for _, v := range batch.Corrections {
+				if v.Revision != revision || v.Checkpoint != checkpoint || v.State != project.CorrectionApproved {
+					continue
+				}
+				for _, e := range v.Files {
+					if e.File == path {
+						b := []byte(e.Text)
+						return Document{Text: b, Hash: workspace.DocumentHash(path, b)}, nil
+					}
+				}
+			}
+		}
+		return Document{}, ErrNotFound
 	}
 	b, err := s.Workspace.ReadDesign(records.Project, revisions[i], path)
 	if err != nil {

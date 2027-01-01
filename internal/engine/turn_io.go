@@ -15,6 +15,9 @@ import (
 )
 
 func (a *action) turnCommit() string {
+	if a.Kind == project.ReviewCorrection {
+		return a.snapshot.Project.Work.Current().PendingImplementation.CheckpointSHA
+	}
 	if a.Kind == project.InspectProduct {
 		return a.snapshot.Project.Work.Current().Base
 	}
@@ -28,6 +31,9 @@ func (a *action) prepareCheckout(ctx context.Context, dir string) error {
 		return a.beginReset(ctx, p, a.turnCommit())
 	}
 	var extra []string
+	if a.Kind == project.ReviewCorrection {
+		extra = append(extra, a.task().CheckpointSHA, p.DesignCommit)
+	}
 	if a.Kind == project.DoReview {
 		// Its diff starts there. The implementer may have amended that commit.
 		extra = append(extra, a.snapshot.ReviewScope(a.task()).Base)

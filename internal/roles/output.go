@@ -63,6 +63,19 @@ func ReadOutput(a project.Action, s project.Snapshot, read func(string) ([]byte,
 		result = o.plan(s)
 	case project.DoBreakdown:
 		result = o.breakdown(s)
+	case project.ReviewCorrection:
+		var r struct {
+			Decision project.CorrectionState
+			Reason   string
+		}
+		if o.load(&r) {
+			switch r.Decision {
+			case project.CorrectionApproved, project.CorrectionRejected, project.CorrectionOwner:
+			default:
+				o.problem("decision must be approved, rejected or owner")
+			}
+			result = project.CorrectionReview{Decision: r.Decision, Reason: o.require(r.Reason, "reason")}
+		}
 	case project.DoImplement, project.DoReview:
 		t, err := currentTask(a, s)
 		if err != nil {
@@ -349,6 +362,8 @@ func (o *output) breakdown(s project.Snapshot) project.Result {
 func (o *output) implement(findings []project.Finding) project.Result {
 	var r struct {
 		Kind, Summary, Reason string
+		OwnerQuestion         string                                   `json:"owner_question"`
+		Corrections           []struct{ File, Summary, Reason string } `json:"design_corrections"`
 		Responses             []responseJSON
 	}
 	if !o.load(&r) {
@@ -360,9 +375,23 @@ func (o *output) implement(findings []project.Finding) project.Result {
 		for _, f := range findings {
 			ids = append(ids, f.ID)
 		}
+		var edits []project.DesignEdit
+		seen := map[string]bool{}
+		for _, e := range r.Corrections {
+			if seen[e.File] {
+				o.problem("duplicate design correction for %q", e.File)
+			}
+			seen[e.File] = true
+			edits = append(edits, project.DesignEdit{File: o.require(e.File, "correction file"), Summary: markdown.OneLine(o.require(e.Summary, "correction summary")), Reason: o.require(e.Reason, "correction reason")})
+		}
+		if r.OwnerQuestion != "" && len(edits) == 0 {
+			o.problem("owner_question needs a design correction. Use blocked for unrelated decisions")
+		}
 		return project.Implemented{
-			Summary:   o.require(r.Summary, `"summary"`),
-			Responses: o.responses(r.Responses, "finding", ids, project.ResponseFixed, project.ResponseDisputed),
+			OwnerQuestion: strings.TrimSpace(r.OwnerQuestion),
+			Corrections:   edits,
+			Summary:       o.require(r.Summary, `"summary"`),
+			Responses:     o.responses(r.Responses, "finding", ids, project.ResponseFixed, project.ResponseDisputed),
 		}
 	case "blocked":
 		return project.Failed{Kind: project.FailureFatal, Message: "The implementer is blocked: " + o.require(r.Reason, `"reason"`)}

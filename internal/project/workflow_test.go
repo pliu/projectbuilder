@@ -696,3 +696,92 @@ func TestDeliveredMustFitTheKind(t *testing.T) {
 		}
 	}
 }
+
+func TestCorrectionOnFinalResponse(t *testing.T) {
+	for _, scope := range []string{"task", "correctness", "cleanup"} {
+		t.Run(scope, func(t *testing.T) {
+			w := newWorld(t)
+			w.startFirstTask(1)
+			if scope != "task" {
+				w.implement()
+				w.advance(Reviewed{})
+				w.advance(TaskFinalized{Commit: "task"})
+				if scope == "cleanup" {
+					w.advance(Reviewed{})
+				}
+			}
+			for {
+				task, _ := w.s.CurrentTask()
+				if task.Status == TaskImplementing {
+					if task.FinalResponse() {
+						break
+					}
+					w.implement()
+				}
+				issue := defect
+				if scope == "cleanup" {
+					issue = cleanup
+				}
+				w.advance(Reviewed{Findings: []Finding{issue}})
+			}
+			task, _ := w.s.CurrentTask()
+			finding := w.s.FindingsToAddress(task)[0]
+			proposal := Implemented{Summary: "fixed", CheckpointSHA: "proposed", Corrections: []DesignEdit{{File: "overview.md", Summary: "Hint", Reason: "Playtest", Diff: "+hint"}}, Responses: []Response{{ID: finding.ID, Action: ResponseFixed}}}
+			w.advance(proposal)
+			w.expect(PhaseImplementation, StateActive, ReviewCorrection)
+			w.advance(Failed{Kind: FailureRetryable, Message: "missing decision"})
+			w.expect(PhaseImplementation, StateActive, ReviewCorrection)
+			w.advance(CorrectionReview{Decision: CorrectionRejected, Reason: "insufficient evidence"})
+			w.expect(PhaseImplementation, StateActive, DoImplement)
+			if w.s.SavedCommit() != task.CheckpointSHA || w.s.FindingsToAddress(task)[0].ResponseAction != "" {
+				t.Fatal("rejection advanced the checkpoint or answered the finding")
+			}
+			proposal.CheckpointSHA = "approved"
+			w.advance(proposal)
+			w.expect(PhaseImplementation, StateActive, ReviewCorrection)
+			w.advance(CorrectionReview{Decision: CorrectionApproved, Reason: "verified"})
+			if scope == "correctness" {
+				w.expect(PhaseImplementation, StateActive, DoReview)
+			} else {
+				w.expect(PhaseImplementation, StateActive, FinalizeTask)
+			}
+			if w.s.SavedCommit() != "approved" || w.s.Findings[len(w.s.Findings)-1].ResponseAction != ResponseFixed {
+				t.Fatalf("approved response lost: %+v", w.s)
+			}
+		})
+	}
+}
+
+func TestCorrectionRequiresOwner(t *testing.T) {
+	w := newWorld(t)
+	w.startFirstTask(1)
+	w.advance(Implemented{CheckpointSHA: "new", OwnerQuestion: "Change a requirement?", Corrections: []DesignEdit{{File: "overview.md"}}})
+	w.advance(CorrectionReview{Decision: CorrectionApproved, Reason: "Reviewer is satisfied"})
+	w.expect(PhaseImplementation, StateWaiting, Wait)
+	if !slices.Contains(w.s.AllowedOperations(), ApproveCorrection) {
+		t.Fatal("no owner decision")
+	}
+	req := Operate{Operation: ApproveCorrection, Proposal: "new", Version: w.s.Project.Version - 1}
+	if err := w.apply(req); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale decision: %v", err)
+	}
+	w.must(Operate{Operation: DiscardBatch, Version: w.s.Project.Version})
+	c := w.s.Project.Work.Current()
+	if c.PendingImplementation != nil || c.LastCorrection().State != CorrectionDiscarded {
+		t.Fatal("discard left a pending correction")
+	}
+}
+
+func TestRepeatedCorrectionRejection(t *testing.T) {
+	w := newWorld(t)
+	w.startFirstTask(1)
+	for range MaxAttempts {
+		w.advance(Implemented{CheckpointSHA: "new", Corrections: []DesignEdit{{File: "overview.md"}}})
+		w.advance(CorrectionReview{Decision: CorrectionRejected, Reason: "Not justified"})
+	}
+	w.expect(PhaseImplementation, StateFailed, Wait)
+	w.must(Retry{Guidance: "Withdraw the edit."})
+	w.expect(PhaseImplementation, StateActive, DoImplement)
+	w.implement()
+	w.expect(PhaseImplementation, StateActive, DoReview)
+}

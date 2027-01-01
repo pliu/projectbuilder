@@ -143,13 +143,24 @@ func Prompts(in Input, prefixer Prefixer, hasSession bool) (string, string, erro
 		d.ownerAnswers(in)
 		d.planning(in)
 	case project.DoBreakdown:
-	case project.DoImplement, project.DoReview:
+	case project.DoImplement, project.DoReview, project.ReviewCorrection:
 		t, err := currentTask(in.Action, in.Snapshot)
 		if err != nil {
 			return "", "", err
 		}
 		d.Scope = in.Snapshot.ReviewScope(t)
 		d.Task, d.Findings, d.Cleanup = t, in.Snapshot.FindingsToAddress(t), t.Stage == project.StageCleanup
+		if in.Action.Kind == project.ReviewCorrection {
+			name = "correction"
+			if d.Batch.Settings.Discover {
+				if err := d.describeBatch(in.Snapshot); err != nil {
+					return "", "", err
+				}
+			}
+			if !t.IsBuildReview() {
+				d.ownerAnswers(in)
+			}
+		}
 		if t.IsBuildReview() {
 			d.repairs(in.Snapshot)
 			d.ownerAnswers(in)

@@ -175,7 +175,7 @@ func (a *api) design(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return control.ErrNotFound
 	}
-	text, err := a.Control.Design(r.Context(), r.PathValue("id"), revision, r.PathValue("path"))
+	text, err := a.Control.DesignAt(r.Context(), r.PathValue("id"), revision, r.PathValue("path"), r.URL.Query().Get("checkpoint"))
 	if err != nil {
 		return err
 	}

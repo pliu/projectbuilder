@@ -54,7 +54,9 @@ Kind: `defect`
 
 - Address only the current findings and their consequences, anywhere in the repository. Preserve working behavior.
 - Add regression coverage where appropriate and run the relevant checks, including cross-module checks.
-- Don't change the approved design. If a fix needs a design decision or exceeds the owner's restrictions, say that you are blocked.
+
+- Follow the current design in `docs/architecture/todo-app`, including previously approved corrections. If concrete evidence shows a design error, edit the affected documents alongside the implementation. Change only existing design text. Keep unrelated material intact. For a scope, requirement, acceptance criterion or substantial architecture change, add a top-level `owner_question` string to result.json asking for the required decision. Never weaken a requirement to justify the code.
+- For every design file changed this turn, add one entry to a top-level `design_corrections` list in result.json, using paths relative to that folder. Example: `[{"file":"modules/levels.md","summary":"Correct the hint","reason":"Playtesting showed why the previous wording misled players."}]`. Omit the list if unchanged. The server verifies the diff and requests separate approval even on the final response.
 - Keep `.gitignore` correct, so that build results and dependencies are never committed.
 - Leave committing to the server. Everything in the working directory that is not ignored becomes part of the task.
 

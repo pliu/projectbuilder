@@ -1,3 +1,4 @@
+import { Corrections, corrections, currentEdits } from "./Corrections";
 import { designPath } from "../routes";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -37,6 +38,9 @@ function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
   const asked = p.revisions.find((r) => String(r.number) === query.get("revision"));
   const revision = asked ?? latest;
   const document = revision.documents.find((d) => d.path === query.get("document")) ?? revision.documents[0];
+  const items = corrections(p).filter(c => c.revision === revision.number);
+  const edits = currentEdits(items);
+  const original = query.get("view") === "original";
   const reviewing = revision === latest && p.allowed_actions.includes("approve");
   const counted = [...revision.comments, ...(reviewing ? comments.unsent : [])];
 
@@ -58,10 +62,16 @@ function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
       )}
       <nav className="design-nav" aria-label="Design">
         <RevisionPicker project={p} revision={revision} latest={latest} />
+        {edits.size > 0 && (
+          <nav className="design-versions" aria-label="Design version">
+            <Link aria-current={!original ? "page" : undefined} to={designPath(p, document?.path ?? "", revision.number)}>Current design</Link>
+            <Link aria-current={original ? "page" : undefined} to={designPath(p, document?.path ?? "", revision.number, true)}>Originally approved</Link>
+          </nav>
+        )}
         <ul>
           {revision.documents.map((d) => (
             <li key={d.path}>
-              <Link to={designPath(p, d.path, revision.number)} aria-current={d === document ? "page" : undefined}>
+              <Link to={designPath(p, d.path, revision.number, original)} aria-current={d === document ? "page" : undefined}>
                 {d.title}
               </Link>
               <CommentCount count={counted.filter((c) => c.document === d.path).length} />
@@ -71,6 +81,7 @@ function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
       </nav>
       <div className="design-body">
         {reviewing && <ReviewerConcern project={p} />}
+        <Corrections project={p} items={items} actions={actions} selected={query.get("correction")} />
         <Summary project={p} revision={revision} />
         {document && (
           <DocumentView
@@ -78,6 +89,8 @@ function Design({ project: p, actions, latest }: Props & { latest: Revision }) {
             project={p}
             revision={revision}
             path={document.path}
+            original={original}
+            checkpoint={original ? undefined : edits.get(document.path)?.checkpoint}
             comments={reviewing ? comments : undefined}
             sending={actions.pending}
           />
@@ -182,19 +195,21 @@ interface DocumentProps {
   project: Project;
   revision: Revision;
   path: string;
+  original: boolean;
+  checkpoint: string | undefined;
   comments: Comments | undefined; // if they can be changed
   sending: boolean;
 }
 
-function DocumentView({ project: p, revision, path, comments, sending }: DocumentProps) {
+function DocumentView({ project: p, revision, path, comments, sending, original, checkpoint }: DocumentProps) {
   const index = revision.documents.findIndex((d) => d.path === path);
-  const { data: text, error } = useDesign(p.id, revision.number, path, revision.hashes[index]);
+  const { data: text, error } = useDesign(p.id, revision.number, path, checkpoint ? undefined : revision.hashes[index], checkpoint);
   const [diagramComments, setDiagramComments] = useState(0);
   const sent = revision.comments.filter((c) => c.document === path);
 
   const resolve = (href: string) => {
     const linked = linkedPath(path, href);
-    return linked && revision.documents.some((d) => d.path === linked) ? designPath(p, linked, revision.number) : undefined;
+    return linked && revision.documents.some((d) => d.path === linked) ? designPath(p, linked, revision.number, original) : undefined;
   };
   const commentOnDiagram =
     comments && !sending

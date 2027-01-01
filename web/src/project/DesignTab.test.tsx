@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Project, Revision } from "../api/types";
-import { comment, Failure, fakeProject, fakeTheme, later, project, renderApp, revision } from "../testing";
+import type { Correction, Project, Revision } from "../api/types";
+import { batch, comment, Failure, fakeProject, fakeTheme, later, project, renderApp, revision } from "../testing";
 
 vi.mock("mermaid", () => ({
   default: { initialize: () => {}, render: () => Promise.reject(new Error("Parse error")) },
@@ -344,4 +344,44 @@ test("abandoned reviews and unanswered comments stay with the earlier design", a
   ));
   expect(screen.getByRole("option", { name: "1, not decided" })).toBeInTheDocument();
   expect(screen.queryByText("Responses to your comments on revision 1")).toBeNull();
+});
+
+const correction: Correction = {
+  checkpoint: "abc", base: "base", commit: "commit", task: 1, iteration: 4, stage: "correctness",
+  after_task: 0, revision: 1, state: "approved", proposer: "claude", reviewer: "codex", owner: "",
+  proposed_at: "2026-12-01T14:00:00Z", reviewed_at: "2026-12-01T14:00:15Z", decided_at: "2026-12-01T14:00:15Z",
+  review: "Verified in the playtest", note: "", owner_question: "",
+  files: [{ file: "overview.md", summary: "Correct the hint", reason: "The portal already works",
+    diff: "-portal\n+relay", cumulative: "-original\n+relay" }],
+};
+
+test("shows the last approved text, original and cumulative diff independently of rejected edits", async () => {
+  fakeProject({
+    phase: "implementation", revisions: [revision({ decision: "approved" })],
+    work: { operation: "", stage: "build", batches: [batch({ corrections: [correction, { ...correction, state: "rejected", checkpoint: "other" }] })] },
+  }, {
+    "GET /projects/p1/designs/1/overview.md?checkpoint=abc": () => "# New hint",
+    "GET /projects/p1/designs/1/overview.md": () => "# Original hint",
+  });
+  renderApp("/projects/p1/design");
+  await screen.findByRole("heading", { name: "New hint" });
+  expect(screen.getByText(/-original/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("link", { name: "Originally approved" }));
+  await screen.findByRole("heading", { name: "Original hint" });
+  fireEvent.click(screen.getByRole("link", { name: "Current design" }));
+  await screen.findByRole("heading", { name: "New hint" });
+});
+
+test("sends a decision bound to the reviewed proposal and version", async () => {
+  const server = await open({
+    phase: "implementation", run_state: "waiting", allowed_operations: ["approve_correction", "reject_correction"],
+    work: { operation: "", stage: "build", batches: [batch({ corrections: [{ ...correction, state: "owner", decided_at: null }] })] },
+    revisions: [revision({ decision: "approved" })], version: 10,
+  });
+  server.after("work", { phase: "implementation" });
+  write("Decision note (optional)", "Keep the original");
+  click("Reject correction");
+  await waitFor(() => expect(server.sent()).toEqual([["/projects/p1/work", {
+    operation: "reject_correction", version: 10, proposal: "abc", text: "Keep the original",
+  }]]));
 });

@@ -164,7 +164,8 @@ func newWork(i project.Work) Work {
 		Operation: i.Operation, Stage: i.Stage,
 		Batches: each(i.Batches, func(c project.Batch) Batch {
 			return Batch{
-				Session: c.Session, Number: c.Number, Settings: WorkSettings(c.Settings), Base: c.Base, Build: c.Build,
+				Corrections: each(c.Corrections, newCorrection),
+				Session:     c.Session, Number: c.Number, Settings: WorkSettings(c.Settings), Base: c.Base, Build: c.Build,
 				Candidate: c.Candidate, Critique: c.Critique,
 				Before: (*Measurement)(c.Before), After: (*Measurement)(c.After), Diff: c.Diff, Verdict: c.Verdict,
 				Evaluation: c.Evaluation, Evidence: append([]string{}, c.Evidence...), Decision: c.Decision, Reason: c.Reason, Escalation: c.Escalation,
@@ -178,6 +179,19 @@ func newWork(i project.Work) Work {
 						Dependencies: append([]string{}, v.Dependencies...), Criteria: append([]string{}, v.Criteria...)}
 				}),
 			}
+		}),
+	}
+}
+
+func newCorrection(v project.Correction) Correction {
+	return Correction{
+		Revision: v.Revision, Task: v.Task, AfterTask: v.AfterTask, Stage: v.Stage, Iteration: v.Iteration,
+		Base: v.Base, Checkpoint: v.Checkpoint, Commit: v.Commit, State: v.State,
+		Proposer: v.Proposer, ProposedAt: v.ProposedAt, OwnerQuestion: v.OwnerQuestion,
+		Reviewer: v.Reviewer, Review: v.Review, ReviewedAt: optional(v.ReviewedAt),
+		Owner: v.Owner, Note: v.Note, DecidedAt: optional(v.DecidedAt),
+		Files: each(v.Files, func(e project.DesignEdit) DesignEdit {
+			return DesignEdit{File: e.File, Summary: e.Summary, Reason: e.Reason, Diff: e.Diff, Cumulative: e.Cumulative}
 		}),
 	}
 }

@@ -46,6 +46,14 @@ Changes stay local by default. To publish, set `GITHUB_TOKEN` before starting th
 | GitHub with a simulated role | **Publish accepted changes** previews the pull request. To publish, enable `ALLOW_SIMULATED_DELIVERY` and select the pull request option |
 | Any other repo | A branch in the project's own clone. The original is not changed |
 
+## Design corrections during implementation
+
+When tests or hands-on use uncover a design error, the implementer can propose changes to existing design documents alongside the code. The project reviewer checks the actual Git diff and the evidence in a separate turn. This also happens on the last response to a review. Turns without design edits follow the usual workflow.
+
+The reviewer can approve a correction within the agreed scope, reject it or ask you to decide. Changes to requirements, scope, acceptance criteria or major architectural decisions need your approval. If either agent needs your decision, open **Review design correction** on Overview. Review the proposed files together and optionally leave a note. Rejection rolls back that implementation turn so the agent can revise or withdraw the change. After three consecutive rejections the project stops for retry guidance.
+
+Open **Design → Design corrections** to see the rationale, reviewer, decisions, diffs and task commits. Switch between **Originally approved** and **Current design** to compare documents, or expand **All changes since approval**. The original revision stays frozen. Approved changes travel with the candidate and reach the accepted repo when the build is accepted.
+
 ## Kinds of work
 
 A new project and **Start new work** on a finished one ask the same two questions. You choose anew for each piece of work.

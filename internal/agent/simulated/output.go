@@ -293,6 +293,11 @@ func assessment(h Header) written {
 			v["summary"] = "No useful change remains."
 		}
 	case "scope":
+		if h.Stage != "" {
+			v["decision"] = "approved"
+			v["reason"] = "The simulated correction preserves the requirements."
+			break
+		}
 		v["verdict"] = "pass"
 		v["summary"] = "The change meets the goal."
 		if directed(h, "scope") {

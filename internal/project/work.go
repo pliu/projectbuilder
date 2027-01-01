@@ -124,11 +124,13 @@ type Inspection struct {
 }
 
 type Batch struct {
-	Items        []BatchItem `json:"items"`
-	Repairs      int         `json:"repairs"`
-	Feedback     []string    `json:"feedback"`
-	RevisionBase string      `json:"revision_base,omitempty"`
-	Verify       string      `json:"verify"`
+	Corrections           []Correction `json:"corrections,omitempty"`
+	PendingImplementation *Implemented `json:"pending_implementation,omitempty"`
+	Items                 []BatchItem  `json:"items"`
+	Repairs               int          `json:"repairs"`
+	Feedback              []string     `json:"feedback"`
+	RevisionBase          string       `json:"revision_base,omitempty"`
+	Verify                string       `json:"verify"`
 
 	Session   string          `json:"session"`
 	Number    int             `json:"number"`
@@ -180,6 +182,7 @@ func (i *Work) clone() *Work {
 	v := *i
 	v.Batches = slices.Clone(i.Batches)
 	c := v.Current()
+	c.Corrections = slices.Clone(c.Corrections)
 	c.Items, c.Feedback, c.Proposals = slices.Clone(c.Items), slices.Clone(c.Feedback), slices.Clone(c.Proposals)
 	v.Unpublished = slices.Clone(i.Unpublished)
 	return &v

@@ -1,4 +1,5 @@
 import { useEffect, type SubmitEvent } from "react";
+import { CorrectionLink } from "./Corrections";
 import { ApiError } from "../api/client";
 import { useUpdateDetails } from "../api/queries";
 import type { Project } from "../api/types";
@@ -25,6 +26,7 @@ export function Overview({ project: p }: { project: Project }) {
         <h2>{briefHeading(p, !!latest)}</h2>
         <p className="text">{latest?.brief || current.settings.mission}</p>
         {work && <CommitRange batch={work} />}
+        {work && <CorrectionLink project={p} items={work.corrections} />}
       </section>
       <WorkHistory project={p} />
     </div>

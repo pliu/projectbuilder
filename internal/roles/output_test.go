@@ -324,3 +324,20 @@ func TestReadOutputErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestCorrectionOutput(t *testing.T) {
+	impl := onTask(project.DoImplement, project.StageCorrectness, 1)
+	for _, bad := range []string{`[{"file":"overview.md","summary":"s"}]`, `[{"file":"a","summary":"s","reason":"r"},{"file":"a","summary":"s","reason":"r"}]`, `"x"`} {
+		_, problems := read(t, impl, map[string]string{"result.json": `{"kind":"done","summary":"s","design_corrections":` + bad + `}`})
+		if len(problems) == 0 {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	review := onTask(project.ReviewCorrection, project.StageCorrectness, 1)
+	for _, bad := range []string{`{"summary":"fine","findings":[]}`, `{"decision":"approved"}`, `{"decision":"maybe","reason":"unsure"}`} {
+		_, problems := read(t, review, map[string]string{"result.json": bad})
+		if len(problems) == 0 {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

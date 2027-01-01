@@ -76,13 +76,14 @@ export const useProject = (id: string) =>
   });
 
 /** A design document. The user can edit its file, so it is read again when it is opened. */
-export function useDesign(id: string, revision: number, path: string, hash?: string) {
+export function useDesign(id: string, revision: number, path: string, hash?: string, checkpoint?: string) {
   const client = useQueryClient();
   const document = path.split("/").map(encodeURIComponent).join("/");
   return useQuery({
-    queryKey: ["design", id, revision, path, hash],
+    queryKey: ["design", id, revision, path, hash, checkpoint],
     queryFn: async ({ signal }) => {
-      const current = await getDocument(`${projectPath(id)}/designs/${revision}/${document}`, signal);
+      const suffix = checkpoint ? "?checkpoint=" + encodeURIComponent(checkpoint) : "";
+      const current = await getDocument(`${projectPath(id)}/designs/${revision}/${document}${suffix}`, signal);
       if (hash !== undefined && current.hash !== null && current.hash !== hash) {
         // An edit between the project read and this one needs a new review.
         await client.invalidateQueries({ queryKey: keys.project(id), exact: true });

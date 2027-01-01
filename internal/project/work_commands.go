@@ -11,6 +11,8 @@ import (
 type WorkOperation string
 
 const (
+	ApproveCorrection   WorkOperation = "approve_correction"
+	RejectCorrection    WorkOperation = "reject_correction"
 	StartWork           WorkOperation = "start"
 	PublishWork         WorkOperation = "publish"
 	SelectBatch         WorkOperation = "select"
@@ -71,6 +73,10 @@ func (s Snapshot) AllowedOperations() []WorkOperation {
 	ops := []WorkOperation{DiscardBatch}
 	if p.State == StateWaiting {
 		switch i.Stage {
+		case WorkBuild:
+			if v := i.Current().LastCorrection(); v != nil && v.State == CorrectionOwner {
+				return append(ops, ApproveCorrection, RejectCorrection)
+			}
 		case WorkSelect:
 			if len(i.Unpublished) > 0 {
 				ops = append(ops, PublishWork)
@@ -114,6 +120,18 @@ func (s Snapshot) operate(cmd Command, r Operate) (Change, error) {
 	p := &b.Project
 	i := p.Work
 	switch r.Operation {
+	case ApproveCorrection, RejectCorrection:
+		v := i.Current().LastCorrection()
+		if v == nil || r.Proposal != v.Checkpoint {
+			return Change{}, errWorkConflict
+		}
+		decision := CorrectionApproved
+		if r.Operation == RejectCorrection {
+			decision = CorrectionRejected
+		}
+		if err := b.decideCorrection(s, decision, text); err != nil {
+			return Change{}, err
+		}
 	case StartWork:
 		var validation InvalidError
 		r.Settings.validate(&validation, p.Blank())

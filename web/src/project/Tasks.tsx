@@ -7,6 +7,7 @@ import { Loading } from "../components/Notice";
 import { sentence } from "../format";
 import { UsageTotal } from "../components/UsageTotal";
 import { iterationName, tasksOfBuild, taskStatus } from "../status";
+import { CorrectionLink, corrections } from "./Corrections";
 import { IterationView } from "./Iteration";
 
 export function TaskList({ project: p }: { project: Project }) {
@@ -41,6 +42,7 @@ function Tasks({ project: p, tasks }: { project: Project; tasks: Project["tasks"
       {p.build_reviews.filter(r => r.build === tasks[0]?.build).map(r => (
         <section key={r.after_task}>
           <h3><Link to={`/projects/${p.id}/history?show=build-review-${r.after_task}`}>Build review after task {r.after_task}</Link></h3>
+          <CorrectionLink project={p} items={corrections(p).filter(c => c.after_task === r.after_task)} />
           <p className={r.status === "done_with_issues" ? "attention" : undefined}>{taskStatus(r)}</p>
           <UsageTotal usage={r.usage} />
         </section>
@@ -68,6 +70,7 @@ export function TaskPage({ project: p }: { project: Project }) {
             </>
           )}
         </p>
+        <CorrectionLink project={p} items={corrections(p).filter(c => c.task === task.number)} />
         <UsageTotal usage={task.usage} />
       </header>
       <Document key={task.number} task={task} />
