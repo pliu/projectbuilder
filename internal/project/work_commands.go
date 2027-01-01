@@ -170,7 +170,7 @@ func (b *builder) startWork(v WorkSettings, base string) {
 		v.Scope = "" // the brief says everything
 	}
 	if p.Work.Stage == WorkSetup {
-		p.Work = &Work{}
+		p.Work.Batches = nil // replace the setup placeholder with the first batch
 	}
 	first := Batch{Session: derivedID(p.ID, "work", p.Version), Base: base, Settings: v}
 	if v.Discover {

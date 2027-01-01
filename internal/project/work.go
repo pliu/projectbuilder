@@ -117,8 +117,7 @@ type BaselineCheck struct {
 	Detail    string `json:"detail"`
 }
 
-// Inspection is the planner's inspection of the product, which the reviewer's own
-// inspection then checks and merges.
+// Inspection holds the first report until the second agent checks and merges it.
 type Inspection struct {
 	Summary   string     `json:"summary"`
 	Proposals []Proposal `json:"proposals"`
@@ -157,6 +156,10 @@ type Batch struct {
 }
 
 type Work struct {
+	// The planner merges proposals and classifies owner feedback in new projects.
+	// Older projects keep the reviewer for both, even across a suspended turn.
+	PlannerTriage bool `json:"planner_triage,omitempty"`
+
 	// Operation is a sync or publication in progress. The session keeps its stage.
 	Operation  WorkOperation `json:"operation"`
 	SyncTarget string        `json:"sync_target,omitempty"`

@@ -164,7 +164,7 @@ func testRoundTrip(t *testing.T, s store.Store) {
 	fixture := full("p")
 	fixture.Work = &project.Work{
 		Stage: project.WorkFinished, Batches: []project.Batch{}, Unpublished: []int{1},
-		Operation: project.SyncUpstream, SyncTarget: "target",
+		Operation: project.SyncUpstream, SyncTarget: "target", PlannerTriage: true,
 	}
 	complete(t, fixture)
 	fixture.Work.Batches = []project.Batch{{Build: 1}}

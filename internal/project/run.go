@@ -68,11 +68,28 @@ func NewRun(s Snapshot, a Action, now time.Time) Run {
 	if t, ok := s.CurrentTask(); ok && t.ID == a.TaskID {
 		r.Stage, r.Iteration = t.Stage, t.Iteration
 	}
-	r.Agent = s.Project.Agents.For(r.Role())
-	if a.Kind == InspectProduct && s.Project.Work.Current().Inspection == nil {
-		r.Agent = s.Project.Agents.Planner // the reviewer inspects second and merges
+	p := s.Project
+	switch a.Kind {
+	case InspectProduct:
+		first, second := p.InspectionAgents()
+		r.Agent = first
+		if p.Work.Current().Inspection != nil {
+			r.Agent = second
+		}
+	case ReviewFeedback:
+		_, r.Agent = p.InspectionAgents() // the agent that merges proposals also classifies feedback
+	default:
+		r.Agent = p.Agents.For(r.Role())
 	}
 	return r
+}
+
+// InspectionAgents gives the order used for both execution and proposal attribution.
+func (p Project) InspectionAgents() (first, second string) {
+	if p.Work.PlannerTriage {
+		return p.Agents.Reviewer, p.Agents.Planner
+	}
+	return p.Agents.Planner, p.Agents.Reviewer
 }
 
 // Role returns the role the agent played.

@@ -96,8 +96,8 @@ Owner verification, task review and the final check remain independent.
 
 ### Inspection
 
-Two turns inspect the accepted checkout, first by the planner and then by the
-reviewer. Each starts a fresh conversation and returns a single result with a
+In new projects the reviewer inspects the accepted checkout first, followed by
+the planner. Each starts a fresh conversation and returns a single result with a
 `summary` and a `proposals` array in descending priority order. Each proposal
 includes a title, priority, rationale for that priority, evidence, benefit,
 effort, suggested dependencies and one to eight criteria. An empty final list
@@ -116,7 +116,7 @@ suggested each proposal and adds the dropped ones to the summary.
 
 The final check receives the brief or the selected items, the commit the work started from and the candidate. It returns a verdict (`pass`, `fail` or `inconclusive`), a summary, evidence and a `verify` guide for the owner. For a batch, the evidence has one entry per item, in order. A first build from scratch is described as having no earlier version to compare with.
 
-Breakdown of a batch returns `counts`, a positive task count per item in order. The implementer checks for existing behavior during each task. An item whose tasks leave the checkpoint unchanged is recorded as `satisfied`. Feedback classification chooses `revise` for targeted edits or `replan` to reopen design review.
+Breakdown of a batch returns `counts`, a positive task count per item in order. The implementer checks for existing behavior during each task. An item whose tasks leave the checkpoint unchanged is recorded as `satisfied`. The planner classifies feedback on the finished build, choosing `revise` for targeted edits or `replan` to reopen design review.
 
 ### Reviewer: delegated design
 

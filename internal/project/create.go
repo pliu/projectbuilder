@@ -50,7 +50,7 @@ func New(d Draft, actor string, now time.Time) (Project, Event, error) {
 		Source:  d.Source, WorkBranch: "main", Agents: d.Agents, Delivery: d.Delivery,
 		Phase: PhaseSetup, State: StateActive, Version: 1,
 		CreatedAt: now, UpdatedAt: now,
-		Work: &Work{Stage: WorkSetup, Batches: []Batch{{Settings: d.Work}}},
+		Work: &Work{PlannerTriage: true, Stage: WorkSetup, Batches: []Batch{{Settings: d.Work}}},
 	}
 	if d.Source == SourceGit {
 		p.RepoURL, p.BaseBranch = strings.TrimSpace(d.RepoURL), d.BaseBranch

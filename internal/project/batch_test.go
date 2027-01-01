@@ -23,15 +23,36 @@ func newSession(t *testing.T) *world {
 	return w
 }
 
-// inspect finishes the planner's inspection and then the reviewer's with this result.
+// inspect finishes both inspections with this merged result.
 func (w *world) inspect(r WorkResult) {
 	w.t.Helper()
 	w.advance(WorkResult{Action: InspectProduct, Summary: "First look"})
 	w.advance(r)
 }
 
-func TestBothInspections(t *testing.T) {
+func TestNewProjectAgents(t *testing.T) {
+	w := newWorld(t)
+	w.s.Project.Agents = Agents{Planner: "p", Implementer: "i", Reviewer: "r"}
+	w.advance(RepoPrepared{BaseSHA: "release"})
+	for kind, want := range map[ActionKind]string{
+		InspectProduct: "r", RunPlanner: "p", CheckScope: "r", DoBreakdown: "p",
+		DoImplement: "i", DoReview: "r", EvaluateCandidate: "r", ReviewFeedback: "p",
+	} {
+		if got := NewRun(w.s, Action{Kind: kind}, t0).Agent; got != want {
+			t.Errorf("%s ran as %s, want %s", kind, got, want)
+		}
+	}
+	w.s.Project.Work.Current().Inspection = &Inspection{}
+	if got := NewRun(w.s, Action{Kind: InspectProduct}, t0).Agent; got != "p" {
+		t.Errorf("second inspection by %s", got)
+	}
+}
+
+func TestExistingProjectAgents(t *testing.T) {
 	w := newSession(t)
+	if got := NewRun(w.s, Action{Kind: ReviewFeedback}, t0).Agent; got != w.s.Project.Agents.Reviewer {
+		t.Fatalf("feedback classified by %s", got)
+	}
 	agent := func() string { return NewRun(w.s, Next(w.s), t0).Agent }
 	if got := agent(); got != w.s.Project.Agents.Planner {
 		t.Fatalf("first inspection by %s", got)

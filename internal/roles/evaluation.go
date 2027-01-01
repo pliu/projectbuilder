@@ -188,6 +188,7 @@ type droppedJSON struct {
 // first. It records who suggested each result and returns what was left out.
 func (o *output) merged(p project.Project, proposals []proposalJSON, dropped []droppedJSON) (leftOut string) {
 	first := p.Work.Current().Inspection.Proposals
+	firstAgent, secondAgent := p.InspectionAgents()
 	covered := make([]bool, len(first))
 	cover := func(n int) bool {
 		if n < 1 || n > len(first) {
@@ -204,10 +205,10 @@ func (o *output) merged(p project.Project, proposals []proposalJSON, dropped []d
 		}
 		v.SuggestedBy = nil
 		if len(v.FirstReport) > 0 {
-			v.SuggestedBy = append(v.SuggestedBy, p.Agents.Planner)
+			v.SuggestedBy = append(v.SuggestedBy, firstAgent)
 		}
 		if v.OwnFinding || len(v.FirstReport) == 0 {
-			v.SuggestedBy = append(v.SuggestedBy, p.Agents.Reviewer)
+			v.SuggestedBy = append(v.SuggestedBy, secondAgent)
 		}
 		v.SuggestedBy = slices.Compact(v.SuggestedBy)
 	}

@@ -2,7 +2,7 @@
 
 projectbuilder takes a project from an idea to working code by directing coding agents. You describe what you want, answer the planner's questions, and review its design. Agents split the design into tasks, implement each one and check its correctness. Once all tasks are complete, reviewers check the whole build for correctness and cleanup.
 
-It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Claude Code for planning and implementation and Codex for task review, delegated design approval and the final check. If you let agents suggest the work, both inspect the project. These choices are configurable when creating a project. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
+It works with **Claude Code**, **Codex** and **Google Antigravity** (`agy`). Install and sign in to the CLIs you use. New projects default to Codex for planning, implementation and repairs, and Claude Code for delegated design approval, task review and the final check. You can change the agents when creating a project. Existing projects keep their assignments, including inspection order and feedback classification. A [test simulator](#trying-the-less-common-paths) is available by opt-in. See [Adding an agent](#adding-an-agent).
 
 ## Running it
 
@@ -53,7 +53,7 @@ A new project and **Start new work** on a finished one ask the same two question
 ### Who chooses the work?
 
 - **I describe it.** Write a brief, for example "Add email reminders" for a todo list. This becomes the next build.
-- **Agents suggest it.** The planner and then the reviewer inspect the project, and you select from their suggestions. This needs something to inspect, so a project from scratch offers it once its first build is accepted.
+- **Agents suggest it.** The reviewer and then the planner inspect the project, and you select from their suggestions. This needs something to inspect, so a project from scratch offers it once its first build is accepted.
 
 ### How much do you want to approve?
 
@@ -83,7 +83,7 @@ Each build starts at the latest accepted commit on the same branch. The project 
 
 Describe your priorities in **Improvement direction**. For example, “Reduce the steps to add a task on mobile while preserving keyboard navigation.” Leave **Allowed scope** blank to allow changes anywhere in the project needed for those improvements. To narrow the work, enter restrictions such as “Only change the form and its tests. Preserve storage and validation.” Agents and reviewers use these instructions. They do not restrict filesystem access.
 
-Choose **Inspect the project**. The planner inspects the accepted checkout and proposes improvements. The reviewer then does its own inspection, checks the planner's proposals and merges both into one ranked list of up to ten. Each proposal explains its priority and names the agents that suggested it. The assessment lists what was left out and why. Select the proposals you want, put them in order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
+Choose **Inspect the project**. The reviewer inspects the accepted checkout and proposes improvements. The planner then does its own inspection, checks the reviewer's proposals and merges both into one ranked list of up to ten. Each proposal explains its priority and names the agents that suggested it. The assessment lists what was left out and why. Select the proposals you want, put them in order and edit their briefs. You can defer proposals for later or dismiss them. New evidence can bring back a dismissed idea.
 
 **Start batch** locks the selection and order, and the batch becomes one build with one design. Planning checks suggested dependencies and raises conflicts with you. If earlier work already meets a task’s requirements, the implementer verifies it without making changes. Improvements that needed no changes count as satisfied.
 
@@ -211,9 +211,9 @@ Set these as environment variables:
 | `PORT` | `8090` | Where the server listens, always on `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | The database and the project folders |
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones. Required to push and open pull requests. A fine-grained token needs write access to contents and pull requests |
-| `DEFAULT_PLANNER` | `claude` | Planner for design and task breakdown, and the first inspection when agents suggest the work |
-| `DEFAULT_IMPLEMENTER` | `claude` | Implementer of tasks and of fixes after full build reviews |
-| `DEFAULT_REVIEWER` | `codex` | Second inspection (merges and ranks proposals), task reviewer, approval of delegated designs and the final check |
+| `DEFAULT_PLANNER` | `codex` | Second inspection, proposal ranking, design, task breakdown and classification of feedback on the finished build |
+| `DEFAULT_IMPLEMENTER` | `codex` | Task implementation, fixes after task and full build reviews, and automatic repairs |
+| `DEFAULT_REVIEWER` | `claude` | First inspection, delegated design approval, task reviews and the final check |
 | `CLAUDE_MODEL` | `claude-opus-5-6` | Claude Opus 5.6. Set `opus` to follow Claude Code's Opus alias. |
 | `CODEX_MODEL` | `gpt-6.3-astra` | The model for Codex |
 | `AGY_MODEL` | `gemini-4-neon-xhigh` | Antigravity model ID including effort |

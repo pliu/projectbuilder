@@ -173,7 +173,7 @@ function Form({ meta }: { meta: Meta }) {
             <p className="quiet">
               The reviewer checks each task and runs the final check.
               {" "}Full build reviews run {meta.build_reviewers.join(", ")} in parallel. The implementer makes all fixes.
-              {work.discover && " The planner and the reviewer both inspect the product. The reviewer merges their proposals."}
+              {work.discover && " The reviewer inspects first. The planner then inspects the product and merges their proposals."}
             </p>
           )}
           {unavailable.length > 0 && (

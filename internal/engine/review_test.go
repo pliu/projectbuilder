@@ -104,7 +104,7 @@ func reviewBench(t *testing.T) (*bench, map[string]*testAgent) {
 	}
 	registry.Refresh(t.Context())
 	b.engine.Agents = registry
-	b.agents = project.Agents{Planner: "claude", Implementer: "claude", Reviewer: "codex"}
+	b.agents = project.Agents{Planner: "codex", Implementer: "codex", Reviewer: "claude"}
 	return b, programs
 }
 
@@ -116,9 +116,9 @@ func TestParallelBuildReviews(t *testing.T) {
 	for name, program := range programs {
 		program.hook = func(ctx context.Context, turn agent.Turn, h simulated.Header, run runFunc) (*agent.Result, error) {
 			if !h.BuildReview {
-				want := "claude"
+				want := "codex"
 				if h.Kind == "review" || h.Kind == "evaluate" {
-					want = "codex"
+					want = "claude"
 				}
 				if name != want || h.Kind == "review" && h.Stage != "correctness" {
 					t.Errorf("unexpected turn outside the build review: %s %+v", name, h)
@@ -132,7 +132,7 @@ func TestParallelBuildReviews(t *testing.T) {
 				t.Errorf("%s %s effort %s", name, h.Kind, turn.Effort)
 			}
 			if h.Kind == "implement" {
-				if name != "claude" || len(h.Findings) != 3 {
+				if name != "codex" || len(h.Findings) != 3 {
 					t.Errorf("wrong implementer or lost findings: %s %+v", name, h)
 				}
 				if strings.Count(turn.Prompt, "legacy.go") != len(routing.RealBuildReviewers()) {
@@ -206,7 +206,7 @@ func TestParallelBuildReviews(t *testing.T) {
 			continue
 		}
 		if turn.TaskID != r.ID {
-			if turn.Agent != "codex" {
+			if turn.Agent != "claude" {
 				t.Errorf("task reviewer %s", turn.Agent)
 			}
 			continue
@@ -232,7 +232,7 @@ func TestParallelBuildReviews(t *testing.T) {
 		if it.Iteration == 1 && len(it.Findings) != 3 {
 			t.Error("missing finding")
 		}
-		if it.Iteration == 1 && (it.Implementer == nil || it.Implementer.Agent != "claude") {
+		if it.Iteration == 1 && (it.Implementer == nil || it.Implementer.Agent != "codex") {
 			t.Error("missing implementer turn")
 		}
 	}

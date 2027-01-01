@@ -86,7 +86,9 @@ Ids are UUIDs stored as text. Times are UTC in RFC 3339 format. Enumerations are
 | `state_version` | Increases with every workflow change; see below |
 | `accepted_build`, `accepted_sha` | The result the next build starts from. Build 0 is the imported repository. A sync changes only the commit |
 | `created_at`, `updated_at`, `finished_at` | |
-| `work` | Stage of the current work and its latest batch |
+| `work` | Current stage, latest batch and project routing for inspections and feedback |
+
+New projects store `planner_triage: true` in `work`. The reviewer inspects first. The planner inspects second, merges proposals and classifies feedback on the finished build. Projects without this field keep the original order and the reviewer handles feedback.
 
 ### work_history
 

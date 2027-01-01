@@ -63,7 +63,7 @@ All work follows one path. Two settings, chosen by the owner for each piece of w
 
 | | Owner's work, assisted | Owner's work, delegated | Discovered, assisted | Discovered, delegated |
 |---|---|---|---|---|
-| Choosing the work | The owner writes a brief | The same | The planner inspects, the reviewer inspects and merges, and the owner selects and orders | The same |
+| Choosing the work | The owner writes a brief | The same | The reviewer inspects, the planner inspects and merges, and the owner selects and orders | The same |
 | Design | The planner asks what would change the design | It asks only about consequential decisions | As for the owner's assisted work | As for the owner's delegated work |
 | Design approval | Owner | Reviewer; the owner only if it doesn't pass | Owner | Reviewer; the owner only if it doesn't pass |
 | Build | Tasks, then full build reviews | The same | The same | The same |
@@ -76,14 +76,14 @@ Each piece of work is stored as a batch of items. The owner's brief is a batch w
 
 | Stage | Transition |
 |---|---|
-| Inspect | Discovered work only. The planner inspects the baseline and returns ranked proposals with reasons. The reviewer then inspects it as well, checks those proposals and merges both into the list that the owner sees. The first result is saved, so a retry of the second turn does not repeat it. An empty merged list finishes. Otherwise both modes wait for selection. |
+| Inspect | Discovered work only. The reviewer inspects the baseline and returns ranked proposals with reasons. The planner then inspects it as well, checks those proposals and merges both into the list that the owner sees. The first result is saved, so a retry of the second turn does not repeat it. An empty merged list finishes. Otherwise both modes wait for selection. |
 | Select | Discovered work only. Validate an ordered list of one to ten distinct open or deferred proposal IDs. Freeze briefs and criteria. |
 | Prepare | Measure the baseline with the verification command, if there is one. A blank project has nothing to measure. Start one build. |
 | Scope | Delegated work only. The reviewer checks the design in place of the owner. It escalates ambiguity and consequential decisions, and the owner sees why. |
 | Build | The phases from planning to implementation. An item is building from its first task until its last one finishes. It then counts as passed, or as satisfied if its tasks changed nothing. A turn that is blocked or fails three times stops the project. The owner can retry it with guidance or discard the work. |
 | Measure and evaluate | The [final check](#final-check). |
 | Decide | The owner accepts, rejects, requests changes or has the check run again. |
-| Feedback | The reviewer decides whether the requested changes need another design revision or only a task. Items that they remove from a batch are dismissed and left out of the published summary. |
+| Feedback | The planner decides whether the requested changes need another design revision or only a task. Items that they remove from a batch are dismissed and left out of the published summary. |
 | Promote | [Accept the result](#acceptance). |
 
 The project keeps its ID, repo, work branch, publishing target and agents. The server checks that a request names the current version of the project, and before it starts the owner's own work also that the checkout is clean at its accepted commit. It checks the checkout again when the baseline of a selection is measured, at approval and immediately before committing the design. Branch changes, local commits and local changes, including untracked files, require attention. Ignored files can stay.

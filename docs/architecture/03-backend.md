@@ -185,7 +185,7 @@ The registry identifies test agents by their optional `TestOnly` method. Creatio
 | `PORT` | `8090` | Always bound to `127.0.0.1` |
 | `DATA_DIR` | `~/projectbuilder` | Database and project folders |
 | `GITHUB_TOKEN` | none | Optional for GitHub HTTPS clones, required to open pull requests |
-| `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `claude`, `claude`, `codex` | Preselected in the form |
+| `DEFAULT_PLANNER`, `DEFAULT_IMPLEMENTER`, `DEFAULT_REVIEWER` | `codex`, `codex`, `claude` | Preselected in the form |
 | `CLAUDE_MODEL`, `CODEX_MODEL`, `AGY_MODEL` | `claude-opus-5-6`, `gpt-6.3-astra`, `gemini-4-neon-xhigh` | Model for each CLI |
 | `AGENT_TIMEOUT` | `60m` | Limit for one turn |
 | `CHECK_TIMEOUT` | `30m` | Limit for one run of a verification command |
